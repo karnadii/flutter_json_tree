@@ -1,0 +1,283 @@
+# json_tree
+
+[![CI](https://github.com/karnadii/json_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/karnadii/json_tree/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[Live Web Demo](https://karnadii.github.io/json_tree/)
+
+A Flutter widget for rendering and inspecting JSON trees with virtualized list scrolling, literal and regular-expression search, JSONPath queries, multi-row selection, keyboard navigation, localization, RTL layout support, and composable theming.
+
+## Features
+
+- **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonTreeController.loadAsync`).
+- **Search and prune mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and prune-non-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
+- **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `findJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core).
+- **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonTreeSelectionIndicator.highlight`) or checkboxes (`JsonTreeSelectionIndicator.checkbox`).
+- **Adaptive sizing and theming:** `JsonTreeStyle.adaptive` and `JsonTreeMetrics.adaptive` adjust spacing, hit targets, font size, and indentation by platform and viewport width. Customize colors (`JsonTreePalette`), sizing (`JsonTreeMetrics`), formatting (`JsonTreeFormat`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonTreeIcons`), and inherited app defaults (`JsonTreeTheme`).
+- **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`actionsBuilder`), context menus (`contextMenuBuilder`), headers (`headerBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), and loading/error/empty states.
+- **Accessibility and localization:** Roving tabindex keyboard navigation, semantic labels and custom semantic actions, live-region announcements, RTL support, and `JsonTreeStrings` / `JsonTreeStringsDelegate`.
+- **Bounded parsing:** Iterative parser and encoder with `maxDepth` and `maxNodes` limits, circular-reference markers, and non-finite number handling.
+
+## Installation
+
+```bash
+flutter pub add json_tree
+```
+
+Or add `json_tree` to `pubspec.yaml`:
+
+```yaml
+dependencies:
+  json_tree: ^0.0.1
+```
+
+### Requirements
+
+- Dart `^3.14.0`
+- Flutter `>=3.50.0`
+- `package:material_ui` (`MaterialApp` or `MaterialLocalizations`, `Directionality`, and `Theme` ancestors from `package:material_ui/material_ui.dart`; `package:flutter/material.dart` is not required)
+
+### Layout Note
+
+`JsonTree` renders an internal vertically scrollable `ListView` and requires bounded height from its parent (such as `Expanded` inside a `Column`, or a fixed-height `SizedBox`).
+
+## Quick Start
+
+### Widget-owned controller
+
+Pass `data` (`Map`, `List`, JSON `String`, or scalar) directly. `JsonTree` parses and disposes its own controller:
+
+```dart
+import 'package:json_tree/json_tree.dart';
+import 'package:material_ui/material_ui.dart';
+
+class JsonViewer extends StatelessWidget {
+  const JsonViewer({super.key, required this.data});
+
+  final Object? data;
+
+  @override
+  Widget build(BuildContext context) {
+    return JsonTree(
+      data: data,
+      showSearchBar: true,
+      showFooter: true,
+      copyIndent: '  ',
+      onJsonCopied: (json) => debugPrint('Copied JSON: $json'),
+      onPathCopied: (path) => debugPrint('Copied path: $path'),
+      onLinkTap: (url) => debugPrint('Open link: $url'),
+    );
+  }
+}
+```
+
+### External controller
+
+Use `JsonTree.controlled` when managing loading, expansion, search, selection, or JSONPath state externally:
+
+```dart
+class ControlledJsonViewer extends StatefulWidget {
+  const ControlledJsonViewer({super.key, required this.data});
+
+  final Object? data;
+
+  @override
+  State<ControlledJsonViewer> createState() => _ControlledJsonViewerState();
+}
+
+class _ControlledJsonViewerState extends State<ControlledJsonViewer> {
+  final _controller = JsonTreeController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.load(widget.data, initialExpandDepth: 2);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return JsonTree.controlled(
+      controller: _controller,
+      enableSelection: true,
+      showSearchBar: true,
+      showFooter: true,
+    );
+  }
+}
+```
+
+## Adaptive & Responsive Behavior
+
+When `style` is omitted, `JsonTree` checks `JsonTreeTheme.styleOf(context)` and falls back to `JsonTreeStyle.adaptive(context)`:
+
+- **Colors:** Derived from `Theme.of(context).colorScheme` for both light and dark themes.
+- **Platform targets:** Touch platforms (`android`, `ios`, `fuchsia`) use `6px` vertical padding, `36px` button targets, and `48px` menu rows; pointer platforms use `2px`, `24px`, and `40px`.
+- **Narrow screens (`< 600px`):** `JsonTreeMetrics.adaptive` uses `13px` text and `12px` per indentation level (vs. `14px` and `16px` on wider layouts).
+- **Bars:** `JsonTreeSearchBar` wraps toggles and match controls onto a second row below `500px`; `JsonTreeSelectionBar` switches labeled actions to compact icon buttons below `380px`.
+- **Horizontal scrolling:** Overlay row actions remain pinned to the trailing viewport edge, and `JsonTreeFooter` auto-scrolls breadcrumbs to keep the active segment visible.
+
+## Styling & Theming
+
+Compose `JsonTreeStyle` from `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeFormat`, `JsonTreeGuideStyle`, and `JsonTreeIcons`:
+
+```dart
+const style = JsonTreeStyle(
+  palette: JsonTreePalette(
+    background: Color(0xFF1E1E2E),
+    foreground: Color(0xFFCDD6F4),
+    key: Color(0xFF89B4FA),
+    string: Color(0xFFA6E3A1),
+    number: Color(0xFFFAB387),
+    boolean: Color(0xFFCBA6F7),
+    nullValue: Color(0xFFF38BA8),
+    bracket: Color(0xFF9399B2),
+    focusRing: Color(0xFF89B4FA),
+    selectionFill: Color(0x3389B4FA),
+    selectionBorder: Color(0xAA89B4FA),
+    actionBackground: Color(0xFF2B2B3C),
+    link: Color(0xFF74C7EC),
+  ),
+  metrics: JsonTreeMetrics(
+    fontSize: 14,
+    fontFamily: 'JetBrains Mono',
+    borderRadius: 10,
+  ),
+  format: JsonTreeFormat(
+    showBrackets: true,
+    showArrayIndices: true,
+    quoteKeys: true,
+    keyValueSeparator: ': ',
+    rootLabel: 'root',
+  ),
+  guides: JsonTreeGuideStyle(
+    visible: true,
+    pattern: JsonTreeGuidePattern.solid,
+    layout: JsonTreeGuideLayout.code,
+    width: 1.2,
+  ),
+  icons: JsonTreeIcons(
+    expanded: Icons.keyboard_arrow_down,
+    collapsed: Icons.keyboard_arrow_right,
+  ),
+  selectionIndicator: JsonTreeSelectionIndicator.highlight,
+);
+```
+
+### App-wide theme extension
+
+Register `JsonTreeTheme` on `ThemeData.extensions` (from `package:material_ui/material_ui.dart`):
+
+```dart
+ThemeData(
+  extensions: [
+    JsonTreeTheme.fromColorScheme(colorScheme),
+  ],
+)
+```
+
+Lookup precedence is: explicit `JsonTree.style` → `JsonTreeTheme.styleOf(context)` → `JsonTreeStyle.adaptive(context)`. Use `JsonTreeTheme.of(context)` and `JsonTreeTheme.styleOf(context)` when reading optional inherited configuration, or `JsonTreeTheme.resolve(context)` for the full fallback chain.
+
+### Syntax highlighting themes
+
+Create a palette or style from any highlight.js `Map<String, TextStyle>` (such as themes from `re_highlight`):
+
+```dart
+import 'package:re_highlight/styles/atom-one-dark.dart';
+
+final style = JsonTreeStyle.fromHighlightTheme(atomOneDarkTheme);
+```
+
+## Controller, Search & JSONPath
+
+```dart
+// Programmatic lookup, expansion, and JSON encoding
+final node = controller.nodeById(const JsonNodeId(1));
+if (node != null) {
+  controller.toggleExpanded(node);
+  final prettyJson = controller.encodeNode(node, indent: '  ');
+}
+final selectedJson = controller.encodeSelection(indent: '  ');
+
+// Search
+controller.search(
+  r'^user_\d+$',
+  options: const JsonTreeSearchOptions(
+    useRegex: true,
+    wholeWord: true,
+    caseSensitive: true,
+  ),
+);
+controller.searchDebounced('query'); // 150 ms default debounce
+controller.pruneNonMatches = true;   // hide non-matching branches
+controller.nextMatch();
+controller.previousMatch();
+controller.clearSearch();
+
+// JSONPath
+final names = controller.queryJsonPath(r'$.users[*].name');
+final first = controller.findJsonPath(r'$..id');
+controller.revealJsonPath(r'$.users[-1].name');
+```
+
+Supported JSONPath syntax:
+
+- `$` root
+- `.key`, `['key']`, `["key"]` (backslash escapes supported)
+- `[0]`, `[-1]` (negative index from array end)
+- `.*`, `[*]` direct children
+- `..key`, `..*`, `..['key']`, `..[0]` strict recursive descent
+
+Unsupported JSONPath syntax (filters, slices, unions) throws `FormatException`. Invalid regular expressions populate `controller.searchError` without throwing.
+
+## Builders & Standalone Components
+
+- **`rowBuilder`:** Return a custom `Widget` for a row, or `null` for default rendering. Inside custom builders, call `data.buildSpans(leadingValueSpan: ...)` and `data.highlightText(...)` to preserve syntax coloring and cross-segment search highlighting.
+- **`expandOnRowTap` / `onNodeTap`:** Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`.
+- **`actionsBuilder` (`JsonTreeActionsBuilder`) / `showDefaultActions`:** Append custom trailing row actions or hide the built-in copy actions.
+- **`selectionBarBuilder` / `showSelectionBar`:** Replace the built-in top `JsonTreeSelectionBar`, or set `showSelectionBar: false` to display selection controls inside `JsonTreeFooter`.
+- **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row.
+- **`headerBuilder` / `footerBuilder` / `loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize surrounding slots and state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
+- **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`), `JsonTreeSelectionBar`, and `JsonTreeFooter` (`JsonTreeFooter(controller: controller)`) can be mounted independently of `JsonTree`.
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Up` / `Down` / `Home` / `End` / `PageUp` / `PageDown` | Move focus across visible rows |
+| `Right` / `Left` | Expand/collapse collection or move to child/parent |
+| `Enter` / `Space` | Toggle focused collection |
+| `Ctrl`/`Cmd`+`C` or `Ctrl`/`Cmd`+`Shift`+`C` | Copy focused value/subtree or selection (`Ctrl`/`Cmd`+`Shift`+`C` when `enableTextSelection` is enabled) |
+| `Ctrl`/`Cmd`+`F` | Toggle and focus search bar (`enableSearchShortcut: true`) |
+| `Ctrl`/`Cmd`+`A` | Select all visible data rows (`enableSelection: true`) |
+| `Shift` + navigation / click | Select or resize contiguous range from anchor |
+| `Ctrl`/`Cmd`+click / `Space` | Toggle row/subtree selection without expanding/collapsing |
+| `Ctrl`/`Cmd`+`Shift`+click | Add another contiguous range to existing selection |
+| `F3` / `Shift+F3` | Next / previous search match |
+| `Escape` | Clear active search, or clear selection when no search is active |
+| `Shift+F10` / `Menu` | Open row context menu |
+
+## Localization & RTL
+
+Provide translations through `JsonTree.strings` or register `JsonTreeStringsDelegate` (or `JsonTreeStringsDelegate.byLocale(...)` for dynamic locale switching) in `MaterialApp.localizationsDelegates`. Indentation, guide strokes, chevrons, breadcrumb separators, and overlay actions adapt to the ambient `Directionality`.
+
+## Pure-Dart Core
+
+Import `package:json_tree/json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encode`, `encodeSelection`, `queryJsonPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`:
+
+```dart
+import 'package:json_tree/json_tree_core.dart';
+
+final document = JsonDocument.parse({'users': [{'id': 1, 'name': 'Ada'}]});
+final matches = document.queryJsonPath(r'$.users[*].name');
+final json = document.encode(matches.single, indent: '  ');
+```
+
+## License
+
+Licensed under the MIT License. See [LICENSE](LICENSE).

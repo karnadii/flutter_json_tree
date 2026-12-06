@@ -1,0 +1,817 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:flutter/foundation.dart';
+
+import '../core/json_document.dart';
+import '../core/json_node.dart';
+import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
+import '../core/json_tree_format.dart';
+import '../core/json_tree_search_options.dart';
+import '../core/search_matcher.dart';
+import '../l10n/json_tree_strings.dart';
+import 'expansion_state.dart';
+import 'search_state.dart';
+import 'selection_state.dart';
+
+/// Coordinates document loading, expansion, selection, and search for a
+/// `JsonTree`.
+///
+/// The controller owns all mutable view state. It exposes a top-level
+/// [ChangeNotifier] for whole-tree rebuilds plus granular listenables
+/// ([expansionListenable], [selectionListenable], [searchListenable]) so
+/// individual widgets can rebuild only when their slice changes.
+///
+/// A controller must not be shared by multiple trees at once; its owner
+/// disposes it.
+class JsonTreeController extends ChangeNotifier {
+  /// Creates a controller with an empty document.
+  JsonTreeController({
+    JsonTreeStrings? strings,
+    JsonTreeFormat format = JsonTreeFormat.defaults,
+  }) : _strings = strings ?? JsonTreeStrings.defaults,
+       _format = format,
+       _expansion = ExpansionState(JsonDocument(const [])),
+       _selection = SelectionState(),
+       _search = SearchState(
+         SearchMatcher(
+           strings: strings ?? JsonTreeStrings.defaults,
+           showBrackets: format.showBrackets,
+           showArrayIndices: format.showArrayIndices,
+           quoteKeys: format.quoteKeys,
+           keyValueSeparator: format.keyValueSeparator,
+         ),
+       );
+
+  JsonTreeStrings _strings;
+  JsonTreeFormat _format;
+  final ExpansionState _expansion;
+  final SelectionState _selection;
+  final SearchState _search;
+
+  JsonDocument _document = JsonDocument(const []);
+  List<JsonNode> _visibleNodes = const [];
+  UnmodifiableListView<JsonNode>? _allNodesView;
+  UnmodifiableListView<JsonNode>? _visibleNodesView;
+  UnmodifiableListView<int>? _matchIndicesView;
+  UnmodifiableListView<JsonNode>? _selectedNodesView;
+  List<JsonNode>? _treeGuideSource;
+  List<List<bool>>? _treeGuideFlags;
+  int _loadGeneration = 0;
+  Timer? _searchDebounce;
+
+  final ValueNotifier<int> _expansionVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> _selectionVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> _searchVersion = ValueNotifier<int>(0);
+  final ValueNotifier<JsonNodeId?> _reveal = ValueNotifier<JsonNodeId?>(null);
+  final ValueNotifier<int> _revealVersion = ValueNotifier<int>(0);
+
+  /// Rebuilds when expansion or visibility changes.
+  Listenable get expansionListenable => _expansionVersion;
+
+  /// Rebuilds when selection changes.
+  Listenable get selectionListenable => _selectionVersion;
+
+  /// Rebuilds when search state changes.
+  Listenable get searchListenable => _searchVersion;
+
+  /// Monotonic reveal channel consumed by the tree widget.
+  ///
+  /// The value increments on every reveal request, including repeated reveals
+  /// of the same node, so listeners always fire. The target id is read with
+  /// [takeRevealId].
+  @internal
+  Listenable get revealListenable => _revealVersion;
+
+  /// The current parsed document.
+  JsonDocument get document => _document;
+
+  /// All nodes as a cached unmodifiable view.
+  List<JsonNode> get allNodes =>
+      _allNodesView ??= UnmodifiableListView(_document.nodes);
+
+  /// Currently visible nodes as a cached unmodifiable view.
+  List<JsonNode> get visibleNodes =>
+      _visibleNodesView ??= UnmodifiableListView(_visibleNodes);
+
+  /// Whether closing-bracket rows are structurally present.
+  @internal
+  bool get showBrackets => _format.showBrackets;
+
+  /// Sets whether closing-bracket rows are shown.
+  ///
+  /// This recomputes visibility and notifies; callers should only change it
+  /// when the value actually changes and never from a build method.
+  @internal
+  set showBrackets(bool value) {
+    updatePresentation(format: _format.copyWith(showBrackets: value));
+  }
+
+  SearchMatcher _buildMatcher() => SearchMatcher(
+    strings: _strings,
+    showBrackets: _format.showBrackets,
+    showArrayIndices: _format.showArrayIndices,
+    quoteKeys: _format.quoteKeys,
+    keyValueSeparator: _format.keyValueSeparator,
+  );
+
+  /// Updates presentation options that affect search text or closing rows.
+  ///
+  /// The widget calls this from a post-frame callback when resolved style or
+  /// localized strings change. New settings are retained so later document
+  /// loads do not revert to defaults.
+  @internal
+  void updatePresentation({JsonTreeStrings? strings, JsonTreeFormat? format}) {
+    final nextStrings = strings ?? _strings;
+    final nextFormat = format ?? _format;
+
+    final bracketsChanged = nextFormat.showBrackets != _format.showBrackets;
+    final matcherChanged = nextStrings != _strings || nextFormat != _format;
+
+    if (!bracketsChanged && !matcherChanged) return;
+
+    _strings = nextStrings;
+    _format = nextFormat;
+
+    _search.setMatcher(_buildMatcher());
+
+    if (bracketsChanged) {
+      if (_search.isFiltered) _updateMatchesAndPaths();
+      _updateVisibleNodes();
+      _expansionVersion.value++;
+      notifyListeners();
+      return;
+    }
+
+    if (_search.isFiltered) {
+      _updateMatchesAndPaths();
+      _updateVisibleNodes();
+      _searchVersion.value++;
+      notifyListeners();
+    }
+  }
+
+  /// Installs a pre-parsed document.
+  ///
+  /// [initialExpandDepth] collapses collections at or below the given depth;
+  /// level 0 shows only the root row.
+  void setDocument(JsonDocument document, {int? initialExpandDepth}) {
+    _loadGeneration++;
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    _document = document;
+    _allNodesView = null;
+    _visibleNodesView = null;
+    _selectedNodesView = null;
+    _matchIndicesView = null;
+    _treeGuideSource = null;
+    _treeGuideFlags = null;
+    _expansion.setDocument(document);
+    _selection.setDocument(document);
+    // A pending reveal from the previous document must never scroll to a node
+    // with the same id in the new one. The counter stays monotonic so existing
+    // listeners still receive subsequent reveals.
+    _reveal.value = null;
+    _search.setDocument(document);
+    _search.setMatcher(_buildMatcher());
+    if (initialExpandDepth != null) {
+      _expansion.collapseToLevel(initialExpandDepth);
+    }
+    _recompute();
+    notifyListeners();
+  }
+
+  /// Parses [data] synchronously and installs the resulting document.
+  ///
+  /// [maxDepth] bounds nesting and [maxNodes] bounds the emitted node count;
+  /// both are forwarded to [JsonDocument.parse] (defaulting to
+  /// [kMaxJsonDepth] and [kMaxJsonNodes]).
+  void load(
+    Object? data, {
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+    int? initialExpandDepth,
+  }) {
+    setDocument(
+      JsonDocument.parse(data, maxDepth: maxDepth, maxNodes: maxNodes),
+      initialExpandDepth: initialExpandDepth,
+    );
+  }
+
+  /// Parses [data] on a background isolate (main thread on the web).
+  ///
+  /// A generation counter discards stale results when a newer load starts
+  /// before the isolate finishes. [maxDepth] and [maxNodes] are forwarded to
+  /// [JsonDocument.parse] in the same way as [load].
+  Future<void> loadAsync(
+    Object? data, {
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+    int? initialExpandDepth,
+  }) async {
+    final generation = ++_loadGeneration;
+    final JsonDocument document;
+    if (kIsWeb) {
+      document = JsonDocument.parse(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+      );
+    } else {
+      document = await compute(
+        _parseForIsolate,
+        _LoadRequest(data, maxDepth, maxNodes),
+      );
+    }
+    if (generation != _loadGeneration) return;
+    setDocument(document, initialExpandDepth: initialExpandDepth);
+  }
+
+  // ---------------------------------------------------------------------
+  // Visibility
+  // ---------------------------------------------------------------------
+
+  void _recompute() {
+    // Visibility depends on the current expansion state, so publish it before
+    // matching (which may expand ancestors) and build the visible rows last.
+    _search.isExpandedForVisible = isNodeExpanded;
+    if (_search.isFiltered) _updateMatchesAndPaths();
+    // _updateVisibleNodes recomputes visible matches itself.
+    _updateVisibleNodes();
+    _visibleNodesView = null;
+    _matchIndicesView = null;
+  }
+
+  void _updateVisibleNodes() {
+    final visible = <JsonNode>[];
+    final collapsedDepths = <int>[];
+    for (final node in _document.nodes) {
+      final visibleByExpansion = collapsedDepths.isEmpty;
+      final pruneVisible =
+          !_search.pruneMode ||
+          !_search.isFiltered ||
+          _search.matchPathIds.contains(node.id);
+      if (visibleByExpansion && pruneVisible) {
+        final hiddenBracket = !_format.showBrackets && node.isClosingBracket;
+        if (!hiddenBracket) visible.add(node);
+      }
+      if (node.isCollection && _expansion.isCollapsed(node)) {
+        collapsedDepths.add(node.depth);
+      } else if (node.isClosingBracket &&
+          collapsedDepths.isNotEmpty &&
+          collapsedDepths.last == node.depth) {
+        collapsedDepths.removeLast();
+      }
+    }
+    _visibleNodes = visible;
+    _visibleNodesView = null;
+    _search.recomputeVisibleMatches(_visibleNodes);
+    _matchIndicesView = null;
+  }
+
+  void _updateMatchesAndPaths() {
+    final changed = _search.updateMatchesAndPaths(
+      _document,
+      isExpanded: isNodeExpanded,
+      setExpanded: (node) => _expansion.setExpanded(node, true),
+    );
+    if (changed) _expansionVersion.value++;
+  }
+
+  /// Index of [node] in [visibleNodes], or `-1` when hidden.
+  int visibleIndexOf(JsonNode node) {
+    var low = 0;
+    var high = _visibleNodes.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (_visibleNodes[mid].flatIndex < node.flatIndex) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low < _visibleNodes.length && identical(_visibleNodes[low], node)
+        ? low
+        : -1;
+  }
+
+  /// Returns per-column continuation flags for the visible row at
+  /// [visibleIndex] when rendering folder-tree guides without closing
+  /// brackets.
+  ///
+  /// Outside search prune mode this reads precomputed flags from [JsonNode] in
+  /// O(depth). When prune mode hides non-matching siblings, continuation flags
+  /// are computed lazily once from [visibleNodes] so pruned branches never
+  /// leave dangling vertical lines.
+  @internal
+  List<bool> treeGuideFlagsAt(int visibleIndex) {
+    if (visibleIndex < 0 || visibleIndex >= _visibleNodes.length) {
+      return const [];
+    }
+    final node = _visibleNodes[visibleIndex];
+    if (node.depth == 0) return const [];
+    if (!_search.isFiltered || !_search.pruneMode) {
+      final flags = List<bool>.filled(node.depth, false);
+      for (var column = 0; column < node.depth; column++) {
+        flags[column] = node.guideContinuesAt(column);
+      }
+      if (!node.isClosingBracket) {
+        flags[node.depth - 1] = node.hasNextSibling;
+      }
+      return flags;
+    }
+    if (!identical(_treeGuideSource, _visibleNodes) ||
+        _treeGuideFlags == null) {
+      _treeGuideSource = _visibleNodes;
+      _treeGuideFlags = _computeVisibleTreeGuides(_visibleNodes);
+    }
+    return _treeGuideFlags![visibleIndex];
+  }
+
+  static List<List<bool>> _computeVisibleTreeGuides(List<JsonNode> nodes) {
+    final result = List<List<bool>>.filled(nodes.length, const []);
+    final activeDepths = <int>{};
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      final node = nodes[i];
+      final depth = node.depth;
+      if (depth > 0) {
+        final flags = List<bool>.filled(depth, false);
+        for (var col = 0; col < depth; col++) {
+          flags[col] = activeDepths.contains(col + 1);
+        }
+        result[i] = flags;
+      }
+      activeDepths.removeWhere((d) => d > depth);
+      if (depth > 0 && !node.isClosingBracket) {
+        activeDepths.add(depth);
+      }
+    }
+    return result;
+  }
+
+  // ---------------------------------------------------------------------
+  // Expansion
+  // ---------------------------------------------------------------------
+
+  /// Whether every collection is expanded.
+  bool get areAllExpanded => _expansion.areAllExpanded;
+
+  /// Whether every collection is collapsed.
+  bool get areAllCollapsed => _expansion.areAllCollapsed;
+
+  /// Whether [node] is an expanded collection.
+  bool isNodeExpanded(JsonNode node) => _expansion.isExpanded(node);
+
+  /// Whether [node] is a collapsed collection.
+  bool isNodeCollapsed(JsonNode node) => _expansion.isCollapsed(node);
+
+  /// Returns the node with [id], or `null`.
+  JsonNode? nodeById(JsonNodeId id) => _document.nodeAt(id);
+
+  /// Whether [node] belongs to the currently installed document.
+  ///
+  /// Node ids are document-local, so an old `JsonNode` must never mutate the
+  /// node with the same id in a newly loaded document.
+  bool _isCurrentNode(JsonNode node) =>
+      identical(_document.nodeAt(node.id), node);
+
+  /// Sets a collection's expansion state.
+  void setNodeExpanded(JsonNode node, bool expanded) {
+    if (!_isCurrentNode(node)) return;
+    if (!_expansion.setExpanded(node, expanded)) return;
+    _expansionVersion.value++;
+    if (_search.isFiltered) _search.invalidateCollectionCache(node);
+    if (_canSplice && _trySplice(node, expanded)) {
+      notifyListeners();
+      return;
+    }
+    _updateVisibleNodes();
+    notifyListeners();
+  }
+
+  bool get _canSplice => !_search.isFiltered && !_search.pruneMode;
+
+  bool _trySplice(JsonNode node, bool expanded) {
+    final start = node.flatIndex;
+    final end = node.subtreeEndIndex;
+    if (start < 0 || end < start || end >= _document.length) return false;
+    final visibleIndex = visibleIndexOf(node);
+    if (visibleIndex < 0) return false;
+
+    if (!expanded) {
+      var from = visibleIndex + 1;
+      while (from < _visibleNodes.length &&
+          _visibleNodes[from].flatIndex <= end) {
+        from++;
+      }
+      if (from > visibleIndex + 1) {
+        _visibleNodes.removeRange(visibleIndex + 1, from);
+      }
+    } else {
+      final descendants = <JsonNode>[];
+      final collapsedDepths = <int>[];
+      for (var i = start + 1; i <= end; i++) {
+        final candidate = _document.nodes[i];
+        final isVisible = collapsedDepths.isEmpty;
+        if (isVisible &&
+            (_format.showBrackets || !candidate.isClosingBracket)) {
+          descendants.add(candidate);
+        }
+        if (candidate.isCollection && _expansion.isCollapsed(candidate)) {
+          collapsedDepths.add(candidate.depth);
+        } else if (candidate.isClosingBracket &&
+            collapsedDepths.isNotEmpty &&
+            collapsedDepths.last == candidate.depth) {
+          collapsedDepths.removeLast();
+        }
+      }
+      _visibleNodes.insertAll(visibleIndex + 1, descendants);
+    }
+    _visibleNodesView = null;
+    _search.recomputeVisibleMatches(_visibleNodes);
+    _matchIndicesView = null;
+    return true;
+  }
+
+  /// Toggles a collection's expansion state.
+  void toggleExpanded(JsonNode node) {
+    if (!_isCurrentNode(node)) return;
+    setNodeExpanded(node, !isNodeExpanded(node));
+  }
+
+  /// Expands every collection.
+  void expandAll() {
+    _expansion.expandAll();
+    _expansionVersion.value++;
+    if (_search.isFiltered) _search.invalidateCollectionCache();
+    _updateVisibleNodes();
+    notifyListeners();
+  }
+
+  /// Collapses every collection.
+  void collapseAll() {
+    _expansion.collapseAll();
+    _expansionVersion.value++;
+    if (_search.isFiltered) _search.invalidateCollectionCache();
+    _updateVisibleNodes();
+    notifyListeners();
+  }
+
+  /// Toggles between all-expanded and all-collapsed.
+  void toggleAll() => areAllExpanded ? collapseAll() : expandAll();
+
+  /// Expands [root] and all its descendants.
+  void expandSubtree(JsonNode root) => _setSubtree(root, true);
+
+  /// Collapses [root] and all its descendants.
+  void collapseSubtree(JsonNode root) => _setSubtree(root, false);
+
+  void _setSubtree(JsonNode root, bool expanded) {
+    if (!_isCurrentNode(root)) return;
+    _expansion.setSubtree(root, expanded);
+    _expansionVersion.value++;
+    if (_search.isFiltered) _search.invalidateCollectionCache();
+    _updateVisibleNodes();
+    notifyListeners();
+  }
+
+  /// Collapses all collections at or below [level].
+  void collapseToLevel(int level) {
+    _expansion.collapseToLevel(level);
+    _expansionVersion.value++;
+    if (_search.isFiltered) _search.invalidateCollectionCache();
+    _updateVisibleNodes();
+    notifyListeners();
+  }
+
+  /// Expands every ancestor of [node].
+  void expandPathTo(JsonNode node) {
+    if (!_isCurrentNode(node)) return;
+    if (!_expansion.expandPathTo(node)) return;
+    _expansionVersion.value++;
+    if (_search.isFiltered) _search.invalidateCollectionCache();
+    _updateVisibleNodes();
+    notifyListeners();
+  }
+
+  /// Expands ancestors of [node] and requests that the tree reveal it.
+  ///
+  /// Every call schedules a scroll-into-view request, even when the same node
+  /// is revealed twice. If an active search hides the node (notably in prune
+  /// mode), the search is cleared and expansion restored first.
+  void revealNode(JsonNode node) {
+    if (!_isCurrentNode(node)) return;
+    if (_search.isFiltered && visibleIndexOf(node) < 0) {
+      clearSearch();
+    }
+    expandPathTo(node);
+    _reveal.value = node.id;
+    _revealVersion.value++;
+    notifyListeners();
+  }
+
+  /// Consumes the pending reveal request.
+  @internal
+  JsonNodeId? takeRevealId() {
+    final id = _reveal.value;
+    _reveal.value = null;
+    return id;
+  }
+
+  /// Evaluates a JSONPath expression against the current document.
+  List<JsonNode> queryJsonPath(String expression) =>
+      _document.queryJsonPath(expression);
+
+  /// Returns the first JSONPath match, or `null`.
+  JsonNode? findJsonPath(String expression) {
+    final matches = queryJsonPath(expression);
+    return matches.isEmpty ? null : matches.first;
+  }
+
+  /// Reveals the first JSONPath match.
+  bool revealJsonPath(String expression) {
+    final node = findJsonPath(expression);
+    if (node == null) return false;
+    revealNode(node);
+    return true;
+  }
+
+  // ---------------------------------------------------------------------
+  // Selection
+  // ---------------------------------------------------------------------
+
+  /// Whether at least one node is selected.
+  bool get hasSelection => _selection.hasSelection;
+
+  /// Number of top-level selected nodes in canonical form.
+  ///
+  /// Because selecting a parent collection selects its entire subtree under one
+  /// canonical root, descendants of a selected ancestor are not double-counted.
+  int get selectionCount => _selection.count;
+
+  /// The shift-range anchor id, or `null` when no anchor is set.
+  ///
+  /// Widgets use this to decide whether a Shift+navigation must first record
+  /// the origin row before extending the range.
+  @internal
+  JsonNodeId? get selectionAnchor => _selection.anchor;
+
+  /// Top-level selected nodes in flat order, as a cached unmodifiable view.
+  ///
+  /// Maintaining canonical non-overlapping roots ensures [encodeSelection]
+  /// never duplicates descendants inside an already-selected parent collection.
+  /// Sorting the selected ids by their document index is O(K log K) instead
+  /// of scanning every node in the document for each selection.
+  List<JsonNode> get selectedNodes {
+    final cached = _selectedNodesView;
+    if (cached != null) return cached;
+    final sorted = _selection.selectedIds.toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    final nodes = sorted
+        .map((id) => _document.nodeAt(id))
+        .whereType<JsonNode>()
+        .toList();
+    return _selectedNodesView = UnmodifiableListView(nodes);
+  }
+
+  /// Whether [node] is selected (either directly or via a selected ancestor).
+  bool isNodeSelected(JsonNode node) => _selection.isSelected(node);
+
+  /// Whether [node] is an unselected collection with at least one selected
+  /// descendant.
+  bool isNodePartiallySelected(JsonNode node) =>
+      _selection.isPartiallySelected(node);
+
+  /// Whether [node]'s rendered row should appear highlighted as selected,
+  /// including the closing bracket of a selected collection.
+  @internal
+  bool isRowVisuallySelected(JsonNode node) =>
+      _selection.isVisuallySelected(node);
+
+  /// Toggles [node]'s selection.
+  void toggleNodeSelection(JsonNode node) {
+    if (!_isCurrentNode(node)) return;
+    if (!_selection.toggle(node)) return;
+    _selectedNodesView = null;
+    _selectionVersion.value++;
+    notifyListeners();
+  }
+
+  /// Sets [node]'s selection explicitly.
+  void setNodeSelected(JsonNode node, bool selected) {
+    if (!_isCurrentNode(node)) return;
+    if (!_selection.set(node, selected)) return;
+    _selectedNodesView = null;
+    _selectionVersion.value++;
+    notifyListeners();
+  }
+
+  /// Clears the selection.
+  void clearSelection() {
+    if (!_selection.hasSelection) return;
+    _selection.clear();
+    _selectedNodesView = null;
+    _selectionVersion.value++;
+    notifyListeners();
+  }
+
+  /// Replaces the selection with every data node, or only the currently
+  /// visible data nodes when [visibleOnly] is `true`.
+  ///
+  /// Because selection is hierarchical, selecting a collection absorbs its
+  /// descendants into canonical roots. Closing-bracket rows are never selected.
+  void selectAll({bool visibleOnly = true}) {
+    _selection.clear();
+    _selection.selectAll(visibleOnly ? _visibleNodes : _document.nodes);
+    _selectedNodesView = null;
+    _selectionVersion.value++;
+    notifyListeners();
+  }
+
+  /// Sets the shift-range anchor.
+  @internal
+  void setSelectionAnchor(JsonNode? node) {
+    if (node != null && !_isCurrentNode(node)) return;
+    _selection.setAnchor(node);
+  }
+
+  /// Selects from the current anchor to [target] through visible rows.
+  ///
+  /// When [replace] is `false` (the default), prior disjoint selections outside
+  /// the range are kept (`Ctrl/Cmd+Shift+click`). Pass `replace: true` to
+  /// replace existing selections with the new range (`Shift+click` /
+  /// `Shift+arrow`). Closing-bracket rows are always skipped.
+  void selectRangeTo(JsonNode target, {bool replace = false}) {
+    if (!_isCurrentNode(target)) return;
+    if (_selection.selectRangeTo(target, _visibleNodes, replace: replace) ==
+        0) {
+      return;
+    }
+    _selectedNodesView = null;
+    _selectionVersion.value++;
+    notifyListeners();
+  }
+
+  /// Encodes [node] as JSON, optionally pretty-printed with [indent].
+  String encodeNode(JsonNode node, {String? indent}) =>
+      _document.encode(node, indent: indent);
+
+  /// Encodes the current selection as JSON, optionally pretty-printed with
+  /// [indent].
+  String encodeSelection({String? indent}) =>
+      _document.encodeSelection(selectedNodes, indent: indent);
+
+  // ---------------------------------------------------------------------
+  // Search
+  // ---------------------------------------------------------------------
+
+  /// Current search query.
+  String get searchQuery => _search.query;
+
+  /// Active regular expression, or `null`.
+  RegExp? get searchRegExp => _search.regExp;
+
+  /// Current search options.
+  JsonTreeSearchOptions get searchOptions => _search.options;
+
+  /// Updates search options.
+  set searchOptions(JsonTreeSearchOptions value) {
+    _search.options = value;
+    if (_search.isFiltered) {
+      _updateMatchesAndPaths();
+      _updateVisibleNodes();
+    }
+    _searchVersion.value++;
+    notifyListeners();
+  }
+
+  /// Invalid regular-expression error, or `null`.
+  String? get searchError => _search.error;
+
+  /// Whether a search query is active.
+  bool get hasSearchQuery => _search.isFiltered;
+
+  /// Whether non-matching branches are pruned while searching.
+  bool get pruneNonMatches => _search.pruneMode;
+
+  /// Enables or disables pruning non-matching branches while searching.
+  set pruneNonMatches(bool value) {
+    if (_search.pruneMode == value) return;
+    _search.pruneMode = value;
+    _updateVisibleNodes();
+    _searchVersion.value++;
+    notifyListeners();
+  }
+
+  /// Number of visible matches.
+  int get visibleMatchCount => _search.visibleMatchCount;
+
+  /// Index of the active match among [visibleMatchIndices], or `-1` when there
+  /// is no active match.
+  int get currentMatchIndex => _search.currentMatchIndex;
+
+  /// Visible indices of matching rows, as a cached unmodifiable view.
+  List<int> get visibleMatchIndices =>
+      _matchIndicesView ??= UnmodifiableListView(_search.visibleMatchIndices);
+
+  /// Whether a debounced search is pending.
+  @internal
+  bool get hasPendingSearch => _searchDebounce?.isActive ?? false;
+
+  /// Applies a search query after [delay].
+  void searchDebounced(
+    String query, {
+    Duration delay = const Duration(milliseconds: 150),
+    JsonTreeSearchOptions? options,
+  }) {
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    if (query.isEmpty) {
+      clearSearch();
+      return;
+    }
+    if (delay <= Duration.zero) {
+      search(query, options: options);
+      return;
+    }
+    _searchDebounce = Timer(delay, () {
+      _searchDebounce = null;
+      search(query, options: options);
+    });
+  }
+
+  /// Applies a search query immediately.
+  void search(String query, {JsonTreeSearchOptions? options}) {
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    _search.captureExpansion(_document, isNodeExpanded);
+    _search.filter(query, options: options);
+    if (query.isEmpty) {
+      _restoreSavedExpansion();
+    }
+    _updateMatchesAndPaths();
+    _updateVisibleNodes();
+    _searchVersion.value++;
+    notifyListeners();
+  }
+
+  void _restoreSavedExpansion() {
+    _search.restoreExpansion((id, expanded) {
+      final node = _document.nodeAt(id);
+      if (node != null) _expansion.setExpanded(node, expanded);
+    });
+  }
+
+  /// Moves to the next visible match.
+  void nextMatch() {
+    _search.nextMatch();
+    _searchVersion.value++;
+    notifyListeners();
+  }
+
+  /// Moves to the previous visible match.
+  void previousMatch() {
+    _search.previousMatch();
+    _searchVersion.value++;
+    notifyListeners();
+  }
+
+  /// Clears the active search.
+  void clearSearch() {
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    final shouldRestore = _search.clearFilter();
+    if (shouldRestore) _restoreSavedExpansion();
+    _updateVisibleNodes();
+    _searchVersion.value++;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _loadGeneration++;
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    _reveal.dispose();
+    _revealVersion.dispose();
+    _expansionVersion.dispose();
+    _selectionVersion.dispose();
+    _searchVersion.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+}
+
+class _LoadRequest {
+  const _LoadRequest(this.data, this.maxDepth, this.maxNodes);
+
+  final Object? data;
+  final int maxDepth;
+  final int maxNodes;
+}
+
+JsonDocument _parseForIsolate(_LoadRequest request) => JsonDocument.parse(
+  request.data,
+  maxDepth: request.maxDepth,
+  maxNodes: request.maxNodes,
+);

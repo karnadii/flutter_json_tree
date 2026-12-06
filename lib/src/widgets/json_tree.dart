@@ -1,0 +1,1474 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../controller/json_tree_controller.dart';
+import '../core/json_document.dart';
+import '../core/json_node.dart';
+import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
+import '../core/json_tree_format.dart';
+import '../l10n/json_tree_strings.dart';
+import '../painters/scrollbar_match_painter.dart';
+import '../theme/json_tree_style.dart';
+import '../theme/json_tree_theme.dart';
+import 'json_tree_context_menu.dart';
+import 'json_tree_footer.dart';
+import 'json_tree_row.dart';
+import 'json_tree_row_data.dart';
+import 'json_tree_search_bar.dart';
+import 'json_tree_selection_bar.dart';
+
+/// Builds a custom header above the tree.
+typedef JsonTreeHeaderBuilder = Widget Function(
+  BuildContext context,
+  JsonTreeController controller,
+);
+
+/// Builds a custom selection action bar shown while rows are selected.
+typedef JsonTreeSelectionBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTreeController controller,
+  VoidCallback copySelection,
+  VoidCallback clearSelection,
+);
+
+/// Builds custom trailing action widgets for a row.
+typedef JsonTreeActionsBuilder = List<Widget> Function(
+  BuildContext context,
+  JsonNode node,
+  Color iconColor,
+);
+
+/// Builds a custom footer below the tree.
+typedef JsonTreeFooterBuilder = Widget Function(
+  BuildContext context,
+  JsonTreeController controller,
+  JsonNode? focusedNode,
+);
+
+/// Builds a custom error view when parsing fails.
+typedef JsonTreeErrorBuilder = Widget Function(
+  BuildContext context,
+  Object error,
+  StackTrace? stackTrace,
+);
+
+/// A Flutter widget for displaying JSON in an expandable, searchable tree.
+///
+/// Use [JsonTree] with [data] when the widget should create, load, and dispose
+/// its own controller. Use [JsonTree.controlled] when an externally owned
+/// [JsonTreeController] supplies and persists the document.
+class JsonTree extends StatefulWidget {
+  /// Creates a tree that parses [data] with an internally owned controller.
+  const JsonTree({
+    super.key,
+    this.data,
+    this.initialExpandDepth,
+    this.style,
+    this.onJsonCopied,
+    this.onPathCopied,
+    this.onLinkTap,
+    this.onNodeTap,
+    this.showDefaultActions = true,
+    this.actionsBuilder,
+    this.rowBuilder,
+    this.enableContextMenu = true,
+    this.contextMenuBuilder,
+    this.enableSelection = false,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showFooter = false,
+    this.showSearchMarkers = true,
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.expandOnRowTap = true,
+    this.strings,
+    this.maxDepth = kMaxJsonDepth,
+    this.maxNodes = kMaxJsonNodes,
+    this.parseInIsolate = false,
+    this.showSearchBar = false,
+    this.searchBar,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
+    this.headerBuilder,
+    this.footerBuilder,
+    this.loadingBuilder,
+    this.errorBuilder,
+    this.emptyBuilder,
+    this.enableTextSelection = false,
+    this.scrollController,
+    this.horizontalScrollController,
+    this.scrollPhysics,
+    this.padding,
+    this.copyIndent,
+  }) : controller = null;
+
+  /// Creates a tree driven by an externally owned [controller].
+  ///
+  /// The controller is expected to have data already loaded, avoiding an empty
+  /// first frame and a second source of truth.
+  const JsonTree.controlled({
+    super.key,
+    required this.controller,
+    this.style,
+    this.onJsonCopied,
+    this.onPathCopied,
+    this.onLinkTap,
+    this.onNodeTap,
+    this.showDefaultActions = true,
+    this.actionsBuilder,
+    this.rowBuilder,
+    this.enableContextMenu = true,
+    this.contextMenuBuilder,
+    this.enableSelection = false,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showFooter = false,
+    this.showSearchMarkers = true,
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.expandOnRowTap = true,
+    this.strings,
+    this.showSearchBar = false,
+    this.searchBar,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
+    this.headerBuilder,
+    this.footerBuilder,
+    this.loadingBuilder,
+    this.errorBuilder,
+    this.emptyBuilder,
+    this.enableTextSelection = false,
+    this.scrollController,
+    this.horizontalScrollController,
+    this.scrollPhysics,
+    this.padding,
+    this.copyIndent,
+  }) : data = null,
+       initialExpandDepth = null,
+       maxDepth = kMaxJsonDepth,
+       maxNodes = kMaxJsonNodes,
+       parseInIsolate = false;
+
+  /// JSON data to display. May be a `Map`, `List`, JSON string, or scalar.
+  ///
+  /// Only used by the default constructor, which owns its controller. A
+  /// controlled tree gets its data from the supplied controller.
+  final Object? data;
+
+  /// Externally owned controller, or `null` when the tree owns its controller.
+  final JsonTreeController? controller;
+
+  /// Depth at or below which collections are initially collapsed.
+  final int? initialExpandDepth;
+
+  /// Visual style override.
+  final JsonTreeStyle? style;
+
+  /// Called when a JSON value, subtree, or selection is copied.
+  final ValueChanged<String>? onJsonCopied;
+
+  /// Called when a path is copied.
+  final ValueChanged<String>? onPathCopied;
+
+  /// Called when a validated URL string is tapped.
+  final ValueChanged<String>? onLinkTap;
+
+  /// Called whenever a row is tapped.
+  final ValueChanged<JsonNode>? onNodeTap;
+
+  /// Whether built-in copy actions are shown.
+  final bool showDefaultActions;
+
+  /// Extra row actions.
+  final JsonTreeActionsBuilder? actionsBuilder;
+
+  /// Custom row content.
+  final JsonTreeRowBuilder? rowBuilder;
+
+  /// Whether context menus are enabled.
+  final bool enableContextMenu;
+
+  /// Custom context menu.
+  final JsonTreeContextMenuBuilder? contextMenuBuilder;
+
+  /// Whether multi-selection is enabled.
+  final bool enableSelection;
+
+  /// Whether the built-in [JsonTreeSelectionBar] is shown while rows are
+  /// selected (when [enableSelection] is `true`).
+  final bool showSelectionBar;
+
+  /// Optional custom selection bar builder shown while rows are selected.
+  final JsonTreeSelectionBarBuilder? selectionBarBuilder;
+
+  /// Whether a footer is shown.
+  final bool showFooter;
+
+  /// Whether search-match markers are painted on the scrollbar.
+  final bool showSearchMarkers;
+
+  /// Whether a vertical [Scrollbar] wraps the tree viewport.
+  final bool showScrollbar;
+
+  /// Overrides [Scrollbar.thumbVisibility] when [showScrollbar] is `true`.
+  final bool? scrollbarThumbVisibility;
+
+  /// Whether tapping anywhere on a collection row toggles expansion.
+  ///
+  /// When `false`, tapping a row focuses it and triggers [onNodeTap], while
+  /// tapping its chevron toggles expansion.
+  final bool expandOnRowTap;
+
+  /// Localized strings override.
+  ///
+  /// When omitted, resolves from [Localizations] or falls back to
+  /// [JsonTreeStrings.defaults].
+  final JsonTreeStrings? strings;
+
+  /// Maximum nesting depth.
+  final int maxDepth;
+
+  /// Maximum number of nodes the parser may emit (default [kMaxJsonNodes]).
+  ///
+  /// Forwarded to [JsonDocument.parse], this bounds the expansion of shared
+  /// references in in-memory data. Exceeding it throws a [FormatException],
+  /// which the owning tree surfaces through its error UI instead of rendering
+  /// rows. Only the default constructor parses data, so only it exposes this
+  /// parameter.
+  final int maxNodes;
+
+  /// Whether to parse in a background isolate.
+  final bool parseInIsolate;
+
+  /// Convenience: show the built-in search bar.
+  final bool showSearchBar;
+
+  /// Explicit search-bar widget.
+  final Widget? searchBar;
+
+  /// Whether `Ctrl/Cmd+F` toggles the search bar visible/hidden.
+  final bool enableSearchShortcut;
+
+  /// Called when user interaction (`Ctrl/Cmd+F`, close button, or `Escape`)
+  /// shows or hides the search bar.
+  final ValueChanged<bool>? onSearchVisibilityChanged;
+
+  /// Custom header slot.
+  final JsonTreeHeaderBuilder? headerBuilder;
+
+  /// Custom footer slot.
+  final JsonTreeFooterBuilder? footerBuilder;
+
+  /// Loading state builder.
+  final WidgetBuilder? loadingBuilder;
+
+  /// Error state builder.
+  final JsonTreeErrorBuilder? errorBuilder;
+
+  /// Empty state builder.
+  final WidgetBuilder? emptyBuilder;
+
+  /// Whether `SelectionArea` wraps the tree (off by default).
+  final bool enableTextSelection;
+
+  /// Optional external vertical scroll controller.
+  final ScrollController? scrollController;
+
+  /// Optional external horizontal scroll controller.
+  final ScrollController? horizontalScrollController;
+
+  /// Custom scroll physics for the vertical tree list.
+  final ScrollPhysics? scrollPhysics;
+
+  /// Optional padding applied around the vertical tree list.
+  final EdgeInsetsGeometry? padding;
+
+  /// Optional indentation string used when copying JSON values or selections.
+  ///
+  /// When `null` (the default), copied JSON is compact single-line output.
+  /// Pass `'  '` for two-space formatted JSON.
+  final String? copyIndent;
+
+  @override
+  State<JsonTree> createState() => _JsonTreeState();
+}
+
+class _JsonTreeState extends State<JsonTree> {
+  late JsonTreeController _controller;
+  bool _ownsController = true;
+  late ScrollController _scrollController;
+  bool _ownsScrollController = true;
+  late ScrollController _horizontalController;
+  bool _ownsHorizontalController = true;
+
+  JsonDocument? _lastDocument;
+  JsonTreeStyle? _resolvedStyle;
+  JsonTreeStrings? _resolvedStrings;
+  Object? _error;
+  StackTrace? _errorStackTrace;
+  bool _isParsing = false;
+  int _loadGeneration = 0;
+
+  final Map<JsonNodeId, FocusNode> _focusNodes = {};
+  final ValueNotifier<JsonNodeId?> _activeId = ValueNotifier<JsonNodeId?>(null);
+  final ValueNotifier<JsonNodeId?> _footerId = ValueNotifier<JsonNodeId?>(null);
+  late final FocusNode _searchFocus = FocusNode(
+    debugLabel: 'JsonTreeSearch',
+    onKeyEvent: _onSearchFocusKey,
+  );
+  bool _isSearchVisible = false;
+  JsonNodeId? _pendingFocusId;
+  JsonNodeId? _lastScrolledMatchId;
+  double? _measuredRowHeight;
+  TextStyle? _measuredTextStyle;
+  TextScaler? _measuredTextScaler;
+  TextDirection? _measuredTextDirection;
+  bool? _measuredShowDefaultActions;
+  Object? _measuredActionsBuilder;
+  bool? _measuredEnableSelection;
+  JsonTreeSelectionIndicator? _measuredSelectionIndicator;
+  double? _measuredFontSize;
+  double? _measuredActionExtent;
+  double? _measuredVerticalPadding;
+
+  JsonTreeController get controller => _controller;
+  JsonTreeStyle get _style => _resolvedStyle ?? JsonTreeStyle.defaults;
+
+  JsonTreeStrings get _strings =>
+      widget.strings ??
+      Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
+      JsonTreeStrings.defaults;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsController = widget.controller == null;
+    _controller =
+        widget.controller ??
+        JsonTreeController(
+          strings: widget.strings,
+          format: widget.style?.format ?? JsonTreeFormat.defaults,
+        );
+    _ownsScrollController = widget.scrollController == null;
+    _scrollController = widget.scrollController ?? ScrollController();
+    _ownsHorizontalController = widget.horizontalScrollController == null;
+    _horizontalController =
+        widget.horizontalScrollController ?? ScrollController();
+    _isSearchVisible =
+        widget.showSearchBar ||
+        (widget.searchBar != null && widget.onSearchVisibilityChanged == null);
+    if (_ownsController && widget.data != null) {
+      if (!widget.parseInIsolate) {
+        try {
+          _controller.setDocument(
+            JsonDocument.parse(
+              widget.data,
+              maxDepth: widget.maxDepth,
+              maxNodes: widget.maxNodes,
+            ),
+            initialExpandDepth: widget.initialExpandDepth,
+          );
+        } catch (error, stackTrace) {
+          _error = error;
+          _errorStackTrace = stackTrace;
+        }
+      } else {
+        _isParsing = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _load();
+        });
+      }
+    }
+    _lastDocument = _controller.document;
+    _attachControllerListeners();
+  }
+
+  void _attachControllerListeners() {
+    _controller.addListener(_onControllerChanged);
+    _controller.revealListenable.addListener(_onRevealChanged);
+  }
+
+  void _detachControllerListeners() {
+    _controller.removeListener(_onControllerChanged);
+    _controller.revealListenable.removeListener(_onRevealChanged);
+  }
+
+  /// Drops all per-document row state without touching controller ownership.
+  void _resetFocusState() {
+    for (final node in _focusNodes.values) {
+      if (node.hasFocus) node.unfocus();
+      node.dispose();
+    }
+    _focusNodes.clear();
+    _pendingFocusId = null;
+    _lastScrolledMatchId = null;
+    _activeId.value = null;
+    _footerId.value = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolveStyle();
+    final strings = _strings;
+    if (strings != _resolvedStrings) {
+      _resolvedStrings = strings;
+      _syncPresentationSoon();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant JsonTree old) {
+    super.didUpdateWidget(old);
+    if (widget.scrollController != old.scrollController) {
+      if (_ownsScrollController) _scrollController.dispose();
+      _ownsScrollController = widget.scrollController == null;
+      _scrollController = widget.scrollController ?? ScrollController();
+    }
+    if (widget.horizontalScrollController != old.horizontalScrollController) {
+      if (_ownsHorizontalController) _horizontalController.dispose();
+      _ownsHorizontalController = widget.horizontalScrollController == null;
+      _horizontalController =
+          widget.horizontalScrollController ?? ScrollController();
+    }
+    if (widget.controller != old.controller) {
+      _detachControllerListeners();
+      if (_ownsController) _controller.dispose();
+      // Abandon any in-flight owned load before the controller changes so it
+      // cannot paint a spinner, surface an old error, or write stale data.
+      _loadGeneration++;
+      _isParsing = false;
+      _error = null;
+      _errorStackTrace = null;
+      _ownsController = widget.controller == null;
+      _controller =
+          widget.controller ??
+          JsonTreeController(
+            strings: widget.strings,
+            format: widget.style?.format ?? JsonTreeFormat.defaults,
+          );
+      _attachControllerListeners();
+      _resetFocusState();
+      _lastDocument = _controller.document;
+      _syncPresentationSoon();
+      if (_ownsController && widget.data != null) _load();
+    }
+    final wasSearchVisible = _isSearchVisible;
+    if (widget.showSearchBar != old.showSearchBar) {
+      _isSearchVisible = widget.showSearchBar;
+    } else if ((widget.searchBar != null) != (old.searchBar != null) &&
+        widget.onSearchVisibilityChanged == null) {
+      _isSearchVisible = widget.showSearchBar || widget.searchBar != null;
+    }
+    if (!wasSearchVisible && _isSearchVisible) {
+      _focusSearchSoon();
+    } else if (wasSearchVisible && !_isSearchVisible) {
+      if (_controller.hasSearchQuery) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_isSearchVisible && _controller.hasSearchQuery) {
+            _controller.clearSearch();
+          }
+        });
+      }
+      _restoreTreeFocus();
+    }
+    if (widget.style != old.style || widget.strings != old.strings) {
+      _resolveStyle();
+    }
+    if (widget.strings != old.strings) {
+      // _resolveStyle() may early-return when only strings changed. Defer the
+      // sync so listeners are never notified during build.
+      _syncPresentationSoon();
+    }
+    if (_ownsController &&
+        (widget.data != old.data ||
+            widget.initialExpandDepth != old.initialExpandDepth ||
+            widget.maxDepth != old.maxDepth ||
+            widget.maxNodes != old.maxNodes ||
+            widget.parseInIsolate != old.parseInIsolate)) {
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loadGeneration++;
+    _detachControllerListeners();
+    if (_ownsController) _controller.dispose();
+    if (_ownsScrollController) _scrollController.dispose();
+    if (_ownsHorizontalController) _horizontalController.dispose();
+    _activeId.dispose();
+    _footerId.dispose();
+    _searchFocus.dispose();
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
+    _focusNodes.clear();
+    super.dispose();
+  }
+
+  /// Pushes resolved presentation options and strings to the controller after
+  /// the current build frame.
+  void _syncPresentationSoon() {
+    final target = _controller;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_controller, target)) return;
+      final resolved = _resolvedStyle ?? JsonTreeStyle.defaults;
+      target.updatePresentation(strings: _strings, format: resolved.format);
+    });
+  }
+
+  void _resolveStyle() {
+    final resolved = JsonTreeTheme.resolve(context, style: widget.style);
+    if (resolved == _resolvedStyle) return;
+    _resolvedStyle = resolved;
+    _measuredRowHeight = null;
+    _measuredTextStyle = null;
+    _syncPresentationSoon();
+  }
+
+  void _load() {
+    final generation = ++_loadGeneration;
+    final data = widget.data;
+    if (data == null) {
+      _controller.setDocument(JsonDocument(const []));
+      _error = null;
+      _errorStackTrace = null;
+      _isParsing = false;
+      if (mounted) setState(() {});
+      return;
+    }
+    if (!widget.parseInIsolate) {
+      try {
+        _controller.setDocument(
+          JsonDocument.parse(
+            data,
+            maxDepth: widget.maxDepth,
+            maxNodes: widget.maxNodes,
+          ),
+          initialExpandDepth: widget.initialExpandDepth,
+        );
+        _error = null;
+        _errorStackTrace = null;
+      } catch (error, stackTrace) {
+        _controller.setDocument(JsonDocument(const []));
+        _error = error;
+        _errorStackTrace = stackTrace;
+      }
+      _isParsing = false;
+      if (mounted) setState(() {});
+      return;
+    }
+    _isParsing = true;
+    _error = null;
+    _errorStackTrace = null;
+    if (mounted) setState(() {});
+    unawaited(_loadIsolate(generation, data));
+  }
+
+  Future<void> _loadIsolate(int generation, Object data) async {
+    try {
+      await controller.loadAsync(
+        data,
+        maxDepth: widget.maxDepth,
+        maxNodes: widget.maxNodes,
+        initialExpandDepth: widget.initialExpandDepth,
+      );
+      if (!mounted || !_ownsController || generation != _loadGeneration) {
+        return;
+      }
+      setState(() {
+        _isParsing = false;
+        _error = null;
+        _errorStackTrace = null;
+      });
+    } catch (error, stackTrace) {
+      if (!mounted || !_ownsController || generation != _loadGeneration) {
+        return;
+      }
+      controller.setDocument(JsonDocument(const []));
+      setState(() {
+        _isParsing = false;
+        _error = error;
+        _errorStackTrace = stackTrace;
+      });
+    }
+  }
+
+  FocusNode _focusNodeFor(JsonNodeId id) => _focusNodes.putIfAbsent(
+    id,
+    () => FocusNode(debugLabel: 'JsonTreeRow $id'),
+  );
+
+  /// Disposes a row's focus node when the row scrolls out of the viewport.
+  ///
+  /// The identity check keeps this safe for nodes already cleared during a
+  /// document swap or tree disposal.
+  void _onRowDisposed(JsonNodeId id, FocusNode node) {
+    if (!identical(_focusNodes[id], node)) return;
+    _focusNodes.remove(id);
+    if (node.hasFocus) node.unfocus();
+    node.dispose();
+  }
+
+  void _focusVisibleIndex(int index) {
+    final nodes = controller.visibleNodes;
+    if (index < 0 || index >= nodes.length) return;
+    final id = nodes[index].id;
+    _scrollToIndex(index);
+    final focusNode = _focusNodeFor(id);
+    setState(() {
+      _activeId.value = id;
+      _footerId.value = id;
+    });
+    if (focusNode.canRequestFocus) {
+      focusNode.requestFocus();
+    } else {
+      _pendingFocusId = id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _pendingFocusId != id) return;
+        _pendingFocusId = null;
+        _focusNodeFor(id).requestFocus();
+      });
+    }
+  }
+
+  void _scrollToIndex(int index) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (!position.hasContentDimensions) return;
+    final rowHeight = _rowHeight(context);
+    final top = index * rowHeight;
+    final bottom = top + rowHeight;
+    final viewport = position.viewportDimension;
+    double? target;
+    if (top < position.pixels) {
+      target = top;
+    } else if (bottom > position.pixels + viewport) {
+      target = bottom - viewport;
+    }
+    if (target == null) return;
+    unawaited(
+      _scrollController.animateTo(
+        target.clamp(0.0, position.maxScrollExtent),
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      ),
+    );
+  }
+
+  void _onNavigate(
+    JsonNode node,
+    LogicalKeyboardKey key, {
+    bool shift = false,
+  }) {
+    final nodes = controller.visibleNodes;
+    final index = controller.visibleIndexOf(node);
+    if (index < 0) return;
+    int? target;
+    switch (key) {
+      case LogicalKeyboardKey.arrowDown:
+        target = index + 1;
+      case LogicalKeyboardKey.arrowUp:
+        target = index - 1;
+      case LogicalKeyboardKey.home:
+        target = 0;
+      case LogicalKeyboardKey.end:
+        target = nodes.length - 1;
+      case LogicalKeyboardKey.pageUp:
+        target = index - _pageSize;
+      case LogicalKeyboardKey.pageDown:
+        target = index + _pageSize;
+      case LogicalKeyboardKey.arrowRight:
+        if (node.isCollection &&
+            controller.isNodeExpanded(node) &&
+            node.childrenCount > 0) {
+          final child = controller.document.nodeAt(
+            JsonNodeId(node.flatIndex + 1),
+          );
+          if (child != null) target = controller.visibleIndexOf(child);
+        }
+      case LogicalKeyboardKey.arrowLeft:
+        final parent = controller.document.parentOf(node);
+        if (parent != null) target = controller.visibleIndexOf(parent);
+      default:
+        break;
+    }
+    final rawTarget = target;
+    if (rawTarget == null) return;
+    var resolved = rawTarget;
+    if (shift &&
+        widget.enableSelection &&
+        (key == LogicalKeyboardKey.pageUp ||
+            key == LogicalKeyboardKey.pageDown)) {
+      resolved = math.max(0, math.min(resolved, nodes.length - 1));
+    }
+    if (shift &&
+        widget.enableSelection &&
+        resolved >= 0 &&
+        resolved < nodes.length &&
+        nodes[resolved].isClosingBracket) {
+      // Closing-bracket rows cannot be selected. Resolve them according to
+      // travel direction: forward crosses to the next sibling after the
+      // collection, backward (and the end of the list) falls back to the last
+      // selectable row before it.
+      if (resolved >= index) {
+        var next = resolved + 1;
+        while (next < nodes.length && nodes[next].isClosingBracket) {
+          next++;
+        }
+        if (next < nodes.length) {
+          resolved = next;
+        } else {
+          while (resolved > 0 && nodes[resolved].isClosingBracket) {
+            resolved--;
+          }
+        }
+      } else {
+        while (resolved > 0 && nodes[resolved].isClosingBracket) {
+          resolved--;
+        }
+      }
+    }
+    if (resolved < 0 || resolved >= nodes.length) return;
+    final targetNode = nodes[resolved];
+    _focusVisibleIndex(resolved);
+    if (shift && widget.enableSelection) {
+      if (controller.selectionAnchor == null) {
+        controller.setSelectionAnchor(node);
+      }
+      controller.selectRangeTo(targetNode, replace: true);
+    }
+  }
+
+  int get _pageSize {
+    final height =
+        _scrollController.hasClients && _scrollController.positions.length == 1
+        ? _scrollController.position.viewportDimension
+        : 600.0;
+    return math.max(1, (height / _rowHeight(context)).floor());
+  }
+
+  /// Reveal requests have their own monotonic channel so repeated reveals of
+  /// the same node are never swallowed by the generic controller listener.
+  void _onRevealChanged() {
+    final reveal = controller.takeRevealId();
+    if (reveal == null) return;
+    final node = controller.document.nodeAt(reveal);
+    if (node == null) return;
+    final index = controller.visibleIndexOf(node);
+    if (index < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusVisibleIndex(index);
+    });
+  }
+
+  void _onControllerChanged() {
+    if (!identical(controller.document, _lastDocument)) {
+      _lastDocument = controller.document;
+      _resetFocusState();
+    }
+    final matchIndex = controller.currentMatchIndex;
+    final matches = controller.visibleMatchIndices;
+    if (matchIndex < 0 || matchIndex >= matches.length) {
+      _lastScrolledMatchId = null;
+      return;
+    }
+    final visibleIndex = matches[matchIndex];
+    if (visibleIndex >= controller.visibleNodes.length) return;
+    final id = controller.visibleNodes[visibleIndex].id;
+    if (id == _lastScrolledMatchId) return;
+    _lastScrolledMatchId = id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = controller.currentMatchIndex;
+      final currentMatches = controller.visibleMatchIndices;
+      if (current < 0 || current >= currentMatches.length) return;
+      final target = currentMatches[current];
+      if (target >= controller.visibleNodes.length) return;
+      if (controller.visibleNodes[target].id != id) return;
+      _scrollToIndex(target);
+    });
+  }
+
+  double _rowHeight(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final fontSize = _style.metrics.fontSize;
+    final actionExtent = _style.metrics.actionExtent;
+    final verticalPadding = _style.metrics.verticalPadding;
+    final textStyle = _style.bracketTextStyle;
+    if (_measuredRowHeight != null &&
+        _measuredTextScaler == scaler &&
+        _measuredTextDirection == direction &&
+        _measuredShowDefaultActions == widget.showDefaultActions &&
+        identical(_measuredActionsBuilder, widget.actionsBuilder) &&
+        _measuredEnableSelection == widget.enableSelection &&
+        _measuredSelectionIndicator == _style.selectionIndicator &&
+        identical(_measuredTextStyle, textStyle) &&
+        _measuredFontSize == fontSize &&
+        _measuredActionExtent == actionExtent &&
+        _measuredVerticalPadding == verticalPadding) {
+      return _measuredRowHeight!;
+    }
+    final scaled = scaler.scale(fontSize);
+    final painter = TextPainter(
+      text: TextSpan(text: 'Mg', style: textStyle),
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout();
+    final textHeight = painter.height;
+    painter.dispose();
+    // Chevrons are 1.4x the scaled font size; include them so they are never
+    // clipped by the fixed item extent.
+    final iconSize = scaled * 1.4;
+    final showCheckbox =
+        widget.enableSelection &&
+        _style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
+    final selectionExtent = showCheckbox ? math.max(actionExtent, 24.0) : 0.0;
+    final content = math.max(
+      math.max(textHeight, iconSize),
+      math.max(
+        selectionExtent,
+        (widget.showDefaultActions || widget.actionsBuilder != null)
+            ? actionExtent
+            : 0.0,
+      ),
+    );
+    // Round up to an integer pixel height so adjacent rows share flush seams
+    // with continuous indent guides.
+    final height = (content + verticalPadding * 2 + scaled * 0.2)
+        .ceilToDouble();
+    _measuredRowHeight = height;
+    _measuredTextStyle = textStyle;
+    _measuredTextScaler = scaler;
+    _measuredTextDirection = direction;
+    _measuredShowDefaultActions = widget.showDefaultActions;
+    _measuredActionsBuilder = widget.actionsBuilder;
+    _measuredEnableSelection = widget.enableSelection;
+    _measuredSelectionIndicator = _style.selectionIndicator;
+    _measuredFontSize = fontSize;
+    _measuredActionExtent = actionExtent;
+    _measuredVerticalPadding = verticalPadding;
+    return height;
+  }
+
+  void _copyValue(JsonNode node) {
+    if (node.isClosingBracket) return;
+    final text = node.isCollection || node.isCircularReference
+        ? controller.encodeNode(node, indent: widget.copyIndent)
+        : '${node.value}';
+    _copy(text, onCopied: widget.onJsonCopied);
+  }
+
+  void _copyPath(JsonNode node) =>
+      _copy(node.path, onCopied: widget.onPathCopied);
+
+  void _copySelection() {
+    if (controller.hasSelection) {
+      _copy(
+        controller.encodeSelection(indent: widget.copyIndent),
+        onCopied: widget.onJsonCopied,
+      );
+    } else {
+      final id = _activeId.value;
+      final node = id == null ? null : controller.document.nodeAt(id);
+      if (node != null) _copyValue(node);
+    }
+  }
+
+  void _copy(String text, {required ValueChanged<String>? onCopied}) {
+    unawaited(_copyAsync(text, onCopied: onCopied));
+  }
+
+  Future<void> _copyAsync(
+    String text, {
+    required ValueChanged<String>? onCopied,
+  }) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    onCopied?.call(text);
+    if (MediaQuery.supportsAnnounceOf(context)) {
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          _strings.copied,
+          Directionality.of(context),
+        ),
+      );
+    }
+  }
+
+  void _toggleSelection(
+    JsonNode node, {
+    bool range = false,
+    bool replace = false,
+  }) {
+    if (range) {
+      controller.selectRangeTo(node, replace: replace);
+    } else {
+      controller.setSelectionAnchor(node);
+      controller.toggleNodeSelection(node);
+    }
+  }
+
+  Future<void> _showContextMenu(JsonNode node, Offset? position) async {
+    if (!widget.enableContextMenu) return;
+    final context = this.context;
+    final isSelected = controller.isNodeSelected(node);
+    final data = JsonTreeRowData(
+      node: node,
+      isExpanded: controller.isNodeExpanded(node),
+      isCurrentMatch: false,
+      isSelected: isSelected,
+      isPartiallySelected:
+          !isSelected && controller.isNodePartiallySelected(node),
+      hasKeyboardFocus: _activeId.value == node.id,
+      isHovered: false,
+      hasSearchQuery: controller.hasSearchQuery,
+      searchRegExp: controller.searchRegExp,
+      highlightColor:
+          _style.palette.highlight ??
+          Theme.of(context).colorScheme.primaryContainer,
+      highlightTextColor: _style.palette.highlightText,
+      style: _style,
+      strings: _strings,
+    );
+    final items =
+        widget.contextMenuBuilder?.call(context, node, data) ??
+        _defaultMenu(node);
+    if (items.isEmpty) return;
+    final chrome = _style.palette.foreground ?? _style.palette.bracket;
+    final offset =
+        position ??
+        Offset(
+          MediaQuery.sizeOf(context).width / 2,
+          MediaQuery.sizeOf(context).height / 2,
+        );
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final local = overlay.globalToLocal(offset);
+    final selected = await showMenu<JsonTreeContextMenuItem>(
+      context: context,
+      color: _style.palette.background ?? Theme.of(context).colorScheme.surface,
+      elevation: 2,
+      constraints: const BoxConstraints(minWidth: 180, maxWidth: 360),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_style.metrics.borderRadius),
+        side: BorderSide(color: chrome.withValues(alpha: 0.16)),
+      ),
+      position: RelativeRect.fromLTRB(
+        local.dx,
+        local.dy,
+        overlay.size.width - local.dx,
+        overlay.size.height - local.dy,
+      ),
+      items: [
+        for (final item in items)
+          JsonTreeMenuEntry<JsonTreeContextMenuItem>(
+            value: item,
+            itemHeight: _style.metrics.menuItemHeight,
+            hoverColor:
+                (_style.palette.highlight ??
+                        Theme.of(context).colorScheme.primaryContainer)
+                    .withValues(alpha: 0.3),
+            iconColor: chrome,
+            labelColor: chrome,
+            enabled: item.enabled,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 180, maxWidth: 320),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (item.icon != null) ...[
+                    Icon(item.icon, size: 18, color: chrome),
+                    const SizedBox(width: 12),
+                  ],
+                  Flexible(
+                    child: Text(item.label, overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+    selected?.onSelected();
+  }
+
+  List<JsonTreeContextMenuItem> _defaultMenu(JsonNode node) {
+    final strings = _strings;
+    final icons = _style.icons;
+    return [
+      if (!node.isClosingBracket)
+        JsonTreeContextMenuItem(
+          label: node.isCollection || node.isCircularReference
+              ? strings.copyJson
+              : strings.copyValue,
+          icon: icons.copyValue,
+          onSelected: () => _copyValue(node),
+        ),
+      JsonTreeContextMenuItem(
+        label: strings.copyPath,
+        icon: icons.copyPath,
+        onSelected: () => _copyPath(node),
+      ),
+      if (node.depth > 0)
+        JsonTreeContextMenuItem(
+          label: strings.expandPath,
+          icon: icons.expandPath,
+          onSelected: () => controller.revealNode(node),
+        ),
+      if (controller.hasSelection)
+        JsonTreeContextMenuItem(
+          label: strings.copySelectedCount(controller.selectionCount),
+          icon: icons.copySelected,
+          onSelected: _copySelection,
+        ),
+      if (widget.enableSelection && !node.isClosingBracket)
+        JsonTreeContextMenuItem(
+          label: controller.isNodeSelected(node)
+              ? strings.deselect
+              : strings.select,
+          icon: controller.isNodeSelected(node)
+              ? icons.checkboxChecked
+              : icons.checkboxUnchecked,
+          onSelected: () => _toggleSelection(node, range: false),
+        ),
+      if (node.isCollection) ...[
+        JsonTreeContextMenuItem(
+          label: strings.expandSubtree,
+          icon: icons.expandSubtree,
+          onSelected: () => controller.expandSubtree(node),
+        ),
+        JsonTreeContextMenuItem(
+          label: strings.collapseSubtree,
+          icon: icons.collapseSubtree,
+          onSelected: () => controller.collapseSubtree(node),
+        ),
+      ],
+    ];
+  }
+
+  KeyEventResult _onSearchFocusKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (widget.enableSearchShortcut &&
+        widget.headerBuilder == null &&
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        event.logicalKey == LogicalKeyboardKey.keyF) {
+      _toggleSearchBar();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _setSearchVisible(bool visible) {
+    if (_isSearchVisible == visible) return;
+    if (!visible && controller.hasSearchQuery) {
+      controller.clearSearch();
+    }
+    setState(() => _isSearchVisible = visible);
+    widget.onSearchVisibilityChanged?.call(visible);
+    if (visible) {
+      _focusSearchSoon();
+    } else {
+      _restoreTreeFocus();
+    }
+  }
+
+  void _toggleSearchBar() => _setSearchVisible(!_isSearchVisible);
+
+  void _focusSearchSoon() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isSearchVisible && _searchFocus.canRequestFocus) {
+        _searchFocus.requestFocus();
+      }
+    });
+  }
+
+  void _restoreTreeFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final active = _activeId.value;
+      if (active == null) return;
+      final focusNode = _focusNodes[active];
+      if (focusNode != null && focusNode.canRequestFocus) {
+        focusNode.requestFocus();
+      }
+    });
+  }
+
+  KeyEventResult _onTreeKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (widget.enableSearchShortcut &&
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        event.logicalKey == LogicalKeyboardKey.keyF) {
+      if (widget.headerBuilder == null) {
+        _toggleSearchBar();
+        return KeyEventResult.handled;
+      }
+      if (!_searchFocus.hasFocus) {
+        _searchFocus.requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Keeps the roving-tabindex id on a visible row after expansions change.
+  ///
+  /// This never requests focus: on mount the tree is only made tab-reachable,
+  /// and when a row disappears the nearest visible ancestor (or the first
+  /// visible row) takes over the tabindex silently.
+  void _ensureActiveVisible(List<JsonNode> nodes) {
+    if (nodes.isEmpty) return;
+    final active = _activeId.value;
+    JsonNode? node;
+    if (active != null) {
+      node = controller.document.nodeAt(active);
+      if (node != null && controller.visibleIndexOf(node) >= 0) return;
+    }
+
+    while (node != null) {
+      final parent = controller.document.parentOf(node);
+      if (parent == null) break;
+      if (controller.visibleIndexOf(parent) >= 0) {
+        _activeId.value = parent.id;
+        return;
+      }
+      node = parent;
+    }
+    _activeId.value = nodes.first.id;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final background = _style.palette.background ?? Colors.transparent;
+    final foreground = _style.palette.foreground ?? _style.palette.bracket;
+    final errorColor =
+        _style.palette.error ?? Theme.of(context).colorScheme.error;
+
+    if (_isParsing) {
+      return ColoredBox(
+        color: background,
+        child:
+            widget.loadingBuilder?.call(context) ??
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: _style.palette.focusRing),
+                  const SizedBox(height: 12),
+                  Text(_strings.loading, style: TextStyle(color: foreground)),
+                ],
+              ),
+            ),
+      );
+    }
+    if (_error != null) {
+      return ColoredBox(
+        color: background,
+        child:
+            widget.errorBuilder?.call(context, _error!, _errorStackTrace) ??
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '${_strings.errorTitle}: $_error',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: errorColor),
+                ),
+              ),
+            ),
+      );
+    }
+
+    final rowHeight = _rowHeight(context);
+    final tree = ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final nodes = controller.visibleNodes;
+        _ensureActiveVisible(nodes);
+        if (nodes.isEmpty && controller.hasSearchQuery) {
+          return Semantics(
+            liveRegion: true,
+            child: Center(
+              child: Text(
+                _strings.noMatches,
+                style: TextStyle(color: foreground),
+              ),
+            ),
+          );
+        }
+        if (nodes.isEmpty) {
+          return widget.emptyBuilder?.call(context) ??
+              Center(
+                child: Text(
+                  _strings.emptyTitle,
+                  style: TextStyle(color: foreground.withValues(alpha: 0.7)),
+                ),
+              );
+        }
+        final matchIndex = controller.currentMatchIndex;
+        final matches = controller.visibleMatchIndices;
+        final currentVisible = matchIndex >= 0 && matchIndex < matches.length
+            ? matches[matchIndex]
+            : -1;
+        final scaledFontSize = MediaQuery.textScalerOf(context)
+            .scale(_style.metrics.fontSize);
+
+        // The vertical scrollbar and match markers are pinned to the viewport.
+        // Only the row content scrolls horizontally, so neither overlay can be
+        // pushed off-screen by a deeply indented document.
+        Widget viewport = Stack(
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final boundedWidth = constraints.hasBoundedWidth
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+                final minWidth =
+                    controller.document.maxDepth * _style.metrics.indentSize +
+                    240;
+                final rowWidth = math.max(boundedWidth, minWidth);
+
+                final list = ListView.builder(
+                  controller: _scrollController,
+                  physics: widget.scrollPhysics,
+                  padding: widget.padding,
+                  itemExtent: rowHeight,
+                  itemCount: nodes.length,
+                  addAutomaticKeepAlives: false,
+                  itemBuilder: (context, index) {
+                    final node = nodes[index];
+                    final isRowSelected = controller.isRowVisuallySelected(
+                      node,
+                    );
+                    final mergeSelectionTop =
+                        isRowSelected &&
+                        index > 0 &&
+                        controller.isRowVisuallySelected(nodes[index - 1]);
+                    final mergeSelectionBottom =
+                        isRowSelected &&
+                        index + 1 < nodes.length &&
+                        controller.isRowVisuallySelected(nodes[index + 1]);
+                    return JsonTreeRow(
+                      key: ValueKey(node.id),
+                      node: node,
+                      visibleIndex: index,
+                      isActive: _activeId.value == node.id,
+                      isCurrentMatch: index == currentVisible,
+                      isRowSelected: isRowSelected,
+                      mergeSelectionTop: mergeSelectionTop,
+                      mergeSelectionBottom: mergeSelectionBottom,
+                      rowHeight: rowHeight,
+                      fontSize: scaledFontSize,
+                      style: _style,
+                      strings: _strings,
+                      controller: controller,
+                      document: controller.document,
+                      focusNode: _focusNodeFor(node.id),
+                      onFocused: (id) {
+                        // Blur must not clear the roving tabindex or the
+                        // footer: the search field may now own focus and must
+                        // keep it.
+                        if (id == null) return;
+                        if (_activeId.value != id || _footerId.value != id) {
+                          setState(() {
+                            _activeId.value = id;
+                            _footerId.value = id;
+                          });
+                        }
+                        // A tap calls focusNode.requestFocus() immediately
+                        // after this callback, before the rebuild makes the row
+                        // focusable. Mark the node focusable now so that
+                        // request succeeds; Focus keeps it in sync on rebuild.
+                        _focusNodeFor(id).canRequestFocus = true;
+                      },
+                      onRowDisposed: _onRowDisposed,
+                      onNavigate: _onNavigate,
+                      onToggle: controller.toggleExpanded,
+                      onCopyValue: _copyValue,
+                      onCopyPath: _copyPath,
+                      onCopySelection: _copySelection,
+                      onToggleSelection: _toggleSelection,
+                      onSelectAll: controller.selectAll,
+                      onContextMenu: _showContextMenu,
+                      onNextMatch: controller.nextMatch,
+                      onPreviousMatch: controller.previousMatch,
+                      onClearSearch: controller.clearSearch,
+                      onLinkTap: widget.onLinkTap,
+                      onNodeTap: widget.onNodeTap,
+                      showDefaultActions: widget.showDefaultActions,
+                      actionsBuilder: widget.actionsBuilder,
+                      rowBuilder: widget.rowBuilder,
+                      enableContextMenu: widget.enableContextMenu,
+                      enableSelection: widget.enableSelection,
+                      expandOnRowTap: widget.expandOnRowTap,
+                      enableTextSelection: widget.enableTextSelection,
+                      horizontalController: _horizontalController,
+                      viewportWidth: boundedWidth,
+                      rowWidth: rowWidth,
+                    );
+                  },
+                );
+
+                return SingleChildScrollView(
+                  controller: _horizontalController,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: rowWidth, child: list),
+                );
+              },
+            ),
+            if (widget.showSearchMarkers && controller.hasSearchQuery)
+              PositionedDirectional(
+                top: 0,
+                bottom: 0,
+                // Sit just inside the trailing scrollbar so neither covers
+                // the other; both stay pinned to the viewport.
+                end: 12,
+                width: 8,
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: ScrollbarMatchPainter(
+                      matchIndices: matches,
+                      totalNodes: nodes.length,
+                      markerColor:
+                          (_style.palette.highlight ??
+                                  Theme.of(context)
+                                      .colorScheme
+                                      .primaryContainer)
+                              .withValues(alpha: 0.8),
+                      activeMatchIndex: currentVisible >= 0
+                          ? currentVisible
+                          : null,
+                      activeMarkerColor:
+                          _style.palette.activeMatch ??
+                          _style.palette.focusRing,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+        if (widget.enableTextSelection) {
+          viewport = SelectionArea(child: viewport);
+        }
+        if (!widget.showScrollbar) return viewport;
+        return Scrollbar(
+          controller: _scrollController,
+          thumbVisibility: widget.scrollbarThumbVisibility,
+          // The vertical list is nested below a horizontal Scrollable, so the
+          // default depth-based predicate would drop its notifications.
+          // Notifications carry FixedScrollMetrics copies, so the scrollbar
+          // must match on axis instead of controller identity.
+          notificationPredicate: (notification) =>
+              notification.metrics.axis == Axis.vertical,
+          child: viewport,
+        );
+      },
+    );
+
+    final searchBar =
+        widget.headerBuilder?.call(context, controller) ??
+        (_isSearchVisible
+            ? (widget.searchBar ??
+                  JsonTreeSearchBar(
+                    controller: controller,
+                    style: _style,
+                    strings: _strings,
+                    focusNode: _searchFocus,
+                    onClose:
+                        (widget.enableSearchShortcut ||
+                            widget.onSearchVisibilityChanged != null)
+                        ? () => _setSearchVisible(false)
+                        : null,
+                  ))
+            : null);
+
+    final selectionBar =
+        widget.enableSelection &&
+            (widget.selectionBarBuilder != null || widget.showSelectionBar)
+        ? (widget.selectionBarBuilder != null
+              ? ListenableBuilder(
+                  listenable: controller.selectionListenable,
+                  builder: (context, _) => controller.hasSelection
+                      ? widget.selectionBarBuilder!(
+                          context,
+                          controller,
+                          _copySelection,
+                          controller.clearSelection,
+                        )
+                      : const SizedBox.shrink(),
+                )
+              : JsonTreeSelectionBar(
+                  controller: controller,
+                  style: _style,
+                  strings: _strings,
+                  onCopySelection: _copySelection,
+                  onSelectAll: controller.selectAll,
+                  onClearSelection: controller.clearSelection,
+                ))
+        : null;
+
+    final Widget content = ColoredBox(
+      color: background,
+      child: Material(type: MaterialType.transparency, child: tree),
+    );
+
+    final footer =
+        widget.footerBuilder?.call(context, controller, _focusedNode) ??
+        (widget.showFooter
+            ? ValueListenableBuilder<JsonNodeId?>(
+                valueListenable: _footerId,
+                builder: (context, id, _) => JsonTreeFooter(
+                  node: id == null ? null : controller.document.nodeAt(id),
+                  controller: controller,
+                  style: _style,
+                  strings: _strings,
+                  onCopyPath: _copyPath,
+                  enableSelection:
+                      widget.enableSelection &&
+                      !widget.showSelectionBar &&
+                      widget.selectionBarBuilder == null,
+                  onCopySelection: _copySelection,
+                  onClearSelection: controller.clearSelection,
+                ),
+              )
+            : null);
+
+    final Widget body = ColoredBox(
+      color: background,
+      child: Column(
+        children: [
+          ?searchBar,
+          ?selectionBar,
+          Expanded(key: const ValueKey('jsonTreeViewport'), child: content),
+          ?footer,
+        ],
+      ),
+    );
+
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onTreeKey,
+      child: body,
+    );
+  }
+
+  JsonNode? get _focusedNode {
+    final id = _footerId.value;
+    return id == null ? null : controller.document.nodeAt(id);
+  }
+}

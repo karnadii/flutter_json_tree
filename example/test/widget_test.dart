@@ -1,0 +1,104 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:json_tree/json_tree.dart';
+import 'package:json_tree_example/controls_panel.dart';
+import 'package:json_tree_example/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets(
+    'wide viewport renders inspector sidebar and tree without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const JsonTreeExampleApp());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(JsonTree), findsOneWidget);
+      expect(find.byType(ControlsPanel), findsOneWidget);
+      expect(find.textContaining('metadata'), findsWidgets);
+
+      // Edit custom JSON via modal dialog.
+      await tester.tap(find.byTooltip('Edit Custom JSON'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit JSON Payload'), findsOneWidget);
+
+      await tester.enterText(
+        find.byType(TextField).last,
+        '{"customKey":"customValue"}',
+      );
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('customKey'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('narrow viewport hides sidebar and opens controls bottom sheet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const JsonTreeExampleApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(JsonTree), findsOneWidget);
+    expect(find.byType(ControlsPanel), findsNothing);
+
+    await tester.tap(find.byTooltip('Customize'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ControlsPanel), findsOneWidget);
+
+    await tester.tap(find.text('Reveal'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Matched'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('search highlights color swatch rows in palette', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const JsonTreeExampleApp());
+    await tester.pumpAndSettle();
+
+    List<String> highlightedInRowContaining(String needle) {
+      final hits = <String>[];
+      for (final richText in tester.widgetList<RichText>(
+        find.byType(RichText),
+      )) {
+        final plain = richText.text.toPlainText();
+        if (!plain.contains('#4F46E5')) continue;
+        richText.text.visitChildren((span) {
+          if (span is TextSpan &&
+              span.text != null &&
+              span.style?.backgroundColor != null) {
+            hits.add(span.text!);
+          }
+          return true;
+        });
+      }
+      return hits;
+    }
+
+    final searchField = find.descendant(
+      of: find.byType(JsonTreeSearchBar),
+      matching: find.byType(TextField),
+    );
+
+    await tester.enterText(searchField, 'primary');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(highlightedInRowContaining('#4F46E5'), ['primary']);
+
+    await tester.enterText(searchField, '#4F46E5');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(highlightedInRowContaining('#4F46E5'), ['#4F46E5']);
+    expect(tester.takeException(), isNull);
+  });
+}

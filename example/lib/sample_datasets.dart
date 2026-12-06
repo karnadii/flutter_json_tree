@@ -1,0 +1,201 @@
+/// Built-in and remote datasets used by the interactive `json_tree` showcase.
+class ExampleDataset {
+  /// Creates a dataset entry.
+  const ExampleDataset({
+    required this.id,
+    required this.label,
+    required this.subtitle,
+    this.localBuilder,
+    this.url,
+    this.isCustom = false,
+  });
+
+  /// Stable dataset identifier.
+  final String id;
+
+  /// Human-readable display label.
+  final String label;
+
+  /// Short description shown beside the selector.
+  final String subtitle;
+
+  /// Synchronous generator for local datasets.
+  final Object? Function()? localBuilder;
+
+  /// Remote JSON endpoint, if any.
+  final String? url;
+
+  /// Whether this entry uses user-edited JSON input.
+  final bool isCustom;
+}
+
+/// Default JSON text loaded into the custom JSON editor.
+const String defaultCustomJsonText = '''{
+  "project": "json_tree",
+  "version": "0.0.1",
+  "features": [
+    "search",
+    "jsonpath",
+    "multi-select",
+    "adaptive-metrics"
+  ],
+  "accent": "#4F46E5",
+  "docs": "https://pub.dev/packages/json_tree"
+}''';
+
+/// Sample JSONPath expressions offered as quick-run chips.
+const List<String> sampleJsonPaths = <String>[
+  r'$.contributors[*].name',
+  r'$..id',
+  r'$.metadata.*',
+  r'$.items[-1]',
+];
+
+/// Available showcase datasets.
+final List<ExampleDataset> exampleDatasets = <ExampleDataset>[
+  ExampleDataset(
+    id: 'showcase',
+    label: 'Showcase',
+    subtitle: 'Nested, links, colors, cycle',
+    localBuilder: buildShowcaseDataset,
+  ),
+  ExampleDataset(
+    id: 'order',
+    label: 'REST Order',
+    subtitle: 'API payload example',
+    localBuilder: buildOrderDataset,
+  ),
+  ExampleDataset(
+    id: 'large',
+    label: 'Large (2,500 items)',
+    subtitle: '~22,500 nodes',
+    localBuilder: () => buildLargeDataset(2500),
+  ),
+  const ExampleDataset(
+    id: 'github',
+    label: 'GitHub: Flutter',
+    subtitle: 'Remote API object',
+    url: 'https://api.github.com/repos/flutter/flutter',
+  ),
+  const ExampleDataset(
+    id: 'users',
+    label: 'DummyJSON: Users',
+    subtitle: 'Remote nested list',
+    url: 'https://dummyjson.com/users?limit=20',
+  ),
+  const ExampleDataset(
+    id: 'custom',
+    label: 'Custom JSON',
+    subtitle: 'Edit your own payload',
+    isCustom: true,
+  ),
+];
+
+/// Builds the default showcase dataset featuring circular references, hex
+/// colors, URLs, special keys, and a medium array.
+Object buildShowcaseDataset() {
+  final root = <String, Object?>{
+    'metadata': <String, Object?>{
+      'id': 'jt_showcase_001',
+      'generatedAt': '2026-12-06T10:30:00Z',
+      'status': 'active',
+      'tags': ['flutter', 'json', 'tree-view', 'adaptive'],
+      'palette': {'primary': '#4F46E5', 'accent': '#00BFA5', 'warn': '#FF7043'},
+      'nested': {
+        'deep': {
+          'evenDeeper': {
+            'level4': {
+              'message':
+                  'Deep nesting stays responsive with flat-list rendering.',
+              'reachable': true,
+            },
+          },
+        },
+      },
+    },
+    'specialKeys': {
+      'key with spaces': 'Supported',
+      'key.with.dots': 'Escaped in JSONPath',
+      'key/with/slashes': 'Supported',
+      r"$['quoted']": 'Handled cleanly',
+    },
+    'contributors': [
+      {
+        'id': 1,
+        'name': 'Alex',
+        'role': 'Maintainer',
+        'links': {
+          'repo': 'https://github.com/karnadii/json_tree',
+          'site': null,
+        },
+      },
+      {
+        'id': 2,
+        'name': 'Sam',
+        'role': 'Design Systems',
+        'links': {'docs': 'https://pub.dev/packages/json_tree'},
+      },
+    ],
+    'items': List<Map<String, Object?>>.generate(
+      40,
+      (i) => {
+        'id': i,
+        'label': 'Record #$i',
+        'even': i.isEven,
+        'metrics': {'score': i * 12.5, 'active': i % 3 == 0},
+      },
+    ),
+    'circularRef': <String, Object?>{},
+  };
+
+  (root['circularRef']! as Map<String, Object?>)['self'] = root;
+  (root['metadata']! as Map<String, Object?>)['parent'] = root;
+  return root;
+}
+
+/// Builds a realistic e-commerce REST payload.
+Object buildOrderDataset() => {
+  'orderId': 'ORD-2026-90412',
+  'currency': 'USD',
+  'totalCents': 14850,
+  'paid': true,
+  'customer': {
+    'id': 'cust_841',
+    'name': 'Jordan Lee',
+    'email': 'jordan@example.com',
+    'tier': 'plus',
+  },
+  'shippingAddress': {
+    'line1': '742 Evergreen Terrace',
+    'city': 'Springfield',
+    'postalCode': '97477',
+    'country': 'US',
+  },
+  'items': [
+    {
+      'sku': 'KB-MECH-75',
+      'title': 'Compact Mechanical Keyboard',
+      'qty': 1,
+      'unitCents': 11900,
+    },
+    {
+      'sku': 'CBL-USBC-2M',
+      'title': 'Braided USB-C Cable',
+      'qty': 2,
+      'unitCents': 1475,
+    },
+  ],
+  'trackingUrl': 'https://example.com/track/ORD-2026-90412',
+  'notes': null,
+};
+
+/// Generates a synthetic array of [count] objects for performance testing.
+Object buildLargeDataset(int count) => List<Map<String, Object?>>.generate(
+  count,
+  (i) => {
+    'id': i,
+    'label': 'Item #$i',
+    'category': i.isEven ? 'even' : 'odd',
+    'payload': {'value': i * 100, 'flagged': i % 10 == 0},
+  },
+);

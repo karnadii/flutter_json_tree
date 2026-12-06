@@ -1,0 +1,8 @@
+## 0.0.1
+
+Initial release of `json_tree`.
+
+- **Core model, parser, encoder & JSONPath (`package:json_tree/json_tree_core.dart`):** Immutable `JsonDocument` and `JsonNode` with `JsonDocument.parse` (`maxDepth` / `maxNodes` bounds, circular-reference detection, non-finite number handling), `encode`, `encodeSelection`, and `queryJsonPath`, alongside `JsonTreeFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`.
+- **Controller:** `JsonTreeController` with `load`, `loadAsync`, `setDocument`, incremental subtree splicing, `nodeById`, `toggleExpanded`, canonical hierarchical selection, `encodeNode` / `encodeSelection`, JSONPath helpers (`queryJsonPath`, `findJsonPath`, `revealJsonPath`), and debounced/regex/whole-word search (`search`, `searchDebounced`, `pruneNonMatches`, `clearSearch`, `searchError`).
+- **Tree widget & standalone chrome:** `JsonTree` and `JsonTree.controlled`, custom builders (`rowBuilder`, `actionsBuilder`, `contextMenuBuilder`, `selectionBarBuilder`, `headerBuilder`, `footerBuilder`, `loadingBuilder`, `errorBuilder`, `emptyBuilder`), `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, keyboard navigation, roving focus, context menus, and clipboard callbacks (`onJsonCopied`, `onPathCopied`).
+- **Theming & localization:** Composable `@immutable` `JsonTreeStyle` (`JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeFormat`, `JsonTreeGuideStyle` with `JsonTreeGuidePattern` / `JsonTreeGuideLayout`, `JsonTreeIcons`, `JsonTreeSelectionIndicator`), `JsonTreeTheme`, `fromColorScheme` / `fromHighlightTheme` factories, RTL layout support, and `JsonTreeStrings` / `JsonTreeStringsDelegate` (`byLocale`).

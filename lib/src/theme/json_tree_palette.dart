@@ -1,0 +1,506 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'color_contrast.dart';
+
+/// Syntax, highlight, focus, and selection colors for a JSON tree.
+///
+/// Defaults are contrast-checked for both light and dark surfaces and are
+/// deliberately independent of raw Material primary swatches.
+@immutable
+class JsonTreePalette {
+  /// Creates a palette with explicit colors.
+  const JsonTreePalette({
+    this.background,
+    this.foreground,
+    required this.key,
+    required this.string,
+    required this.number,
+    required this.boolean,
+    required this.nullValue,
+    required this.bracket,
+    this.actionIcon,
+    this.highlight,
+    this.highlightText,
+    this.activeMatch,
+    this.activeMatchText,
+    required this.focusRing,
+    required this.selectionFill,
+    this.selectionBorder,
+    this.hoverFill,
+    this.actionBackground,
+    this.link,
+    this.error,
+    this.circularReference,
+  });
+
+  /// Builds a palette from a Material [ColorScheme], honoring overrides.
+  factory JsonTreePalette.fromColorScheme(
+    ColorScheme scheme, {
+    Color? background,
+    Color? foreground,
+    Color? key,
+    Color? string,
+    Color? number,
+    Color? boolean,
+    Color? nullValue,
+    Color? bracket,
+    Color? actionIcon,
+    Color? highlight,
+    Color? highlightText,
+    Color? activeMatch,
+    Color? activeMatchText,
+    Color? focusRing,
+    Color? selectionFill,
+    Color? selectionBorder,
+    Color? hoverFill,
+    Color? actionBackground,
+    Color? link,
+    Color? error,
+    Color? circularReference,
+  }) {
+    final isDark = scheme.brightness == Brightness.dark;
+    return JsonTreePalette(
+      background: background ?? scheme.surface,
+      foreground: foreground ?? scheme.onSurface,
+      key: key ?? scheme.primary,
+      string: string ?? scheme.tertiary,
+      number: number ?? scheme.secondary,
+      boolean: boolean ?? scheme.error,
+      nullValue: nullValue ?? scheme.outline,
+      bracket: bracket ?? scheme.outline,
+      actionIcon: actionIcon ?? scheme.onSurfaceVariant,
+      highlight: highlight ?? scheme.primaryContainer,
+      highlightText: highlightText ?? scheme.onPrimaryContainer,
+      activeMatch: activeMatch ?? scheme.primary,
+      activeMatchText: activeMatchText ?? scheme.onPrimary,
+      focusRing: focusRing ?? scheme.primary,
+      selectionFill:
+          selectionFill ??
+          scheme.primary.withValues(alpha: isDark ? 0.22 : 0.14),
+      selectionBorder:
+          selectionBorder ??
+          scheme.primary.withValues(alpha: isDark ? 0.65 : 0.55),
+      hoverFill: hoverFill ?? scheme.onSurface.withValues(alpha: 0.05),
+      actionBackground: actionBackground,
+      link: link ?? scheme.primary,
+      error: error ?? scheme.error,
+      circularReference: circularReference ?? scheme.outline,
+    );
+  }
+
+  /// Builds a palette from a highlight.js style map, honoring overrides.
+  ///
+  /// The focus ring is chosen from a syntax accent that clears WCAG 3:1
+  /// against [background]; when none does, white or black is picked by
+  /// measured contrast. Selection fill, active-match contrast, hover fill, and
+  /// error tones adapt to whether the highlight background is light or dark.
+  factory JsonTreePalette.fromHighlightTheme(
+    Map<String, TextStyle> theme, {
+    Color? background,
+    Color? foreground,
+    Color? key,
+    Color? string,
+    Color? number,
+    Color? boolean,
+    Color? nullValue,
+    Color? bracket,
+    Color? actionIcon,
+    Color? highlight,
+    Color? highlightText,
+    Color? activeMatch,
+    Color? activeMatchText,
+    Color? focusRing,
+    Color? selectionFill,
+    Color? selectionBorder,
+    Color? hoverFill,
+    Color? actionBackground,
+    Color? link,
+    Color? error,
+    Color? circularReference,
+  }) {
+    Color? find(List<String> keys) {
+      for (final token in keys) {
+        final color = theme[token]?.color;
+        if (color != null) return color;
+      }
+      return null;
+    }
+
+    final surface = background ?? theme['root']?.backgroundColor;
+    final isDarkSurface = surface != null && relativeLuminance(surface) < 0.2;
+    final accent = find(const ['keyword', 'attribute', 'string']);
+    final resolvedRing =
+        focusRing ??
+        _focusRingFor(surface, [
+          accent,
+          theme['attribute']?.color,
+          theme['string']?.color,
+        ]);
+    final resolvedHighlight =
+        highlight ??
+        theme['addition']?.backgroundColor ??
+        theme['keyword']?.color?.withValues(alpha: 0.3);
+    final resolvedHighlightText =
+        highlightText ??
+        theme['addition']?.color ??
+        (resolvedHighlight != null && resolvedHighlight.a >= 0.8
+            ? _contrastingOn(resolvedHighlight, over: surface)
+            : defaults.highlightText);
+    final resolvedActiveMatch = activeMatch ?? resolvedRing;
+
+    return JsonTreePalette(
+      background: surface,
+      foreground:
+          foreground ??
+          _chromeForegroundFor(
+            surface,
+            theme['root']?.color,
+            theme['plain']?.color,
+          ),
+      key: key ?? find(const ['attr', 'keyword', 'variable']) ?? defaults.key,
+      string:
+          string ?? find(const ['string', 'meta-string']) ?? defaults.string,
+      number: number ?? find(const ['number']) ?? defaults.number,
+      boolean:
+          boolean ?? find(const ['literal', 'built_in']) ?? defaults.boolean,
+      nullValue:
+          nullValue ??
+          find(const ['keyword']) ??
+          find(const ['literal']) ??
+          defaults.nullValue,
+      bracket:
+          bracket ??
+          find(const ['punctuation', 'operator', 'root']) ??
+          defaults.bracket,
+      actionIcon:
+          actionIcon ??
+          find(const ['comment']) ??
+          theme['root']?.color ??
+          defaults.bracket,
+      highlight: resolvedHighlight,
+      highlightText: resolvedHighlightText,
+      activeMatch: resolvedActiveMatch,
+      activeMatchText:
+          activeMatchText ?? _contrastingOn(resolvedActiveMatch, over: surface),
+      focusRing: resolvedRing,
+      selectionFill:
+          selectionFill ??
+          resolvedRing.withValues(alpha: isDarkSurface ? 0.24 : 0.15),
+      selectionBorder:
+          selectionBorder ??
+          resolvedRing.withValues(alpha: isDarkSurface ? 0.70 : 0.55),
+      hoverFill:
+          hoverFill ??
+          (isDarkSurface ? const Color(0x12FFFFFF) : const Color(0x0D000000)),
+      actionBackground: actionBackground,
+      link: link ?? find(const ['link', 'symbol']),
+      error:
+          error ??
+          (isDarkSurface ? const Color(0xFFF28B82) : const Color(0xFFB3261E)),
+      circularReference: circularReference ?? find(const ['comment']),
+    );
+  }
+
+  /// Background of the tree surface.
+  final Color? background;
+
+  /// Color of chrome text and icons (search bar, footer, context menu).
+  ///
+  /// Falls back to [bracket] when unset.
+  final Color? foreground;
+
+  /// Color of object keys.
+  final Color key;
+
+  /// Color of string values.
+  final Color string;
+
+  /// Color of number values.
+  final Color number;
+
+  /// Color of boolean values.
+  final Color boolean;
+
+  /// Color of `null` values.
+  final Color nullValue;
+
+  /// Color of brackets and punctuation.
+  final Color bracket;
+
+  /// Color of row action icons.
+  final Color? actionIcon;
+
+  /// Search highlight background.
+  final Color? highlight;
+
+  /// Search highlight foreground.
+  final Color? highlightText;
+
+  /// Active search match background.
+  final Color? activeMatch;
+
+  /// Active search match foreground.
+  final Color? activeMatchText;
+
+  /// High-contrast keyboard focus-ring color.
+  final Color focusRing;
+
+  /// Fill used for selected rows.
+  final Color selectionFill;
+
+  /// Border and leading accent color for selected rows.
+  final Color? selectionBorder;
+
+  /// Subtle fill painted behind hovered rows.
+  final Color? hoverFill;
+
+  /// Optional background color behind the row action buttons (transparent when
+  /// unset).
+  final Color? actionBackground;
+
+  /// Color used for clickable URL string values (defaults to [string]).
+  final Color? link;
+
+  /// Color used for error states and invalid-regex notices.
+  final Color? error;
+
+  /// Color used for circular reference markers (defaults to [nullValue]).
+  final Color? circularReference;
+
+  /// Accessible standalone defaults.
+  static const JsonTreePalette defaults = JsonTreePalette(
+    foreground: Color(0xFF424242),
+    key: Color(0xFF8E24AA),
+    string: Color(0xFF00796B),
+    number: Color(0xFF1565C0),
+    boolean: Color(0xFFB45309),
+    nullValue: Color(0xFFB3261E),
+    bracket: Color(0xFF616161),
+    focusRing: Color(0xFF1565C0),
+    selectionFill: Color(0x241565C0),
+    selectionBorder: Color(0x8C1565C0),
+  );
+
+  /// Returns a copy with the given colors replaced.
+  ///
+  /// Nullable colors can be reset to `null` by setting the matching
+  /// `clear…` flag; without a flag, passing `null` leaves the color unchanged.
+  JsonTreePalette copyWith({
+    Color? background,
+    Color? foreground,
+    Color? key,
+    Color? string,
+    Color? number,
+    Color? boolean,
+    Color? nullValue,
+    Color? bracket,
+    Color? actionIcon,
+    Color? highlight,
+    Color? highlightText,
+    Color? activeMatch,
+    Color? activeMatchText,
+    Color? focusRing,
+    Color? selectionFill,
+    Color? selectionBorder,
+    Color? hoverFill,
+    Color? actionBackground,
+    Color? link,
+    Color? error,
+    Color? circularReference,
+    bool clearBackground = false,
+    bool clearForeground = false,
+    bool clearActionIcon = false,
+    bool clearHighlight = false,
+    bool clearHighlightText = false,
+    bool clearActiveMatch = false,
+    bool clearActiveMatchText = false,
+    bool clearSelectionBorder = false,
+    bool clearHoverFill = false,
+    bool clearActionBackground = false,
+    bool clearLink = false,
+    bool clearError = false,
+    bool clearCircularReference = false,
+  }) {
+    return JsonTreePalette(
+      background: clearBackground ? null : background ?? this.background,
+      foreground: clearForeground ? null : foreground ?? this.foreground,
+      key: key ?? this.key,
+      string: string ?? this.string,
+      number: number ?? this.number,
+      boolean: boolean ?? this.boolean,
+      nullValue: nullValue ?? this.nullValue,
+      bracket: bracket ?? this.bracket,
+      actionIcon: clearActionIcon ? null : actionIcon ?? this.actionIcon,
+      highlight: clearHighlight ? null : highlight ?? this.highlight,
+      highlightText: clearHighlightText
+          ? null
+          : highlightText ?? this.highlightText,
+      activeMatch: clearActiveMatch ? null : activeMatch ?? this.activeMatch,
+      activeMatchText: clearActiveMatchText
+          ? null
+          : activeMatchText ?? this.activeMatchText,
+      focusRing: focusRing ?? this.focusRing,
+      selectionFill: selectionFill ?? this.selectionFill,
+      selectionBorder: clearSelectionBorder
+          ? null
+          : selectionBorder ?? this.selectionBorder,
+      hoverFill: clearHoverFill ? null : hoverFill ?? this.hoverFill,
+      actionBackground: clearActionBackground
+          ? null
+          : actionBackground ?? this.actionBackground,
+      link: clearLink ? null : link ?? this.link,
+      error: clearError ? null : error ?? this.error,
+      circularReference: clearCircularReference
+          ? null
+          : circularReference ?? this.circularReference,
+    );
+  }
+
+  /// Linearly interpolates between two palettes.
+  static JsonTreePalette? lerp(
+    JsonTreePalette? a,
+    JsonTreePalette? b,
+    double t,
+  ) {
+    if (a == null) return b;
+    if (b == null) return a;
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    Color? mix(Color? x, Color? y) => Color.lerp(x, y, t);
+    return JsonTreePalette(
+      background: mix(a.background, b.background),
+      foreground: mix(a.foreground, b.foreground),
+      key: Color.lerp(a.key, b.key, t)!,
+      string: Color.lerp(a.string, b.string, t)!,
+      number: Color.lerp(a.number, b.number, t)!,
+      boolean: Color.lerp(a.boolean, b.boolean, t)!,
+      nullValue: Color.lerp(a.nullValue, b.nullValue, t)!,
+      bracket: Color.lerp(a.bracket, b.bracket, t)!,
+      actionIcon: mix(a.actionIcon, b.actionIcon),
+      highlight: mix(a.highlight, b.highlight),
+      highlightText: mix(a.highlightText, b.highlightText),
+      activeMatch: mix(a.activeMatch, b.activeMatch),
+      activeMatchText: mix(a.activeMatchText, b.activeMatchText),
+      focusRing: Color.lerp(a.focusRing, b.focusRing, t)!,
+      selectionFill: Color.lerp(a.selectionFill, b.selectionFill, t)!,
+      selectionBorder: mix(a.selectionBorder, b.selectionBorder),
+      hoverFill: mix(a.hoverFill, b.hoverFill),
+      actionBackground: mix(a.actionBackground, b.actionBackground),
+      link: mix(a.link, b.link),
+      error: mix(a.error, b.error),
+      circularReference: mix(a.circularReference, b.circularReference),
+    );
+  }
+
+  /// Picks black or white with higher contrast over [color].
+  static Color _contrastingOn(Color color, {Color? over}) {
+    final opaque = _compositeOver(color, over ?? const Color(0xFFFFFFFF));
+    const black = Color(0xFF000000);
+    const white = Color(0xFFFFFFFF);
+    return contrastRatio(white, opaque) >= contrastRatio(black, opaque)
+        ? white
+        : black;
+  }
+
+  static Color _compositeOver(Color fg, Color bg) {
+    final alpha = fg.a;
+    if (alpha >= 1.0) return fg;
+    final inv = 1.0 - alpha;
+    return Color.from(
+      alpha: 1.0,
+      red: fg.r * alpha + bg.r * inv,
+      green: fg.g * alpha + bg.g * inv,
+      blue: fg.b * alpha + bg.b * inv,
+    );
+  }
+
+  /// Picks the first accent with at least 3:1 contrast against [background],
+  /// falling back to whichever of black/white contrasts better.
+  static Color _focusRingFor(Color? background, List<Color?> candidates) {
+    final surface = background ?? const Color(0xFFFFFFFF);
+    for (final candidate in candidates) {
+      if (candidate != null && contrastRatio(candidate, surface) >= 3.0) {
+        return candidate;
+      }
+    }
+    const black = Color(0xFF000000);
+    const white = Color(0xFFFFFFFF);
+    return contrastRatio(black, surface) >= contrastRatio(white, surface)
+        ? black
+        : white;
+  }
+
+  /// Picks readable chrome text for [surface].
+  ///
+  /// A theme's `root`/`plain` color is used only when it clears 4.5:1 against
+  /// the surface; without a surface there is nothing to check, so the neutral
+  /// default is kept. Otherwise black or white is chosen by contrast.
+  static Color _chromeForegroundFor(
+    Color? surface,
+    Color? rootColor,
+    Color? plainColor,
+  ) {
+    if (surface == null) return defaults.foreground!;
+    for (final candidate in [rootColor, plainColor]) {
+      if (candidate != null && contrastRatio(candidate, surface) >= 4.5) {
+        return candidate;
+      }
+    }
+    const black = Color(0xFF000000);
+    const white = Color(0xFFFFFFFF);
+    return contrastRatio(white, surface) >= contrastRatio(black, surface)
+        ? white
+        : black;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JsonTreePalette &&
+          background == other.background &&
+          foreground == other.foreground &&
+          key == other.key &&
+          string == other.string &&
+          number == other.number &&
+          boolean == other.boolean &&
+          nullValue == other.nullValue &&
+          bracket == other.bracket &&
+          actionIcon == other.actionIcon &&
+          highlight == other.highlight &&
+          highlightText == other.highlightText &&
+          activeMatch == other.activeMatch &&
+          activeMatchText == other.activeMatchText &&
+          focusRing == other.focusRing &&
+          selectionFill == other.selectionFill &&
+          selectionBorder == other.selectionBorder &&
+          hoverFill == other.hoverFill &&
+          actionBackground == other.actionBackground &&
+          link == other.link &&
+          error == other.error &&
+          circularReference == other.circularReference;
+
+  @override
+  int get hashCode => Object.hashAll([
+    background,
+    foreground,
+    key,
+    string,
+    number,
+    boolean,
+    nullValue,
+    bracket,
+    actionIcon,
+    highlight,
+    highlightText,
+    activeMatch,
+    activeMatchText,
+    focusRing,
+    selectionFill,
+    selectionBorder,
+    hoverFill,
+    actionBackground,
+    link,
+    error,
+    circularReference,
+  ]);
+}

@@ -1,0 +1,824 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../controller/json_tree_controller.dart';
+import '../core/json_document.dart';
+import '../core/json_node.dart';
+import '../l10n/json_tree_strings.dart';
+import '../painters/indent_guide_painter.dart';
+import '../painters/selection_highlight_painter.dart';
+import '../theme/color_contrast.dart';
+import '../theme/json_tree_guide_style.dart';
+import '../theme/json_tree_style.dart';
+import 'json_tree_row_data.dart';
+import 'row_actions.dart';
+import 'row_text_builder.dart';
+
+/// A single visible row in a `JsonTree`, with keyboard and accessibility
+/// support.
+class JsonTreeRow extends StatefulWidget {
+  /// Creates a row.
+  const JsonTreeRow({
+    super.key,
+    required this.node,
+    required this.visibleIndex,
+    required this.isActive,
+    required this.isCurrentMatch,
+    this.isRowSelected = false,
+    this.mergeSelectionTop = false,
+    this.mergeSelectionBottom = false,
+    required this.rowHeight,
+    required this.fontSize,
+    required this.style,
+    required this.strings,
+    required this.controller,
+    required this.document,
+    required this.focusNode,
+    required this.onFocused,
+    required this.onNavigate,
+    required this.onToggle,
+    required this.onCopyValue,
+    required this.onCopyPath,
+    required this.onCopySelection,
+    required this.onToggleSelection,
+    required this.onSelectAll,
+    required this.onContextMenu,
+    required this.onNextMatch,
+    required this.onPreviousMatch,
+    required this.onClearSearch,
+    this.onLinkTap,
+    this.onNodeTap,
+    this.onRowDisposed,
+    this.showDefaultActions = true,
+    this.actionsBuilder,
+    this.rowBuilder,
+    this.enableContextMenu = true,
+    this.enableSelection = false,
+    this.expandOnRowTap = true,
+    this.enableTextSelection = false,
+    this.horizontalController,
+    this.viewportWidth,
+    this.rowWidth,
+  });
+
+  /// The row's node.
+  final JsonNode node;
+
+  /// Index within visible rows.
+  final int visibleIndex;
+
+  /// Whether this is the roving-tabindex active row.
+  final bool isActive;
+
+  /// Whether this is the active search match.
+  final bool isCurrentMatch;
+
+  /// Whether this row should appear highlighted as selected (including a
+  /// closing bracket row of a selected collection).
+  final bool isRowSelected;
+
+  /// Whether the row immediately above is also selected.
+  final bool mergeSelectionTop;
+
+  /// Whether the row immediately below is also selected.
+  final bool mergeSelectionBottom;
+
+  /// Fixed row height.
+  final double rowHeight;
+
+  /// Scaled font size.
+  final double fontSize;
+
+  /// Resolved style.
+  final JsonTreeStyle style;
+
+  /// Localized strings.
+  final JsonTreeStrings strings;
+
+  /// Tree controller.
+  final JsonTreeController controller;
+
+  /// Parsed document (for ancestor lookup).
+  final JsonDocument document;
+
+  /// Focus node managed by the tree.
+  final FocusNode focusNode;
+
+  /// Called when the row gains or loses focus.
+  final ValueChanged<JsonNodeId?> onFocused;
+
+  /// Requests focus movement.
+  final void Function(JsonNode node, LogicalKeyboardKey key, {bool shift})
+  onNavigate;
+
+  /// Toggles a collection.
+  final ValueChanged<JsonNode> onToggle;
+
+  /// Copies a node's value/subtree.
+  final ValueChanged<JsonNode> onCopyValue;
+
+  /// Copies a node's path.
+  final ValueChanged<JsonNode> onCopyPath;
+
+  /// Copies the current selection.
+  final VoidCallback onCopySelection;
+
+  /// Toggles or range-selects a node.
+  final void Function(JsonNode node, {bool range, bool replace})
+  onToggleSelection;
+
+  /// Selects all rows.
+  final VoidCallback onSelectAll;
+
+  /// Opens the context menu.
+  final void Function(JsonNode node, Offset? position) onContextMenu;
+
+  /// Moves to the next match.
+  final VoidCallback onNextMatch;
+
+  /// Moves to the previous match.
+  final VoidCallback onPreviousMatch;
+
+  /// Clears the search query.
+  final VoidCallback onClearSearch;
+
+  /// URL tap callback.
+  final void Function(String)? onLinkTap;
+
+  /// Called when a row is tapped.
+  final ValueChanged<JsonNode>? onNodeTap;
+
+  /// Called when the row state is disposed so the tree can release this row's
+  /// focus node.
+  final void Function(JsonNodeId id, FocusNode focusNode)? onRowDisposed;
+
+  /// Whether default copy actions are shown.
+  final bool showDefaultActions;
+
+  /// Extra row actions.
+  final List<Widget> Function(BuildContext, JsonNode, Color)? actionsBuilder;
+
+  /// Custom row content.
+  final JsonTreeRowBuilder? rowBuilder;
+
+  /// Whether context menus are enabled.
+  final bool enableContextMenu;
+
+  /// Whether selection is enabled.
+  final bool enableSelection;
+
+  /// Whether tapping anywhere on a collection row toggles expansion.
+  final bool expandOnRowTap;
+
+  /// Whether selectable text is enabled in the enclosing tree.
+  final bool enableTextSelection;
+
+  /// Optional horizontal scroll controller used to keep overlay actions pinned
+  /// to the visible viewport edge.
+  final ScrollController? horizontalController;
+
+  /// Bounded viewport width for positioning pinned row actions.
+  final double? viewportWidth;
+
+  /// Total horizontal content width for positioning pinned row actions.
+  final double? rowWidth;
+
+  @override
+  State<JsonTreeRow> createState() => _JsonTreeRowState();
+}
+
+class _JsonTreeRowState extends State<JsonTreeRow> {
+  bool _isHovered = false;
+  bool _hasKeyboardFocus = false;
+  TapGestureRecognizer? _linkRecognizer;
+  String? _currentLinkUrl;
+  String? _copiedKind;
+  Timer? _copyTimer;
+  static const _feedbackDuration = Duration(milliseconds: 1500);
+
+  @override
+  void initState() {
+    super.initState();
+    _syncLink();
+  }
+
+  @override
+  void didUpdateWidget(covariant JsonTreeRow old) {
+    super.didUpdateWidget(old);
+    _syncLink();
+  }
+
+  void _syncLink() {
+    final url = widget.onLinkTap == null
+        ? null
+        : validatedLink(
+            widget.node.kind == JsonNodeKind.string
+                ? widget.node.value as String?
+                : null,
+          );
+    if (url == _currentLinkUrl) return;
+    _linkRecognizer?.dispose();
+    if (url == null) {
+      _linkRecognizer = null;
+    } else {
+      final linkUrl = url;
+      _linkRecognizer = TapGestureRecognizer()
+        ..onTap = () => widget.onLinkTap!(linkUrl);
+    }
+    _currentLinkUrl = url;
+  }
+
+  @override
+  void dispose() {
+    widget.onRowDisposed?.call(widget.node.id, widget.focusNode);
+    _linkRecognizer?.dispose();
+    _copyTimer?.cancel();
+    super.dispose();
+  }
+
+  bool _isCopyShortcut(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.keyC) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final modifier = keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (!modifier) return false;
+    return keyboard.isShiftPressed || !widget.enableTextSelection;
+  }
+
+  Offset? _rowMenuPosition() {
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    return renderObject.localToGlobal(
+      Offset(
+        math.min(renderObject.size.width * 0.25, 160),
+        renderObject.size.height,
+      ),
+    );
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final ctrl =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      final navigation =
+          key == LogicalKeyboardKey.arrowDown ||
+          key == LogicalKeyboardKey.arrowUp ||
+          key == LogicalKeyboardKey.home ||
+          key == LogicalKeyboardKey.end ||
+          key == LogicalKeyboardKey.pageUp ||
+          key == LogicalKeyboardKey.pageDown;
+      if (navigation) {
+        widget.onNavigate(widget.node, key, shift: shift);
+        return KeyEventResult.handled;
+      }
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    if (ctrl && key == LogicalKeyboardKey.keyA && widget.enableSelection) {
+      widget.onSelectAll();
+      return KeyEventResult.handled;
+    }
+    if (_isCopyShortcut(event)) {
+      widget.onCopySelection();
+      return KeyEventResult.handled;
+    }
+    if (widget.enableSelection && key == LogicalKeyboardKey.space && ctrl) {
+      widget.onToggleSelection(widget.node, range: shift, replace: false);
+      return KeyEventResult.handled;
+    }
+    if (widget.enableSelection && key == LogicalKeyboardKey.space && shift) {
+      widget.onToggleSelection(widget.node, range: true, replace: true);
+      return KeyEventResult.handled;
+    }
+    if (widget.enableContextMenu &&
+        (key == LogicalKeyboardKey.contextMenu ||
+            (key == LogicalKeyboardKey.f10 && shift))) {
+      widget.onContextMenu(widget.node, _rowMenuPosition());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.f3) {
+      shift ? widget.onPreviousMatch() : widget.onNextMatch();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      if (widget.controller.hasSearchQuery) {
+        widget.onClearSearch();
+        return KeyEventResult.handled;
+      }
+      if (widget.enableSelection && widget.controller.hasSelection) {
+        widget.controller.clearSelection();
+        return KeyEventResult.handled;
+      }
+    }
+    if (key == LogicalKeyboardKey.arrowRight && widget.node.isCollection) {
+      if (!widget.controller.isNodeExpanded(widget.node)) {
+        widget.controller.setNodeExpanded(widget.node, true);
+      } else {
+        widget.onNavigate(widget.node, LogicalKeyboardKey.arrowRight);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      if (widget.node.isCollection &&
+          widget.controller.isNodeExpanded(widget.node)) {
+        widget.controller.setNodeExpanded(widget.node, false);
+      } else {
+        widget.onNavigate(widget.node, LogicalKeyboardKey.arrowLeft);
+      }
+      return KeyEventResult.handled;
+    }
+    if ((key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) &&
+        widget.node.isCollection) {
+      widget.onToggle(widget.node);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _flash(String kind) {
+    _copyTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _copiedKind = kind);
+    _copyTimer = Timer(_feedbackDuration, () {
+      if (mounted) setState(() => _copiedKind = null);
+    });
+  }
+
+  void _copyValue() {
+    widget.onCopyValue(widget.node);
+    _flash('value');
+  }
+
+  void _copyPath() {
+    widget.onCopyPath(widget.node);
+    _flash('path');
+  }
+
+  String _semanticLabel() {
+    final node = widget.node;
+    final strings = widget.strings;
+    final parts = <String>[];
+    if (node.depth > 0) parts.add('${strings.depth} ${node.depth}');
+    if (node.key != null) {
+      parts.add(node.key!);
+    } else if (node.arrayIndex != null) {
+      parts.add('[${node.arrayIndex}]');
+    } else if (node.depth == 0 &&
+        !node.isClosingBracket &&
+        widget.style.format.rootLabel != null &&
+        widget.style.format.rootLabel!.isNotEmpty) {
+      parts.add(widget.style.format.rootLabel!);
+    }
+    switch (node.kind) {
+      case JsonNodeKind.circularReference:
+        parts.add(strings.circularReference);
+      case JsonNodeKind.string:
+        parts.add('"${node.value}"');
+      case JsonNodeKind.number:
+      case JsonNodeKind.boolean:
+      case JsonNodeKind.nullValue:
+        parts.add('${node.value}');
+      case JsonNodeKind.object:
+      case JsonNodeKind.array:
+        final kind = node.isObject ? strings.object : strings.array;
+        final state = widget.controller.isNodeExpanded(node)
+            ? strings.expanded
+            : strings.collapsed;
+        final label = strings.childrenLabel(
+          isObject: node.isObject,
+          count: node.childrenCount,
+        );
+        parts.add('$kind, $state, ${node.childrenCount} $label');
+      case JsonNodeKind.closingBracket:
+        parts.add('${strings.closingBracketLabel} ${node.closeBracket}');
+    }
+    return parts.join(', ');
+  }
+
+  List<bool> _guideFlags() {
+    final node = widget.node;
+    if (node.depth == 0) return const [];
+    if (widget.style.guides.layout == JsonTreeGuideLayout.code ||
+        widget.style.format.showBrackets) {
+      // In code-guide layout every expanded ancestor scope encloses this row;
+      // when closing brackets are shown every expanded ancestor also closes
+      // strictly below this row.
+      return List<bool>.filled(node.depth, true);
+    }
+    return widget.controller.treeGuideFlagsAt(widget.visibleIndex);
+  }
+
+  Color _guideColor(BuildContext context) {
+    if (!widget.style.guides.visible) return Colors.transparent;
+    if (widget.style.guides.color != null) return widget.style.guides.color!;
+    final base = widget.style.palette.bracket;
+    final surface =
+        widget.style.palette.background ??
+        Theme.of(context).colorScheme.surface;
+    final dark = relativeLuminance(surface) < 0.2;
+    return base.withValues(alpha: dark ? 0.35 : 0.5);
+  }
+
+  Widget _buildRowActions(ColorScheme scheme) {
+    final paletteBg = widget.style.palette.background;
+    final baseBg = paletteBg != null && paletteBg.a > 0
+        ? paletteBg
+        : scheme.surface;
+    final actions = SelectionContainer.disabled(
+      child: JsonTreeRowActions(
+        node: widget.node,
+        style: widget.style,
+        strings: widget.strings,
+        backgroundColor: baseBg,
+        height: widget.rowHeight,
+        onCopyValue: _copyValue,
+        onCopyPath: _copyPath,
+        showDefaultActions: widget.showDefaultActions,
+        actionsBuilder: widget.actionsBuilder,
+        copiedKind: _copiedKind,
+      ),
+    );
+
+    final horizontal = widget.horizontalController;
+    final viewportWidth = widget.viewportWidth;
+    final rowWidth = widget.rowWidth;
+    if (horizontal != null &&
+        viewportWidth != null &&
+        rowWidth != null &&
+        rowWidth > viewportWidth) {
+      final maxOffset = math.max(0.0, rowWidth - viewportWidth);
+      return Positioned.fill(
+        child: ListenableBuilder(
+          listenable: horizontal,
+          builder: (context, child) {
+            final offset =
+                horizontal.hasClients && horizontal.positions.length == 1
+                ? horizontal.offset
+                : 0.0;
+            final endInset = (maxOffset - offset).clamp(0.0, maxOffset);
+            return Stack(
+              children: [
+                PositionedDirectional(
+                  end: endInset,
+                  top: 0,
+                  bottom: 0,
+                  child: child!,
+                ),
+              ],
+            );
+          },
+          child: actions,
+        ),
+      );
+    }
+
+    return PositionedDirectional(end: 0, top: 0, bottom: 0, child: actions);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final node = widget.node;
+    final scheme = Theme.of(context).colorScheme;
+    final selectionExtent = math.max(widget.style.metrics.actionExtent, 24.0);
+    final showCheckbox =
+        widget.enableSelection &&
+        widget.style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
+    final iconSize = widget.fontSize * 1.4;
+    final highlightColor = widget.isCurrentMatch
+        ? (widget.style.palette.activeMatch ?? scheme.primary)
+        : (widget.style.palette.highlight ?? scheme.primaryContainer);
+    final highlightTextColor = widget.isCurrentMatch
+        ? widget.style.palette.activeMatchText
+        : widget.style.palette.highlightText;
+    final isSelected = widget.controller.isNodeSelected(node);
+    final isPartiallySelected =
+        !isSelected && widget.controller.isNodePartiallySelected(node);
+    final visuallySelected = widget.isRowSelected || isSelected;
+    final isFocused = _isHovered || _hasKeyboardFocus;
+    final expanded = widget.controller.isNodeExpanded(node);
+    final leadingOffset = widget.style.metrics.horizontalPadding;
+    final checkboxInactiveColor =
+        widget.style.palette.actionIcon ??
+        widget.style.palette.foreground ??
+        widget.style.palette.bracket;
+
+    final Widget? customContent = widget.rowBuilder?.call(
+      context,
+      node,
+      JsonTreeRowData(
+        node: node,
+        isExpanded: expanded,
+        isCurrentMatch: widget.isCurrentMatch,
+        isSelected: isSelected,
+        isPartiallySelected: isPartiallySelected,
+        hasKeyboardFocus: _hasKeyboardFocus,
+        isHovered: _isHovered,
+        hasSearchQuery: widget.controller.hasSearchQuery,
+        searchRegExp: widget.controller.searchRegExp,
+        highlightColor: highlightColor,
+        highlightTextColor: highlightTextColor,
+        style: widget.style,
+        strings: widget.strings,
+      ),
+    );
+    final Widget rowContent =
+        customContent ??
+        Text.rich(
+          TextSpan(
+            children: buildRowSpans(
+              node: node,
+              style: widget.style,
+              strings: widget.strings,
+              isExpanded: expanded,
+              searchRegExp: widget.controller.searchRegExp,
+              highlightColor: highlightColor,
+              highlightTextColor: highlightTextColor,
+              linkUrl: _currentLinkUrl,
+              linkRecognizer: _linkRecognizer,
+            ),
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+
+    final body = MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: Stack(
+        fit: StackFit.expand,
+        alignment: AlignmentDirectional.centerStart,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Fixed selection slot outside the indented painter so closing
+              // rows keep chevrons and guide columns aligned.
+              if (showCheckbox)
+                SelectionContainer.disabled(
+                  child: SizedBox(
+                    width: selectionExtent + 4,
+                    height: widget.rowHeight,
+                    child: node.isClosingBracket
+                        ? null
+                        : Center(
+                            child: SizedBox(
+                              width: selectionExtent,
+                              height: selectionExtent,
+                              child: IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: BoxConstraints.tightFor(
+                                  width: selectionExtent,
+                                  height: selectionExtent,
+                                ),
+                                icon: Icon(
+                                  isSelected
+                                      ? widget.style.icons.checkboxChecked
+                                      : isPartiallySelected
+                                      ? widget.style.icons.checkboxIndeterminate
+                                      : widget.style.icons.checkboxUnchecked,
+                                  size: math.min(
+                                    widget.fontSize * 1.2,
+                                    selectionExtent,
+                                  ),
+                                  color: isSelected || isPartiallySelected
+                                      ? widget.style.palette.focusRing
+                                      : checkboxInactiveColor,
+                                ),
+                                tooltip: isSelected
+                                    ? widget.strings.deselect
+                                    : widget.strings.select,
+                                onPressed: () => widget.onToggleSelection(
+                                  node,
+                                  range:
+                                      HardwareKeyboard.instance.isShiftPressed,
+                                  replace: false,
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              Expanded(
+                child: CustomPaint(
+                  painter: IndentGuidePainter(
+                    depth: node.depth,
+                    indentSize: widget.style.metrics.indentSize,
+                    leadingOffset: leadingOffset,
+                    iconSize: iconSize,
+                    guideContinues: _guideFlags(),
+                    isClosingBracket: node.isClosingBracket,
+                    pattern: widget.style.guides.pattern,
+                    layout: widget.style.guides.layout,
+                    hasChevron: node.isCollection,
+                    color: _guideColor(context),
+                    width: widget.style.guides.width,
+                    textDirection: Directionality.of(context),
+                    rowOffset: widget.visibleIndex * widget.rowHeight,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start:
+                          node.depth * widget.style.metrics.indentSize +
+                          leadingOffset,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        SelectionContainer.disabled(
+                          child: _buildChevron(expanded, iconSize),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(child: rowContent),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isFocused && !node.isClosingBracket) _buildRowActions(scheme),
+        ],
+      ),
+    );
+
+    final hoverColor =
+        widget.style.palette.hoverFill ??
+        (widget.style.palette.foreground ?? widget.style.palette.bracket)
+            .withValues(alpha: 0.05);
+    final decorated = <Widget>[
+      if (visuallySelected)
+        Positioned.fill(
+          child: CustomPaint(
+            painter: SelectionHighlightPainter(
+              fillColor: _isHovered
+                  ? Color.alphaBlend(
+                      hoverColor,
+                      widget.style.palette.selectionFill,
+                    )
+                  : widget.style.palette.selectionFill,
+              borderColor:
+                  widget.style.palette.selectionBorder ??
+                  widget.style.palette.focusRing.withValues(alpha: 0.65),
+              accentColor:
+                  widget.style.palette.selectionBorder ??
+                  widget.style.palette.focusRing,
+              showAccentStripe: !showCheckbox,
+              mergeTop: widget.mergeSelectionTop,
+              mergeBottom: widget.mergeSelectionBottom,
+              textDirection: Directionality.of(context),
+            ),
+          ),
+        )
+      else if (_isHovered)
+        Positioned.fill(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 0.5),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: hoverColor,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ),
+      body,
+    ];
+
+    final ring = _hasKeyboardFocus
+        ? BoxDecoration(
+            border: Border.all(color: widget.style.palette.focusRing, width: 2),
+            borderRadius: BorderRadius.circular(4),
+          )
+        : null;
+
+    return SizedBox(
+      height: widget.rowHeight,
+      child: Focus(
+        focusNode: widget.focusNode,
+        canRequestFocus: widget.isActive,
+        onKeyEvent: _onKey,
+        onFocusChange: (hasFocus) {
+          setState(() => _hasKeyboardFocus = hasFocus);
+          widget.onFocused(hasFocus ? node.id : null);
+        },
+        child: Semantics(
+          container: true,
+          button: node.isCollection,
+          expanded: node.isCollection ? expanded : null,
+          selected: widget.enableSelection && !node.isClosingBracket
+              ? isSelected
+              : null,
+          label: _semanticLabel(),
+          customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+            if (!node.isClosingBracket)
+              CustomSemanticsAction(
+                label: node.isCollection
+                    ? widget.strings.copyJson
+                    : widget.strings.copyValue,
+              ): _copyValue,
+            CustomSemanticsAction(label: widget.strings.copyPath): _copyPath,
+            if (widget.enableSelection && !node.isClosingBracket)
+              CustomSemanticsAction(
+                label: isSelected
+                    ? widget.strings.deselect
+                    : widget.strings.select,
+              ): () =>
+                  widget.onToggleSelection(node, range: false),
+            if (widget.enableContextMenu)
+              CustomSemanticsAction(label: widget.strings.openMenu): () =>
+                  widget.onContextMenu(node, _rowMenuPosition()),
+          },
+          onTap: node.isCollection ? () => widget.onToggle(node) : null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPressStart: widget.enableContextMenu
+                ? (details) =>
+                      widget.onContextMenu(node, details.globalPosition)
+                : null,
+            child: InkWell(
+              canRequestFocus: false,
+              excludeFromSemantics: true,
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              focusColor: Colors.transparent,
+              onTap: () {
+                widget.onFocused(node.id);
+                widget.focusNode.requestFocus();
+                final keyboard = HardwareKeyboard.instance;
+                final ctrl =
+                    keyboard.isControlPressed || keyboard.isMetaPressed;
+                final shift = keyboard.isShiftPressed;
+                if (widget.enableSelection && (ctrl || shift)) {
+                  // Modifier clicks never toggle collections; they only change
+                  // selection (range selection when Shift is held).
+                  widget.onToggleSelection(
+                    node,
+                    range: shift,
+                    replace: shift && !ctrl,
+                  );
+                  return;
+                }
+                if (widget.enableSelection && !node.isClosingBracket) {
+                  widget.controller.setSelectionAnchor(node);
+                }
+                if (node.isCollection && widget.expandOnRowTap) {
+                  widget.onToggle(node);
+                }
+                widget.onNodeTap?.call(node);
+              },
+              onSecondaryTapDown: widget.enableContextMenu
+                  ? (details) =>
+                        widget.onContextMenu(node, details.globalPosition)
+                  : null,
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: ring ?? const BoxDecoration(),
+                child: Stack(fit: StackFit.expand, children: decorated),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChevron(bool expanded, double iconSize) {
+    if (!widget.node.isCollection) return SizedBox(width: iconSize);
+    final color = widget.style.palette.bracket.withValues(alpha: 0.7);
+    final Widget icon;
+    if (widget.style.icons.expanded == Icons.expand_more &&
+        widget.style.icons.collapsed == Icons.chevron_right) {
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final turns = expanded ? (rtl ? -0.25 : 0.25) : 0.0;
+      final duration = MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : widget.style.iconAnimationDuration;
+      icon = AnimatedRotation(
+        turns: turns,
+        duration: duration,
+        child: Icon(Icons.chevron_right, size: iconSize, color: color),
+      );
+    } else {
+      icon = Icon(
+        expanded ? widget.style.icons.expanded : widget.style.icons.collapsed,
+        size: iconSize,
+        color: color,
+      );
+    }
+    if (widget.expandOnRowTap) return icon;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => widget.onToggle(widget.node),
+      child: icon,
+    );
+  }
+}

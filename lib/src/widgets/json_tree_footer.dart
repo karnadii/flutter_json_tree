@@ -1,0 +1,274 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../controller/json_tree_controller.dart';
+import '../core/json_node.dart';
+import '../l10n/json_tree_strings.dart';
+import '../theme/json_tree_style.dart';
+import '../theme/json_tree_theme.dart';
+
+/// Interactive breadcrumb footer showing the focused node's JSONPath and
+/// optional multi-selection controls.
+class JsonTreeFooter extends StatefulWidget {
+  /// Creates an interactive breadcrumb footer bound to [controller].
+  const JsonTreeFooter({
+    super.key,
+    required this.controller,
+    this.node,
+    this.style,
+    this.strings,
+    this.onCopyPath,
+    this.enableSelection = false,
+    this.onCopySelection,
+    this.onClearSelection,
+  });
+
+  /// Controller used to resolve ancestors, reveal nodes, and read selection
+  /// state.
+  final JsonTreeController controller;
+
+  /// Node whose path is shown.
+  final JsonNode? node;
+
+  /// Visual style override; resolves via [JsonTreeTheme.resolve] when omitted.
+  final JsonTreeStyle? style;
+
+  /// Localized labels override.
+  final JsonTreeStrings? strings;
+
+  /// Copies [node]'s path through the tree's shared clipboard/callback path.
+  ///
+  /// When omitted, copies `node.path` directly to the system clipboard.
+  final void Function(JsonNode node)? onCopyPath;
+
+  /// Whether selection status and actions are shown in the footer.
+  final bool enableSelection;
+
+  /// Optional callback to copy the current selection.
+  final VoidCallback? onCopySelection;
+
+  /// Optional callback to clear the current selection.
+  final VoidCallback? onClearSelection;
+
+  @override
+  State<JsonTreeFooter> createState() => _JsonTreeFooterState();
+}
+
+class _JsonTreeFooterState extends State<JsonTreeFooter> {
+  final ScrollController _breadcrumbScroll = ScrollController();
+  bool _copied = false;
+
+  @override
+  void didUpdateWidget(covariant JsonTreeFooter old) {
+    super.didUpdateWidget(old);
+    if (widget.node != old.node) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_breadcrumbScroll.hasClients) return;
+        final position = _breadcrumbScroll.position;
+        if (!position.hasContentDimensions) return;
+        _breadcrumbScroll.jumpTo(position.maxScrollExtent);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _breadcrumbScroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copyPath() async {
+    final node = widget.node;
+    if (node == null) return;
+    if (widget.onCopyPath != null) {
+      widget.onCopyPath!(node);
+    } else {
+      try {
+        await Clipboard.setData(ClipboardData(text: node.path));
+      } catch (_) {
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _copied = true);
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (mounted) setState(() => _copied = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = JsonTreeTheme.resolve(context, style: widget.style);
+    final strings =
+        widget.strings ??
+        Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
+        JsonTreeStrings.defaults;
+    final baseColor = style.palette.foreground ?? style.palette.bracket;
+    final textColor = baseColor.withValues(alpha: 0.8);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final node = widget.node;
+    final document = widget.controller.document;
+
+    final ancestors = <JsonNode>[];
+    // A closing bracket represents the end of its parent collection; its own
+    // breadcrumb would render as a spurious trailing root segment.
+    var current = node != null && node.isClosingBracket
+        ? document.parentOf(node)
+        : node;
+    while (current != null) {
+      ancestors.insert(0, current);
+      current = document.parentOf(current);
+    }
+    if (ancestors.isEmpty && document.root != null) {
+      ancestors.add(document.root!);
+    }
+
+    Widget separator = ExcludeSemantics(
+      child: Icon(
+        style.icons.breadcrumbSeparator,
+        size: 14,
+        color: baseColor.withValues(alpha: 0.5),
+      ),
+    );
+    if (rtl) {
+      separator = Transform.flip(flipX: true, child: separator);
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(
+        color: style.palette.background,
+        border: Border(
+          top: BorderSide(color: baseColor.withValues(alpha: 0.3)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _breadcrumbScroll,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < ancestors.length; i++) ...[
+                    if (i > 0)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: separator,
+                      ),
+                    Semantics(
+                      button: true,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => widget.controller.revealNode(ancestors[i]),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            ancestors[i].key ??
+                                (ancestors[i].arrayIndex != null
+                                    ? '[${ancestors[i].arrayIndex}]'
+                                    : (style.format.rootLabel != null &&
+                                              style.format.rootLabel!.isNotEmpty
+                                          ? style.format.rootLabel!
+                                          : r'$')),
+                            style: TextStyle(color: textColor),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (widget.enableSelection)
+            ListenableBuilder(
+              listenable: widget.controller.selectionListenable,
+              builder: (context, _) {
+                if (!widget.controller.hasSelection) {
+                  return const SizedBox.shrink();
+                }
+                final count = widget.controller.selectionCount;
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      margin: const EdgeInsetsDirectional.only(end: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: style.palette.selectionFill,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        strings.selectedCount(count),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: baseColor,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (widget.onCopySelection != null)
+                      IconButton(
+                        icon: Icon(
+                          style.icons.copySelected,
+                          size: 16,
+                          color: textColor,
+                        ),
+                        tooltip: strings.copySelected,
+                        padding: EdgeInsets.zero,
+                        constraints: BoxConstraints.tightFor(
+                          width: style.metrics.actionExtent,
+                          height: style.metrics.actionExtent,
+                        ),
+                        onPressed: widget.onCopySelection,
+                      ),
+                    if (widget.onClearSelection != null)
+                      IconButton(
+                        icon: Icon(
+                          style.icons.clearSearch,
+                          size: 16,
+                          color: textColor,
+                        ),
+                        tooltip: strings.clearSelection,
+                        padding: EdgeInsets.zero,
+                        constraints: BoxConstraints.tightFor(
+                          width: style.metrics.actionExtent,
+                          height: style.metrics.actionExtent,
+                        ),
+                        onPressed: widget.onClearSelection,
+                      ),
+                  ],
+                );
+              },
+            ),
+          if (node != null)
+            IconButton(
+              icon: Icon(
+                _copied ? style.icons.copied : style.icons.copyPath,
+                size: 16,
+                color: textColor,
+              ),
+              tooltip: strings.copyPath,
+              padding: EdgeInsets.zero,
+              constraints: BoxConstraints.tightFor(
+                width: style.metrics.actionExtent,
+                height: style.metrics.actionExtent,
+              ),
+              onPressed: () {
+                unawaited(_copyPath());
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}

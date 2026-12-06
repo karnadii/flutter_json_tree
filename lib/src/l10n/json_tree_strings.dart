@@ -1,0 +1,385 @@
+import 'package:meta/meta.dart';
+
+/// Localizable strings used by `JsonTree`.
+///
+/// This is a pure data class with no Flutter dependency so the core search
+/// matcher can build searchable text from localized labels. To integrate with
+/// Flutter's `Localizations` lookup, use `JsonTreeStringsDelegate`.
+@immutable
+class JsonTreeStrings {
+  /// Creates a [JsonTreeStrings] with the given labels.
+  const JsonTreeStrings({
+    this.copyValue = 'Copy Value',
+    this.copyJson = 'Copy JSON',
+    this.copyPath = 'Copy JSON Path',
+    this.expandSubtree = 'Expand subtree',
+    this.collapseSubtree = 'Collapse subtree',
+    this.expandPath = 'Expand path to node',
+    this.select = 'Select',
+    this.deselect = 'Deselect',
+    this.copySelected = 'Copy selected',
+    this.copySelectedCountTemplate = 'Copy selected ({count})',
+    this.clearSelection = 'Clear selection',
+    this.selectAll = 'Select all',
+    this.copied = 'Copied',
+    this.pruneMode = 'Prune mode',
+    this.openMenu = 'Open context menu',
+    this.property = 'property',
+    this.properties = 'properties',
+    this.item = 'item',
+    this.items = 'items',
+    this.depth = 'depth',
+    this.expanded = 'expanded',
+    this.collapsed = 'collapsed',
+    this.object = 'object',
+    this.array = 'array',
+    this.closingBracketLabel = 'close',
+    this.circularReference = '[Circular Reference]',
+    this.noMatches = 'No matches',
+    this.loading = 'Loading JSON…',
+    this.errorTitle = 'Unable to display JSON',
+    this.emptyTitle = 'No JSON data',
+    this.searchHint = 'Search key or value…',
+    this.clearSearch = 'Clear search',
+    this.closeSearch = 'Close search',
+    this.previousMatch = 'Previous match',
+    this.nextMatch = 'Next match',
+    this.caseSensitive = 'Case sensitive',
+    this.regexLabel = 'Regex',
+    this.wholeWord = 'Whole word',
+    this.searchError = 'Invalid pattern',
+    this.matchCountTemplate = '{current} of {total}',
+    this.selectedCountTemplate = '{count} selected',
+  });
+
+  /// Tooltip for the action that copies a primitive value.
+  final String copyValue;
+
+  /// Tooltip for the action that copies a complete collection subtree.
+  final String copyJson;
+
+  /// Tooltip for the action that copies the node's JSONPath.
+  final String copyPath;
+
+  /// Label for expanding a collection subtree.
+  final String expandSubtree;
+
+  /// Label for collapsing a collection subtree.
+  final String collapseSubtree;
+
+  /// Label for expanding all ancestors of a node.
+  final String expandPath;
+
+  /// Label for selecting a row.
+  final String select;
+
+  /// Label for deselecting a row.
+  final String deselect;
+
+  /// Label for copying all selected rows.
+  final String copySelected;
+
+  /// Template for [copySelectedCount], using the `{count}` placeholder.
+  final String copySelectedCountTemplate;
+
+  /// Tooltip and label for clearing the active selection.
+  final String clearSelection;
+
+  /// Tooltip and label for selecting all rows.
+  final String selectAll;
+
+  /// Announcement made after a value, path, or selection is copied.
+  final String copied;
+
+  /// Label for the search-bar toggle that hides non-matching branches.
+  final String pruneMode;
+
+  /// Accessibility label for the row's open-context-menu action.
+  final String openMenu;
+
+  /// Singular label for an object member.
+  final String property;
+
+  /// Plural label for object members.
+  final String properties;
+
+  /// Singular label for an array element.
+  final String item;
+
+  /// Plural label for array elements.
+  final String items;
+
+  /// Accessibility prefix describing nesting depth.
+  final String depth;
+
+  /// Accessibility state for an expanded collection.
+  final String expanded;
+
+  /// Accessibility state for a collapsed collection.
+  final String collapsed;
+
+  /// Accessibility description for a JSON object.
+  final String object;
+
+  /// Accessibility description for a JSON array.
+  final String array;
+
+  /// Accessibility description for a closing bracket.
+  final String closingBracketLabel;
+
+  /// Label displayed and searched for circular-reference sentinel rows.
+  final String circularReference;
+
+  /// Message shown when a filter has no visible matches.
+  final String noMatches;
+
+  /// Message shown while JSON is being parsed in a background isolate.
+  final String loading;
+
+  /// Heading shown when parsing fails.
+  final String errorTitle;
+
+  /// Heading shown when the document has no rows.
+  final String emptyTitle;
+
+  /// Hint text for the default search bar.
+  final String searchHint;
+
+  /// Tooltip for the search bar's clear button.
+  final String clearSearch;
+
+  /// Tooltip for the search bar's close button.
+  final String closeSearch;
+
+  /// Tooltip for the previous-search-match action.
+  final String previousMatch;
+
+  /// Tooltip for the next-search-match action.
+  final String nextMatch;
+
+  /// Label for the case-sensitive search option.
+  final String caseSensitive;
+
+  /// Label for the regular-expression search option.
+  final String regexLabel;
+
+  /// Label for the whole-word search option.
+  final String wholeWord;
+
+  /// Label shown when a regular expression is invalid.
+  final String searchError;
+
+  /// Template for [matchCount], using `{current}` and `{total}` placeholders.
+  final String matchCountTemplate;
+
+  /// Template for [selectedCount], using the `{count}` placeholder.
+  final String selectedCountTemplate;
+
+  /// The default English labels.
+  static const JsonTreeStrings defaults = JsonTreeStrings();
+
+  /// Returns the singular or plural label for [count] children.
+  String childrenLabel({required bool isObject, required int count}) {
+    if (isObject) {
+      return count == 1 ? property : properties;
+    }
+    return count == 1 ? item : items;
+  }
+
+  /// Returns the formatted match position label (for example `1 of 4`).
+  String matchCount({required int current, required int total}) =>
+      matchCountTemplate
+          .replaceAll('{current}', '$current')
+          .replaceAll('{total}', '$total');
+
+  /// Returns the formatted selection summary label (for example `3 selected`).
+  String selectedCount(int count) =>
+      selectedCountTemplate.replaceAll('{count}', '$count');
+
+  /// Returns the context-menu label for copying [count] selected rows (for
+  /// example `Copy selected (3)`).
+  String copySelectedCount(int count) =>
+      copySelectedCountTemplate.replaceAll('{count}', '$count');
+
+  /// Creates a copy with selected fields replaced.
+  JsonTreeStrings copyWith({
+    String? copyValue,
+    String? copyJson,
+    String? copyPath,
+    String? expandSubtree,
+    String? collapseSubtree,
+    String? expandPath,
+    String? select,
+    String? deselect,
+    String? copySelected,
+    String? copySelectedCountTemplate,
+    String? clearSelection,
+    String? selectAll,
+    String? copied,
+    String? pruneMode,
+    String? openMenu,
+    String? property,
+    String? properties,
+    String? item,
+    String? items,
+    String? depth,
+    String? expanded,
+    String? collapsed,
+    String? object,
+    String? array,
+    String? closingBracketLabel,
+    String? circularReference,
+    String? noMatches,
+    String? loading,
+    String? errorTitle,
+    String? emptyTitle,
+    String? searchHint,
+    String? clearSearch,
+    String? closeSearch,
+    String? previousMatch,
+    String? nextMatch,
+    String? caseSensitive,
+    String? regexLabel,
+    String? wholeWord,
+    String? searchError,
+    String? matchCountTemplate,
+    String? selectedCountTemplate,
+  }) {
+    return JsonTreeStrings(
+      copyValue: copyValue ?? this.copyValue,
+      copyJson: copyJson ?? this.copyJson,
+      copyPath: copyPath ?? this.copyPath,
+      expandSubtree: expandSubtree ?? this.expandSubtree,
+      collapseSubtree: collapseSubtree ?? this.collapseSubtree,
+      expandPath: expandPath ?? this.expandPath,
+      select: select ?? this.select,
+      deselect: deselect ?? this.deselect,
+      copySelected: copySelected ?? this.copySelected,
+      copySelectedCountTemplate:
+          copySelectedCountTemplate ?? this.copySelectedCountTemplate,
+      clearSelection: clearSelection ?? this.clearSelection,
+      selectAll: selectAll ?? this.selectAll,
+      copied: copied ?? this.copied,
+      pruneMode: pruneMode ?? this.pruneMode,
+      openMenu: openMenu ?? this.openMenu,
+      property: property ?? this.property,
+      properties: properties ?? this.properties,
+      item: item ?? this.item,
+      items: items ?? this.items,
+      depth: depth ?? this.depth,
+      expanded: expanded ?? this.expanded,
+      collapsed: collapsed ?? this.collapsed,
+      object: object ?? this.object,
+      array: array ?? this.array,
+      closingBracketLabel: closingBracketLabel ?? this.closingBracketLabel,
+      circularReference: circularReference ?? this.circularReference,
+      noMatches: noMatches ?? this.noMatches,
+      loading: loading ?? this.loading,
+      errorTitle: errorTitle ?? this.errorTitle,
+      emptyTitle: emptyTitle ?? this.emptyTitle,
+      searchHint: searchHint ?? this.searchHint,
+      clearSearch: clearSearch ?? this.clearSearch,
+      closeSearch: closeSearch ?? this.closeSearch,
+      previousMatch: previousMatch ?? this.previousMatch,
+      nextMatch: nextMatch ?? this.nextMatch,
+      caseSensitive: caseSensitive ?? this.caseSensitive,
+      regexLabel: regexLabel ?? this.regexLabel,
+      wholeWord: wholeWord ?? this.wholeWord,
+      searchError: searchError ?? this.searchError,
+      matchCountTemplate: matchCountTemplate ?? this.matchCountTemplate,
+      selectedCountTemplate:
+          selectedCountTemplate ?? this.selectedCountTemplate,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JsonTreeStrings &&
+          copyValue == other.copyValue &&
+          copyJson == other.copyJson &&
+          copyPath == other.copyPath &&
+          expandSubtree == other.expandSubtree &&
+          collapseSubtree == other.collapseSubtree &&
+          expandPath == other.expandPath &&
+          select == other.select &&
+          deselect == other.deselect &&
+          copySelected == other.copySelected &&
+          copySelectedCountTemplate == other.copySelectedCountTemplate &&
+          clearSelection == other.clearSelection &&
+          selectAll == other.selectAll &&
+          copied == other.copied &&
+          pruneMode == other.pruneMode &&
+          openMenu == other.openMenu &&
+          property == other.property &&
+          properties == other.properties &&
+          item == other.item &&
+          items == other.items &&
+          depth == other.depth &&
+          expanded == other.expanded &&
+          collapsed == other.collapsed &&
+          object == other.object &&
+          array == other.array &&
+          closingBracketLabel == other.closingBracketLabel &&
+          circularReference == other.circularReference &&
+          noMatches == other.noMatches &&
+          loading == other.loading &&
+          errorTitle == other.errorTitle &&
+          emptyTitle == other.emptyTitle &&
+          searchHint == other.searchHint &&
+          clearSearch == other.clearSearch &&
+          closeSearch == other.closeSearch &&
+          previousMatch == other.previousMatch &&
+          nextMatch == other.nextMatch &&
+          caseSensitive == other.caseSensitive &&
+          regexLabel == other.regexLabel &&
+          wholeWord == other.wholeWord &&
+          searchError == other.searchError &&
+          matchCountTemplate == other.matchCountTemplate &&
+          selectedCountTemplate == other.selectedCountTemplate;
+
+  @override
+  int get hashCode => Object.hashAll([
+    copyValue,
+    copyJson,
+    copyPath,
+    expandSubtree,
+    collapseSubtree,
+    expandPath,
+    select,
+    deselect,
+    copySelected,
+    copySelectedCountTemplate,
+    clearSelection,
+    selectAll,
+    copied,
+    pruneMode,
+    openMenu,
+    property,
+    properties,
+    item,
+    items,
+    depth,
+    expanded,
+    collapsed,
+    object,
+    array,
+    closingBracketLabel,
+    circularReference,
+    noMatches,
+    loading,
+    errorTitle,
+    emptyTitle,
+    searchHint,
+    clearSearch,
+    closeSearch,
+    previousMatch,
+    nextMatch,
+    caseSensitive,
+    regexLabel,
+    wholeWord,
+    searchError,
+    matchCountTemplate,
+    selectedCountTemplate,
+  ]);
+}
