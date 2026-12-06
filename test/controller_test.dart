@@ -1,6 +1,6 @@
 // ignore_for_file: prefer_const_constructors
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
 
 void main() {
   JsonDocument doc() => JsonDocument.parse({

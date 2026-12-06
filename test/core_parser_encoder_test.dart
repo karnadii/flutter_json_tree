@@ -2,8 +2,9 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree_core.dart';
-import 'package:json_tree/src/core/json_node.dart' show kMaxGuideMaskBits;
+import 'package:flutter_json_tree/flutter_json_tree_core.dart';
+import 'package:flutter_json_tree/src/core/json_node.dart'
+    show kMaxGuideMaskBits;
 
 void main() {
   group('deep documents', () {

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree.dart';
-import 'package:json_tree/src/theme/color_contrast.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/theme/color_contrast.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {

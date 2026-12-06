@@ -1,4 +1,4 @@
-import 'package:json_tree/json_tree.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'sample_datasets.dart';

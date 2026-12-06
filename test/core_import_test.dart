@@ -1,7 +1,7 @@
-// Smoke test for the Flutter-free public API. Only `json_tree_core.dart` is
-// imported from the package; no widget or theme types are pulled in.
+// Smoke test for the Flutter-free public API. Only `flutter_json_tree_core.dart`
+// is imported from the package; no widget or theme types are pulled in.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree_core.dart';
+import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 
 void main() {
   test('core barrel exposes document, format, and search options', () {

@@ -1,4 +1,4 @@
-/// Built-in and remote datasets used by the interactive `json_tree` showcase.
+/// Built-in and remote datasets used by the interactive `flutter_json_tree` showcase.
 class ExampleDataset {
   /// Creates a dataset entry.
   const ExampleDataset({
@@ -31,7 +31,7 @@ class ExampleDataset {
 
 /// Default JSON text loaded into the custom JSON editor.
 const String defaultCustomJsonText = '''{
-  "project": "json_tree",
+  "project": "flutter_json_tree",
   "version": "0.0.1",
   "features": [
     "search",
@@ -40,7 +40,7 @@ const String defaultCustomJsonText = '''{
     "adaptive-metrics"
   ],
   "accent": "#4F46E5",
-  "docs": "https://pub.dev/packages/json_tree"
+  "docs": "https://pub.dev/packages/flutter_json_tree"
 }''';
 
 /// Sample JSONPath expressions offered as quick-run chips.
@@ -125,7 +125,7 @@ Object buildShowcaseDataset() {
         'name': 'Alex',
         'role': 'Maintainer',
         'links': {
-          'repo': 'https://github.com/karnadii/json_tree',
+          'repo': 'https://github.com/karnadii/flutter_json_tree',
           'site': null,
         },
       },
@@ -133,7 +133,7 @@ Object buildShowcaseDataset() {
         'id': 2,
         'name': 'Sam',
         'role': 'Design Systems',
-        'links': {'docs': 'https://pub.dev/packages/json_tree'},
+        'links': {'docs': 'https://pub.dev/packages/flutter_json_tree'},
       },
     ],
     'items': List<Map<String, Object?>>.generate(

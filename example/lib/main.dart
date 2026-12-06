@@ -6,7 +6,7 @@ void main() {
   runApp(const JsonTreeExampleApp());
 }
 
-/// Root widget for the interactive `json_tree` showcase app.
+/// Root widget for the interactive `flutter_json_tree` showcase app.
 class JsonTreeExampleApp extends StatefulWidget {
   /// Creates the example application.
   const JsonTreeExampleApp({super.key});

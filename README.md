@@ -1,9 +1,9 @@
-# json_tree
+# flutter_json_tree
 
-[![CI](https://github.com/karnadii/json_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/karnadii/json_tree/actions/workflows/ci.yml)
+[![CI](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Live Web Demo](https://karnadii.github.io/json_tree/)
+[Live Web Demo](https://karnadii.github.io/flutter_json_tree/)
 
 A Flutter widget for rendering and inspecting JSON trees with virtualized list scrolling, literal and regular-expression search, JSONPath queries, multi-row selection, keyboard navigation, localization, RTL layout support, and composable theming.
 
@@ -21,14 +21,14 @@ A Flutter widget for rendering and inspecting JSON trees with virtualized list s
 ## Installation
 
 ```bash
-flutter pub add json_tree
+flutter pub add flutter_json_tree
 ```
 
-Or add `json_tree` to `pubspec.yaml`:
+Or add `flutter_json_tree` to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  json_tree: ^0.0.1
+  flutter_json_tree: ^0.0.1
 ```
 
 ### Requirements
@@ -48,7 +48,7 @@ dependencies:
 Pass `data` (`Map`, `List`, JSON `String`, or scalar) directly. `JsonTree` parses and disposes its own controller:
 
 ```dart
-import 'package:json_tree/json_tree.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
 
 class JsonViewer extends StatelessWidget {
@@ -268,10 +268,10 @@ Provide translations through `JsonTree.strings` or register `JsonTreeStringsDele
 
 ## Pure-Dart Core
 
-Import `package:json_tree/json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encode`, `encodeSelection`, `queryJsonPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`:
+Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encode`, `encodeSelection`, `queryJsonPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`:
 
 ```dart
-import 'package:json_tree/json_tree_core.dart';
+import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 
 final document = JsonDocument.parse({'users': [{'id': 1, 'name': 'Ada'}]});
 final matches = document.queryJsonPath(r'$.users[*].name');

@@ -3,12 +3,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree.dart';
-import 'package:json_tree/src/painters/indent_guide_painter.dart';
-import 'package:json_tree/src/painters/scrollbar_match_painter.dart';
-import 'package:json_tree/src/widgets/row_actions.dart';
-import 'package:json_tree/src/widgets/row_text_builder.dart';
-import 'package:json_tree/src/widgets/json_tree_row.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/painters/indent_guide_painter.dart';
+import 'package:flutter_json_tree/src/painters/scrollbar_match_painter.dart';
+import 'package:flutter_json_tree/src/widgets/row_actions.dart';
+import 'package:flutter_json_tree/src/widgets/row_text_builder.dart';
+import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
 import 'package:material_ui/material_ui.dart';
 
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));

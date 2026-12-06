@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:json_tree/json_tree.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:re_highlight/styles/atom-one-dark.dart';
 import 'package:re_highlight/styles/atom-one-light.dart';
@@ -15,7 +15,7 @@ import 'package:re_highlight/styles/vs2015.dart';
 import 'controls_panel.dart';
 import 'sample_datasets.dart';
 
-/// Main responsive showcase page for `json_tree`.
+/// Main responsive showcase page for `flutter_json_tree`.
 class JsonTreeShowcasePage extends StatefulWidget {
   /// Creates the showcase page.
   const JsonTreeShowcasePage({

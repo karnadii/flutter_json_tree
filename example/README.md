@@ -1,6 +1,6 @@
-# json_tree Example
+# flutter_json_tree Example
 
-Interactive showcase for the `json_tree` Flutter package.
+Interactive showcase for the `flutter_json_tree` Flutter package.
 
 Demonstrates:
 - Responsive sidebar (wide screens) and modal inspector sheet (mobile)

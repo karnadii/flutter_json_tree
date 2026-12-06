@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree_core.dart';
-import 'package:json_tree/src/controller/expansion_state.dart';
+import 'package:flutter_json_tree/flutter_json_tree_core.dart';
+import 'package:flutter_json_tree/src/controller/expansion_state.dart';
 
 void main() {
   test(

@@ -1,10 +1,10 @@
 // ignore_for_file: prefer_const_constructors
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree.dart';
-import 'package:json_tree/src/painters/scrollbar_match_painter.dart';
-import 'package:json_tree/src/widgets/json_tree_context_menu.dart';
-import 'package:json_tree/src/widgets/json_tree_row.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/painters/scrollbar_match_painter.dart';
+import 'package:flutter_json_tree/src/widgets/json_tree_context_menu.dart';
+import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
 import 'package:material_ui/material_ui.dart';
 
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));

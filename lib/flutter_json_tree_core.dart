@@ -1,4 +1,4 @@
-/// Flutter-free core library for `json_tree`.
+/// Flutter-free core library for `flutter_json_tree`.
 ///
 /// Provides `JsonDocument`, `JsonNode`, `JsonTreeFormat`,
 /// `JsonTreeSearchOptions`, and `JsonTreeStrings` with no Flutter widget

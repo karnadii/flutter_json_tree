@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree.dart';
-import 'package:json_tree/src/core/search_matcher.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/core/search_matcher.dart';
 
 void main() {
   group('strings, format, and options', () {

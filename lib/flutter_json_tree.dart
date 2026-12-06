@@ -7,10 +7,11 @@
 ///
 /// For a Flutter-free API containing only the document model (parsing, encoding,
 /// JSONPath queries), node model, formatting and search options, and
-/// localization strings, import `package:json_tree/json_tree_core.dart` instead.
+/// localization strings, import
+/// `package:flutter_json_tree/flutter_json_tree_core.dart` instead.
 library;
 
-export 'json_tree_core.dart';
+export 'flutter_json_tree_core.dart';
 
 export 'src/controller/json_tree_controller.dart';
 export 'src/l10n/json_tree_strings_delegate.dart';

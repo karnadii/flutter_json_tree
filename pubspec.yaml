@@ -1,8 +1,8 @@
-name: json_tree
+name: flutter_json_tree
 version: 0.0.1
 description: A Flutter JSON tree viewer widget with search, JSONPath queries, multi-row selection, theming, and keyboard navigation.
-repository: https://github.com/karnadii/json_tree
-issue_tracker: https://github.com/karnadii/json_tree/issues
+repository: https://github.com/karnadii/flutter_json_tree
+issue_tracker: https://github.com/karnadii/flutter_json_tree/issues
 topics:
   - json
   - tree-view

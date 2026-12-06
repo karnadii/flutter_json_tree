@@ -1,5 +1,5 @@
-name: json_tree_example
-description: Interactive showcase for the json_tree Flutter package.
+name: flutter_json_tree_example
+description: Interactive showcase for the flutter_json_tree Flutter package.
 publish_to: none
 version: 0.0.1+1
 
@@ -11,7 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.6.0
-  json_tree:
+  flutter_json_tree:
     path: ../
   material_ui: ^1.11.1
   re_highlight: ^0.0.3

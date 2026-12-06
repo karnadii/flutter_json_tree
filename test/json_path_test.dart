@@ -1,6 +1,6 @@
 // ignore_for_file: prefer_const_constructors, prefer_single_quotes
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree_core.dart';
+import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 
 /// Stable, human-readable identity for a result row.
 String _describe(JsonNode node) {

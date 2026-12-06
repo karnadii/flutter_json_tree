@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:json_tree/json_tree.dart';
-import 'package:json_tree/src/widgets/json_tree_row.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Generates a list of objects with roughly `items * 10` tree nodes.
