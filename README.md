@@ -1,11 +1,20 @@
 # flutter_json_tree
 
+[![pub package](https://img.shields.io/pub/v/flutter_json_tree.svg?include_prereleases)](https://pub.dev/packages/flutter_json_tree)
 [![CI](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [Live Web Demo](https://karnadii.github.io/flutter_json_tree/)
 
 A Flutter widget for rendering and inspecting JSON trees with virtualized list scrolling, literal and regular-expression search, JSONPath queries, multi-row selection, keyboard navigation, localization, RTL layout support, and composable theming.
+
+## Screenshots
+
+The tree view itself, in light and dark themes:
+
+|                                                      |                                                    |
+| ---------------------------------------------------- | -------------------------------------------------- |
+| ![JSON tree, light](screenshots/json_tree_light.png) | ![JSON tree, dark](screenshots/json_tree_dark.png) |
 
 ## Features
 
@@ -247,20 +256,20 @@ Unsupported JSONPath syntax (filters, slices, unions) throws `FormatException`. 
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
-| --- | --- |
-| `Up` / `Down` / `Home` / `End` / `PageUp` / `PageDown` | Move focus across visible rows |
-| `Right` / `Left` | Expand/collapse collection or move to child/parent |
-| `Enter` / `Space` | Toggle focused collection |
-| `Ctrl`/`Cmd`+`C` or `Ctrl`/`Cmd`+`Shift`+`C` | Copy focused value/subtree or selection (`Ctrl`/`Cmd`+`Shift`+`C` when `enableTextSelection` is enabled) |
-| `Ctrl`/`Cmd`+`F` | Toggle and focus search bar (`enableSearchShortcut: true`) |
-| `Ctrl`/`Cmd`+`A` | Select all visible data rows (`enableSelection: true`) |
-| `Shift` + navigation / click | Select or resize contiguous range from anchor |
-| `Ctrl`/`Cmd`+click / `Space` | Toggle row/subtree selection without expanding/collapsing |
-| `Ctrl`/`Cmd`+`Shift`+click | Add another contiguous range to existing selection |
-| `F3` / `Shift+F3` | Next / previous search match |
-| `Escape` | Clear active search, or clear selection when no search is active |
-| `Shift+F10` / `Menu` | Open row context menu |
+| Shortcut                                               | Action                                                                                                   |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `Up` / `Down` / `Home` / `End` / `PageUp` / `PageDown` | Move focus across visible rows                                                                           |
+| `Right` / `Left`                                       | Expand/collapse collection or move to child/parent                                                       |
+| `Enter` / `Space`                                      | Toggle focused collection                                                                                |
+| `Ctrl`/`Cmd`+`C` or `Ctrl`/`Cmd`+`Shift`+`C`           | Copy focused value/subtree or selection (`Ctrl`/`Cmd`+`Shift`+`C` when `enableTextSelection` is enabled) |
+| `Ctrl`/`Cmd`+`F`                                       | Toggle and focus search bar (`enableSearchShortcut: true`)                                               |
+| `Ctrl`/`Cmd`+`A`                                       | Select all visible data rows (`enableSelection: true`)                                                   |
+| `Shift` + navigation / click                           | Select or resize contiguous range from anchor                                                            |
+| `Ctrl`/`Cmd`+click / `Space`                           | Toggle row/subtree selection without expanding/collapsing                                                |
+| `Ctrl`/`Cmd`+`Shift`+click                             | Add another contiguous range to existing selection                                                       |
+| `F3` / `Shift+F3`                                      | Next / previous search match                                                                             |
+| `Escape`                                               | Clear active search, or clear selection when no search is active                                         |
+| `Shift+F10` / `Menu`                                   | Open row context menu                                                                                    |
 
 ## Localization & RTL
 
