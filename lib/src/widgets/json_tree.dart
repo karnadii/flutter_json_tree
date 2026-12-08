@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -21,10 +22,12 @@ import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'json_tree_action_sheet.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_edit_bar.dart';
 import 'json_tree_footer.dart';
 import 'json_tree_full_value_dialog.dart';
+import 'json_tree_node_editor.dart';
 import 'json_tree_row.dart';
 import 'json_tree_row_data.dart';
 import 'json_tree_search_bar.dart';
@@ -134,6 +137,8 @@ class JsonTree extends StatefulWidget {
     this.onChanged,
     this.validator,
     this.valueTyping = JsonTreeValueTyping.preserve,
+    this.editorPresentation = JsonTreeEditorPresentation.auto,
+    this.valueEditorBuilder,
   }) : controller = null;
 
   /// Creates a tree driven by an externally owned [controller].
@@ -194,6 +199,8 @@ class JsonTree extends StatefulWidget {
     this.enableEditShortcuts = true,
     this.onEditRejected,
     this.valueTyping = JsonTreeValueTyping.preserve,
+    this.editorPresentation = JsonTreeEditorPresentation.auto,
+    this.valueEditorBuilder,
   }) : data = null,
        initialExpandDepth = null,
        maxParseDepth = kMaxJsonDepth,
@@ -495,6 +502,21 @@ class JsonTree extends StatefulWidget {
   /// always infer, whatever the mode.
   final JsonTreeValueTyping valueTyping;
 
+  /// Where edits are presented.
+  ///
+  /// Defaults to [JsonTreeEditorPresentation.auto], which edits short single-line
+  /// values inline, opens a dialog for long or multiline values on wide
+  /// viewports, and opens a bottom sheet on narrow or touch layouts.
+  final JsonTreeEditorPresentation editorPresentation;
+
+  /// Builds the body of the modal node editor.
+  ///
+  /// The modal opens from [JsonTreeEditorPresentation.modal], long or
+  /// multiline values, touch layouts, `Alt`+`Enter`, and the mobile action
+  /// sheet. The builder receives the default form as its third argument so it
+  /// can wrap, extend, or replace it.
+  final JsonTreeValueEditorBuilder? valueEditorBuilder;
+
   @override
   State<JsonTree> createState() => _JsonTreeState();
 }
@@ -571,6 +593,9 @@ class _JsonTreeState extends State<JsonTree> {
   String? _inlineError;
   Timer? _inlineValidationTimer;
   bool _endingInlineSession = false;
+
+  /// Width of the tree viewport from the most recent layout pass.
+  double? _viewportWidth;
 
   JsonTreeController get controller => _controller;
   JsonTreeStyle get _style => _resolvedStyle ?? JsonTreeStyle.defaults;
@@ -1429,8 +1454,16 @@ class _JsonTreeState extends State<JsonTree> {
     }
   }
 
-  void _showContextMenu(JsonNode node, Offset? position) {
+  void _showContextMenu(
+    JsonNode node,
+    Offset? position, {
+    PointerDeviceKind? kind,
+  }) {
     if (!widget.enableContextMenu) return;
+    if (_isNarrowViewport || (!widget.readOnly && _isTouchKind(kind))) {
+      unawaited(_showActionSheet(node));
+      return;
+    }
     final items = _menuItemsFor(node);
     if (items.isEmpty) return;
     final renderObject = context.findRenderObject();
@@ -1449,6 +1482,212 @@ class _JsonTreeState extends State<JsonTree> {
       if (!mounted || _menuNode?.id != node.id) return;
       _menuController.open(position: _menuPosition);
     });
+  }
+
+  /// Opens the touch-friendly action sheet for [node].
+  Future<void> _showActionSheet(JsonNode node) {
+    final edit = _strings.edit;
+    final icons = _style.icons;
+    final multi = _isMultiSelection(node);
+    final count = controller.selectionCount;
+    final path = controller.document.formatPath(
+      node,
+      format: widget.copyPathFormats.first,
+    );
+    final actions = <JsonTreeActionSheetAction>[];
+    if (!multi && !node.isClosingBracket) {
+      final canEdit = !node.isCollection
+          ? _isRowEditable(node) ||
+                _canEditAction(node, JsonTreeEditAction.changeType)
+          : (node.key != null &&
+                    _canEditAction(node, JsonTreeEditAction.editKey)) ||
+                _canEditAction(node, JsonTreeEditAction.changeType);
+      if (canEdit) {
+        actions.add(
+          JsonTreeActionSheetAction(
+            label: edit.edit,
+            icon: icons.edit,
+            onSelected: () => _beginEdit(
+              node,
+              _defaultEditField(node),
+              forceModal: true,
+              forceBottomSheet: true,
+            ),
+          ),
+        );
+      }
+    }
+    if (!multi) {
+      if (node.depth > 0 &&
+          _canEditAction(node, JsonTreeEditAction.insertBefore)) {
+        actions.add(
+          JsonTreeActionSheetAction(
+            label: edit.insertBefore,
+            icon: icons.insertBefore,
+            onSelected: () => _insertNode(
+              node,
+              before: true,
+              forceModal: true,
+              forceBottomSheet: true,
+            ),
+          ),
+        );
+      }
+      if (node.depth > 0 &&
+          _canEditAction(node, JsonTreeEditAction.insertAfter)) {
+        actions.add(
+          JsonTreeActionSheetAction(
+            label: edit.insertAfter,
+            icon: icons.insertAfter,
+            onSelected: () =>
+                _insertNode(node, forceModal: true, forceBottomSheet: true),
+          ),
+        );
+      }
+      if ((node.isCollection || node.isClosingBracket) &&
+          _canEditAction(node, JsonTreeEditAction.insertInside)) {
+        actions.add(
+          JsonTreeActionSheetAction(
+            label: edit.insertInside,
+            icon: icons.insertInside,
+            onSelected: () => _insertNode(
+              node,
+              inside: true,
+              forceModal: true,
+              forceBottomSheet: true,
+            ),
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonTreeEditAction.duplicate)) {
+        actions.add(
+          JsonTreeActionSheetAction(
+            label: edit.duplicate,
+            icon: icons.duplicate,
+            onSelected: () => _duplicateNode(node),
+          ),
+        );
+      }
+    } else if (_canEditSelection(JsonTreeEditAction.duplicate)) {
+      actions.add(
+        JsonTreeActionSheetAction(
+          label: edit.duplicateMultiple(count),
+          icon: icons.duplicate,
+          onSelected: () => _duplicateNode(node),
+        ),
+      );
+    }
+
+    final clipboard = <JsonTreeActionSheetAction>[];
+    final canCut = multi
+        ? _canEditSelection(JsonTreeEditAction.cut)
+        : _canEditAction(node, JsonTreeEditAction.cut);
+    if (canCut) {
+      clipboard.add(
+        JsonTreeActionSheetAction(
+          label: multi ? edit.cutMultiple(count) : edit.cut,
+          icon: icons.cut,
+          onSelected: () => unawaited(_cutNode(node)),
+        ),
+      );
+    }
+    if (multi || !node.isClosingBracket) {
+      clipboard.add(
+        JsonTreeActionSheetAction(
+          label: edit.copy,
+          icon: multi ? icons.copySelected : icons.copyValue,
+          onSelected: () => _copyNode(node),
+        ),
+      );
+    }
+    if (_canEditAction(node, JsonTreeEditAction.paste)) {
+      clipboard.add(
+        JsonTreeActionSheetAction(
+          label: edit.paste,
+          icon: icons.paste,
+          onSelected: () => unawaited(_pasteNode(node, inside: false)),
+        ),
+      );
+      if (node.isCollection || node.isClosingBracket) {
+        clipboard.add(
+          JsonTreeActionSheetAction(
+            label: edit.pasteInside,
+            icon: icons.paste,
+            onSelected: () => unawaited(_pasteNode(node, inside: true)),
+          ),
+        );
+      }
+    }
+
+    final canRemove = multi
+        ? _canEditSelection(JsonTreeEditAction.remove)
+        : _canEditAction(node, JsonTreeEditAction.remove);
+    final viewer = <JsonTreeActionSheetAction>[
+      JsonTreeActionSheetAction(
+        label: _strings.copyPath,
+        icon: icons.copyPath,
+        onSelected: () => _copyPath(node),
+      ),
+      if (!node.isCollection &&
+          !node.isClosingBracket &&
+          !node.isCircularReference)
+        JsonTreeActionSheetAction(
+          label: _strings.showFullValue,
+          icon: icons.showFullValue,
+          onSelected: () => unawaited(_showFullValue(node)),
+        ),
+      if (node.isCollection)
+        JsonTreeActionSheetAction(
+          label: controller.isExpanded(node)
+              ? _strings.collapseSubtree
+              : _strings.expandSubtree,
+          icon: controller.isExpanded(node)
+              ? icons.collapseSubtree
+              : icons.expandSubtree,
+          onSelected: () =>
+              controller.setExpanded(node, !controller.isExpanded(node)),
+        ),
+      if (controller.hasSelection)
+        JsonTreeActionSheetAction(
+          label: _strings.copySelectedCount(controller.selectionCount),
+          icon: icons.copySelected,
+          onSelected: _copySelection,
+        ),
+      if (widget.enableSelection && !node.isClosingBracket)
+        JsonTreeActionSheetAction(
+          label: controller.isSelected(node)
+              ? _strings.deselect
+              : _strings.select,
+          icon: controller.isSelected(node)
+              ? icons.checkboxChecked
+              : icons.checkboxUnchecked,
+          onSelected: () => _toggleSelection(node, range: false),
+        ),
+    ];
+
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor:
+          _style.palette.background ?? Theme.of(context).colorScheme.surface,
+      builder: (sheetContext) => JsonTreeActionSheet(
+        title: node.key ?? path,
+        subtitle: node.key == null ? null : path,
+        style: _style,
+        strings: _strings,
+        actions: actions,
+        clipboardActions: clipboard,
+        removeAction: canRemove
+            ? JsonTreeActionSheetAction(
+                label: multi ? edit.removeMultiple(count) : edit.remove,
+                icon: icons.remove,
+                onSelected: () => _removeNode(node),
+              )
+            : null,
+        viewerActions: viewer,
+      ),
+    );
   }
 
   void _onMenuClosed() {
@@ -1518,15 +1757,72 @@ class _JsonTreeState extends State<JsonTree> {
 
   VoidCallback? _rowEditAction(JsonNode node) {
     if (!_isRowEditable(node)) return null;
-    return () => _beginInlineEdit(
+    return () => _beginEdit(
       node,
       node.isCollection ? JsonTreeEditField.key : JsonTreeEditField.value,
     );
   }
 
-  /// Starts an inline edit for [node], falling back to the value field when
-  /// the key cannot be edited.
-  void _beginInlineEdit(JsonNode node, JsonTreeEditField field) {
+  /// Whether the tree viewport is narrower than
+  /// [JsonTree.narrowLayoutBreakpoint].
+  bool get _isNarrowViewport =>
+      (_viewportWidth ?? MediaQuery.sizeOf(context).width) <
+      widget.narrowLayoutBreakpoint;
+
+  /// Whether [kind] is a finger or stylus.
+  static bool _isTouchKind(PointerDeviceKind? kind) =>
+      kind == PointerDeviceKind.touch || kind == PointerDeviceKind.stylus;
+
+  /// The field the modal editor focuses when [node] is edited directly.
+  JsonTreeEditField _defaultEditField(JsonNode node) =>
+      node.isCollection ? JsonTreeEditField.key : JsonTreeEditField.value;
+
+  /// Raw text of [node]'s value as the inline editor shows it.
+  String _rawEditText(JsonNode node) {
+    final value = node.value;
+    return value is String ? value : '$value';
+  }
+
+  /// Picks inline, bottom sheet, or dialog for an edit of [node].
+  _NodeEditorPresentation _presentationFor(
+    JsonNode node,
+    JsonTreeEditField field, {
+    PointerDeviceKind? kind,
+    bool forceModal = false,
+    bool forceBottomSheet = false,
+  }) {
+    if (forceBottomSheet) return _NodeEditorPresentation.bottomSheet;
+    final modal =
+        forceModal ||
+        widget.editorPresentation == JsonTreeEditorPresentation.modal;
+    if (widget.editorPresentation == JsonTreeEditorPresentation.inline &&
+        !modal) {
+      return _NodeEditorPresentation.inline;
+    }
+    if (_isNarrowViewport || _isTouchKind(kind)) {
+      return _NodeEditorPresentation.bottomSheet;
+    }
+    if (modal) return _NodeEditorPresentation.dialog;
+    final text = field == JsonTreeEditField.key
+        ? node.key ?? ''
+        : _rawEditText(node);
+    final needsDialog =
+        text.contains('\n') ||
+        text.contains('\r') ||
+        text.length > kMaxInlineEditChars;
+    return needsDialog
+        ? _NodeEditorPresentation.dialog
+        : _NodeEditorPresentation.inline;
+  }
+
+  /// Starts editing [node], choosing inline or modal presentation.
+  void _beginEdit(
+    JsonNode node,
+    JsonTreeEditField field, {
+    PointerDeviceKind? kind,
+    bool forceModal = false,
+    bool forceBottomSheet = false,
+  }) {
     if (widget.readOnly) return;
     if (field == JsonTreeEditField.key) {
       if (node.key == null ||
@@ -1535,11 +1831,36 @@ class _JsonTreeState extends State<JsonTree> {
         field = JsonTreeEditField.value;
       }
     }
-    if (field == JsonTreeEditField.value) {
-      if (node.isCollection || node.isClosingBracket) return;
-      if (!_canEditAction(node, JsonTreeEditAction.editValue)) return;
+    final presentation = _presentationFor(
+      node,
+      field,
+      kind: kind,
+      forceModal: forceModal,
+      forceBottomSheet: forceBottomSheet,
+    );
+    if (presentation == _NodeEditorPresentation.inline) {
+      if (field == JsonTreeEditField.value) {
+        if (node.isCollection || node.isClosingBracket) return;
+        if (!_canEditAction(node, JsonTreeEditAction.editValue)) return;
+      }
+      _controller.beginEdit(node.id, field: field);
+      return;
     }
-    _controller.beginEdit(node.id, field: field);
+    final canEditKey =
+        node.key != null && _canEditAction(node, JsonTreeEditAction.editKey);
+    final canChangeType = _canEditAction(node, JsonTreeEditAction.changeType);
+    final canEditValue =
+        !node.isCollection &&
+        _canEditAction(node, JsonTreeEditAction.editValue);
+    if (!canEditKey && !canChangeType && !canEditValue) return;
+    unawaited(
+      _openNodeEditor(
+        node: node,
+        parent: controller.document.parentOf(node),
+        field: field,
+        bottomSheet: presentation == _NodeEditorPresentation.bottomSheet,
+      ),
+    );
   }
 
   VoidCallback? _rowInsertAction(JsonNode node) {
@@ -1549,6 +1870,199 @@ class _JsonTreeState extends State<JsonTree> {
     }
     if (!_canEditAction(node, JsonTreeEditAction.insertAfter)) return null;
     return () => _insertNode(node);
+  }
+
+  // ---------------------------------------------------------------------
+  // Modal edit session
+  // ---------------------------------------------------------------------
+
+  /// Snapshot of [node] as an editable draft.
+  JsonTreeEditDraft _draftForNode(JsonNode node) {
+    final kind = switch (node.kind) {
+      JsonNodeKind.circularReference => JsonNodeKind.object,
+      JsonNodeKind.closingBracket => JsonNodeKind.nullValue,
+      final other => other,
+    };
+    return JsonTreeEditDraft(
+      key: node.key,
+      kind: kind,
+      value: switch (kind) {
+        JsonNodeKind.string => node.value is String ? node.value : '',
+        JsonNodeKind.number => node.value is num ? node.value : 0,
+        JsonNodeKind.boolean => node.value is bool ? node.value : false,
+        _ => null,
+      },
+    );
+  }
+
+  /// JSON value produced by [draft].
+  Object? _draftJsonValue(JsonTreeEditDraft draft) => switch (draft.kind) {
+    JsonNodeKind.string => draft.value is String ? draft.value : '',
+    JsonNodeKind.number => draft.value is num ? draft.value : 0,
+    JsonNodeKind.boolean => draft.value is bool ? draft.value : false,
+    JsonNodeKind.object => <String, Object?>{},
+    JsonNodeKind.array => <Object?>[],
+    _ => null,
+  };
+
+  /// Local type check that needs no document.
+  String? _localDraftError(JsonTreeEditDraft draft) {
+    final edit = _strings.edit;
+    return switch (draft.kind) {
+      JsonNodeKind.string when draft.value is! String => edit.errorInvalidValue,
+      JsonNodeKind.number when draft.value is! num => edit.invalidNumber,
+      JsonNodeKind.boolean when draft.value is! bool => edit.errorInvalidValue,
+      _ => null,
+    };
+  }
+
+  /// Combines a draft's key, type, and value changes into one atomic batch.
+  List<JsonEdit> _draftEdits(JsonNode node, JsonTreeEditDraft draft) {
+    final edits = <JsonEdit>[];
+    if (node.key != null &&
+        draft.key != null &&
+        draft.key != node.key &&
+        _canEditAction(node, JsonTreeEditAction.editKey)) {
+      edits.add(JsonRenameKeyEdit(targetId: node.id, newKey: draft.key!));
+    }
+    final valueEditable = _canEditAction(node, JsonTreeEditAction.editValue);
+    final value = _draftJsonValue(draft);
+    if (_canEditAction(node, JsonTreeEditAction.changeType) &&
+        draft.kind != node.kind) {
+      edits.add(
+        JsonChangeTypeEdit(
+          targetId: node.id,
+          newKind: draft.kind,
+          initialValue: valueEditable ? value : null,
+        ),
+      );
+    } else if (valueEditable && !node.isCollection && value != node.value) {
+      edits.add(JsonSetValueEdit(targetId: node.id, value: value));
+    }
+    return edits;
+  }
+
+  /// Dry-run validation for the modal editor.
+  String? _validateEditorDraft(
+    JsonTreeEditDraft draft, {
+    required JsonNode? node,
+    required JsonNode? parent,
+    int? index,
+  }) {
+    final local = _localDraftError(draft);
+    if (local != null) return local;
+    final JsonEdit edit;
+    if (node == null) {
+      if (parent == null) return _strings.edit.errorInvalidParent;
+      edit = JsonInsertEdit(
+        parentId: parent.id,
+        value: _draftJsonValue(draft),
+        key: parent.isObject ? draft.key : null,
+        index: parent.isObject ? null : index,
+      );
+    } else {
+      final edits = _draftEdits(node, draft);
+      if (edits.isEmpty) return null;
+      edit = JsonBatchEdit(edits);
+    }
+    final result = controller.validateEdit(edit);
+    return result.isValid ? null : _validationMessage(result);
+  }
+
+  /// Applies the modal editor draft as one undo step.
+  ({JsonNodeId? id, String? error}) _submitEditorDraft(
+    JsonTreeEditDraft draft, {
+    required JsonNode? node,
+    required JsonNode? parent,
+    int? index,
+  }) {
+    final local = _localDraftError(draft);
+    if (local != null) return (id: null, error: local);
+    final JsonEditResult result;
+    if (node == null) {
+      if (parent == null) {
+        return (id: null, error: _strings.edit.errorInvalidParent);
+      }
+      result = controller.insert(
+        parent.id,
+        _draftJsonValue(draft),
+        key: parent.isObject ? draft.key : null,
+        index: parent.isObject ? null : index,
+      );
+    } else {
+      final edits = _draftEdits(node, draft);
+      if (edits.isEmpty) return (id: node.id, error: null);
+      result = controller.applyEdits(edits);
+    }
+    if (!result.applied) {
+      widget.onEditRejected?.call(result);
+      return (id: null, error: _validationMessage(result.validation));
+    }
+    _reportStatus(_strings.edit.updatedAnnouncement);
+    return (id: result.affectedNodeId ?? node?.id, error: null);
+  }
+
+  /// Opens the modal node editor and focuses the result after it closes.
+  Future<void> _openNodeEditor({
+    required JsonNode? node,
+    required JsonNode? parent,
+    int? index,
+    String? suggestedKey,
+    JsonTreeEditField field = JsonTreeEditField.value,
+    required bool bottomSheet,
+  }) async {
+    if (widget.readOnly) return;
+    final target = node;
+    final initial = target == null
+        ? JsonTreeEditDraft(
+            key: suggestedKey,
+            kind: JsonNodeKind.string,
+            value: '',
+          )
+        : _draftForNode(target);
+    final showKeyField = target == null
+        ? parent?.isObject ?? false
+        : target.key != null && parent?.isObject == true;
+    JsonNodeId? appliedId;
+    await showJsonTreeNodeEditor(
+      context: context,
+      node: target,
+      isNewNode: target == null,
+      initial: initial,
+      bottomSheet: bottomSheet,
+      valueEditorBuilder: widget.valueEditorBuilder,
+      showKeyField: showKeyField,
+      keyEditable:
+          target == null || _canEditAction(target, JsonTreeEditAction.editKey),
+      typeEditable:
+          target == null ||
+          _canEditAction(target, JsonTreeEditAction.changeType),
+      valueEditable:
+          target == null ||
+          _canEditAction(target, JsonTreeEditAction.editValue),
+      autofocusField: field,
+      validate: (draft) => _validateEditorDraft(
+        draft,
+        node: target,
+        parent: parent,
+        index: index,
+      ),
+      submit: (draft) {
+        final result = _submitEditorDraft(
+          draft,
+          node: target,
+          parent: parent,
+          index: index,
+        );
+        if (result.error == null) appliedId = result.id;
+        return result.error;
+      },
+      style: _style,
+      strings: _strings,
+    );
+    if (!mounted) return;
+    final id = appliedId;
+    if (id != null) _focusEditedNode(id);
   }
 
   void _showStatus(String? message) {
@@ -1799,12 +2313,21 @@ class _JsonTreeState extends State<JsonTree> {
     return '${base}_$suffix';
   }
 
-  /// Inserts a provisional row and opens its inline editor.
+  /// Inserts a node, either through a provisional inline row or the modal
+  /// editor.
   ///
-  /// The row is visible immediately but records nothing in history or dirty
-  /// state until the editor commits (Enter), and disappearing without a trace
-  /// when it is cancelled (Escape).
-  void _insertNode(JsonNode node, {bool inside = false, bool before = false}) {
+  /// The provisional path makes the row visible immediately but records
+  /// nothing in history or dirty state until the editor commits (Enter), and
+  /// disappears without a trace when it is cancelled (Escape). The modal path
+  /// leaves the document untouched until Save.
+  void _insertNode(
+    JsonNode node, {
+    bool inside = false,
+    bool before = false,
+    bool forceModal = false,
+    bool forceBottomSheet = false,
+    PointerDeviceKind? kind,
+  }) {
     final action = inside
         ? JsonTreeEditAction.insertInside
         : (before
@@ -1816,6 +2339,25 @@ class _JsonTreeState extends State<JsonTree> {
     final key = target.collection.isObject
         ? _uniqueChildKey(target.collection, node.key ?? 'key')
         : null;
+    final modal =
+        forceModal ||
+        forceBottomSheet ||
+        widget.editorPresentation == JsonTreeEditorPresentation.modal ||
+        _isNarrowViewport ||
+        _isTouchKind(kind);
+    if (modal) {
+      unawaited(
+        _openNodeEditor(
+          node: null,
+          parent: target.collection,
+          index: target.index,
+          suggestedKey: key,
+          bottomSheet:
+              forceBottomSheet || _isNarrowViewport || _isTouchKind(kind),
+        ),
+      );
+      return;
+    }
     final result = _controller.beginProvisionalInsert(
       JsonInsertEdit(
         parentId: target.collection.id,
@@ -2342,6 +2884,10 @@ class _JsonTreeState extends State<JsonTree> {
     final ctrl = keyboard.isControlPressed || keyboard.isMetaPressed;
     final shift = keyboard.isShiftPressed;
 
+    if (key == LogicalKeyboardKey.enter && keyboard.isAltPressed) {
+      _beginEdit(node, _defaultEditField(node), forceModal: true);
+      return KeyEventResult.handled;
+    }
     if (ctrl && key == LogicalKeyboardKey.keyZ) {
       shift ? _redo() : _undo();
       return KeyEventResult.handled;
@@ -3169,6 +3715,7 @@ class _JsonTreeState extends State<JsonTree> {
                 final boundedWidth = constraints.hasBoundedWidth
                     ? constraints.maxWidth
                     : MediaQuery.sizeOf(context).width;
+                _viewportWidth = boundedWidth;
                 final hasCheckbox =
                     widget.enableSelection &&
                     _style.selectionIndicator ==
@@ -3322,7 +3869,7 @@ class _JsonTreeState extends State<JsonTree> {
                       valueTyping: widget.valueTyping,
                       onInlineChanged: _onInlineChanged,
                       onInlineSubmitted: _commitInlineSession,
-                      onBeginInlineEdit: _beginInlineEdit,
+                      onBeginInlineEdit: _beginEdit,
                       onToggleBoolean:
                           _canEditAction(node, JsonTreeEditAction.editValue)
                           ? _toggleBoolean
@@ -3715,3 +4262,6 @@ int _rowTextLength(
   }
   return length;
 }
+
+/// How the node editor is presented for one edit.
+enum _NodeEditorPresentation { inline, bottomSheet, dialog }

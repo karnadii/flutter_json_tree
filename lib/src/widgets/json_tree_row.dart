@@ -25,6 +25,16 @@ import 'json_tree_value_typing.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
 
+/// Opens a row's context menu at [position].
+///
+/// [kind] is the pointer that triggered it for taps and long presses, or
+/// `null` for keyboard and row-action invocations.
+typedef JsonTreeRowContextMenu = void Function(
+  JsonNode node,
+  Offset? position, {
+  PointerDeviceKind? kind,
+});
+
 /// A single visible row in a `JsonTree`, with keyboard and accessibility
 /// support.
 class JsonTreeRow extends StatefulWidget {
@@ -173,7 +183,7 @@ class JsonTreeRow extends StatefulWidget {
   final VoidCallback onSelectAll;
 
   /// Opens the context menu.
-  final void Function(JsonNode node, Offset? position) onContextMenu;
+  final JsonTreeRowContextMenu onContextMenu;
 
   /// Moves to the next match.
   final VoidCallback onNextMatch;
@@ -309,7 +319,14 @@ class JsonTreeRow extends StatefulWidget {
   final VoidCallback? onInlineSubmitted;
 
   /// Starts an inline edit session for [node] on the given field.
-  final void Function(JsonNode node, JsonTreeEditField field)?
+  ///
+  /// `kind` is the pointer that started the edit when it came from a tap, or
+  /// `null` for keyboard and row-action invocations.
+  final void Function(
+    JsonNode node,
+    JsonTreeEditField field, {
+    PointerDeviceKind? kind,
+  })?
   onBeginInlineEdit;
 
   /// Toggles a boolean node's value.
@@ -358,6 +375,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   int _lastTapMicros = 0;
   Offset? _lastTapPosition;
   Offset? _currentTapPosition;
+  PointerDeviceKind? _lastPointerKind;
   int _keyPrefixEndOffset = 0;
 
   @override
@@ -1268,28 +1286,37 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                   widget.onRemove!,
           },
           onTap: node.isCollection ? () => widget.onToggle(node) : null,
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onLongPressStart: widget.enableContextMenu
-                ? (details) =>
-                      widget.onContextMenu(node, details.globalPosition)
-                : null,
-            child: InkWell(
-              canRequestFocus: false,
-              excludeFromSemantics: true,
-              splashColor: Colors.transparent,
-              highlightColor: Colors.transparent,
-              hoverColor: Colors.transparent,
-              focusColor: Colors.transparent,
-              onTapDown: editing
-                  ? null
-                  : (details) => _currentTapPosition = details.globalPosition,
-              onTap: editing ? null : () => _handleTap(node),
-              onSecondaryTapDown: widget.enableContextMenu
-                  ? (details) =>
-                        widget.onContextMenu(node, details.globalPosition)
+          child: Listener(
+            onPointerDown: (event) => _lastPointerKind = event.kind,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onLongPressStart: widget.enableContextMenu
+                  ? (details) => widget.onContextMenu(
+                      node,
+                      details.globalPosition,
+                      kind: _lastPointerKind,
+                    )
                   : null,
-              child: surface,
+              child: InkWell(
+                canRequestFocus: false,
+                excludeFromSemantics: true,
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                hoverColor: Colors.transparent,
+                focusColor: Colors.transparent,
+                onTapDown: editing
+                    ? null
+                    : (details) => _currentTapPosition = details.globalPosition,
+                onTap: editing ? null : () => _handleTap(node),
+                onSecondaryTapDown: widget.enableContextMenu
+                    ? (details) => widget.onContextMenu(
+                        node,
+                        details.globalPosition,
+                        kind: details.kind,
+                      )
+                    : null,
+                child: surface,
+              ),
             ),
           ),
         ),
@@ -1375,7 +1402,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       // collection exactly as it was.
       if (widget.expandOnRowTap && !selectOnTap) widget.onToggle(node);
       if (node.key != null) {
-        widget.onBeginInlineEdit?.call(node, JsonTreeEditField.key);
+        widget.onBeginInlineEdit?.call(
+          node,
+          JsonTreeEditField.key,
+          kind: _lastPointerKind,
+        );
       }
       return;
     }
@@ -1384,7 +1415,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       return;
     }
     if (node.isClosingBracket) return;
-    widget.onBeginInlineEdit?.call(node, _hitTestField(globalPosition));
+    widget.onBeginInlineEdit?.call(
+      node,
+      _hitTestField(globalPosition),
+      kind: _lastPointerKind,
+    );
   }
 
   /// Single-tap handler that also recognizes the second tap of a manual

@@ -31,7 +31,11 @@ final RegExp _jsonNumberPattern = RegExp(
 );
 
 /// Parses [text] as a strict finite JSON number, or returns `null`.
-num? _parseStrictNumber(String text) {
+///
+/// Matches the JSON number grammar exactly, rejecting hex, leading `+` or
+/// zeroes, `NaN`, and `Infinity`.
+@internal
+num? parseJsonTreeNumber(String text) {
   if (!_jsonNumberPattern.hasMatch(text)) return null;
   final value = num.tryParse(text);
   if (value == null || !value.isFinite) return null;
@@ -72,7 +76,7 @@ JsonTreeInlineValue _inferInlineValue(String text) {
     case '[]':
       return const JsonTreeInlineValue.valid(<Object?>[]);
   }
-  final number = _parseStrictNumber(text);
+  final number = parseJsonTreeNumber(text);
   if (number != null) return JsonTreeInlineValue.valid(number);
   if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
     try {
@@ -108,7 +112,7 @@ JsonTreeInlineValue parseJsonTreeInlineValue({
     case JsonNodeKind.string:
       return JsonTreeInlineValue.valid(text);
     case JsonNodeKind.number:
-      final number = _parseStrictNumber(text);
+      final number = parseJsonTreeNumber(text);
       if (number == null) {
         return JsonTreeInlineValue.invalid(strings.edit.invalidNumber);
       }

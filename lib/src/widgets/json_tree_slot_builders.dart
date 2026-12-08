@@ -42,6 +42,78 @@ enum JsonTreeEditAction {
   paste,
 }
 
+/// Where an edit is presented when the user starts one.
+enum JsonTreeEditorPresentation {
+  /// Chooses inline, dialog, or bottom sheet from the viewport width, the
+  /// pointer that started the edit, and the value being edited.
+  ///
+  /// This is the default: narrow and touch layouts open a bottom sheet, long or
+  /// multiline strings open a dialog on wide layouts, and everything else
+  /// edits inline.
+  auto,
+
+  /// Always edits inside the row.
+  inline,
+
+  /// Always opens the modal editor.
+  ///
+  /// The modal is a bottom sheet on narrow or touch layouts and a dialog
+  /// otherwise.
+  modal,
+}
+
+/// A pending key, type, and value produced by the modal node editor.
+@immutable
+class JsonTreeEditDraft {
+  /// Creates a draft with an optional [key], a [kind], and an optional
+  /// primitive [value].
+  const JsonTreeEditDraft({this.key, required this.kind, this.value});
+
+  /// The object property key, or `null` for array elements and the root.
+  final String? key;
+
+  /// The JSON kind the edited node should have.
+  final JsonNodeKind kind;
+
+  /// The primitive payload for [kind].
+  ///
+  /// This is a [String] for [JsonNodeKind.string], a [num] for
+  /// [JsonNodeKind.number], a [bool] for [JsonNodeKind.boolean], and `null`
+  /// for [JsonNodeKind.nullValue] and collections.
+  final Object? value;
+
+  /// Returns a copy with the given fields replaced.
+  ///
+  /// Passing `null` for [key] or [value] keeps the current value; set
+  /// [clearKey] or [clearValue] to reset them to `null`.
+  JsonTreeEditDraft copyWith({
+    String? key,
+    JsonNodeKind? kind,
+    Object? value,
+    bool clearKey = false,
+    bool clearValue = false,
+  }) => JsonTreeEditDraft(
+    key: clearKey ? null : key ?? this.key,
+    kind: kind ?? this.kind,
+    value: clearValue ? null : value ?? this.value,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JsonTreeEditDraft &&
+          other.key == key &&
+          other.kind == kind &&
+          other.value == value;
+
+  @override
+  int get hashCode => Object.hash(key, kind, value);
+
+  @override
+  String toString() =>
+      'JsonTreeEditDraft(key: $key, kind: $kind, value: $value)';
+}
+
 /// Decides whether [node] may be edited with [action].
 ///
 /// Return `false` to hide the matching context-menu entries, row actions, and
@@ -194,6 +266,34 @@ typedef JsonTreeEditBarBuilder = Widget Function(
   BuildContext context,
   JsonTreeEditBarDetails details,
   Widget defaultEditBar,
+);
+
+/// Builds the body of the modal node editor.
+///
+/// [defaultEditor] is the built-in key, type, and value form. Return it
+/// unchanged, wrap it to add controls, or replace it entirely:
+///
+/// ```dart
+/// valueEditorBuilder: (context, details, defaultEditor) => Column(
+///   children: [
+///     Expanded(child: defaultEditor),
+///     Text(
+///       details.isNewNode
+///           ? 'Creating a new node'
+///           : 'Editing ${details.initial.key ?? r'$'}',
+///     ),
+///   ],
+/// ),
+/// ```
+///
+/// [JsonTreeValueEditorDetails.validate] checks a draft without applying it
+/// and [JsonTreeValueEditorDetails.submit] applies it atomically and closes
+/// the modal when it succeeds. [JsonTreeValueEditorDetails.cancel] closes the
+/// modal without changing anything.
+typedef JsonTreeValueEditorBuilder = Widget Function(
+  BuildContext context,
+  JsonTreeValueEditorDetails details,
+  Widget defaultEditor,
 );
 
 /// Builds the footer slot shown while `JsonTree.showFooter` is `true`.
@@ -381,6 +481,52 @@ class JsonTreeEditBarDetails {
   /// Transient status text (a rejected edit message or an edit
   /// announcement), or `null` when the status area is empty.
   final String? statusMessage;
+
+  /// Resolved style for the surrounding tree.
+  final JsonTreeStyle style;
+
+  /// Resolved localized strings.
+  final JsonTreeStrings strings;
+}
+
+/// Context passed to a [JsonTreeValueEditorBuilder].
+@immutable
+class JsonTreeValueEditorDetails {
+  /// Creates value editor details.
+  const JsonTreeValueEditorDetails({
+    required this.node,
+    required this.isNewNode,
+    required this.initial,
+    required this.validate,
+    required this.submit,
+    required this.cancel,
+    required this.style,
+    required this.strings,
+  });
+
+  /// The node being edited, or `null` when a new node is created.
+  final JsonNode? node;
+
+  /// Whether the editor creates a new node instead of editing [node].
+  final bool isNewNode;
+
+  /// The draft the editor starts from.
+  final JsonTreeEditDraft initial;
+
+  /// Checks `draft` without touching the document.
+  ///
+  /// Returns a localized error message when the draft cannot be applied, or
+  /// `null` when it is valid.
+  final String? Function(JsonTreeEditDraft draft) validate;
+
+  /// Validates and applies `draft` as one atomic edit.
+  ///
+  /// Returns a localized error message when the edit is rejected, or `null` on
+  /// success, which also closes the modal editor.
+  final String? Function(JsonTreeEditDraft draft) submit;
+
+  /// Closes the modal editor without applying anything.
+  final VoidCallback cancel;
 
   /// Resolved style for the surrounding tree.
   final JsonTreeStyle style;

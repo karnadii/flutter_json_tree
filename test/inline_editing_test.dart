@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
@@ -93,9 +94,9 @@ RenderParagraph _rowParagraph(WidgetTester tester, JsonNode node) {
 }
 
 Future<void> _doubleTapAt(WidgetTester tester, Offset position) async {
-  await tester.tapAt(position);
+  await tester.tapAt(position, kind: PointerDeviceKind.mouse);
   await tester.pump();
-  await tester.tapAt(position);
+  await tester.tapAt(position, kind: PointerDeviceKind.mouse);
   await tester.pumpAndSettle();
 }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
@@ -70,7 +71,11 @@ Future<void> _sendCtrl(
 }
 
 Future<void> _openMenu(WidgetTester tester, Finder rowText) async {
-  await tester.longPress(rowText);
+  await tester.tapAt(
+    tester.getCenter(rowText),
+    kind: PointerDeviceKind.mouse,
+    buttons: kSecondaryButton,
+  );
   await tester.pumpAndSettle();
 }
 
