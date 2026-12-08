@@ -132,4 +132,61 @@ void main() {
       JsonChangeSource.redo,
     ]);
   });
+
+  test('core barrel exposes batch editing, validation sources, and edit UI '
+      'models', () {
+    const target = JsonTreeEditingTarget(
+      nodeId: JsonNodeId(0),
+      field: JsonTreeEditField.key,
+    );
+    expect(target.field, JsonTreeEditField.key);
+    expect(
+      target,
+      const JsonTreeEditingTarget(
+        nodeId: JsonNodeId(0),
+        field: JsonTreeEditField.key,
+      ),
+    );
+    expect(JsonTreeEditField.values, [
+      JsonTreeEditField.key,
+      JsonTreeEditField.value,
+    ]);
+
+    final document = JsonDocument.parse({'a': 1});
+    final root = document.root!;
+    final batch = JsonBatchEdit([
+      JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+      const JsonSetValueEdit(targetId: JsonNodeId(3), value: 3),
+    ]);
+
+    final validation = document.validateEdit(batch);
+    expect(validation.isValid, isTrue);
+    expect(validation.source, isNull);
+
+    final result = document.applyEdits(batch.edits);
+    expect(result.applied, isTrue);
+    expect(result.document.encode(), '{"a":1,"b":3}');
+    expect(result.edit, isA<JsonBatchEdit>());
+
+    expect(JsonEditValidationSource.values, [
+      JsonEditValidationSource.builtIn,
+      JsonEditValidationSource.validator,
+    ]);
+    expect(
+      const JsonEditValidationResult.invalid('x').source,
+      JsonEditValidationSource.validator,
+    );
+    expect(
+      const JsonEditValidationResult.invalid(
+        'x',
+        source: JsonEditValidationSource.builtIn,
+      ).source,
+      JsonEditValidationSource.builtIn,
+    );
+
+    final strings = JsonTreeStrings.defaults.edit;
+    expect(strings.typeName(JsonNodeKind.object), strings.typeObject);
+    expect(strings.errorMessage(JsonEditErrorCode.nodeNotFound), isNotEmpty);
+    expect(strings.valuePlaceholderHint, 'value, {} or []');
+  });
 }

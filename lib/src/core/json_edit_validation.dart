@@ -52,6 +52,15 @@ enum JsonEditErrorCode {
   rejectedByValidator,
 }
 
+/// Where a rejected [JsonEditValidationResult] came from.
+enum JsonEditValidationSource {
+  /// The built-in structural checks in the document editor.
+  builtIn,
+
+  /// A user-supplied [JsonEditValidator].
+  validator,
+}
+
 /// Outcome of validating a [JsonEdit].
 @immutable
 class JsonEditValidationResult {
@@ -59,12 +68,18 @@ class JsonEditValidationResult {
   const JsonEditValidationResult.valid()
     : isValid = true,
       message = null,
-      code = null;
+      code = null,
+      source = null;
 
   /// A failed validation with a human-readable [message].
+  ///
+  /// [source] defaults to [JsonEditValidationSource.validator] so a rejection
+  /// returned from a custom [JsonEditValidator] is attributed correctly
+  /// without extra work.
   const JsonEditValidationResult.invalid(
     String this.message, {
     this.code = JsonEditErrorCode.rejectedByValidator,
+    this.source = JsonEditValidationSource.validator,
   }) : isValid = false;
 
   /// Whether the edit may be applied.
@@ -76,20 +91,25 @@ class JsonEditValidationResult {
   /// Machine-readable rejection reason, or `null` when valid.
   final JsonEditErrorCode? code;
 
+  /// Which validation layer rejected the edit, or `null` when valid.
+  final JsonEditValidationSource? source;
+
   @override
   bool operator ==(Object other) =>
       other is JsonEditValidationResult &&
       other.isValid == isValid &&
       other.message == message &&
-      other.code == code;
+      other.code == code &&
+      other.source == source;
 
   @override
-  int get hashCode => Object.hash(isValid, message, code);
+  int get hashCode => Object.hash(isValid, message, code, source);
 
   @override
   String toString() => isValid
       ? 'JsonEditValidationResult.valid()'
-      : 'JsonEditValidationResult.invalid($message, code: $code)';
+      : 'JsonEditValidationResult.invalid($message, code: $code, '
+            'source: $source)';
 }
 
 /// User-supplied check run after the built-in structural validation.

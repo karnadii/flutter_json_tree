@@ -16,4 +16,5 @@ export 'src/core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
 export 'src/core/json_tree_format.dart';
 export 'src/core/json_tree_path_format.dart';
 export 'src/core/json_tree_search_options.dart';
+export 'src/l10n/json_tree_edit_strings.dart';
 export 'src/l10n/json_tree_strings.dart';

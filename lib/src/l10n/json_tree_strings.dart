@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'json_tree_edit_strings.dart';
+
 /// Localizable strings used by `JsonTree`.
 ///
 /// This is a pure data class with no Flutter dependency so the core search
@@ -61,6 +63,7 @@ class JsonTreeStrings {
     this.searchError = 'Invalid pattern',
     this.matchCountTemplate = '{current} of {total}',
     this.selectedCountTemplate = '{count} selected',
+    this.edit = JsonTreeEditStrings.defaults,
   });
 
   /// Tooltip for the action that copies a primitive value.
@@ -214,6 +217,9 @@ class JsonTreeStrings {
   /// Template for [selectedCount], using the `{count}` placeholder.
   final String selectedCountTemplate;
 
+  /// Labels for the editing UI.
+  final JsonTreeEditStrings edit;
+
   /// The default English labels.
   static const JsonTreeStrings defaults = JsonTreeStrings();
 
@@ -298,6 +304,7 @@ class JsonTreeStrings {
     String? searchError,
     String? matchCountTemplate,
     String? selectedCountTemplate,
+    JsonTreeEditStrings? edit,
   }) {
     return JsonTreeStrings(
       copyValue: copyValue ?? this.copyValue,
@@ -353,6 +360,7 @@ class JsonTreeStrings {
       matchCountTemplate: matchCountTemplate ?? this.matchCountTemplate,
       selectedCountTemplate:
           selectedCountTemplate ?? this.selectedCountTemplate,
+      edit: edit ?? this.edit,
     );
   }
 
@@ -409,7 +417,8 @@ class JsonTreeStrings {
           wholeWord == other.wholeWord &&
           searchError == other.searchError &&
           matchCountTemplate == other.matchCountTemplate &&
-          selectedCountTemplate == other.selectedCountTemplate;
+          selectedCountTemplate == other.selectedCountTemplate &&
+          edit == other.edit;
 
   @override
   int get hashCode => Object.hashAll([
@@ -463,5 +472,6 @@ class JsonTreeStrings {
     searchError,
     matchCountTemplate,
     selectedCountTemplate,
+    edit,
   ]);
 }

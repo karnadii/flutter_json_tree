@@ -88,6 +88,12 @@ class JsonTreeController extends ChangeNotifier {
   int _maxDepth = kMaxJsonDepth;
   int _maxNodes = kMaxJsonNodes;
 
+  final ValueNotifier<JsonTreeEditingTarget?> _editingTarget =
+      ValueNotifier<JsonTreeEditingTarget?>(null);
+  JsonDocument? _provisionalBaseDocument;
+  JsonEdit? _provisionalEdit;
+  JsonNodeId? _provisionalNodeId;
+
   final ValueNotifier<int> _documentVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _expansionVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _selectionVersion = ValueNotifier<int>(0);
@@ -196,6 +202,8 @@ class JsonTreeController extends ChangeNotifier {
   /// level 0 shows only the root row. Installing a document resets the edit
   /// history and notifies [documentListenable].
   void setDocument(JsonDocument document, {int? initialExpandDepth}) {
+    discardProvisionalInsert();
+    _editingTarget.value = null;
     _loadGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;
@@ -917,6 +925,145 @@ class JsonTreeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------------
+  // Editing view state
+  // ---------------------------------------------------------------------
+
+  /// The node and field currently being edited, or `null`.
+  JsonTreeEditingTarget? get editingTarget => _editingTarget.value;
+
+  /// Notifies when [editingTarget] changes.
+  Listenable get editingListenable => _editingTarget;
+
+  /// Whether an inline or modal editor is active.
+  bool get isEditing => _editingTarget.value != null;
+
+  /// Starts editing [nodeId]'s [field].
+  ///
+  /// Missing ids and closing-bracket rows are ignored, matching the edits the
+  /// document itself accepts.
+  void beginEdit(
+    JsonNodeId nodeId, {
+    JsonTreeEditField field = JsonTreeEditField.value,
+  }) {
+    final node = _document.nodeById(nodeId);
+    if (node == null || node.isClosingBracket) return;
+    _editingTarget.value = JsonTreeEditingTarget(nodeId: nodeId, field: field);
+  }
+
+  /// Ends the active editor and discards any provisional insert.
+  void cancelEdit() {
+    discardProvisionalInsert();
+    _editingTarget.value = null;
+  }
+
+  /// Starts an uncommitted insert.
+  ///
+  /// The inserted row becomes visible immediately, but nothing is recorded in
+  /// the undo history, [isDirty] is untouched, and [onChanged] is not called.
+  /// Commit with [commitProvisionalInsert] or revert with
+  /// [discardProvisionalInsert]. A previously active provisional insert is
+  /// discarded first.
+  @internal
+  JsonEditResult beginProvisionalInsert(JsonInsertEdit insert) {
+    discardProvisionalInsert();
+    final result = _document.applyEditWithMinNextId(
+      insert,
+      minNextId: _nextNodeId,
+      validator: _combinedValidator(null),
+      maxDepth: _maxDepth,
+      maxNodes: _maxNodes,
+    );
+    if (!result.applied) return result;
+
+    _provisionalBaseDocument = _document;
+    _provisionalEdit = insert;
+    _provisionalNodeId = result.affectedNodeId;
+    if (result.document.nextId > _nextNodeId) {
+      _nextNodeId = result.document.nextId;
+    }
+    _installDocument(result.document);
+    return result;
+  }
+
+  /// Commits the active provisional insert together with [followUpEdits].
+  ///
+  /// On success the whole operation is recorded as one undo step (from the
+  /// pre-provisional document) and [onChanged] fires exactly once. On failure
+  /// the provisional row stays visible and the rejected result is returned.
+  ///
+  /// Throws a [StateError] when no provisional insert is active.
+  @internal
+  JsonEditResult commitProvisionalInsert(List<JsonEdit> followUpEdits) {
+    final base = _provisionalBaseDocument;
+    final insert = _provisionalEdit;
+    if (base == null || insert == null) {
+      throw StateError('No provisional insert is active.');
+    }
+
+    final JsonEditResult followUp;
+    if (followUpEdits.isEmpty) {
+      followUp = JsonEditResult(
+        document: _document,
+        edit: insert,
+        validation: const JsonEditValidationResult.valid(),
+        affectedNodeId: _provisionalNodeId,
+      );
+    } else {
+      followUp = _document.applyEditWithMinNextId(
+        JsonBatchEdit(followUpEdits),
+        minNextId: _nextNodeId,
+        validator: _combinedValidator(null),
+        maxDepth: _maxDepth,
+        maxNodes: _maxNodes,
+      );
+    }
+    if (!followUp.applied) return followUp;
+
+    final next = followUp.document;
+    if (next.nextId > _nextNodeId) _nextNodeId = next.nextId;
+    final committedEdit = followUpEdits.isEmpty
+        ? insert
+        : JsonBatchEdit(<JsonEdit>[insert, ...followUpEdits]);
+    final affected = followUp.affectedNodeId ?? _provisionalNodeId;
+    _clearProvisional();
+    (_history ??= JsonEditHistory(
+      maxEntries: _maxHistoryEntries,
+    )).record(previous: base, edit: committedEdit, affectedNodeId: affected);
+    _applyEditedDocument(
+      previous: base,
+      next: next,
+      edit: committedEdit,
+      source: JsonChangeSource.edit,
+      affectedNodeId: affected,
+    );
+    return JsonEditResult(
+      document: next,
+      edit: committedEdit,
+      validation: followUp.validation,
+      affectedNodeId: affected,
+    );
+  }
+
+  /// Reverts the active provisional insert without recording history or
+  /// notifying [onChanged].
+  ///
+  /// Visibility and the document listeners are updated so the provisional row
+  /// disappears immediately.
+  @internal
+  void discardProvisionalInsert() {
+    final base = _provisionalBaseDocument;
+    if (base == null) return;
+    _clearProvisional();
+    _installDocument(base);
+  }
+
+  void _clearProvisional() {
+    _provisionalBaseDocument = null;
+    _provisionalEdit = null;
+    _provisionalNodeId = null;
+  }
+
   /// Applies [edit] and returns the outcome.
   ///
   /// Built-in structural validation runs first, then [validator] (this
@@ -926,12 +1073,15 @@ class JsonTreeController extends ChangeNotifier {
   /// Rejected edits change nothing: no history entry, no notification, and no
   /// [onChanged] call. Applied edits preserve expansion, selection, and search
   /// state by stable node id, record undo history, and notify listeners.
+  ///
+  /// An active provisional insert is discarded first.
   JsonEditResult applyEdit(
     JsonEdit edit, {
     JsonEditValidator? validator,
     int? maxDepth,
     int? maxNodes,
   }) {
+    discardProvisionalInsert();
     final previous = _document;
     final result = previous.applyEditWithMinNextId(
       edit,
@@ -956,6 +1106,39 @@ class JsonTreeController extends ChangeNotifier {
     );
     return result;
   }
+
+  /// Applies [edits] in order as one atomic batch.
+  ///
+  /// The batch is recorded as a single undo step and [onChanged] fires once.
+  /// A rejection rolls every sub-edit back, exactly like [applyEdit].
+  JsonEditResult applyEdits(
+    List<JsonEdit> edits, {
+    JsonEditValidator? validator,
+    int? maxDepth,
+    int? maxNodes,
+  }) => applyEdit(
+    JsonBatchEdit(edits),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
+  /// Validates [edit] without touching the document, history, or listeners.
+  ///
+  /// Runs this controller's [validator] and then the per-call [validator], if
+  /// any, using the limits remembered from [load] / [loadAsync] unless
+  /// [maxDepth] or [maxNodes] override them.
+  JsonEditValidationResult validateEdit(
+    JsonEdit edit, {
+    JsonEditValidator? validator,
+    int? maxDepth,
+    int? maxNodes,
+  }) => _document.validateEdit(
+    edit,
+    validator: _combinedValidator(validator),
+    maxDepth: maxDepth ?? _maxDepth,
+    maxNodes: maxNodes ?? _maxNodes,
+  );
 
   /// Replaces [id]'s value with [value].
   JsonEditResult setValue(
@@ -1042,7 +1225,10 @@ class JsonTreeController extends ChangeNotifier {
   );
 
   /// Undoes the last edit. Returns `false` when there is nothing to undo.
+  ///
+  /// An active provisional insert is discarded first.
   bool undo() {
+    discardProvisionalInsert();
     final history = _history;
     if (history == null) return false;
     final previous = _document;
@@ -1053,13 +1239,16 @@ class JsonTreeController extends ChangeNotifier {
       next: entry.document,
       edit: entry.edit,
       source: JsonChangeSource.undo,
-      affectedNodeId: _undoTargetFor(entry.edit),
+      affectedNodeId: _undoTargetFor(entry.edit, entry.document),
     );
     return true;
   }
 
   /// Redoes the last undone edit. Returns `false` when there is nothing to redo.
+  ///
+  /// An active provisional insert is discarded first.
   bool redo() {
+    discardProvisionalInsert();
     final history = _history;
     if (history == null) return false;
     final previous = _document;
@@ -1079,16 +1268,31 @@ class JsonTreeController extends ChangeNotifier {
   ///
   /// An inserted node disappears on undo, so its parent is the natural target;
   /// every other edit restores or keeps its target (a duplicated node's
-  /// original still exists).
-  static JsonNodeId? _undoTargetFor(JsonEdit edit) => switch (edit) {
-    JsonSetValueEdit(:final targetId) => targetId,
-    JsonRenameKeyEdit(:final targetId) => targetId,
-    JsonRemoveEdit(:final targetId) => targetId,
-    JsonMoveEdit(:final targetId) => targetId,
-    JsonChangeTypeEdit(:final targetId) => targetId,
-    JsonDuplicateEdit(:final targetId) => targetId,
-    JsonInsertEdit(:final parentId) => parentId,
-  };
+  /// original still exists). For a batch, the first sub-edit target that
+  /// exists in [restored] wins, because later targets may be nodes the batch
+  /// itself created.
+  static JsonNodeId? _undoTargetFor(JsonEdit edit, JsonDocument restored) =>
+      switch (edit) {
+        JsonSetValueEdit(:final targetId) => targetId,
+        JsonRenameKeyEdit(:final targetId) => targetId,
+        JsonRemoveEdit(:final targetId) => targetId,
+        JsonMoveEdit(:final targetId) => targetId,
+        JsonChangeTypeEdit(:final targetId) => targetId,
+        JsonDuplicateEdit(:final targetId) => targetId,
+        JsonInsertEdit(:final parentId) => parentId,
+        JsonBatchEdit(:final edits) => _batchUndoTarget(edits, restored),
+      };
+
+  static JsonNodeId? _batchUndoTarget(
+    List<JsonEdit> edits,
+    JsonDocument restored,
+  ) {
+    for (final edit in edits) {
+      final id = _undoTargetFor(edit, restored);
+      if (id != null && restored.nodeById(id) != null) return id;
+    }
+    return null;
+  }
 
   /// Converts the current document back to Dart JSON values.
   Object? toJson() => _document.toJson();
@@ -1108,19 +1312,13 @@ class JsonTreeController extends ChangeNotifier {
     };
   }
 
-  /// Installs an edited document and synchronizes every derived state.
+  /// Installs [next] and synchronizes every derived state.
   ///
   /// The document and cached views are replaced first, then the state
   /// containers preserve what still exists by id and recompute visibility.
-  /// Granular listenables fire once the state is consistent, and [onChanged]
-  /// runs last so callbacks observe the fully updated controller.
-  void _applyEditedDocument({
-    required JsonDocument previous,
-    required JsonDocument next,
-    required JsonEdit edit,
-    required JsonChangeSource source,
-    required JsonNodeId? affectedNodeId,
-  }) {
+  /// Granular listenables fire once the state is consistent. The editing
+  /// target is cleared when its node no longer exists.
+  void _installDocument(JsonDocument next) {
     final selectionCountBefore = _selection.count;
     final anchorBefore = _selection.anchor;
 
@@ -1137,6 +1335,11 @@ class JsonTreeController extends ChangeNotifier {
     _search.updateDocument(next);
     _recompute();
 
+    final target = _editingTarget.value;
+    if (target != null && next.nodeById(target.nodeId) == null) {
+      _editingTarget.value = null;
+    }
+
     _documentVersion.value++;
     _expansionVersion.value++;
     // A selected node can change value, key, or path without changing the
@@ -1148,6 +1351,19 @@ class JsonTreeController extends ChangeNotifier {
     }
     if (_search.isFiltered) _searchVersion.value++;
     notifyListeners();
+  }
+
+  /// Installs an edited document and then reports the change.
+  ///
+  /// [onChanged] runs last so callbacks observe the fully updated controller.
+  void _applyEditedDocument({
+    required JsonDocument previous,
+    required JsonDocument next,
+    required JsonEdit edit,
+    required JsonChangeSource source,
+    required JsonNodeId? affectedNodeId,
+  }) {
+    _installDocument(next);
     _onChanged?.call(
       JsonDocumentChange(
         previousDocument: previous,
@@ -1164,6 +1380,7 @@ class JsonTreeController extends ChangeNotifier {
     _loadGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;
+    _editingTarget.dispose();
     _reveal.dispose();
     _revealVersion.dispose();
     _documentVersion.dispose();

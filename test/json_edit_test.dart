@@ -1324,6 +1324,187 @@ void main() {
     });
   });
 
+  group('batch edits', () {
+    test('empty batch is an applied no-op', () {
+      final document = sample();
+      final result = document.applyEdits(const []);
+      expect(result.applied, isTrue);
+      expect(result.document, same(document));
+      expect(result.affectedNodeId, isNull);
+      expect(result.validation, const JsonEditValidationResult.valid());
+    });
+
+    test('value semantics compare edits element-wise', () {
+      final document = sample();
+      final name = idAt(document, r"$['user']['name']");
+      final a = JsonBatchEdit([
+        JsonSetValueEdit(targetId: name, value: 1),
+        JsonRemoveEdit(targetId: name),
+      ]);
+      final b = JsonBatchEdit([
+        JsonSetValueEdit(targetId: name, value: 1),
+        JsonRemoveEdit(targetId: name),
+      ]);
+      final c = JsonBatchEdit([JsonSetValueEdit(targetId: name, value: 2)]);
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect(a == c, isFalse);
+      expect(a.toString(), contains('JsonBatchEdit'));
+    });
+
+    test('applies sub-edits in order against evolving documents', () {
+      final document = sample();
+      final user = idAt(document, r"$['user']");
+      final name = idAt(document, r"$['user']['name']");
+      final result = document.applyEdits([
+        JsonSetValueEdit(targetId: name, value: 'Grace'),
+        JsonRenameKeyEdit(targetId: user, newKey: 'person'),
+        JsonInsertEdit(parentId: user, key: 'email', value: 'g@example.com'),
+      ]);
+      expect(result.applied, isTrue);
+      final edited = result.document;
+      expect(edited.encode(), contains('"person"'));
+      expect(edited.encode(), contains('"Grace"'));
+      expect(edited.encode(), contains('"email":"g@example.com"'));
+      expect(result.affectedNodeId, isNotNull);
+      expectStructurallyEquivalent(edited);
+    });
+
+    test('rolls back every sub-edit when one is rejected', () {
+      final document = sample();
+      final name = idAt(document, r"$['user']['name']");
+      final result = document.applyEdits([
+        JsonSetValueEdit(targetId: name, value: 'Grace'),
+        JsonRemoveEdit(targetId: const JsonNodeId(9999)),
+        JsonRenameKeyEdit(targetId: name, newKey: 'ignored'),
+      ]);
+      expect(result.applied, isFalse);
+      expect(result.document, same(document));
+      expect(result.validation.code, JsonEditErrorCode.nodeNotFound);
+      expect(result.validation.source, JsonEditValidationSource.builtIn);
+      expect(document.encode(), sample().encode());
+    });
+
+    test('sub-edits share one monotonic id counter', () {
+      final document = JsonDocument.parse({'items': <Object?>[]});
+      final items = idAt(document, r"$['items']");
+      final result = document.applyEdits([
+        JsonInsertEdit(parentId: items, value: 1),
+        JsonInsertEdit(parentId: items, value: 2),
+        JsonInsertEdit(parentId: items, value: 3),
+      ]);
+      expect(result.applied, isTrue);
+      final ids = result.document
+          .childrenOf(result.document.nodeById(items)!)
+          .map((node) => node.id)
+          .toList();
+      expect(ids.toSet(), hasLength(3));
+      expect(ids.every((id) => id.index >= document.length), isTrue);
+      expect(result.document.encode(), '{"items":[1,2,3]}');
+    });
+
+    test('custom validator runs per sub-edit and can roll back', () {
+      final document = sample();
+      final name = idAt(document, r"$['user']['name']");
+      final seen = <JsonEdit>[];
+      final result = document.applyEdits(
+        [
+          JsonSetValueEdit(targetId: name, value: 'Grace'),
+          JsonSetValueEdit(targetId: name, value: 'Hopper'),
+        ],
+        validator: (doc, edit) {
+          seen.add(edit);
+          if (seen.length == 2) {
+            return const JsonEditValidationResult.invalid('stop');
+          }
+          return const JsonEditValidationResult.valid();
+        },
+      );
+      expect(result.applied, isFalse);
+      expect(result.document, same(document));
+      expect(result.validation.code, JsonEditErrorCode.rejectedByValidator);
+      expect(result.validation.source, JsonEditValidationSource.validator);
+      expect(seen, hasLength(2));
+    });
+  });
+
+  group('validateEdit', () {
+    test('valid edit reports valid without changing the document', () {
+      final document = sample();
+      final name = idAt(document, r"$['user']['name']");
+      final validation = document.validateEdit(
+        JsonSetValueEdit(targetId: name, value: 'Grace'),
+      );
+      expect(validation.isValid, isTrue);
+      expect(validation.source, isNull);
+      expect(document.nodeById(name)!.value, 'Ada');
+      expect(document.idToIndex, isNull);
+    });
+
+    test('built-in rejections carry the builtIn source', () {
+      final document = sample();
+      final validation = document.validateEdit(
+        JsonSetValueEdit(targetId: const JsonNodeId(9999), value: 1),
+      );
+      expect(validation.isValid, isFalse);
+      expect(validation.code, JsonEditErrorCode.nodeNotFound);
+      expect(validation.source, JsonEditValidationSource.builtIn);
+    });
+
+    test('custom rejections are normalized to the validator source', () {
+      final document = sample();
+      final name = idAt(document, r"$['user']['name']");
+      final validation = document.validateEdit(
+        JsonSetValueEdit(targetId: name, value: 'x'),
+        validator: (doc, edit) => const JsonEditValidationResult.invalid(
+          'no',
+          code: JsonEditErrorCode.invalidTarget,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+      expect(validation.isValid, isFalse);
+      expect(validation.source, JsonEditValidationSource.validator);
+    });
+
+    test('batch validation runs against evolving documents', () {
+      final document = JsonDocument.parse({'a': 1});
+      final root = document.root!;
+      final validation = document.validateEdit(
+        JsonBatchEdit([
+          JsonInsertEdit(parentId: root.id, key: 'x', value: 1),
+          JsonInsertEdit(parentId: root.id, key: 'x', value: 2),
+        ]),
+      );
+      expect(validation.isValid, isFalse);
+      expect(validation.code, JsonEditErrorCode.duplicateKey);
+      expect(validation.source, JsonEditValidationSource.builtIn);
+    });
+
+    test('validation results include the source in equality and toString', () {
+      expect(
+        const JsonEditValidationResult.invalid('x'),
+        isNot(
+          const JsonEditValidationResult.invalid(
+            'x',
+            source: JsonEditValidationSource.builtIn,
+          ),
+        ),
+      );
+      expect(
+        const JsonEditValidationResult.invalid('x').source,
+        JsonEditValidationSource.validator,
+      );
+      expect(const JsonEditValidationResult.valid().source, isNull);
+      expect(
+        const JsonEditValidationResult.invalid(
+          'x',
+          source: JsonEditValidationSource.builtIn,
+        ).toString(),
+        contains('builtIn'),
+      );
+    });
+  });
+
   group('document conversions', () {
     test('toJson and encode for empty documents', () {
       final empty = JsonDocument(const []);

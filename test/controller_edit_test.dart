@@ -662,6 +662,368 @@ void main() {
     });
   });
 
+  group('batch edits', () {
+    test('applyEdits records one undo step and one change notification', () {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+      final changes = <JsonDocumentChange>[];
+      controller.onChanged = changes.add;
+      final before = controller.document;
+
+      final result = controller.applyEdits([
+        JsonSetValueEdit(targetId: nodeWithKey(controller, 'a').id, value: 10),
+        JsonSetValueEdit(targetId: nodeWithKey(controller, 'b').id, value: 20),
+      ]);
+
+      expect(result.applied, isTrue);
+      expect(controller.toJson(), {'a': 10, 'b': 20});
+      expect(controller.undoCount, 1);
+      expect(controller.isDirty, isTrue);
+      expect(changes, hasLength(1));
+      expect(changes.single.edit, isA<JsonBatchEdit>());
+      expect(changes.single.previousDocument, same(before));
+
+      expect(controller.undo(), isTrue);
+      expect(controller.toJson(), {'a': 1, 'b': 2});
+      expect(controller.redo(), isTrue);
+      expect(controller.toJson(), {'a': 10, 'b': 20});
+      expect(changes, hasLength(3));
+    });
+
+    test('a rejected batch leaves history and listeners untouched', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      var changes = 0;
+      var documentNotifications = 0;
+      controller.onChanged = (_) => changes++;
+      controller.documentListenable.addListener(() => documentNotifications++);
+      final before = controller.document;
+
+      final result = controller.applyEdits([
+        JsonSetValueEdit(targetId: nodeWithKey(controller, 'a').id, value: 2),
+        JsonRemoveEdit(targetId: const JsonNodeId(9999)),
+      ]);
+
+      expect(result.applied, isFalse);
+      expect(result.validation.code, JsonEditErrorCode.nodeNotFound);
+      expect(controller.document, same(before));
+      expect(controller.toJson(), {'a': 1});
+      expect(controller.canUndo, isFalse);
+      expect(changes, 0);
+      expect(documentNotifications, 0);
+    });
+
+    test('undo of a batch reports a restored sub-edit target', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final changes = <JsonDocumentChange>[];
+      controller.onChanged = changes.add;
+      final root = controller.document.root!;
+      final insertedId = JsonNodeId(controller.document.length);
+
+      final result = controller.applyEdits([
+        JsonInsertEdit(parentId: root.id, key: 'b', value: 1),
+        JsonSetValueEdit(targetId: insertedId, value: 5),
+      ]);
+      expect(result.applied, isTrue);
+      expect(controller.document.nodeById(insertedId)!.value, 5);
+
+      expect(controller.undo(), isTrue);
+      expect(controller.document.nodeById(insertedId), isNull);
+      expect(changes.last.affectedNodeId, root.id);
+      expect(changes.last.edit, isA<JsonBatchEdit>());
+    });
+  });
+
+  group('validateEdit', () {
+    test('is a dry run using controller limits and validators', () {
+      final calls = <String>[];
+      final controller = JsonTreeController(
+        validator: (document, edit) {
+          calls.add('controller');
+          return const JsonEditValidationResult.valid();
+        },
+      )..load({'a': 1}, maxDepth: 3);
+      addTearDown(controller.dispose);
+      var changes = 0;
+      var documentNotifications = 0;
+      controller.onChanged = (_) => changes++;
+      controller.documentListenable.addListener(() => documentNotifications++);
+      final before = controller.document;
+      final a = nodeWithKey(controller, 'a');
+
+      final valid = controller.validateEdit(
+        JsonSetValueEdit(targetId: a.id, value: 2),
+      );
+      expect(valid.isValid, isTrue);
+      expect(calls, ['controller']);
+      expect(controller.document, same(before));
+      expect(controller.canUndo, isFalse);
+      expect(controller.undoCount, 0);
+      expect(documentNotifications, 0);
+      expect(changes, 0);
+      expect(controller.toJson(), {'a': 1});
+
+      calls.clear();
+      final tooDeep = controller.validateEdit(
+        JsonSetValueEdit(
+          targetId: a.id,
+          value: {
+            'x': {
+              'y': {'z': 1},
+            },
+          },
+        ),
+      );
+      expect(tooDeep.isValid, isFalse);
+      expect(tooDeep.code, JsonEditErrorCode.maxDepthExceeded);
+      expect(calls, isEmpty);
+
+      final perCall = controller.validateEdit(
+        JsonSetValueEdit(targetId: a.id, value: 3),
+        validator: (document, edit) {
+          calls.add('call');
+          return const JsonEditValidationResult.invalid('nope');
+        },
+      );
+      expect(perCall.isValid, isFalse);
+      expect(perCall.source, JsonEditValidationSource.validator);
+      expect(calls, ['controller', 'call']);
+      expect(controller.document, same(before));
+      expect(changes, 0);
+    });
+  });
+
+  group('editing target', () {
+    test('begin, cancel, and listenable notifications', () {
+      final controller = JsonTreeController()
+        ..load({
+          'a': 1,
+          'b': {'c': 2},
+        });
+      addTearDown(controller.dispose);
+      var notifications = 0;
+      controller.editingListenable.addListener(() => notifications++);
+      expect(controller.isEditing, isFalse);
+      expect(controller.editingTarget, isNull);
+
+      final a = nodeWithKey(controller, 'a');
+      controller.beginEdit(a.id);
+      expect(controller.isEditing, isTrue);
+      expect(
+        controller.editingTarget,
+        JsonTreeEditingTarget(nodeId: a.id, field: JsonTreeEditField.value),
+      );
+      expect(notifications, 1);
+
+      controller.beginEdit(a.id, field: JsonTreeEditField.key);
+      expect(controller.editingTarget!.field, JsonTreeEditField.key);
+      expect(notifications, 2);
+
+      controller.cancelEdit();
+      expect(controller.editingTarget, isNull);
+      expect(controller.isEditing, isFalse);
+      expect(notifications, 3);
+      controller.cancelEdit();
+      expect(notifications, 3);
+    });
+
+    test('missing ids and closing brackets are ignored', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      controller.beginEdit(const JsonNodeId(9999));
+      expect(controller.editingTarget, isNull);
+      controller.beginEdit(controller.document.nodes.last.id);
+      expect(controller.editingTarget, isNull);
+    });
+
+    test('clears when the target is removed or the document is replaced', () {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+
+      final b = nodeWithKey(controller, 'b');
+      controller.beginEdit(b.id);
+      controller.remove(b.id);
+      expect(controller.editingTarget, isNull);
+
+      final a = nodeWithKey(controller, 'a');
+      controller.beginEdit(a.id);
+      controller.setValue(a.id, 10);
+      expect(controller.editingTarget, isNotNull);
+
+      controller.setDocument(JsonDocument.parse({'x': 1}));
+      expect(controller.editingTarget, isNull);
+    });
+
+    test('undo that removes the target clears the editing target', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final root = controller.document.root!;
+      final inserted = controller.insert(root.id, 2, key: 'b');
+      final id = inserted.affectedNodeId!;
+      controller.beginEdit(id);
+      expect(controller.editingTarget, isNotNull);
+
+      expect(controller.undo(), isTrue);
+      expect(controller.editingTarget, isNull);
+    });
+  });
+
+  group('provisional inserts', () {
+    test(
+      'begin and discard leave history, dirty state, and onChanged clean',
+      () {
+        final controller = JsonTreeController()..load({'a': 1});
+        addTearDown(controller.dispose);
+        var changes = 0;
+        controller.onChanged = (_) => changes++;
+        final root = controller.document.root!;
+
+        final result = controller.beginProvisionalInsert(
+          JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+        );
+        expect(result.applied, isTrue);
+        expect(controller.toJson(), {'a': 1, 'b': 2});
+        expect(controller.canUndo, isFalse);
+        expect(controller.isDirty, isFalse);
+        expect(changes, 0);
+        expect(controller.visibleNodes.any((node) => node.key == 'b'), isTrue);
+
+        controller.discardProvisionalInsert();
+        expect(controller.toJson(), {'a': 1});
+        expect(controller.canUndo, isFalse);
+        expect(controller.isDirty, isFalse);
+        expect(changes, 0);
+
+        // Discarding again is a no-op.
+        controller.discardProvisionalInsert();
+        expect(controller.toJson(), {'a': 1});
+      },
+    );
+
+    test('commit records one undo step and one change notification', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      var changes = 0;
+      controller.onChanged = (_) => changes++;
+      final root = controller.document.root!;
+
+      final inserted = controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+      );
+      final id = inserted.affectedNodeId!;
+      final committed = controller.commitProvisionalInsert([
+        JsonSetValueEdit(targetId: id, value: 3),
+      ]);
+
+      expect(committed.applied, isTrue);
+      expect(controller.toJson(), {'a': 1, 'b': 3});
+      expect(controller.undoCount, 1);
+      expect(controller.isDirty, isTrue);
+      expect(changes, 1);
+
+      expect(controller.undo(), isTrue);
+      expect(controller.toJson(), {'a': 1});
+      expect(changes, 2);
+    });
+
+    test('commit without follow-up edits records the insert alone', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final root = controller.document.root!;
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+      );
+      final committed = controller.commitProvisionalInsert(const []);
+      expect(committed.applied, isTrue);
+      expect(committed.edit, isA<JsonInsertEdit>());
+      expect(controller.undoCount, 1);
+
+      expect(controller.undo(), isTrue);
+      expect(controller.toJson(), {'a': 1});
+    });
+
+    test('a failed follow-up keeps the provisional row open', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      var changes = 0;
+      controller.onChanged = (_) => changes++;
+      final root = controller.document.root!;
+
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+      );
+      final committed = controller.commitProvisionalInsert([
+        JsonSetValueEdit(targetId: const JsonNodeId(9999), value: 3),
+      ]);
+
+      expect(committed.applied, isFalse);
+      expect(committed.validation.code, JsonEditErrorCode.nodeNotFound);
+      expect(controller.toJson(), {'a': 1, 'b': 2});
+      expect(controller.canUndo, isFalse);
+      expect(changes, 0);
+
+      controller.discardProvisionalInsert();
+      expect(controller.toJson(), {'a': 1});
+      expect(changes, 0);
+    });
+
+    test('external operations discard the provisional row first', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final root = controller.document.root!;
+
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+      );
+      controller.applyEdit(
+        JsonSetValueEdit(targetId: nodeWithKey(controller, 'a').id, value: 9),
+      );
+      expect(controller.toJson(), {'a': 9});
+
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'c', value: 3),
+      );
+      expect(controller.undo(), isTrue);
+      expect(controller.toJson(), {'a': 1});
+
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'd', value: 4),
+      );
+      expect(controller.redo(), isTrue);
+      expect(controller.toJson(), {'a': 9});
+
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'e', value: 5),
+      );
+      controller.setDocument(JsonDocument.parse({'x': 1}));
+      expect(controller.toJson(), {'x': 1});
+    });
+
+    test('cancelEdit discards an active provisional insert', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final root = controller.document.root!;
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+      );
+      controller.beginEdit(root.id);
+      controller.cancelEdit();
+      expect(controller.toJson(), {'a': 1});
+      expect(controller.editingTarget, isNull);
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('committing without an active provisional insert throws', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      expect(
+        () => controller.commitProvisionalInsert(const []),
+        throwsStateError,
+      );
+    });
+  });
+
   group('live widget integration', () {
     testWidgets('edits, undo, and redo rebuild a sticky scrolling tree', (
       tester,

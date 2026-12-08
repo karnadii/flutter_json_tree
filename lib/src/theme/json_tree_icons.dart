@@ -31,6 +31,25 @@ class JsonTreeIcons {
     this.nextMatch = Icons.keyboard_arrow_down,
     this.breadcrumbSeparator = Icons.chevron_right_rounded,
     this.showFullValue = Icons.open_in_full,
+    this.edit = Icons.edit_outlined,
+    this.insert = Icons.add_rounded,
+    this.insertBefore = Icons.vertical_align_top_rounded,
+    this.insertAfter = Icons.vertical_align_bottom_rounded,
+    this.insertInside = Icons.subdirectory_arrow_right_rounded,
+    this.changeType = Icons.swap_horiz_rounded,
+    this.cut = Icons.content_cut_rounded,
+    this.paste = Icons.content_paste_rounded,
+    this.duplicate = Icons.copy_all_rounded,
+    this.remove = Icons.delete_outline_rounded,
+    this.undo = Icons.undo_rounded,
+    this.redo = Icons.redo_rounded,
+    this.more = Icons.more_vert_rounded,
+    this.typeString = Icons.abc_rounded,
+    this.typeNumber = Icons.tag_rounded,
+    this.typeBoolean = Icons.toggle_on_outlined,
+    this.typeNull = Icons.block_rounded,
+    this.typeObject = Icons.data_object_rounded,
+    this.typeArray = Icons.data_array_rounded,
   });
 
   /// Icon shown for an expanded collection.
@@ -108,6 +127,63 @@ class JsonTreeIcons {
   /// Icon for opening the full value of a primitive node.
   final IconData showFullValue;
 
+  /// Icon for editing a node.
+  final IconData edit;
+
+  /// Icon for inserting a node.
+  final IconData insert;
+
+  /// Icon for inserting a sibling before a node.
+  final IconData insertBefore;
+
+  /// Icon for inserting a sibling after a node.
+  final IconData insertAfter;
+
+  /// Icon for inserting a child into a collection.
+  final IconData insertInside;
+
+  /// Icon for changing a node's type.
+  final IconData changeType;
+
+  /// Icon for cutting a node.
+  final IconData cut;
+
+  /// Icon for pasting a node.
+  final IconData paste;
+
+  /// Icon for duplicating a node.
+  final IconData duplicate;
+
+  /// Icon for removing a node.
+  final IconData remove;
+
+  /// Icon for undoing an edit.
+  final IconData undo;
+
+  /// Icon for redoing an edit.
+  final IconData redo;
+
+  /// Icon opening the remaining actions menu.
+  final IconData more;
+
+  /// Icon representing a JSON string type.
+  final IconData typeString;
+
+  /// Icon representing a JSON number type.
+  final IconData typeNumber;
+
+  /// Icon representing a JSON boolean type.
+  final IconData typeBoolean;
+
+  /// Icon representing JSON `null`.
+  final IconData typeNull;
+
+  /// Icon representing a JSON object type.
+  final IconData typeObject;
+
+  /// Icon representing a JSON array type.
+  final IconData typeArray;
+
   /// The default Material icon set.
   static const JsonTreeIcons defaults = JsonTreeIcons();
 
@@ -138,6 +214,25 @@ class JsonTreeIcons {
     IconData? nextMatch,
     IconData? breadcrumbSeparator,
     IconData? showFullValue,
+    IconData? edit,
+    IconData? insert,
+    IconData? insertBefore,
+    IconData? insertAfter,
+    IconData? insertInside,
+    IconData? changeType,
+    IconData? cut,
+    IconData? paste,
+    IconData? duplicate,
+    IconData? remove,
+    IconData? undo,
+    IconData? redo,
+    IconData? more,
+    IconData? typeString,
+    IconData? typeNumber,
+    IconData? typeBoolean,
+    IconData? typeNull,
+    IconData? typeObject,
+    IconData? typeArray,
   }) {
     return JsonTreeIcons(
       expanded: expanded ?? this.expanded,
@@ -166,6 +261,25 @@ class JsonTreeIcons {
       nextMatch: nextMatch ?? this.nextMatch,
       breadcrumbSeparator: breadcrumbSeparator ?? this.breadcrumbSeparator,
       showFullValue: showFullValue ?? this.showFullValue,
+      edit: edit ?? this.edit,
+      insert: insert ?? this.insert,
+      insertBefore: insertBefore ?? this.insertBefore,
+      insertAfter: insertAfter ?? this.insertAfter,
+      insertInside: insertInside ?? this.insertInside,
+      changeType: changeType ?? this.changeType,
+      cut: cut ?? this.cut,
+      paste: paste ?? this.paste,
+      duplicate: duplicate ?? this.duplicate,
+      remove: remove ?? this.remove,
+      undo: undo ?? this.undo,
+      redo: redo ?? this.redo,
+      more: more ?? this.more,
+      typeString: typeString ?? this.typeString,
+      typeNumber: typeNumber ?? this.typeNumber,
+      typeBoolean: typeBoolean ?? this.typeBoolean,
+      typeNull: typeNull ?? this.typeNull,
+      typeObject: typeObject ?? this.typeObject,
+      typeArray: typeArray ?? this.typeArray,
     );
   }
 
@@ -197,7 +311,26 @@ class JsonTreeIcons {
           previousMatch == other.previousMatch &&
           nextMatch == other.nextMatch &&
           breadcrumbSeparator == other.breadcrumbSeparator &&
-          showFullValue == other.showFullValue;
+          showFullValue == other.showFullValue &&
+          edit == other.edit &&
+          insert == other.insert &&
+          insertBefore == other.insertBefore &&
+          insertAfter == other.insertAfter &&
+          insertInside == other.insertInside &&
+          changeType == other.changeType &&
+          cut == other.cut &&
+          paste == other.paste &&
+          duplicate == other.duplicate &&
+          remove == other.remove &&
+          undo == other.undo &&
+          redo == other.redo &&
+          more == other.more &&
+          typeString == other.typeString &&
+          typeNumber == other.typeNumber &&
+          typeBoolean == other.typeBoolean &&
+          typeNull == other.typeNull &&
+          typeObject == other.typeObject &&
+          typeArray == other.typeArray;
 
   @override
   int get hashCode => Object.hashAll([
@@ -226,5 +359,24 @@ class JsonTreeIcons {
     nextMatch,
     breadcrumbSeparator,
     showFullValue,
+    edit,
+    insert,
+    insertBefore,
+    insertAfter,
+    insertInside,
+    changeType,
+    cut,
+    paste,
+    duplicate,
+    remove,
+    undo,
+    redo,
+    more,
+    typeString,
+    typeNumber,
+    typeBoolean,
+    typeNull,
+    typeObject,
+    typeArray,
   ]);
 }
