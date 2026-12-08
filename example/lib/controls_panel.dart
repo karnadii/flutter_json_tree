@@ -31,6 +31,8 @@ class ExampleConfig {
     this.parseInIsolate = false,
     this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
     this.selectOnRowTap = false,
+    this.copyPathJavaScript = false,
+    this.copyPathJq = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -106,6 +108,21 @@ class ExampleConfig {
   /// Whether tapping a row toggles selection instead of expanding.
   final bool selectOnRowTap;
 
+  /// Whether the JavaScript accessor format is offered when copying a path.
+  final bool copyPathJavaScript;
+
+  /// Whether the jq filter format is offered when copying a path.
+  final bool copyPathJq;
+
+  /// Path formats passed to `JsonTree.copyPathFormats`.
+  ///
+  /// JSONPath is always first, so it stays the default copy format.
+  List<JsonTreePathFormat> get copyPathFormats => [
+    JsonTreePathFormat.jsonPath,
+    if (copyPathJavaScript) JsonTreePathFormat.javaScript,
+    if (copyPathJq) JsonTreePathFormat.jq,
+  ];
+
   /// Returns a copy with selected properties replaced.
   ExampleConfig copyWith({
     int? datasetIndex,
@@ -132,6 +149,8 @@ class ExampleConfig {
     bool? parseInIsolate,
     JsonTreeRowActionsVisibility? rowActionsVisibility,
     bool? selectOnRowTap,
+    bool? copyPathJavaScript,
+    bool? copyPathJq,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -158,6 +177,8 @@ class ExampleConfig {
       parseInIsolate: parseInIsolate ?? this.parseInIsolate,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       selectOnRowTap: selectOnRowTap ?? this.selectOnRowTap,
+      copyPathJavaScript: copyPathJavaScript ?? this.copyPathJavaScript,
+      copyPathJq: copyPathJq ?? this.copyPathJq,
     );
   }
 }
@@ -643,6 +664,16 @@ class ControlsPanel extends StatelessWidget {
               'Tap Selects',
               config.selectOnRowTap,
               (v) => onConfigChanged(config.copyWith(selectOnRowTap: v)),
+            ),
+            _toggleChip(
+              'JS Path',
+              config.copyPathJavaScript,
+              (v) => onConfigChanged(config.copyWith(copyPathJavaScript: v)),
+            ),
+            _toggleChip(
+              'jq Path',
+              config.copyPathJq,
+              (v) => onConfigChanged(config.copyWith(copyPathJq: v)),
             ),
           ],
         ),

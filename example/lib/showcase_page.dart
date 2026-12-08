@@ -520,6 +520,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
             valueBuilder: _config.enableValueDisplay
                 ? _buildValueDisplay
                 : null,
+            copyPathFormats: _config.copyPathFormats,
             onLinkTap: (url) => _showSnack('Link tapped: $url'),
           ),
         );

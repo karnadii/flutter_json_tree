@@ -11,6 +11,7 @@ import '../core/json_document.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
 import '../core/json_tree_format.dart';
+import '../core/json_tree_path_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
@@ -111,6 +112,7 @@ class JsonTree extends StatefulWidget {
     this.scrollPhysics,
     this.padding,
     this.copyIndent,
+    this.copyPathFormats = const [JsonTreePathFormat.jsonPath],
   }) : controller = null;
 
   /// Creates a tree driven by an externally owned [controller].
@@ -159,6 +161,7 @@ class JsonTree extends StatefulWidget {
     this.scrollPhysics,
     this.padding,
     this.copyIndent,
+    this.copyPathFormats = const [JsonTreePathFormat.jsonPath],
   }) : data = null,
        initialExpandDepth = null,
        maxParseDepth = kMaxJsonDepth,
@@ -373,6 +376,13 @@ class JsonTree extends StatefulWidget {
   /// When `null` (the default), copied JSON is compact single-line output.
   /// Pass `'  '` for two-space formatted JSON.
   final String? copyIndent;
+
+  /// Path formats offered when copying a node's path.
+  ///
+  /// The first entry is the default used by the row action, the footer, slot
+  /// details objects, and keyboard shortcuts. When more than one format is
+  /// provided, the context menu lists one item per format. Must not be empty.
+  final List<JsonTreePathFormat> copyPathFormats;
 
   @override
   State<JsonTree> createState() => _JsonTreeState();
@@ -1006,8 +1016,13 @@ class _JsonTreeState extends State<JsonTree> {
     _copy(text, onCopied: widget.onJsonCopied);
   }
 
-  void _copyPath(JsonNode node) =>
-      _copy(node.path, onCopied: widget.onPathCopied);
+  void _copyPath(JsonNode node, [JsonTreePathFormat? format]) {
+    final path = controller.document.formatPath(
+      node,
+      format: format ?? widget.copyPathFormats.first,
+    );
+    _copy(path, onCopied: widget.onPathCopied);
+  }
 
   void _copySelection() {
     if (controller.hasSelection) {
@@ -1163,11 +1178,19 @@ class _JsonTreeState extends State<JsonTree> {
           icon: icons.copyValue,
           onSelected: () => _copyValue(node),
         ),
-      JsonTreeContextMenuItem(
-        label: strings.copyPath,
-        icon: icons.copyPath,
-        onSelected: () => _copyPath(node),
-      ),
+      if (widget.copyPathFormats.length == 1)
+        JsonTreeContextMenuItem(
+          label: strings.copyPath,
+          icon: icons.copyPath,
+          onSelected: () => _copyPath(node),
+        )
+      else
+        for (final format in widget.copyPathFormats)
+          JsonTreeContextMenuItem(
+            label: _copyPathLabel(format),
+            icon: icons.copyPath,
+            onSelected: () => _copyPath(node, format),
+          ),
       if (node.depth > 0)
         JsonTreeContextMenuItem(
           label: strings.expandPath,
@@ -1202,8 +1225,37 @@ class _JsonTreeState extends State<JsonTree> {
           onSelected: () => controller.collapseSubtree(node),
         ),
       ],
+      if (!node.isClosingBracket) ...[
+        if (!controller.areAllExpanded)
+          JsonTreeContextMenuItem(
+            label: strings.expandAll,
+            icon: icons.expandAll,
+            onSelected: controller.expandAll,
+          ),
+        if (!controller.areAllCollapsed)
+          JsonTreeContextMenuItem(
+            label: strings.collapseAll,
+            icon: icons.collapseAll,
+            onSelected: controller.collapseAll,
+          ),
+        if (node.depth > 0)
+          JsonTreeContextMenuItem(
+            label: strings.collapseToThisDepth,
+            icon: icons.collapseToDepth,
+            onSelected: () {
+              controller.collapseToDepth(node.depth);
+              controller.revealNode(node);
+            },
+          ),
+      ],
     ];
   }
+
+  String _copyPathLabel(JsonTreePathFormat format) => switch (format) {
+    JsonTreePathFormat.jsonPath => _strings.copyPathAsJsonPath,
+    JsonTreePathFormat.javaScript => _strings.copyPathAsJavaScript,
+    JsonTreePathFormat.jq => _strings.copyPathAsJq,
+  };
 
   KeyEventResult _onSearchFocusKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -1293,6 +1345,10 @@ class _JsonTreeState extends State<JsonTree> {
 
   @override
   Widget build(BuildContext context) {
+    assert(
+      widget.copyPathFormats.isNotEmpty,
+      'copyPathFormats must not be empty',
+    );
     final background = _style.palette.background ?? Colors.transparent;
     final foreground = _style.palette.foreground ?? _style.palette.bracket;
     final errorColor =

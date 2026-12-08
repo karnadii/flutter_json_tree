@@ -21,6 +21,7 @@ The tree view itself, in light and dark themes:
 - **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonTreeController.loadAsync`).
 - **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
 - **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `queryFirstJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core).
+- **Copy paths & depth actions:** `copyPathFormats` copies a node's location as JSONPath (default), a JavaScript accessor, or a jq filter, with one context-menu item per format. The context menu also expands all, collapses all, or collapses to the focused row's depth, and `*` expands the focused collection's subtree.
 - **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonTreeSelectionIndicator.highlight`) or checkboxes inline at each row's indentation, like a nested Markdown task list (`JsonTreeSelectionIndicator.checkbox`).
 - **Adaptive sizing and theming:** `JsonTreeStyle.adaptive`, `JsonTreeMetrics.adaptive`, and `JsonTreeSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonTreePalette`), sizing (`JsonTreeMetrics`), formatting (`JsonTreeFormat`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonTreeIcons`), and inherited app defaults (`JsonTreeTheme`).
 - **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`rowActionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome.
@@ -320,6 +321,18 @@ controller.clearSearch();
 final names = controller.queryJsonPath(r'$.users[*].name');
 final first = controller.queryFirstJsonPath(r'$..id');
 controller.revealJsonPath(r'$.users[-1].name');
+
+// Path formatting (also available on JsonDocument in core)
+final nameNode = controller.queryFirstJsonPath(r'$.users[0].name')!;
+final asJsonPath = controller.document.formatPath(nameNode); // $.users[0].name
+final asJs = controller.document.formatPath(
+  nameNode,
+  format: JsonTreePathFormat.javaScript,
+); // data.users[0].name
+final asJq = controller.document.formatPath(
+  nameNode,
+  format: JsonTreePathFormat.jq,
+); // .users[0].name
 ```
 
 Supported JSONPath syntax:
@@ -378,7 +391,7 @@ Every slot builder receives a details object with the resolved controller, style
 - **`rowBuilder`:** Return a custom `Widget` for a row, or `null` for default rendering. Inside custom builders, call `data.buildSpans(leadingValueSpan: ...)` and `data.highlightText(...)` to preserve syntax coloring and cross-segment search highlighting.
 - **`expandOnRowTap` / `selectOnRowTap` / `onNodeTap`:** Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`. With `selectOnRowTap: true` (and `enableSelection: true`), a plain tap toggles selection instead of expanding; the chevron still expands.
 - **`rowActionsBuilder` (`JsonTreeRowActionsBuilder`) / `rowActionsVisibility` / `showDefaultRowActions`:** Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonTreeRowActionsVisibility.always`), or hide the built-in copy actions.
-- **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row.
+- **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row. The default menu copies the path in every `copyPathFormats` entry and offers expand-all, collapse-all, and collapse-to-depth actions.
 - **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
 - **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`), `JsonTreeSelectionBar`, and `JsonTreeFooter` (`JsonTreeFooter(controller: controller)`) can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`.
 
@@ -388,6 +401,7 @@ Every slot builder receives a details object with the resolved controller, style
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | `Up` / `Down` / `Home` / `End` / `PageUp` / `PageDown` | Move focus across visible rows                                                                           |
 | `Right` / `Left`                                       | Expand/collapse collection or move to child/parent                                                       |
+| `*`                                                    | Expand the focused collection's whole subtree                                                            |
 | `Enter` / `Space`                                      | Toggle focused collection                                                                                |
 | `Ctrl`/`Cmd`+`C` or `Ctrl`/`Cmd`+`Shift`+`C`           | Copy focused value/subtree or selection (`Ctrl`/`Cmd`+`Shift`+`C` when `enableTextSelection` is enabled) |
 | `Ctrl`/`Cmd`+`F`                                       | Toggle and focus search bar (`enableSearchShortcut: true`)                                               |
@@ -405,7 +419,7 @@ Provide translations through `JsonTree.strings` or register `JsonTreeStringsDele
 
 ## Pure-Dart Core
 
-Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encode`, `encodeSelection`, `queryJsonPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`:
+Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encode`, `encodeSelection`, `queryJsonPath`, `formatPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`:
 
 ```dart
 import 'package:flutter_json_tree/flutter_json_tree_core.dart';

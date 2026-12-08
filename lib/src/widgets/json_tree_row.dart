@@ -349,6 +349,14 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
       }
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.asterisk ||
+        key == LogicalKeyboardKey.numpadMultiply) {
+      if (widget.node.isCollection) {
+        widget.controller.expandSubtree(widget.node);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if ((key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) &&
         widget.node.isCollection) {
       widget.onToggle(widget.node);
