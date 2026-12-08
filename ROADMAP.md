@@ -1,0 +1,68 @@
+# Roadmap
+
+Planned work for `flutter_json_tree`, smallest and most self-contained first.
+The long-term goal is a full JSON editor in the spirit of tools like JSON
+Editor Online, built on top of the read-only viewer without slowing it down.
+
+The package is pre-1.0, so breaking changes land in minor versions. The public
+API is frozen at 1.0.0.
+
+Status: ✅ done · 🚧 in progress · ⬜ planned
+
+## 0.1.0 — Customization
+
+Make every part of the viewer customizable before the API settles.
+
+- ✅ Inline checkbox selection indicator (`JsonTreeSelectionIndicator.inlineCheckbox`)
+- ✅ Size presets (`JsonTreeSize`: `adaptive`, `xs`, `sm`, `md`, `lg`) and
+  metric-adaptive chrome sizing
+- 🚧 One slot-builder pattern for the search bar, selection bar, and footer
+  (`(context, details, defaultWidget)`), `noMatchesBuilder`, `trailing` slots,
+  configurable narrow breakpoints
+- 🚧 Touch ergonomics: `rowActionsVisibility`, `selectOnRowTap`
+- 🚧 `JsonTreeIcons.clearSelection`
+- ⬜ Long values: `JsonTreeValueOverflow { ellipsis, scroll }`, with scroll
+  width computed once per document from the monospace advance
+- ⬜ Custom value display: `valueBuilder` (dates, color swatches, boolean
+  checkboxes, units) and a collapsed-summary builder (`{…} 12 keys`)
+- ⬜ Per-token `TextStyle` overrides (bold keys, italic strings)
+
+## 0.2.0 — Navigation and reading
+
+- ⬜ See full long values: tooltip on hover or long-press, full value in the
+  footer, per-row "expand string" block
+- ⬜ Sticky parent rows while scrolling deep objects
+- ⬜ Copy path as JSONPath, JavaScript accessor, or jq
+- ⬜ Expand/collapse to a depth from the UI (`collapseToLevel` exists on the
+  controller but is not exposed)
+
+## 0.3.0 — Editing foundations (core, no UI)
+
+Editing stays opt-in; read-only trees must not pay for it.
+
+- ⬜ Edit operations in the pure-Dart core: set value, rename key, insert,
+  remove, move, duplicate, change type
+- ⬜ Stable node ids across edits and incremental re-flattening (no full
+  re-parse per edit)
+- ⬜ Undo/redo history
+- ⬜ `JsonTreeController` edit API and change notifications (`onChanged`)
+- ⬜ Validation hooks (reject or flag invalid edits)
+
+## 0.4.0 — Editing UI
+
+- ⬜ `readOnly` flag (default `true`)
+- ⬜ Inline edit for values and keys (Enter/F2 to edit, Escape to cancel)
+- ⬜ Change value type
+- ⬜ Insert before/after, insert object/array/value, duplicate, remove
+- ⬜ Cut/copy/paste of nodes
+- ⬜ Editing section in the context menu and keyboard shortcuts
+  (Delete, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z)
+
+## Later
+
+- ⬜ Sort and transform (filter/map via JSONPath)
+- ⬜ Extract a subtree as the new document
+- ⬜ JSON Schema validation with inline errors
+- ⬜ Text (code) mode alongside tree mode
+- ⬜ Diff view between two documents
+- ⬜ Table mode for arrays of objects
