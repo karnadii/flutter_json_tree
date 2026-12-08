@@ -35,7 +35,7 @@ flutter build web --release --base-href /flutter_json_tree/
 - `lib/src/controller/` — `JsonTreeController` and decomposed expansion, selection, and search state.
 - `lib/src/theme/` — `color_contrast.dart`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonTreeIcons`, `JsonTreeStyle` (`JsonTreeSelectionIndicator`), and `JsonTreeTheme`.
 - `lib/src/l10n/` — `JsonTreeStrings` and `JsonTreeStringsDelegate`.
-- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context-menu entry, and text builders.
+- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context-menu entry, text builders, and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, and footer customization).
 - `lib/src/painters/` — `IndentGuidePainter`, `SelectionHighlightPainter`, and `ScrollbarMatchPainter`.
 - `example/` — interactive responsive showcase app.
 - `benchmark/` — manual performance benchmark harness.

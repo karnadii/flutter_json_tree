@@ -23,7 +23,7 @@ The tree view itself, in light and dark themes:
 - **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `findJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core).
 - **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonTreeSelectionIndicator.highlight`), fixed-gutter checkboxes (`JsonTreeSelectionIndicator.checkbox`), or inline indented checkboxes (`JsonTreeSelectionIndicator.inlineCheckbox`).
 - **Adaptive sizing and theming:** `JsonTreeStyle.adaptive`, `JsonTreeMetrics.adaptive`, and `JsonTreeSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonTreePalette`), sizing (`JsonTreeMetrics`), formatting (`JsonTreeFormat`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonTreeIcons`), and inherited app defaults (`JsonTreeTheme`).
-- **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`actionsBuilder`), context menus (`contextMenuBuilder`), headers (`headerBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), and loading/error/empty states.
+- **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`actionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome.
 - **Accessibility and localization:** Roving tabindex keyboard navigation, semantic labels and custom semantic actions, live-region announcements, RTL support, and `JsonTreeStrings` / `JsonTreeStringsDelegate`.
 - **Bounded parsing:** Iterative parser and encoder with `maxDepth` and `maxNodes` limits, circular-reference markers, and non-finite number handling.
 
@@ -246,13 +246,53 @@ Unsupported JSONPath syntax (filters, slices, unions) throws `FormatException`. 
 
 ## Builders & Standalone Components
 
+Chrome slots share one rule: `showSearchBar`, `showSelectionBar`, and `showFooter` decide **whether** a slot is shown; its builder only decides **what** it shows. Builders are never called while their slot is hidden.
+
+Every slot builder receives a details object with the resolved controller, style, strings, and actions, plus the default widget. Three patterns work for all of them:
+
+1. **Wrap the default** widget to add an action:
+
+   ```dart
+   searchBarBuilder: (context, details, defaultSearchBar) => Row(
+     children: [
+       Expanded(child: defaultSearchBar),
+       IconButton(icon: const Icon(Icons.tune), onPressed: ...),
+     ],
+   ),
+   ```
+
+2. **Rebuild the built-in widget** with different parameters:
+
+   ```dart
+   selectionBarBuilder: (context, details, defaultSelectionBar) =>
+       JsonTreeSelectionBar(
+         controller: details.controller,
+         style: details.style,
+         strings: details.strings,
+         onCopySelection: details.copySelection,
+         onSelectAll: details.selectAll,
+         onClearSelection: details.clearSelection,
+         trailing: [IconButton(icon: const Icon(Icons.info), onPressed: ...)],
+       ),
+   ```
+
+3. **Fully custom** content:
+
+   ```dart
+   footerBuilder: (context, details, defaultFooter) => Text(
+     details.focusedNode?.path ?? r'$',
+   ),
+   ```
+
+- **`searchBarBuilder` / `noMatchesBuilder`:** Replace or extend the search bar and the no-matches placeholder. `JsonTreeSearchBarDetails.focusNode` is the tree's search focus node; attach it to custom fields so `Ctrl`/`Cmd`+`F` and `Escape` keep working. A `FocusNode` may be attached only once: don't attach it while also rendering `defaultSearchBar`.
+- **`selectionBarBuilder`:** Receives `selectionCount`, `copySelection`, `selectAll`, `clearSelection`, `style`, and `strings`. Set `showSelectionBar: false` to move selection controls into the footer instead.
+- **`footerBuilder`:** Receives `focusedNode`, `copyPath`, `showSelectionControls`, `copySelection`, `clearSelection`, `style`, and `strings`, and rebuilds whenever focus moves.
 - **`rowBuilder`:** Return a custom `Widget` for a row, or `null` for default rendering. Inside custom builders, call `data.buildSpans(leadingValueSpan: ...)` and `data.highlightText(...)` to preserve syntax coloring and cross-segment search highlighting.
-- **`expandOnRowTap` / `onNodeTap`:** Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`.
-- **`actionsBuilder` (`JsonTreeActionsBuilder`) / `showDefaultActions`:** Append custom trailing row actions or hide the built-in copy actions.
-- **`selectionBarBuilder` / `showSelectionBar`:** Replace the built-in top `JsonTreeSelectionBar`, or set `showSelectionBar: false` to display selection controls inside `JsonTreeFooter`.
+- **`expandOnRowTap` / `selectOnRowTap` / `onNodeTap`:** Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`. With `selectOnRowTap: true` (and `enableSelection: true`), a plain tap toggles selection instead of expanding; the chevron still expands.
+- **`actionsBuilder` (`JsonTreeActionsBuilder`) / `rowActionsVisibility` / `showDefaultActions`:** Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonTreeRowActionsVisibility.always`), or hide the built-in copy actions.
 - **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row.
-- **`headerBuilder` / `footerBuilder` / `loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize surrounding slots and state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
-- **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`), `JsonTreeSelectionBar`, and `JsonTreeFooter` (`JsonTreeFooter(controller: controller)`) can be mounted independently of `JsonTree`.
+- **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
+- **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`), `JsonTreeSelectionBar`, and `JsonTreeFooter` (`JsonTreeFooter(controller: controller)`) can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`.
 
 ## Keyboard Shortcuts
 
