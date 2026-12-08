@@ -69,21 +69,27 @@ List<JsonTreeStickyParent> computeStickyParents({
     nodes.length - 1,
   );
 
-  // Innermost-first ancestry of the first visible row, restricted to rows the
-  // current filter actually shows.
-  final ancestors = <JsonNode>[];
-  var parent = controller.document.parentOf(nodes[firstVisible]);
-  while (parent != null) {
-    if (parent.isCollection && controller.visibleIndexOf(parent) >= 0) {
-      ancestors.add(parent);
+  // The pinned rows cover the first rows of the viewport, so the row that
+  // decides the chain is the first one *below* the sticky region. Its
+  // ancestry depends on how many rows are pinned, so iterate to a fixed
+  // point (bounded by maxParents + 1 rounds; on oscillation keep the longer
+  // chain so no header is left hidden under the overlay).
+  var kept = const <JsonNode>[];
+  for (var round = 0; round <= maxParents; round++) {
+    final target = math.min(firstVisible + kept.length, nodes.length - 1);
+    final ancestors = _visibleAncestors(controller, nodes[target]);
+    final next = ancestors.length > maxParents
+        ? ancestors.sublist(0, maxParents)
+        : ancestors;
+    if (next.length == kept.length) {
+      kept = next;
+      break;
     }
-    parent = controller.document.parentOf(parent);
+    if (next.length < kept.length && round > 0) break;
+    kept = next;
   }
-  if (ancestors.isEmpty) return const [];
+  if (kept.isEmpty) return const [];
 
-  final kept = ancestors.length > maxParents
-      ? ancestors.sublist(0, maxParents)
-      : ancestors;
   final entries = <JsonTreeStickyParent>[];
   // ancestors is innermost-first; pin the kept entries outermost-first so
   // rows stack downward.
@@ -106,4 +112,17 @@ List<JsonTreeStickyParent> computeStickyParents({
     );
   }
   return entries;
+}
+
+/// Visible collection ancestors of [node], innermost first.
+List<JsonNode> _visibleAncestors(JsonTreeController controller, JsonNode node) {
+  final ancestors = <JsonNode>[];
+  var parent = controller.document.parentOf(node);
+  while (parent != null) {
+    if (parent.isCollection && controller.visibleIndexOf(parent) >= 0) {
+      ancestors.add(parent);
+    }
+    parent = controller.document.parentOf(parent);
+  }
+  return ancestors;
 }
