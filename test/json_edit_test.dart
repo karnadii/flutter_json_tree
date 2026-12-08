@@ -1157,6 +1157,21 @@ void main() {
       expect(allowed.applied, isTrue);
       expectStructurallyEquivalent(allowed.document);
     });
+
+    test(
+      'rejects deep shared DAG payloads via maxNodes without exponential walk',
+      () {
+        final document = sample();
+        final count = idAt(document, r"$['count']");
+        Object dag = <Object?>[1];
+        for (var i = 0; i < 40; i++) {
+          dag = <Object?>[dag, dag];
+        }
+        final result = document.setValue(count, dag, maxNodes: 100);
+        expect(result.applied, isFalse);
+        expect(result.validation.code, JsonEditErrorCode.maxNodesExceeded);
+      },
+    );
   });
 
   group('circular reference rows', () {

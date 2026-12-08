@@ -443,20 +443,24 @@ class JsonDocumentEditor {
   /// Rejects payloads that cannot be represented faithfully as JSON.
   ///
   /// Walks maps and lists iteratively with an identity set of the current
-  /// ancestor path, so cyclic payloads are rejected while shared acyclic
-  /// references are still allowed (the parser expands them). Also rejects
+  /// ancestor path and a set of already-validated collections, so cyclic
+  /// payloads are rejected while shared acyclic DAGs are validated in linear
+  /// time (the parser enforces `maxNodes` during expansion). Also rejects
   /// non-String map keys and non-finite numbers anywhere in the payload.
   JsonEditValidationResult? _validatePayload(Object? value) {
     final ancestors = Set<Object?>.identity();
+    final validated = Set<Object?>.identity();
     final stack = <Object?>[value];
     while (stack.isNotEmpty) {
       final current = stack.removeLast();
       if (current is _LeavePayload) {
         ancestors.remove(current.value);
+        validated.add(current.value);
         continue;
       }
       if (current is Map) {
         if (ancestors.contains(current)) return _invalidValue;
+        if (validated.contains(current)) continue;
         ancestors.add(current);
         stack.add(_LeavePayload(current));
         for (final entry in current.entries) {
@@ -465,6 +469,7 @@ class JsonDocumentEditor {
         }
       } else if (current is List) {
         if (ancestors.contains(current)) return _invalidValue;
+        if (validated.contains(current)) continue;
         ancestors.add(current);
         stack.add(_LeavePayload(current));
         stack.addAll(current);
