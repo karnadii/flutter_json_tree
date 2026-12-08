@@ -1,22 +1,27 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Preset density modes for [JsonTreeMetrics] and surrounding tree chrome.
-enum JsonTreeDensity {
+/// Overall size presets for a `JsonTree`, scaling rows, typography,
+/// indentation, checkboxes, action buttons, and surrounding chrome.
+enum JsonTreeSize {
   /// Adapts automatically to platform (touch vs pointer) and viewport width.
   adaptive,
 
-  /// Ultra-dense code-editor preset with zero vertical line gap between rows.
-  tight,
+  /// Extra-small code-editor preset (`0px` vertical padding, `18px` targets,
+  /// `12px` font, `12px` indent; [JsonTreeMetrics.xs]).
+  xs,
 
-  /// Compact pointer-oriented preset.
-  compact,
+  /// Small compact pointer preset (`1px` vertical padding, `22px` targets,
+  /// `13px` font, `14px` indent; [JsonTreeMetrics.sm]).
+  sm,
 
-  /// Balanced standalone default preset.
-  standard,
+  /// Medium default preset (`2px` vertical padding, `24px` targets,
+  /// `14px` font, `16px` indent; [JsonTreeMetrics.md]).
+  md,
 
-  /// Roomy touch-oriented preset with 48px menu targets.
-  comfortable,
+  /// Large touch-oriented preset (`8px` vertical padding, `36px` targets,
+  /// `48px` menus, `14px` font; [JsonTreeMetrics.lg]).
+  lg,
 }
 
 /// Sizing, typography, and spacing measurements for JSON tree rows, actions,
@@ -57,17 +62,14 @@ class JsonTreeMetrics {
     );
   }
 
-  /// Resolves a [JsonTreeDensity] preset for the current [context].
-  factory JsonTreeMetrics.fromDensity(
-    BuildContext context,
-    JsonTreeDensity density,
-  ) {
-    return switch (density) {
-      JsonTreeDensity.adaptive => JsonTreeMetrics.adaptive(context),
-      JsonTreeDensity.tight => tight,
-      JsonTreeDensity.compact => compact,
-      JsonTreeDensity.standard => defaults,
-      JsonTreeDensity.comfortable => comfortable,
+  /// Resolves a [JsonTreeSize] preset for the current [context].
+  factory JsonTreeMetrics.fromSize(BuildContext context, JsonTreeSize size) {
+    return switch (size) {
+      JsonTreeSize.adaptive => JsonTreeMetrics.adaptive(context),
+      JsonTreeSize.xs => xs,
+      JsonTreeSize.sm => sm,
+      JsonTreeSize.md => md,
+      JsonTreeSize.lg => lg,
     };
   }
 
@@ -86,22 +88,19 @@ class JsonTreeMetrics {
     'monospace',
   ];
 
-  /// Default standalone measurements.
-  static const JsonTreeMetrics defaults = JsonTreeMetrics();
-
-  /// Ultra-dense code-editor preset with zero vertical line gap.
-  static const JsonTreeMetrics tight = JsonTreeMetrics(
-    fontSize: 13,
+  /// Extra-small code-editor preset with zero vertical line gap.
+  static const JsonTreeMetrics xs = JsonTreeMetrics(
+    fontSize: 12,
     verticalPadding: 0,
     horizontalPadding: 2,
     actionExtent: 18,
     menuItemHeight: 32,
-    indentSize: 14,
-    borderRadius: 8,
+    indentSize: 12,
+    borderRadius: 6,
   );
 
-  /// Dense pointer-oriented preset.
-  static const JsonTreeMetrics compact = JsonTreeMetrics(
+  /// Small compact pointer-oriented preset.
+  static const JsonTreeMetrics sm = JsonTreeMetrics(
     fontSize: 13,
     verticalPadding: 1,
     actionExtent: 22,
@@ -109,12 +108,26 @@ class JsonTreeMetrics {
     indentSize: 14,
   );
 
-  /// Roomy touch-oriented preset with 48px menu targets.
-  static const JsonTreeMetrics comfortable = JsonTreeMetrics(
+  /// Medium default standalone measurements.
+  static const JsonTreeMetrics md = JsonTreeMetrics();
+
+  /// Large touch-oriented preset with 48px menu targets.
+  static const JsonTreeMetrics lg = JsonTreeMetrics(
     verticalPadding: 8,
     actionExtent: 36,
     menuItemHeight: 48,
   );
+
+  /// Default standalone measurements (identical to [md]).
+  static const JsonTreeMetrics defaults = md;
+
+  /// Legacy alias for [sm].
+  @Deprecated('Use JsonTreeMetrics.sm instead.')
+  static const JsonTreeMetrics compact = sm;
+
+  /// Legacy alias for [lg].
+  @Deprecated('Use JsonTreeMetrics.lg instead.')
+  static const JsonTreeMetrics comfortable = lg;
 
   /// Base text size before [MediaQuery] text scaling.
   final double fontSize;

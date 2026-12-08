@@ -392,10 +392,7 @@ void main() {
   testWidgets('indent guides fill the full row height continuously', (
     tester,
   ) async {
-    for (final metrics in const [
-      JsonTreeMetrics(),
-      JsonTreeMetrics.comfortable,
-    ]) {
+    for (final metrics in const [JsonTreeMetrics(), JsonTreeMetrics.lg]) {
       await tester.pumpWidget(
         _wrap(
           JsonTree(
@@ -1372,7 +1369,7 @@ void main() {
   );
 
   testWidgets(
-    'tight and comfortable metrics scale rows, checkboxes, actions, search bar, selection bar, and footer',
+    'xs and lg metrics scale rows, checkboxes, actions, search bar, selection bar, and footer',
     (tester) async {
       final controller = JsonTreeController()..load({'alpha': 1, 'beta': 2});
       addTearDown(controller.dispose);
@@ -1451,8 +1448,9 @@ void main() {
         );
       }
 
-      final tight = await measure(
-        JsonTreeStyle.tight.copyWith(
+      final xs = await measure(
+        const JsonTreeStyle(
+          metrics: JsonTreeMetrics.xs,
           selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
         ),
       );
@@ -1461,37 +1459,35 @@ void main() {
           selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
         ),
       );
-      final comfortable = await measure(
-        JsonTreeStyle.comfortable.copyWith(
+      final lg = await measure(
+        const JsonTreeStyle(
+          metrics: JsonTreeMetrics.lg,
           selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
         ),
       );
 
-      expect(tight.rowHeight, lessThan(defaults.rowHeight));
-      expect(defaults.rowHeight, lessThan(comfortable.rowHeight));
-      expect(tight.rowHeight, lessThanOrEqualTo(20));
+      expect(xs.rowHeight, lessThan(defaults.rowHeight));
+      expect(defaults.rowHeight, lessThan(lg.rowHeight));
+      expect(xs.rowHeight, lessThanOrEqualTo(20));
 
-      expect(tight.checkboxSize.width, 18);
+      expect(xs.checkboxSize.width, 18);
       expect(defaults.checkboxSize.width, 24);
-      expect(comfortable.checkboxSize.width, 36);
+      expect(lg.checkboxSize.width, 36);
 
-      expect(tight.checkboxIconSize, lessThan(defaults.checkboxIconSize));
-      expect(defaults.checkboxIconSize, lessThan(comfortable.checkboxIconSize));
+      expect(xs.checkboxIconSize, lessThan(defaults.checkboxIconSize));
+      expect(defaults.checkboxIconSize, lessThan(lg.checkboxIconSize));
 
-      expect(tight.actionIconSize, lessThan(defaults.actionIconSize));
-      expect(defaults.actionIconSize, lessThan(comfortable.actionIconSize));
+      expect(xs.actionIconSize, lessThan(defaults.actionIconSize));
+      expect(defaults.actionIconSize, lessThan(lg.actionIconSize));
 
-      expect(tight.searchHeight, lessThan(defaults.searchHeight));
-      expect(defaults.searchHeight, lessThan(comfortable.searchHeight));
+      expect(xs.searchHeight, lessThan(defaults.searchHeight));
+      expect(defaults.searchHeight, lessThan(lg.searchHeight));
 
-      expect(tight.selectionBarHeight, lessThan(defaults.selectionBarHeight));
-      expect(
-        defaults.selectionBarHeight,
-        lessThan(comfortable.selectionBarHeight),
-      );
+      expect(xs.selectionBarHeight, lessThan(defaults.selectionBarHeight));
+      expect(defaults.selectionBarHeight, lessThan(lg.selectionBarHeight));
 
-      expect(tight.footerHeight, lessThan(defaults.footerHeight));
-      expect(defaults.footerHeight, lessThan(comfortable.footerHeight));
+      expect(xs.footerHeight, lessThan(defaults.footerHeight));
+      expect(defaults.footerHeight, lessThan(lg.footerHeight));
     },
   );
 }

@@ -102,7 +102,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('tight density and inline checkbox options work in showcase', (
+  testWidgets('XS size and inline checkbox options work in showcase', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 900);
@@ -112,7 +112,7 @@ void main() {
     await tester.pumpWidget(const JsonTreeExampleApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Tight'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'XS'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Inline'));
     await tester.pumpAndSettle();

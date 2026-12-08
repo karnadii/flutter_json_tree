@@ -9,7 +9,7 @@ class ExampleConfig {
   const ExampleConfig({
     this.datasetIndex = 0,
     this.themeName = 'System (Adaptive)',
-    this.density = JsonTreeDensity.adaptive,
+    this.size = JsonTreeSize.adaptive,
     this.fontSize = 14,
     this.guidePattern = JsonTreeGuidePattern.dashed,
     this.guideLayout = JsonTreeGuideLayout.code,
@@ -36,8 +36,8 @@ class ExampleConfig {
   /// Selected palette preset name.
   final String themeName;
 
-  /// Row density preset.
-  final JsonTreeDensity density;
+  /// Overall size preset.
+  final JsonTreeSize size;
 
   /// Base tree font size.
   final double fontSize;
@@ -97,7 +97,7 @@ class ExampleConfig {
   ExampleConfig copyWith({
     int? datasetIndex,
     String? themeName,
-    JsonTreeDensity? density,
+    JsonTreeSize? size,
     double? fontSize,
     JsonTreeGuidePattern? guidePattern,
     JsonTreeGuideLayout? guideLayout,
@@ -120,7 +120,7 @@ class ExampleConfig {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
       themeName: themeName ?? this.themeName,
-      density: density ?? this.density,
+      size: size ?? this.size,
       fontSize: fontSize ?? this.fontSize,
       guidePattern: guidePattern ?? this.guidePattern,
       guideLayout: guideLayout ?? this.guideLayout,
@@ -334,7 +334,7 @@ class ControlsPanel extends StatelessWidget {
           ),
         ],
         const Divider(height: 24),
-        _SectionTitle(label: 'Theme & Density', icon: Icons.palette_outlined),
+        _SectionTitle(label: 'Theme & Size', icon: Icons.palette_outlined),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
           initialValue: config.themeName,
@@ -362,20 +362,20 @@ class ControlsPanel extends StatelessWidget {
           spacing: 6,
           runSpacing: 6,
           children: [
-            for (final option in const <(JsonTreeDensity, String)>[
-              (JsonTreeDensity.adaptive, 'Auto'),
-              (JsonTreeDensity.tight, 'Tight'),
-              (JsonTreeDensity.compact, 'Compact'),
-              (JsonTreeDensity.standard, 'Default'),
-              (JsonTreeDensity.comfortable, 'Touch'),
+            for (final option in const <(JsonTreeSize, String)>[
+              (JsonTreeSize.adaptive, 'Auto'),
+              (JsonTreeSize.xs, 'XS'),
+              (JsonTreeSize.sm, 'SM'),
+              (JsonTreeSize.md, 'MD'),
+              (JsonTreeSize.lg, 'LG'),
             ])
               ChoiceChip(
                 label: Text(option.$2),
-                selected: config.density == option.$1,
+                selected: config.size == option.$1,
                 visualDensity: VisualDensity.compact,
                 onSelected: (selected) {
                   if (selected) {
-                    onConfigChanged(config.copyWith(density: option.$1));
+                    onConfigChanged(config.copyWith(size: option.$1));
                   }
                 },
               ),

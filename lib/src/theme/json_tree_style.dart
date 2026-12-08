@@ -116,19 +116,16 @@ class JsonTreeStyle {
   /// Default standalone style.
   static const JsonTreeStyle defaults = JsonTreeStyle();
 
-  /// Ultra-dense code-editor preset with zero vertical line padding.
-  static const JsonTreeStyle tight = JsonTreeStyle(
-    metrics: JsonTreeMetrics.tight,
-  );
-
   /// Touch-friendly preset.
+  @Deprecated('Use JsonTreeStyle(metrics: JsonTreeMetrics.lg) instead.')
   static const JsonTreeStyle comfortable = JsonTreeStyle(
-    metrics: JsonTreeMetrics.comfortable,
+    metrics: JsonTreeMetrics.lg,
   );
 
   /// Dense pointer preset.
+  @Deprecated('Use JsonTreeStyle(metrics: JsonTreeMetrics.sm) instead.')
   static const JsonTreeStyle compact = JsonTreeStyle(
-    metrics: JsonTreeMetrics.compact,
+    metrics: JsonTreeMetrics.sm,
   );
 
   /// Color palette.

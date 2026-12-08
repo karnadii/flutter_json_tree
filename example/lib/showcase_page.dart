@@ -199,7 +199,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
   }
 
   JsonTreeStyle _buildTreeStyle(BuildContext context) {
-    final baseMetrics = JsonTreeMetrics.fromDensity(context, _config.density);
+    final baseMetrics = JsonTreeMetrics.fromSize(context, _config.size);
     final metrics = baseMetrics.copyWith(fontSize: _config.fontSize);
     final format = JsonTreeFormat(
       showBrackets: _config.showBrackets,

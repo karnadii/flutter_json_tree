@@ -42,25 +42,23 @@ void main() {
   });
 
   test('metrics presets, adaptive, copyWith, lerp and equality', () {
-    expect(JsonTreeMetrics.compact.actionExtent, 22);
-    expect(JsonTreeMetrics.comfortable.menuItemHeight, 48);
-    expect(JsonTreeMetrics.comfortable.verticalPadding, 8);
+    expect(JsonTreeMetrics.sm.actionExtent, 22);
+    expect(JsonTreeMetrics.lg.menuItemHeight, 48);
+    expect(JsonTreeMetrics.lg.verticalPadding, 8);
+    expect(JsonTreeMetrics.defaults, JsonTreeMetrics.md);
 
-    final copy = JsonTreeMetrics.compact.copyWith(fontSize: 20);
+    final copy = JsonTreeMetrics.sm.copyWith(fontSize: 20);
     expect(copy.fontSize, 20);
-    expect(copy == JsonTreeMetrics.compact, isFalse);
-    expect(copy.hashCode, isNot(JsonTreeMetrics.compact.hashCode));
+    expect(copy == JsonTreeMetrics.sm, isFalse);
+    expect(copy.hashCode, isNot(JsonTreeMetrics.sm.hashCode));
     expect(JsonTreeMetrics.lerp(null, copy, 0.5), same(copy));
     expect(JsonTreeMetrics.lerp(copy, null, 0.5), same(copy));
-    expect(JsonTreeMetrics.lerp(copy, JsonTreeMetrics.comfortable, 0), copy);
+    expect(JsonTreeMetrics.lerp(copy, JsonTreeMetrics.lg, 0), copy);
     expect(
-      JsonTreeMetrics.lerp(copy, JsonTreeMetrics.comfortable, 1),
-      JsonTreeMetrics.comfortable,
+      JsonTreeMetrics.lerp(copy, JsonTreeMetrics.lg, 1),
+      JsonTreeMetrics.lg,
     );
-    expect(
-      JsonTreeMetrics.lerp(copy, JsonTreeMetrics.comfortable, 0.7),
-      isNot(copy),
-    );
+    expect(JsonTreeMetrics.lerp(copy, JsonTreeMetrics.lg, 0.7), isNot(copy));
   });
 
   test('guide style value semantics', () {
@@ -108,7 +106,7 @@ void main() {
 
     final copy = style.copyWith(
       palette: JsonTreePalette.defaults,
-      metrics: JsonTreeMetrics.comfortable,
+      metrics: JsonTreeMetrics.lg,
       guides: const JsonTreeGuideStyle(visible: false),
       icons: const JsonTreeIcons(expanded: Icons.add, collapsed: Icons.remove),
       iconAnimationDuration: const Duration(milliseconds: 10),
@@ -130,7 +128,9 @@ void main() {
       JsonTreeStyle.lerp(style, JsonTreeStyle.defaults, 1),
       JsonTreeStyle.defaults,
     );
+    // ignore: deprecated_member_use_from_same_package
     expect(JsonTreeStyle.comfortable.metrics.verticalPadding, 8);
+    // ignore: deprecated_member_use_from_same_package
     expect(JsonTreeStyle.compact.metrics.actionExtent, 22);
   });
 
@@ -603,36 +603,39 @@ void main() {
     expect(JsonTreeStyle(format: rootFormat).format.rootLabel, 'root');
   });
 
-  test(
-    'tight preset, inlineCheckbox indicator, and JsonTreeDensity resolution',
-    () {
-      expect(JsonTreeMetrics.tight.verticalPadding, 0);
-      expect(JsonTreeMetrics.tight.actionExtent, 18);
-      expect(JsonTreeMetrics.tight.menuItemHeight, 32);
-      expect(JsonTreeStyle.tight.metrics, JsonTreeMetrics.tight);
+  test('xs preset, inlineCheckbox indicator, and legacy metric aliases', () {
+    expect(JsonTreeMetrics.xs.fontSize, 12);
+    expect(JsonTreeMetrics.xs.verticalPadding, 0);
+    expect(JsonTreeMetrics.xs.actionExtent, 18);
+    expect(JsonTreeMetrics.xs.menuItemHeight, 32);
+    expect(JsonTreeMetrics.xs.indentSize, 12);
+    expect(JsonTreeMetrics.xs.borderRadius, 6);
+    // ignore: deprecated_member_use_from_same_package
+    expect(JsonTreeMetrics.compact, JsonTreeMetrics.sm);
+    // ignore: deprecated_member_use_from_same_package
+    expect(JsonTreeMetrics.comfortable, JsonTreeMetrics.lg);
 
-      const inlineStyle = JsonTreeStyle(
-        selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
-      );
-      expect(
-        inlineStyle.selectionIndicator,
-        JsonTreeSelectionIndicator.inlineCheckbox,
-      );
-      expect(
-        JsonTreeStyle.lerp(
-          JsonTreeStyle.defaults,
-          inlineStyle,
-          0.75,
-        )!.selectionIndicator,
-        JsonTreeSelectionIndicator.inlineCheckbox,
-      );
-    },
-  );
+    const inlineStyle = JsonTreeStyle(
+      selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+    );
+    expect(
+      inlineStyle.selectionIndicator,
+      JsonTreeSelectionIndicator.inlineCheckbox,
+    );
+    expect(
+      JsonTreeStyle.lerp(
+        JsonTreeStyle.defaults,
+        inlineStyle,
+        0.75,
+      )!.selectionIndicator,
+      JsonTreeSelectionIndicator.inlineCheckbox,
+    );
+  });
 
-  testWidgets('JsonTreeMetrics.fromDensity resolves every JsonTreeDensity', (
+  testWidgets('JsonTreeMetrics.fromSize resolves every JsonTreeSize', (
     tester,
   ) async {
-    late Map<JsonTreeDensity, JsonTreeMetrics> resolved;
+    late Map<JsonTreeSize, JsonTreeMetrics> resolved;
     await tester.pumpWidget(
       MaterialApp(
         home: MediaQuery(
@@ -640,8 +643,8 @@ void main() {
           child: Builder(
             builder: (context) {
               resolved = {
-                for (final density in JsonTreeDensity.values)
-                  density: JsonTreeMetrics.fromDensity(context, density),
+                for (final size in JsonTreeSize.values)
+                  size: JsonTreeMetrics.fromSize(context, size),
               };
               return const SizedBox.shrink();
             },
@@ -650,10 +653,10 @@ void main() {
       ),
     );
 
-    expect(resolved[JsonTreeDensity.tight], JsonTreeMetrics.tight);
-    expect(resolved[JsonTreeDensity.compact], JsonTreeMetrics.compact);
-    expect(resolved[JsonTreeDensity.standard], JsonTreeMetrics.defaults);
-    expect(resolved[JsonTreeDensity.comfortable], JsonTreeMetrics.comfortable);
-    expect(resolved[JsonTreeDensity.adaptive], isNotNull);
+    expect(resolved[JsonTreeSize.xs], JsonTreeMetrics.xs);
+    expect(resolved[JsonTreeSize.sm], JsonTreeMetrics.sm);
+    expect(resolved[JsonTreeSize.md], JsonTreeMetrics.md);
+    expect(resolved[JsonTreeSize.lg], JsonTreeMetrics.lg);
+    expect(resolved[JsonTreeSize.adaptive], isNotNull);
   });
 }
