@@ -12,6 +12,7 @@ import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/indent_guide_painter.dart';
 import '../painters/selection_highlight_painter.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
 import '../theme/json_tree_guide_style.dart';
 import '../theme/json_tree_style.dart';
@@ -487,10 +488,18 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   Widget build(BuildContext context) {
     final node = widget.node;
     final scheme = Theme.of(context).colorScheme;
-    final selectionExtent = math.max(widget.style.metrics.actionExtent, 24.0);
-    final showCheckbox =
+    final selectionExtent = JsonTreeChromeMetrics.selectionExtentFor(
+      widget.style.metrics,
+    );
+    final showGutterCheckbox =
         widget.enableSelection &&
         widget.style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
+    final showInlineCheckbox =
+        widget.enableSelection &&
+        widget.style.selectionIndicator ==
+            JsonTreeSelectionIndicator.inlineCheckbox;
+    final hasCheckbox = showGutterCheckbox || showInlineCheckbox;
+    final contentGap = widget.style.metrics.verticalPadding <= 0 ? 2.0 : 4.0;
     final iconSize = widget.fontSize * 1.4;
     final highlightColor = widget.isCurrentMatch
         ? (widget.style.palette.activeMatch ?? scheme.primary)
@@ -561,7 +570,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
             children: [
               // Fixed selection slot outside the indented painter so closing
               // rows keep chevrons and guide columns aligned.
-              if (showCheckbox)
+              if (showGutterCheckbox)
                 SelectionContainer.disabled(
                   child: SizedBox(
                     width: selectionExtent + 4,
@@ -569,39 +578,11 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                     child: node.isClosingBracket
                         ? null
                         : Center(
-                            child: SizedBox(
-                              width: selectionExtent,
-                              height: selectionExtent,
-                              child: IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: BoxConstraints.tightFor(
-                                  width: selectionExtent,
-                                  height: selectionExtent,
-                                ),
-                                icon: Icon(
-                                  isSelected
-                                      ? widget.style.icons.checkboxChecked
-                                      : isPartiallySelected
-                                      ? widget.style.icons.checkboxIndeterminate
-                                      : widget.style.icons.checkboxUnchecked,
-                                  size: math.min(
-                                    widget.fontSize * 1.2,
-                                    selectionExtent,
-                                  ),
-                                  color: isSelected || isPartiallySelected
-                                      ? widget.style.palette.focusRing
-                                      : checkboxInactiveColor,
-                                ),
-                                tooltip: isSelected
-                                    ? widget.strings.deselect
-                                    : widget.strings.select,
-                                onPressed: () => widget.onToggleSelection(
-                                  node,
-                                  range:
-                                      HardwareKeyboard.instance.isShiftPressed,
-                                  replace: false,
-                                ),
-                              ),
+                            child: _buildCheckbox(
+                              selectionExtent: selectionExtent,
+                              isSelected: isSelected,
+                              isPartiallySelected: isPartiallySelected,
+                              inactiveColor: checkboxInactiveColor,
                             ),
                           ),
                   ),
@@ -635,7 +616,18 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                         SelectionContainer.disabled(
                           child: _buildChevron(expanded, iconSize),
                         ),
-                        const SizedBox(width: 4),
+                        if (showInlineCheckbox && !node.isClosingBracket) ...[
+                          SizedBox(width: contentGap),
+                          SelectionContainer.disabled(
+                            child: _buildCheckbox(
+                              selectionExtent: selectionExtent,
+                              isSelected: isSelected,
+                              isPartiallySelected: isPartiallySelected,
+                              inactiveColor: checkboxInactiveColor,
+                            ),
+                          ),
+                        ],
+                        SizedBox(width: contentGap),
                         Expanded(child: rowContent),
                       ],
                     ),
@@ -670,7 +662,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               accentColor:
                   widget.style.palette.selectionBorder ??
                   widget.style.palette.focusRing,
-              showAccentStripe: !showCheckbox,
+              showAccentStripe: !hasCheckbox,
               mergeTop: widget.mergeSelectionTop,
               mergeBottom: widget.mergeSelectionBottom,
               textDirection: Directionality.of(context),
@@ -819,6 +811,48 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
       behavior: HitTestBehavior.opaque,
       onTap: () => widget.onToggle(widget.node),
       child: icon,
+    );
+  }
+
+  Widget _buildCheckbox({
+    required double selectionExtent,
+    required bool isSelected,
+    required bool isPartiallySelected,
+    required Color inactiveColor,
+  }) {
+    return SizedBox(
+      width: selectionExtent,
+      height: selectionExtent,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        style: const ButtonStyle(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        constraints: BoxConstraints.tightFor(
+          width: selectionExtent,
+          height: selectionExtent,
+        ),
+        icon: Icon(
+          isSelected
+              ? widget.style.icons.checkboxChecked
+              : isPartiallySelected
+              ? widget.style.icons.checkboxIndeterminate
+              : widget.style.icons.checkboxUnchecked,
+          size: JsonTreeChromeMetrics.checkboxIconSizeFor(
+            scaledFontSize: widget.fontSize,
+            selectionExtent: selectionExtent,
+          ),
+          color: isSelected || isPartiallySelected
+              ? widget.style.palette.focusRing
+              : inactiveColor,
+        ),
+        tooltip: isSelected ? widget.strings.deselect : widget.strings.select,
+        onPressed: () => widget.onToggleSelection(
+          widget.node,
+          range: HardwareKeyboard.instance.isShiftPressed,
+          replace: false,
+        ),
+      ),
     );
   }
 }

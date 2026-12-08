@@ -392,10 +392,7 @@ void main() {
   testWidgets('indent guides fill the full row height continuously', (
     tester,
   ) async {
-    for (final metrics in const [
-      JsonTreeMetrics(),
-      JsonTreeMetrics.comfortable,
-    ]) {
+    for (final metrics in const [JsonTreeMetrics(), JsonTreeMetrics.lg]) {
       await tester.pumpWidget(
         _wrap(
           JsonTree(
@@ -1285,6 +1282,212 @@ void main() {
         tester.getSemantics(caseButton).getSemanticsData().label,
         'Case sensitive',
       );
+    },
+  );
+
+  testWidgets(
+    'inlineCheckbox indents with row depth, keeps guides, and mirrors in RTL',
+    (tester) async {
+      final controller = JsonTreeController()
+        ..load({
+          'group': {'child': 1},
+        });
+      addTearDown(controller.dispose);
+
+      Widget buildTree({
+        TextDirection direction = TextDirection.ltr,
+        JsonTreeGuideLayout layout = JsonTreeGuideLayout.code,
+      }) {
+        return _wrap(
+          Directionality(
+            textDirection: direction,
+            child: JsonTree.controlled(
+              controller: controller,
+              enableSelection: true,
+              enableTextSelection: true,
+              style: JsonTreeStyle(
+                guides: JsonTreeGuideStyle(visible: true, layout: layout),
+                selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildTree());
+      await tester.pumpAndSettle();
+
+      final checkboxes = find.byTooltip('Select');
+      // Root ($), group, child -> 3 data rows; closing brackets omit checkboxes.
+      expect(checkboxes, findsNWidgets(3));
+
+      final x0 = tester.getRect(checkboxes.at(0)).left;
+      final x1 = tester.getRect(checkboxes.at(1)).left;
+      final x2 = tester.getRect(checkboxes.at(2)).left;
+      expect(x1 - x0, closeTo(JsonTreeMetrics.defaults.indentSize, 0.1));
+      expect(x2 - x1, closeTo(JsonTreeMetrics.defaults.indentSize, 0.1));
+
+      // Guides remain active and non-transparent alongside inline checkboxes.
+      final painters = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is IndentGuidePainter,
+      );
+      expect(painters, findsWidgets);
+      for (final element in painters.evaluate()) {
+        final painter =
+            (element.widget as CustomPaint).painter! as IndentGuidePainter;
+        expect(painter.color, isNot(Colors.transparent));
+      }
+
+      // Checkbox remains excluded from SelectionArea text selection.
+      final disabledContainer = find.byWidgetPredicate(
+        (w) => w is SelectionContainer && w.registrar == null,
+      );
+      expect(
+        find.ancestor(of: checkboxes.first, matching: disabledContainer),
+        findsOneWidget,
+      );
+
+      // Tapping inline checkbox selects the nested node without collapsing its parent.
+      await tester.tap(checkboxes.at(2));
+      await tester.pumpAndSettle();
+      expect(controller.selectedNodes.map((n) => n.key), ['child']);
+      expect(find.byIcon(Icons.indeterminate_check_box), findsWidgets);
+
+      // Works in tree guide layout too.
+      await tester.pumpWidget(buildTree(layout: JsonTreeGuideLayout.tree));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // RTL reverses horizontal progression of inline checkboxes.
+      await tester.pumpWidget(buildTree(direction: TextDirection.rtl));
+      await tester.pumpAndSettle();
+      final rtlCheckboxes = find.byTooltip('Select');
+      final rx0 = tester.getRect(rtlCheckboxes.at(0)).right;
+      final rx1 = tester.getRect(rtlCheckboxes.at(1)).right;
+      expect(rx0 - rx1, closeTo(JsonTreeMetrics.defaults.indentSize, 0.1));
+    },
+  );
+
+  testWidgets(
+    'xs and lg metrics scale rows, checkboxes, actions, search bar, selection bar, and footer',
+    (tester) async {
+      final controller = JsonTreeController()..load({'alpha': 1, 'beta': 2});
+      addTearDown(controller.dispose);
+      controller.toggleNodeSelection(
+        controller.document.nodes.firstWhere((n) => n.key == 'alpha'),
+      );
+
+      Future<
+        ({
+          double rowHeight,
+          Size checkboxSize,
+          double checkboxIconSize,
+          double actionIconSize,
+          double searchHeight,
+          double selectionBarHeight,
+          double footerHeight,
+        })
+      >
+      measure(JsonTreeStyle style) async {
+        await tester.pumpWidget(
+          _wrap(
+            SizedBox(
+              width: 600,
+              height: 400,
+              child: JsonTree.controlled(
+                controller: controller,
+                enableSelection: true,
+                showSearchBar: true,
+                showFooter: true,
+                style: style,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.textContaining('beta :'));
+        await tester.pumpAndSettle();
+
+        final rowHeight = tester
+            .widget<ListView>(find.byType(ListView))
+            .itemExtent!;
+        final checkboxFinder = find.byTooltip('Select').first;
+        final checkboxSize = tester.getSize(checkboxFinder);
+        final checkboxIconSize = tester
+            .widget<Icon>(
+              find.descendant(of: checkboxFinder, matching: find.byType(Icon)),
+            )
+            .size!;
+        final actionIconSize = tester
+            .widget<Icon>(
+              find
+                  .descendant(
+                    of: find.byType(JsonTreeRowActions),
+                    matching: find.byType(Icon),
+                  )
+                  .first,
+            )
+            .size!;
+        final searchHeight = tester
+            .getSize(find.byType(JsonTreeSearchBar))
+            .height;
+        final selectionBarHeight = tester
+            .getSize(find.byType(JsonTreeSelectionBar))
+            .height;
+        final footerHeight = tester.getSize(find.byType(JsonTreeFooter)).height;
+
+        return (
+          rowHeight: rowHeight,
+          checkboxSize: checkboxSize,
+          checkboxIconSize: checkboxIconSize,
+          actionIconSize: actionIconSize,
+          searchHeight: searchHeight,
+          selectionBarHeight: selectionBarHeight,
+          footerHeight: footerHeight,
+        );
+      }
+
+      final xs = await measure(
+        const JsonTreeStyle(
+          metrics: JsonTreeMetrics.xs,
+          selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+        ),
+      );
+      final defaults = await measure(
+        JsonTreeStyle.defaults.copyWith(
+          selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+        ),
+      );
+      final lg = await measure(
+        const JsonTreeStyle(
+          metrics: JsonTreeMetrics.lg,
+          selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+        ),
+      );
+
+      expect(xs.rowHeight, lessThan(defaults.rowHeight));
+      expect(defaults.rowHeight, lessThan(lg.rowHeight));
+      expect(xs.rowHeight, lessThanOrEqualTo(20));
+
+      expect(xs.checkboxSize.width, 18);
+      expect(defaults.checkboxSize.width, 24);
+      expect(lg.checkboxSize.width, 36);
+
+      expect(xs.checkboxIconSize, lessThan(defaults.checkboxIconSize));
+      expect(defaults.checkboxIconSize, lessThan(lg.checkboxIconSize));
+
+      expect(xs.actionIconSize, lessThan(defaults.actionIconSize));
+      expect(defaults.actionIconSize, lessThan(lg.actionIconSize));
+
+      expect(xs.searchHeight, lessThan(defaults.searchHeight));
+      expect(defaults.searchHeight, lessThan(lg.searchHeight));
+
+      expect(xs.selectionBarHeight, lessThan(defaults.selectionBarHeight));
+      expect(defaults.selectionBarHeight, lessThan(lg.selectionBarHeight));
+
+      expect(xs.footerHeight, lessThan(defaults.footerHeight));
+      expect(defaults.footerHeight, lessThan(lg.footerHeight));
     },
   );
 }

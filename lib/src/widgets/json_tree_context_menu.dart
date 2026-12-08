@@ -48,6 +48,8 @@ class JsonTreeMenuEntry<T> extends PopupMenuEntry<T> {
     required this.iconColor,
     required this.labelColor,
     required this.child,
+    this.fontSize,
+    this.horizontalPadding = 12,
     this.enabled = true,
   });
 
@@ -69,6 +71,12 @@ class JsonTreeMenuEntry<T> extends PopupMenuEntry<T> {
   /// Row content.
   final Widget child;
 
+  /// Optional label font size overriding ambient [TextTheme.bodyMedium].
+  final double? fontSize;
+
+  /// Horizontal leading and trailing padding inside each menu entry.
+  final double horizontalPadding;
+
   /// Whether the entry is enabled.
   final bool enabled;
 
@@ -88,6 +96,7 @@ class _JsonTreeMenuEntryState<T> extends State<JsonTreeMenuEntry<T>> {
     final textStyle =
         (Theme.of(context).textTheme.bodyMedium ?? const TextStyle()).copyWith(
           color: widget.labelColor,
+          fontSize: widget.fontSize,
         );
     final content = InkWell(
       onTap: widget.enabled ? () => Navigator.pop(context, widget.value) : null,
@@ -100,11 +109,11 @@ class _JsonTreeMenuEntryState<T> extends State<JsonTreeMenuEntry<T>> {
         height: widget.itemHeight,
         child: Row(
           children: [
-            const SizedBox(width: 12),
+            SizedBox(width: widget.horizontalPadding),
             Expanded(
               child: DefaultTextStyle(style: textStyle, child: widget.child),
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: widget.horizontalPadding),
           ],
         ),
       ),

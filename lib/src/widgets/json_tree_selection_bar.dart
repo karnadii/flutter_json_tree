@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_tree_controller.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 
@@ -22,7 +23,7 @@ class JsonTreeSelectionBar extends StatefulWidget {
     required this.onCopySelection,
     this.onSelectAll,
     this.onClearSelection,
-    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    this.padding,
   });
 
   /// Controller supplying live selection state.
@@ -43,8 +44,8 @@ class JsonTreeSelectionBar extends StatefulWidget {
   /// Optional action to clear the active selection.
   final VoidCallback? onClearSelection;
 
-  /// Padding around the bar contents.
-  final EdgeInsetsGeometry padding;
+  /// Padding around the bar contents; defaults from `style.metrics`.
+  final EdgeInsetsGeometry? padding;
 
   @override
   State<JsonTreeSelectionBar> createState() => _JsonTreeSelectionBarState();
@@ -73,6 +74,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
   @override
   Widget build(BuildContext context) {
     final style = JsonTreeTheme.resolve(context, style: widget.style);
+    final chrome = JsonTreeChromeMetrics.from(style.metrics);
     final strings =
         widget.strings ??
         Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
@@ -92,7 +94,12 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
         final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
         final foreground = style.palette.foreground ?? style.palette.bracket;
         final accent = style.palette.selectionBorder ?? style.palette.focusRing;
-        final buttonExtent = style.metrics.actionExtent >= 32 ? 32.0 : 28.0;
+        final buttonExtent = chrome.buttonExtent;
+        final iconSize = chrome.iconSize;
+        final labelPadding = EdgeInsets.symmetric(
+          horizontal: (style.metrics.horizontalPadding + 4).clamp(5.0, 10.0),
+          vertical: (style.metrics.verticalPadding * 0.5 + 1.5).clamp(1.5, 6.0),
+        );
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -106,7 +113,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                   ),
                 ),
                 child: Padding(
-                  padding: widget.padding,
+                  padding: widget.padding ?? chrome.barPadding,
                   child: Row(
                     children: [
                       Expanded(
@@ -117,7 +124,13 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                                 color: accent,
                                 borderRadius: BorderRadius.circular(1.5),
                               ),
-                              child: const SizedBox(width: 3, height: 14),
+                              child: SizedBox(
+                                width: 3,
+                                height: (chrome.fontSize + 1.5).clamp(
+                                  12.0,
+                                  16.0,
+                                ),
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Flexible(
@@ -128,7 +141,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: chrome.fontSize,
                                     fontWeight: FontWeight.w600,
                                     fontFeatures: const [
                                       FontFeature.tabularFigures(),
@@ -148,6 +161,9 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                           compact: isNarrow,
                           color: foreground,
                           extent: buttonExtent,
+                          iconSize: iconSize,
+                          fontSize: chrome.fontSize,
+                          padding: labelPadding,
                           onPressed: widget.onSelectAll!,
                         ),
                       const SizedBox(width: 2),
@@ -159,6 +175,9 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                         compact: isNarrow,
                         color: foreground,
                         extent: buttonExtent,
+                        iconSize: iconSize,
+                        fontSize: chrome.fontSize,
+                        padding: labelPadding,
                         onPressed: _handleCopy,
                       ),
                       if (widget.onClearSelection != null) ...[
@@ -166,7 +185,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                         IconButton(
                           icon: Icon(
                             style.icons.clearSearch,
-                            size: 16,
+                            size: iconSize,
                             color: foreground.withValues(alpha: 0.85),
                           ),
                           tooltip: strings.clearSelection,
@@ -200,6 +219,9 @@ class _SelectionActionButton extends StatelessWidget {
     required this.compact,
     required this.color,
     required this.extent,
+    required this.iconSize,
+    required this.fontSize,
+    required this.padding,
     required this.onPressed,
   });
 
@@ -208,13 +230,16 @@ class _SelectionActionButton extends StatelessWidget {
   final bool compact;
   final Color color;
   final double extent;
+  final double iconSize;
+  final double fontSize;
+  final EdgeInsetsGeometry padding;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     if (compact) {
       return IconButton(
-        icon: Icon(icon, size: 16, color: color),
+        icon: Icon(icon, size: iconSize, color: color),
         tooltip: label,
         padding: EdgeInsets.zero,
         style: const ButtonStyle(
@@ -228,13 +253,13 @@ class _SelectionActionButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: color,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: padding,
         minimumSize: Size(0, extent),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,
-        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+        textStyle: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500),
       ),
-      icon: Icon(icon, size: 15),
+      icon: Icon(icon, size: iconSize),
       label: Text(label),
     );
   }

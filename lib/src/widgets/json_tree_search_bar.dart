@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_tree_controller.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
@@ -30,7 +31,7 @@ class JsonTreeSearchBar extends StatefulWidget {
     this.showResultCount = true,
     this.hintText,
     this.hintStyle,
-    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    this.padding,
     this.textController,
     this.focusNode,
     this.onChanged,
@@ -67,8 +68,9 @@ class JsonTreeSearchBar extends StatefulWidget {
   /// Style override for the hint text.
   final TextStyle? hintStyle;
 
-  /// Padding around the bar content inside the header strip.
-  final EdgeInsetsGeometry padding;
+  /// Padding around the bar content inside the header strip; defaults from
+  /// `style.metrics`.
+  final EdgeInsetsGeometry? padding;
 
   /// Optional external text controller.
   final TextEditingController? textController;
@@ -204,12 +206,17 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   List<Widget> _buildToggles({
     required JsonTreeController controller,
     required JsonTreeStyle style,
+    required JsonTreeChromeMetrics chrome,
     required JsonTreeStrings strings,
     required Color foreground,
     required Color accent,
   }) {
     final options = controller.searchOptions;
-    final buttonExtent = style.metrics.actionExtent >= 32 ? 28.0 : 25.0;
+    final buttonExtent = chrome.toggleExtent;
+    final toggleStyle = TextStyle(
+      fontSize: chrome.toggleFontSize,
+      fontFamily: 'monospace',
+    );
     final toggles = <Widget>[];
 
     if (widget.showOptions) {
@@ -224,10 +231,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
             _text.text,
             options: options.copyWith(caseSensitive: !options.caseSensitive),
           ),
-          child: const Text(
-            'Aa',
-            style: TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
-          ),
+          child: Text('Aa', style: toggleStyle),
         ),
         _EditorToggle(
           tooltip: strings.wholeWord,
@@ -239,13 +243,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
             _text.text,
             options: options.copyWith(wholeWord: !options.wholeWord),
           ),
-          child: const Text(
+          child: Text(
             'ab',
-            style: TextStyle(
-              fontSize: 11.5,
-              fontFamily: 'monospace',
-              decoration: TextDecoration.underline,
-            ),
+            style: toggleStyle.copyWith(decoration: TextDecoration.underline),
           ),
         ),
         _EditorToggle(
@@ -258,10 +258,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
             _text.text,
             options: options.copyWith(useRegex: !options.useRegex),
           ),
-          child: const Text(
-            '.*',
-            style: TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
-          ),
+          child: Text('.*', style: toggleStyle),
         ),
       ]);
     }
@@ -275,7 +272,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
           size: buttonExtent,
           onPressed: () =>
               controller.pruneNonMatches = !controller.pruneNonMatches,
-          child: Icon(style.icons.pruneMode, size: 15),
+          child: Icon(style.icons.pruneMode, size: chrome.toggleIconSize),
         ),
       );
     }
@@ -285,6 +282,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   Widget _buildMatchStatus({
     required int total,
     required int current,
+    required JsonTreeChromeMetrics chrome,
     required JsonTreeStrings strings,
     required Color foreground,
     required Color errorColor,
@@ -299,7 +297,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: chrome.secondaryFontSize,
           fontFeatures: const [FontFeature.tabularFigures()],
           fontWeight: noMatches ? FontWeight.w600 : FontWeight.w500,
           color: noMatches ? errorColor : foreground.withValues(alpha: 0.78),
@@ -311,6 +309,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   List<Widget> _buildMatchNavigation({
     required JsonTreeController controller,
     required JsonTreeStyle style,
+    required JsonTreeChromeMetrics chrome,
     required JsonTreeStrings strings,
     required Color foreground,
     required bool enabled,
@@ -321,16 +320,16 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
         icon: style.icons.previousMatch,
         tooltip: strings.previousMatch,
         color: color,
-        iconSize: 17,
-        size: 26,
+        iconSize: chrome.iconSize,
+        size: chrome.buttonExtent,
         onPressed: enabled ? controller.previousMatch : null,
       ),
       _CompactIconButton(
         icon: style.icons.nextMatch,
         tooltip: strings.nextMatch,
         color: color,
-        iconSize: 17,
-        size: 26,
+        iconSize: chrome.iconSize,
+        size: chrome.buttonExtent,
         onPressed: enabled ? controller.nextMatch : null,
       ),
     ];
@@ -339,6 +338,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   @override
   Widget build(BuildContext context) {
     final style = JsonTreeTheme.resolve(context, style: widget.style);
+    final chrome = JsonTreeChromeMetrics.from(style.metrics);
     final strings =
         widget.strings ??
         Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
@@ -388,11 +388,15 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                 ? _buildToggles(
                     controller: controller,
                     style: style,
+                    chrome: chrome,
                     strings: strings,
                     foreground: foreground,
                     accent: accent,
                   )
                 : const <Widget>[];
+            final clearIconSize = (chrome.clearButtonExtent * 0.65)
+                .clamp(13.0, 18.0)
+                .toDouble();
 
             final inputBox = DecoratedBox(
               decoration: BoxDecoration(
@@ -410,17 +414,17 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  start: 8,
+                padding: EdgeInsetsDirectional.only(
+                  start: (style.metrics.horizontalPadding + 4).clamp(6.0, 12.0),
                   end: 4,
-                  top: 3,
-                  bottom: 3,
+                  top: chrome.searchBoxInnerVerticalPadding,
+                  bottom: chrome.searchBoxInnerVerticalPadding,
                 ),
                 child: Row(
                   children: [
                     Icon(
                       style.icons.search,
-                      size: 15,
+                      size: chrome.toggleIconSize,
                       color: foreground.withValues(alpha: 0.7),
                     ),
                     const SizedBox(width: 6),
@@ -441,13 +445,13 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                                   color: foreground.withValues(alpha: 0.52),
                                 ),
                             isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 5,
+                            contentPadding: EdgeInsets.symmetric(
+                              vertical: chrome.searchInputVerticalPadding,
                             ),
                           ),
                           style: style.bracketTextStyle.copyWith(
                             color: foreground,
-                            fontSize: math.min(style.metrics.fontSize, 13.5),
+                            fontSize: style.metrics.fontSize.clamp(12.0, 15.5),
                           ),
                           textInputAction: TextInputAction.search,
                         ),
@@ -458,8 +462,8 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                         icon: style.icons.clearSearch,
                         tooltip: strings.clearSearch,
                         color: foreground.withValues(alpha: 0.78),
-                        iconSize: 15,
-                        size: 22,
+                        iconSize: clearIconSize,
+                        size: chrome.clearButtonExtent,
                         onPressed: _clear,
                       ),
                     if (!isNarrow && toggles.isNotEmpty) ...[
@@ -482,7 +486,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                 ),
               ),
               child: Padding(
-                padding: widget.padding,
+                padding: widget.padding ?? chrome.barPadding,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -495,6 +499,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                           _buildMatchStatus(
                             total: total,
                             current: current,
+                            chrome: chrome,
                             strings: strings,
                             foreground: foreground,
                             errorColor: errorColor,
@@ -505,6 +510,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                           ..._buildMatchNavigation(
                             controller: controller,
                             style: style,
+                            chrome: chrome,
                             strings: strings,
                             foreground: foreground,
                             enabled: total > 0,
@@ -516,8 +522,8 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                             icon: style.icons.closeSearch,
                             tooltip: strings.closeSearch,
                             color: foreground.withValues(alpha: 0.8),
-                            iconSize: 16,
-                            size: 26,
+                            iconSize: chrome.iconSize,
+                            size: chrome.buttonExtent,
                             onPressed: widget.onClose,
                           ),
                         ],
@@ -525,7 +531,12 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                     ),
                     if (showCompactSecondary)
                       Padding(
-                        padding: const EdgeInsets.only(top: 5),
+                        padding: EdgeInsets.only(
+                          top: (style.metrics.verticalPadding * 0.5 + 3).clamp(
+                            3.0,
+                            7.0,
+                          ),
+                        ),
                         child: Wrap(
                           alignment: WrapAlignment.spaceBetween,
                           crossAxisAlignment: WrapCrossAlignment.center,
@@ -553,6 +564,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                                       child: _buildMatchStatus(
                                         total: total,
                                         current: current,
+                                        chrome: chrome,
                                         strings: strings,
                                         foreground: foreground,
                                         errorColor: errorColor,
@@ -563,6 +575,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                                     ..._buildMatchNavigation(
                                       controller: controller,
                                       style: style,
+                                      chrome: chrome,
                                       strings: strings,
                                       foreground: foreground,
                                       enabled: total > 0,
@@ -580,7 +593,10 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                           padding: const EdgeInsets.only(top: 5),
                           child: Text(
                             '${strings.searchError}: ${controller.searchError}',
-                            style: TextStyle(fontSize: 12, color: errorColor),
+                            style: TextStyle(
+                              fontSize: chrome.secondaryFontSize,
+                              color: errorColor,
+                            ),
                           ),
                         ),
                       ),
