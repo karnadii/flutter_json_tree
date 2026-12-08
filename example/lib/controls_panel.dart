@@ -35,6 +35,9 @@ class ExampleConfig {
     this.copyPathJq = false,
     this.showStickyParents = false,
     this.scrollValues = false,
+    this.editable = false,
+    this.valueTyping = JsonTreeValueTyping.preserve,
+    this.editorPresentation = JsonTreeEditorPresentation.auto,
   });
 
   /// Selected index in [exampleDatasets].
@@ -122,6 +125,15 @@ class ExampleConfig {
   /// Whether long values scroll horizontally instead of ellipsizing.
   final bool scrollValues;
 
+  /// Whether the tree is editable instead of read-only.
+  final bool editable;
+
+  /// How inline editor drafts are converted to JSON values.
+  final JsonTreeValueTyping valueTyping;
+
+  /// Where edits are presented (inline, modal, or auto).
+  final JsonTreeEditorPresentation editorPresentation;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -161,6 +173,9 @@ class ExampleConfig {
     bool? copyPathJq,
     bool? showStickyParents,
     bool? scrollValues,
+    bool? editable,
+    JsonTreeValueTyping? valueTyping,
+    JsonTreeEditorPresentation? editorPresentation,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -191,6 +206,9 @@ class ExampleConfig {
       copyPathJq: copyPathJq ?? this.copyPathJq,
       showStickyParents: showStickyParents ?? this.showStickyParents,
       scrollValues: scrollValues ?? this.scrollValues,
+      editable: editable ?? this.editable,
+      valueTyping: valueTyping ?? this.valueTyping,
+      editorPresentation: editorPresentation ?? this.editorPresentation,
     );
   }
 }
@@ -586,6 +604,11 @@ class ControlsPanel extends StatelessWidget {
           runSpacing: 6,
           children: [
             _toggleChip(
+              'Editable',
+              config.editable,
+              (v) => onConfigChanged(config.copyWith(editable: v)),
+            ),
+            _toggleChip(
               'Guides',
               config.showGuides,
               (v) => onConfigChanged(config.copyWith(showGuides: v)),
@@ -699,6 +722,79 @@ class ControlsPanel extends StatelessWidget {
             ),
           ],
         ),
+        if (config.editable) ...[
+          const SizedBox(height: 10),
+          SegmentedButton<JsonTreeValueTyping>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 8),
+              ),
+            ),
+            segments: const [
+              ButtonSegment(
+                value: JsonTreeValueTyping.preserve,
+                label: Text(
+                  'Preserve',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeValueTyping.infer,
+                label: Text(
+                  'Infer',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            selected: {config.valueTyping},
+            onSelectionChanged: (value) =>
+                onConfigChanged(config.copyWith(valueTyping: value.first)),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<JsonTreeEditorPresentation>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 8),
+              ),
+            ),
+            segments: const [
+              ButtonSegment(
+                value: JsonTreeEditorPresentation.auto,
+                label: Text(
+                  'Auto',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeEditorPresentation.inline,
+                label: Text(
+                  'Inline',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeEditorPresentation.modal,
+                label: Text(
+                  'Modal',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            selected: {config.editorPresentation},
+            onSelectionChanged: (value) => onConfigChanged(
+              config.copyWith(editorPresentation: value.first),
+            ),
+          ),
+        ],
       ],
     );
   }

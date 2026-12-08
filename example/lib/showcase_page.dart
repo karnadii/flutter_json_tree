@@ -483,6 +483,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
           child: JsonTree.controlled(
             controller: _controller,
             style: style,
+            readOnly: !_config.editable,
+            valueTyping: _config.valueTyping,
+            editorPresentation: _config.editorPresentation,
             enableSelection: _config.enableSelection,
             enableTextSelection: _config.enableTextSelection,
             showFooter: _config.showFooter,

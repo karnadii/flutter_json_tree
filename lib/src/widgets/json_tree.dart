@@ -23,6 +23,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_tree_action_sheet.dart';
+import 'json_tree_clipboard.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_edit_bar.dart';
 import 'json_tree_footer.dart';
@@ -1370,7 +1371,13 @@ class _JsonTreeState extends State<JsonTree> {
     final text = node.isCollection || node.isCircularReference
         ? controller.encodeNode(node, indent: widget.copyIndent)
         : '${node.value}';
-    _copy(text, onCopied: widget.onJsonCopied);
+    _copy(
+      text,
+      onCopied: widget.onJsonCopied,
+      entries: [
+        (key: node.key, value: jsonValueOfNode(controller.document, node)),
+      ],
+    );
   }
 
   void _copyPath(JsonNode node, [JsonTreePathFormat? format]) {
@@ -1386,6 +1393,10 @@ class _JsonTreeState extends State<JsonTree> {
       _copy(
         controller.encodeSelection(indent: widget.copyIndent),
         onCopied: widget.onJsonCopied,
+        entries: [
+          for (final node in controller.selectedNodes)
+            (key: node.key, value: jsonValueOfNode(controller.document, node)),
+        ],
       );
     } else {
       final id = _activeId.value;
@@ -1415,19 +1426,20 @@ class _JsonTreeState extends State<JsonTree> {
     }
   }
 
-  void _copy(String text, {required ValueChanged<String>? onCopied}) {
-    unawaited(_copyAsync(text, onCopied: onCopied));
+  void _copy(
+    String text, {
+    required ValueChanged<String>? onCopied,
+    List<JsonTreeClipboardEntry>? entries,
+  }) {
+    unawaited(_copyAsync(text, onCopied: onCopied, entries: entries));
   }
 
   Future<void> _copyAsync(
     String text, {
     required ValueChanged<String>? onCopied,
+    List<JsonTreeClipboardEntry>? entries,
   }) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-    } catch (_) {
-      return;
-    }
+    if (!await _writeClipboard(text, entries)) return;
     if (!mounted) return;
     onCopied?.call(text);
     if (MediaQuery.supportsAnnounceOf(context)) {
@@ -1439,6 +1451,23 @@ class _JsonTreeState extends State<JsonTree> {
         ),
       );
     }
+  }
+
+  /// Writes [text] to the system clipboard and, when [entries] is non-null,
+  /// records the key-preserving memo used by paste.
+  ///
+  /// Returns `false` when the platform clipboard rejected the write.
+  Future<bool> _writeClipboard(
+    String text,
+    List<JsonTreeClipboardEntry>? entries,
+  ) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      return false;
+    }
+    if (entries != null) rememberClipboardPayload(text, entries);
+    return true;
   }
 
   void _toggleSelection(
@@ -1731,7 +1760,8 @@ class _JsonTreeState extends State<JsonTree> {
       JsonTreeEditAction.duplicate ||
       JsonTreeEditAction.remove ||
       JsonTreeEditAction.cut => node.depth > 0 && !node.isClosingBracket,
-      JsonTreeEditAction.paste => true,
+      // A root primitive has nowhere to receive the pasted value.
+      JsonTreeEditAction.paste => node.depth > 0 || node.isCollection,
     };
   }
 
@@ -2229,18 +2259,21 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   Future<void> _cutNode(JsonNode node) async {
-    final allowed = _isMultiSelection(node)
+    final multi = _isMultiSelection(node);
+    final allowed = multi
         ? _canEditSelection(JsonTreeEditAction.cut)
         : _canEditAction(node, JsonTreeEditAction.cut);
     if (!allowed) return;
-    final text = _isMultiSelection(node)
+    final document = controller.document;
+    final cutNodes = multi ? controller.selectedNodes : <JsonNode>[node];
+    final text = multi
         ? controller.encodeSelection()
         : controller.encodeNode(node);
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-    } catch (_) {
-      return;
-    }
+    final entries = <JsonTreeClipboardEntry>[
+      for (final cut in cutNodes)
+        (key: cut.key, value: jsonValueOfNode(document, cut)),
+    ];
+    if (!await _writeClipboard(text, entries)) return;
     if (!mounted) return;
     _removeNode(node, permission: JsonTreeEditAction.cut);
   }
@@ -2255,28 +2288,57 @@ class _JsonTreeState extends State<JsonTree> {
 
   Future<void> _pasteNode(JsonNode node, {required bool inside}) async {
     if (!_canEditAction(node, JsonTreeEditAction.paste)) return;
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.trim().isEmpty) return;
-    Object? value;
-    try {
-      value = JsonDocument.parse(text).toJson();
-    } catch (_) {
-      return;
-    }
-    if (!mounted) return;
+    if (controller.isEditing) return;
+    final payload = await readJsonTreeClipboard(
+      maxDepth: widget.maxParseDepth,
+      maxNodes: widget.maxParseNodes,
+    );
+    if (!mounted || payload == null || payload.entries.isEmpty) return;
     final target = _insertionTarget(node, inside: inside);
     if (target == null) return;
-    final key = target.collection.isObject
-        ? _uniqueChildKey(target.collection, 'key')
-        : null;
-    final result = controller.insert(
-      target.collection.id,
-      value,
-      key: key,
-      index: target.index,
-    );
+    final collection = target.collection;
+    final usedKeys = <String>{
+      for (final child in controller.document.childrenOf(collection))
+        if (child.key != null) child.key!,
+    };
+    final edits = <JsonEdit>[];
+    var index = target.index;
+    for (final entry in payload.entries) {
+      String? key;
+      if (collection.isObject) {
+        key = entry.key == null
+            ? _uniqueGeneratedKey(usedKeys, 'key')
+            : _uniquePreservedKey(usedKeys, entry.key!);
+        usedKeys.add(key);
+      }
+      edits.add(
+        JsonInsertEdit(
+          parentId: collection.id,
+          value: entry.value,
+          key: key,
+          index: collection.isArray ? index : null,
+        ),
+      );
+      if (index != null) index++;
+    }
+    final result = controller.applyEdits(edits);
     _handleEditResult(result, successMessage: _strings.edit.pastedAnnouncement);
+    if (!result.applied ||
+        payload.fromMemo ||
+        payload.entries.length != 1 ||
+        !collection.isObject) {
+      return;
+    }
+    final pastedId = result.affectedNodeId;
+    if (pastedId == null) return;
+    final pasted = controller.document.nodeById(pastedId);
+    if (pasted == null) return;
+    if (!_canEditAction(pasted, JsonTreeEditAction.editKey)) return;
+    if (_presentationFor(pasted, JsonTreeEditField.key) !=
+        _NodeEditorPresentation.inline) {
+      return;
+    }
+    controller.beginEdit(pastedId, field: JsonTreeEditField.key);
   }
 
   /// Resolves the collection and optional array position for an insert.
@@ -2311,6 +2373,30 @@ class _JsonTreeState extends State<JsonTree> {
       suffix++;
     }
     return '${base}_$suffix';
+  }
+
+  /// A collision-free name for a pasted object property that already had
+  /// [key]: `key`, `key_copy`, `key_copy2`, ...
+  String _uniquePreservedKey(Set<String> used, String key) {
+    if (!used.contains(key)) return key;
+    final base = '${key}_copy';
+    if (!used.contains(base)) return base;
+    var suffix = 2;
+    while (used.contains('$base$suffix')) {
+      suffix++;
+    }
+    return '$base$suffix';
+  }
+
+  /// A collision-free name for a pasted value without a key:
+  /// [base], `base2`, `base3`, ...
+  String _uniqueGeneratedKey(Set<String> used, String base) {
+    if (!used.contains(base)) return base;
+    var suffix = 2;
+    while (used.contains('$base$suffix')) {
+      suffix++;
+    }
+    return '$base$suffix';
   }
 
   /// Inserts a node, either through a provisional inline row or the modal
@@ -2909,6 +2995,13 @@ class _JsonTreeState extends State<JsonTree> {
     }
     if (ctrl && key == LogicalKeyboardKey.keyX) {
       unawaited(_cutNode(node));
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyV) {
+      if (!_canEditAction(node, JsonTreeEditAction.paste)) {
+        return KeyEventResult.ignored;
+      }
+      unawaited(_pasteNode(node, inside: false));
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.enter) {

@@ -102,6 +102,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Editable toggle exposes editing controls in showcase', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const JsonTreeExampleApp());
+    await tester.pumpAndSettle();
+
+    JsonTree tree() => tester.widget<JsonTree>(find.byType(JsonTree));
+
+    expect(tree().readOnly, isTrue);
+    expect(find.byType(JsonTreeEditBar), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Editable'));
+    await tester.pumpAndSettle();
+
+    expect(tree().readOnly, isFalse);
+    expect(find.byType(JsonTreeEditBar), findsOneWidget);
+
+    await tester.tap(find.text('Infer'));
+    await tester.pumpAndSettle();
+    expect(tree().valueTyping, JsonTreeValueTyping.infer);
+
+    await tester.tap(find.text('Inline'));
+    await tester.pumpAndSettle();
+    expect(tree().editorPresentation, JsonTreeEditorPresentation.inline);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('XS size and checkbox options work in showcase', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
