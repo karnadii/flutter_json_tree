@@ -422,6 +422,8 @@ class _JsonTreeState extends State<JsonTree> {
   TextScaler? _widestTextScaler;
   TextDirection? _widestTextDirection;
   bool? _widestEnableSelection;
+  bool? _widestShowRowActions;
+  double? _widestMaxWidth;
 
   JsonTreeController get controller => _controller;
   JsonTreeStyle get _style => _resolvedStyle ?? JsonTreeStyle.defaults;
@@ -959,13 +961,18 @@ class _JsonTreeState extends State<JsonTree> {
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     final enableSelection = widget.enableSelection;
+    final showRowActions =
+        widget.showDefaultRowActions || widget.rowActionsBuilder != null;
+    final maxWidth = widget.maxRowWidth;
     if (_measuredWidestRowWidth != null &&
         identical(_widestDocument, document) &&
         _widestStyle == style &&
         _widestStrings == strings &&
         _widestTextScaler == scaler &&
         _widestTextDirection == direction &&
-        _widestEnableSelection == enableSelection) {
+        _widestEnableSelection == enableSelection &&
+        _widestShowRowActions == showRowActions &&
+        _widestMaxWidth == maxWidth) {
       return _measuredWidestRowWidth!;
     }
 
@@ -976,8 +983,8 @@ class _JsonTreeState extends State<JsonTree> {
       textScaler: scaler,
       textDirection: direction,
       enableSelection: enableSelection,
-      showRowActions:
-          widget.showDefaultRowActions || widget.rowActionsBuilder != null,
+      showRowActions: showRowActions,
+      maxWidth: maxWidth,
     );
     _measuredWidestRowWidth = width;
     _widestDocument = document;
@@ -986,6 +993,8 @@ class _JsonTreeState extends State<JsonTree> {
     _widestTextScaler = scaler;
     _widestTextDirection = direction;
     _widestEnableSelection = enableSelection;
+    _widestShowRowActions = showRowActions;
+    _widestMaxWidth = maxWidth;
     return width;
   }
 
@@ -1675,6 +1684,7 @@ double estimateWidestRowWidth({
   required TextDirection textDirection,
   required bool enableSelection,
   required bool showRowActions,
+  double maxWidth = double.infinity,
 }) {
   final metrics = style.metrics;
   final scaledFontSize = textScaler.scale(metrics.fontSize);
@@ -1687,7 +1697,18 @@ double estimateWidestRowWidth({
       ? JsonTreeChromeMetrics.selectionExtentFor(metrics)
       : 0.0;
 
-  var maxChars = 0;
+  final baseStyle = style.measurementTextStyle;
+  final charPainter = TextPainter(
+    text: TextSpan(text: 'M', style: baseStyle),
+    textDirection: textDirection,
+    textScaler: textScaler,
+  )..layout();
+  final charAdvance = charPainter.width;
+  charPainter.dispose();
+
+  // Compare leading indentation plus text, not text alone: a short row nested
+  // deeply can be wider than a long row near the root.
+  var widestEstimate = 0.0;
   JsonNode? widestNode;
   var widestLeading = 0.0;
   for (final node in document.nodes) {
@@ -1699,25 +1720,20 @@ double estimateWidestRowWidth({
     if (hasCheckbox && !node.isClosingBracket) {
       leading += checkboxExtent + contentGap;
     }
-    final chars = _rowTextLength(node, style, strings);
-    if (chars > maxChars) {
-      maxChars = chars;
+    final estimate =
+        leading + _rowTextLength(node, style, strings) * charAdvance;
+    if (estimate > widestEstimate) {
+      widestEstimate = estimate;
       widestNode = node;
       widestLeading = leading;
     }
   }
 
-  final baseStyle = style.measurementTextStyle;
-  final charPainter = TextPainter(
-    text: TextSpan(text: 'M', style: baseStyle),
-    textDirection: textDirection,
-    textScaler: textScaler,
-  )..layout();
-  final charAdvance = charPainter.width;
-  charPainter.dispose();
-
-  var textWidth = maxChars * charAdvance;
-  if (widestNode != null) {
+  var textWidth = widestEstimate - widestLeading;
+  // Measure the widest row exactly only when the result can matter: past the
+  // cap the row ellipsizes anyway, and laying out a multi-megabyte string
+  // would stall the frame.
+  if (widestNode != null && widestEstimate <= maxWidth) {
     // Reuse the span builder for the single widest row so the measured text
     // stays in sync with what actually renders (quoted keys, separators,
     // bracket summaries, and root labels).
