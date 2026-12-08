@@ -30,6 +30,7 @@ class JsonTreeIcons {
     this.previousMatch = Icons.keyboard_arrow_up,
     this.nextMatch = Icons.keyboard_arrow_down,
     this.breadcrumbSeparator = Icons.chevron_right_rounded,
+    this.showFullValue = Icons.open_in_full,
   });
 
   /// Icon shown for an expanded collection.
@@ -104,6 +105,9 @@ class JsonTreeIcons {
   /// Separator icon between breadcrumb segments in the footer.
   final IconData breadcrumbSeparator;
 
+  /// Icon for opening the full value of a primitive node.
+  final IconData showFullValue;
+
   /// The default Material icon set.
   static const JsonTreeIcons defaults = JsonTreeIcons();
 
@@ -133,6 +137,7 @@ class JsonTreeIcons {
     IconData? previousMatch,
     IconData? nextMatch,
     IconData? breadcrumbSeparator,
+    IconData? showFullValue,
   }) {
     return JsonTreeIcons(
       expanded: expanded ?? this.expanded,
@@ -160,6 +165,7 @@ class JsonTreeIcons {
       previousMatch: previousMatch ?? this.previousMatch,
       nextMatch: nextMatch ?? this.nextMatch,
       breadcrumbSeparator: breadcrumbSeparator ?? this.breadcrumbSeparator,
+      showFullValue: showFullValue ?? this.showFullValue,
     );
   }
 
@@ -190,7 +196,8 @@ class JsonTreeIcons {
           filter == other.filter &&
           previousMatch == other.previousMatch &&
           nextMatch == other.nextMatch &&
-          breadcrumbSeparator == other.breadcrumbSeparator;
+          breadcrumbSeparator == other.breadcrumbSeparator &&
+          showFullValue == other.showFullValue;
 
   @override
   int get hashCode => Object.hashAll([
@@ -218,5 +225,6 @@ class JsonTreeIcons {
     previousMatch,
     nextMatch,
     breadcrumbSeparator,
+    showFullValue,
   ]);
 }

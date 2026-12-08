@@ -22,6 +22,8 @@ The tree view itself, in light and dark themes:
 - **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
 - **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `queryFirstJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core).
 - **Copy paths & depth actions:** `copyPathFormats` copies a node's location as JSONPath (default), a JavaScript accessor, or a jq filter, with one context-menu item per format. The context menu also expands all, collapses all, or collapses to the focused row's depth, and `*` expands the focused collection's subtree.
+- **Full-value viewing:** Hovering a row whose value is truncated shows a themed tooltip with the complete value after a short delay. Primitive rows also offer a "Show full value" context-menu action that opens a selectable, scrollable dialog with Copy and Close, customizable through `fullValueBuilder`.
+- **Sticky parent rows:** `showStickyParents` pins the chain of ancestor collection rows above the viewport while scrolling (VS Code-style sticky scroll), capped by `maxStickyParents`, with push-up at each collection's end, horizontal scrolling, and tap-to-reveal.
 - **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonTreeSelectionIndicator.highlight`) or checkboxes inline at each row's indentation, like a nested Markdown task list (`JsonTreeSelectionIndicator.checkbox`).
 - **Adaptive sizing and theming:** `JsonTreeStyle.adaptive`, `JsonTreeMetrics.adaptive`, and `JsonTreeSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonTreePalette`), sizing (`JsonTreeMetrics`), formatting (`JsonTreeFormat`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonTreeIcons`), and inherited app defaults (`JsonTreeTheme`).
 - **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`rowActionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome.
@@ -222,6 +224,54 @@ The width is estimated once per document from the monospace character advance
 (plus one exact `TextPainter` measurement of the widest row) and cached until
 the document, format, metrics, strings, or text scaler changes.
 
+Rows keep a fixed extent, so long values are still single-line. Hovering a row
+whose value does not fit shows a tooltip with the complete value after a short
+delay (capped at 2,000 characters). In `scroll` mode the tooltip only appears
+when `maxRowWidth` still truncates the row. Right-click a primitive row (or
+long-press on touch) and choose **Show full value** to open the full value in a
+selectable dialog with Copy and Close; `Escape` also closes it and focus
+returns to the row:
+
+```dart
+JsonTree(
+  data: data,
+  fullValueBuilder: (context, details) => Column(
+    children: [
+      Expanded(child: Text(details.valueText)),
+      TextButton(onPressed: details.copy, child: Text(details.strings.copyValue)),
+      TextButton(onPressed: details.close, child: Text(details.strings.close)),
+    ],
+  ),
+)
+```
+
+`JsonTreeFullValueDetails` exposes the node, the complete `valueText`, `copy`
+and `close` callbacks, the resolved `style`, and `strings`. Very large values
+(1 MB and up) preview only their first `kMaxFullValuePreviewChars` (100,000)
+characters with a note, while Copy always copies the whole value.
+
+### Sticky parent rows
+
+Pin the ancestor collection chain above the viewport while scrolling deep
+documents:
+
+```dart
+JsonTree(
+  data: data,
+  showStickyParents: true, // default: false
+  maxStickyParents: 5,     // keeps the innermost ancestors when deeper
+)
+```
+
+Pinned rows reuse the normal row rendering (indentation, guides, chevron, key,
+brackets, selection and match highlights) on an opaque background. Each row
+slides up as its collection's last visible row reaches the top, scrolls
+horizontally with the content, and works in RTL and filter-to-matches mode.
+Tapping a pinned row scrolls it below the remaining stickies and focuses the
+real row; its chevron collapses the collection and keeps it in view. Sticky
+copies are excluded from the semantics tree, and reveal/search navigation
+treats the pinned region as covered so targets never land underneath it.
+
 ### Custom value display
 
 `valueBuilder` runs for primitive values (string, number, boolean, and `null`)
@@ -391,7 +441,8 @@ Every slot builder receives a details object with the resolved controller, style
 - **`rowBuilder`:** Return a custom `Widget` for a row, or `null` for default rendering. Inside custom builders, call `data.buildSpans(leadingValueSpan: ...)` and `data.highlightText(...)` to preserve syntax coloring and cross-segment search highlighting.
 - **`expandOnRowTap` / `selectOnRowTap` / `onNodeTap`:** Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`. With `selectOnRowTap: true` (and `enableSelection: true`), a plain tap toggles selection instead of expanding; the chevron still expands.
 - **`rowActionsBuilder` (`JsonTreeRowActionsBuilder`) / `rowActionsVisibility` / `showDefaultRowActions`:** Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonTreeRowActionsVisibility.always`), or hide the built-in copy actions.
-- **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row. The default menu copies the path in every `copyPathFormats` entry and offers expand-all, collapse-all, and collapse-to-depth actions.
+- **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row. The default menu copies the path in every `copyPathFormats` entry, offers expand-all, collapse-all, and collapse-to-depth actions, and opens the full value of primitive rows.
+- **`fullValueBuilder`:** Replace the content of the "Show full value" dialog. `JsonTreeFullValueDetails` provides the node, complete value text, working `copy` and `close` callbacks, `style`, and `strings`; the dialog shell, semantic label, and `Escape` handling stay.
 - **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
 - **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`), `JsonTreeSelectionBar`, and `JsonTreeFooter` (`JsonTreeFooter(controller: controller)`) can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`.
 

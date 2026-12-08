@@ -30,6 +30,11 @@ class JsonTreeStrings {
     this.copied = 'Copied',
     this.filterToMatches = 'Show only matches',
     this.openMenu = 'Open context menu',
+    this.showFullValue = 'Show full value',
+    this.close = 'Close',
+    this.fullValueTruncatedTemplate =
+        'Showing the first {shown} of {total} characters. '
+        'Copy copies the full value.',
     this.property = 'property',
     this.properties = 'properties',
     this.item = 'item',
@@ -120,6 +125,16 @@ class JsonTreeStrings {
 
   /// Accessibility label for the row's open-context-menu action.
   final String openMenu;
+
+  /// Menu label for opening the full value of a primitive node.
+  final String showFullValue;
+
+  /// Label for closing a dialog or popup.
+  final String close;
+
+  /// Template for the note shown when a full value preview is truncated,
+  /// using `{shown}` and `{total}` placeholders.
+  final String fullValueTruncatedTemplate;
 
   /// Singular label for an object member.
   final String property;
@@ -225,6 +240,12 @@ class JsonTreeStrings {
   String copySelectedCount(int count) =>
       copySelectedCountTemplate.replaceAll('{count}', '$count');
 
+  /// Returns the truncated-preview note for [shown] of [total] characters.
+  String fullValueTruncated({required int shown, required int total}) =>
+      fullValueTruncatedTemplate
+          .replaceAll('{shown}', '$shown')
+          .replaceAll('{total}', '$total');
+
   /// Creates a copy with selected fields replaced.
   JsonTreeStrings copyWith({
     String? copyValue,
@@ -248,6 +269,9 @@ class JsonTreeStrings {
     String? copied,
     String? filterToMatches,
     String? openMenu,
+    String? showFullValue,
+    String? close,
+    String? fullValueTruncatedTemplate,
     String? property,
     String? properties,
     String? item,
@@ -298,6 +322,10 @@ class JsonTreeStrings {
       copied: copied ?? this.copied,
       filterToMatches: filterToMatches ?? this.filterToMatches,
       openMenu: openMenu ?? this.openMenu,
+      showFullValue: showFullValue ?? this.showFullValue,
+      close: close ?? this.close,
+      fullValueTruncatedTemplate:
+          fullValueTruncatedTemplate ?? this.fullValueTruncatedTemplate,
       property: property ?? this.property,
       properties: properties ?? this.properties,
       item: item ?? this.item,
@@ -353,6 +381,9 @@ class JsonTreeStrings {
           copied == other.copied &&
           filterToMatches == other.filterToMatches &&
           openMenu == other.openMenu &&
+          showFullValue == other.showFullValue &&
+          close == other.close &&
+          fullValueTruncatedTemplate == other.fullValueTruncatedTemplate &&
           property == other.property &&
           properties == other.properties &&
           item == other.item &&
@@ -403,6 +434,9 @@ class JsonTreeStrings {
     copied,
     filterToMatches,
     openMenu,
+    showFullValue,
+    close,
+    fullValueTruncatedTemplate,
     property,
     properties,
     item,

@@ -35,7 +35,7 @@ flutter build web --release --base-href /flutter_json_tree/
 - `lib/src/controller/` — `JsonTreeController` and decomposed expansion, selection, and search state.
 - `lib/src/theme/` — `color_contrast.dart`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonTreeIcons`, `JsonTreeStyle` (`JsonTreeSelectionIndicator`), `JsonTreeTokenStyles`, and `JsonTreeTheme`.
 - `lib/src/l10n/` — `JsonTreeStrings` and `JsonTreeStringsDelegate`.
-- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context-menu entry, text builders, `json_tree_value_display.dart` (value display builder typedef plus immutable details and display objects), and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, and footer customization).
+- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context-menu entry, text builders, `json_tree_value_display.dart` (value display builder typedef plus immutable details and display objects), `json_tree_full_value_dialog.dart` (themed full-value dialog), `json_tree_sticky_parents.dart` (sticky ancestor chain computation), and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, footer, and full-value customization).
 - `lib/src/painters/` — `IndentGuidePainter`, `SelectionHighlightPainter`, and `ScrollbarMatchPainter`.
 - `example/` — interactive responsive showcase app.
 - `benchmark/` — manual performance benchmark harness.

@@ -1399,7 +1399,7 @@ void main() {
             matching: find.byType(JsonTreeRow),
           )
           .first;
-      expect(tester.widget<JsonTreeRow>(bRow).focusNode.hasFocus, isTrue);
+      expect(tester.widget<JsonTreeRow>(bRow).focusNode!.hasFocus, isTrue);
     });
 
     testWidgets('selection copy uses onJsonCopied only', (tester) async {

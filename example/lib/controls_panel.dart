@@ -33,6 +33,7 @@ class ExampleConfig {
     this.selectOnRowTap = false,
     this.copyPathJavaScript = false,
     this.copyPathJq = false,
+    this.showStickyParents = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -114,6 +115,9 @@ class ExampleConfig {
   /// Whether the jq filter format is offered when copying a path.
   final bool copyPathJq;
 
+  /// Whether ancestor collection rows stay pinned while scrolling.
+  final bool showStickyParents;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -151,6 +155,7 @@ class ExampleConfig {
     bool? selectOnRowTap,
     bool? copyPathJavaScript,
     bool? copyPathJq,
+    bool? showStickyParents,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -179,6 +184,7 @@ class ExampleConfig {
       selectOnRowTap: selectOnRowTap ?? this.selectOnRowTap,
       copyPathJavaScript: copyPathJavaScript ?? this.copyPathJavaScript,
       copyPathJq: copyPathJq ?? this.copyPathJq,
+      showStickyParents: showStickyParents ?? this.showStickyParents,
     );
   }
 }
@@ -674,6 +680,11 @@ class ControlsPanel extends StatelessWidget {
               'jq Path',
               config.copyPathJq,
               (v) => onConfigChanged(config.copyWith(copyPathJq: v)),
+            ),
+            _toggleChip(
+              'Sticky Parents',
+              config.showStickyParents,
+              (v) => onConfigChanged(config.copyWith(showStickyParents: v)),
             ),
           ],
         ),
