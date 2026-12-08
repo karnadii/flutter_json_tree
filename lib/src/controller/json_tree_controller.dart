@@ -959,6 +959,12 @@ class JsonTreeController extends ChangeNotifier {
 
   /// Starts an uncommitted insert.
   ///
+  /// Id of the node created by the active provisional insert, or `null`.
+  @internal
+  JsonNodeId? get provisionalNodeId => _provisionalNodeId;
+
+  /// Starts an uncommitted insert.
+  ///
   /// The inserted row becomes visible immediately, but nothing is recorded in
   /// the undo history, [isDirty] is untouched, and [onChanged] is not called.
   /// Commit with [commitProvisionalInsert] or revert with

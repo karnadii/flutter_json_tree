@@ -31,4 +31,5 @@ export 'src/widgets/json_tree_search_bar.dart';
 export 'src/widgets/json_tree_selection_bar.dart';
 export 'src/widgets/json_tree_slot_builders.dart';
 export 'src/widgets/json_tree_value_display.dart';
+export 'src/widgets/json_tree_value_typing.dart' show JsonTreeValueTyping;
 export 'src/widgets/row_actions.dart' show JsonTreeRowActionsVisibility;

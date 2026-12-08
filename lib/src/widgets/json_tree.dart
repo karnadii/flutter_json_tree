@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,7 @@ import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_tree_sticky_parents.dart';
 import 'json_tree_value_display.dart';
+import 'json_tree_value_typing.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
 
@@ -131,6 +133,7 @@ class JsonTree extends StatefulWidget {
     this.onEditRejected,
     this.onChanged,
     this.validator,
+    this.valueTyping = JsonTreeValueTyping.preserve,
   }) : controller = null;
 
   /// Creates a tree driven by an externally owned [controller].
@@ -190,6 +193,7 @@ class JsonTree extends StatefulWidget {
     this.canEdit,
     this.enableEditShortcuts = true,
     this.onEditRejected,
+    this.valueTyping = JsonTreeValueTyping.preserve,
   }) : data = null,
        initialExpandDepth = null,
        maxParseDepth = kMaxJsonDepth,
@@ -483,6 +487,14 @@ class JsonTree extends StatefulWidget {
   /// forwarded to the owned [JsonTreeController].
   final JsonEditValidator? validator;
 
+  /// How inline editor drafts are converted to JSON values.
+  ///
+  /// Defaults to [JsonTreeValueTyping.preserve], which keeps the edited node's
+  /// existing type. [JsonTreeValueTyping.infer] infers a type from every
+  /// draft. Nodes without an existing type (`null`) and provisional inserts
+  /// always infer, whatever the mode.
+  final JsonTreeValueTyping valueTyping;
+
   @override
   State<JsonTree> createState() => _JsonTreeState();
 }
@@ -543,6 +555,23 @@ class _JsonTreeState extends State<JsonTree> {
   String? _editStatusMessage;
   Timer? _editStatusTimer;
 
+  // Single inline edit session. The draft lives here, not in the row, so
+  // scrolling (or a kept-alive row being rebuilt) never loses typed text.
+  final TextEditingController _inlineText = TextEditingController();
+  late final FocusNode _inlineFocus = FocusNode(
+    debugLabel: 'JsonTreeInlineEditor',
+    onKeyEvent: _onInlineKey,
+  );
+  JsonNodeId? _inlineNodeId;
+  JsonTreeEditField _inlineField = JsonTreeEditField.value;
+  bool _inlineProvisional = false;
+  String _draftKey = '';
+  String _draftValue = '';
+  String _initialValueText = '';
+  String? _inlineError;
+  Timer? _inlineValidationTimer;
+  bool _endingInlineSession = false;
+
   JsonTreeController get controller => _controller;
   JsonTreeStyle get _style => _resolvedStyle ?? JsonTreeStyle.defaults;
 
@@ -595,16 +624,30 @@ class _JsonTreeState extends State<JsonTree> {
     _lastDocument = _controller.document;
     _lastLoadGeneration = _controller.loadGeneration;
     _attachControllerListeners();
+    _inlineFocus.addListener(_onInlineFocusChanged);
+    _scheduleAdoptEditingTarget();
+  }
+
+  /// Starts a session when the controller is already editing as the tree
+  /// mounts (for example a controlled tree created mid-edit).
+  void _scheduleAdoptEditingTarget() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _inlineNodeId != null) return;
+      final target = _controller.editingTarget;
+      if (target != null) _startInlineSession(target);
+    });
   }
 
   void _attachControllerListeners() {
     _controller.addListener(_onControllerChanged);
     _controller.revealListenable.addListener(_onRevealChanged);
+    _controller.editingListenable.addListener(_onEditingChanged);
   }
 
   void _detachControllerListeners() {
     _controller.removeListener(_onControllerChanged);
     _controller.revealListenable.removeListener(_onRevealChanged);
+    _controller.editingListenable.removeListener(_onEditingChanged);
   }
 
   /// Drops all per-document row state without touching controller ownership.
@@ -671,6 +714,8 @@ class _JsonTreeState extends State<JsonTree> {
           );
       _attachControllerListeners();
       _resetFocusState();
+      _resetInlineSession();
+      _scheduleAdoptEditingTarget();
       _lastDocument = _controller.document;
       _lastLoadGeneration = _controller.loadGeneration;
       _syncPresentationSoon();
@@ -723,6 +768,8 @@ class _JsonTreeState extends State<JsonTree> {
     _loadGeneration++;
     _editStatusTimer?.cancel();
     _editStatusTimer = null;
+    _inlineValidationTimer?.cancel();
+    _inlineValidationTimer = null;
     _detachControllerListeners();
     if (_ownsController) _controller.dispose();
     _scrollController.removeListener(_onScroll);
@@ -732,6 +779,8 @@ class _JsonTreeState extends State<JsonTree> {
     _footerId.dispose();
     _stickyOffset.dispose();
     _searchFocus.dispose();
+    _inlineText.dispose();
+    _inlineFocus.dispose();
     for (final node in _focusNodes.values) {
       node.dispose();
     }
@@ -844,7 +893,11 @@ class _JsonTreeState extends State<JsonTree> {
     node.dispose();
   }
 
-  void _focusVisibleIndex(int index, {bool alignTop = false}) {
+  void _focusVisibleIndex(
+    int index, {
+    bool alignTop = false,
+    bool requestFocus = true,
+  }) {
     final nodes = controller.visibleNodes;
     if (index < 0 || index >= nodes.length) return;
     final id = nodes[index].id;
@@ -854,6 +907,7 @@ class _JsonTreeState extends State<JsonTree> {
       _activeId.value = id;
       _footerId.value = id;
     });
+    if (!requestFocus) return;
     if (focusNode.canRequestFocus) {
       focusNode.requestFocus();
     } else {
@@ -1062,7 +1116,10 @@ class _JsonTreeState extends State<JsonTree> {
     final index = controller.visibleIndexOf(node);
     if (index < 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusVisibleIndex(index);
+      if (mounted) {
+        // An active inline editor owns focus; revealing only scrolls.
+        _focusVisibleIndex(index, requestFocus: !controller.isEditing);
+      }
     });
   }
 
@@ -1461,13 +1518,28 @@ class _JsonTreeState extends State<JsonTree> {
 
   VoidCallback? _rowEditAction(JsonNode node) {
     if (!_isRowEditable(node)) return null;
-    return () {
-      if (node.isCollection) {
-        controller.beginEdit(node.id, field: JsonTreeEditField.key);
-      } else {
-        controller.beginEdit(node.id);
+    return () => _beginInlineEdit(
+      node,
+      node.isCollection ? JsonTreeEditField.key : JsonTreeEditField.value,
+    );
+  }
+
+  /// Starts an inline edit for [node], falling back to the value field when
+  /// the key cannot be edited.
+  void _beginInlineEdit(JsonNode node, JsonTreeEditField field) {
+    if (widget.readOnly) return;
+    if (field == JsonTreeEditField.key) {
+      if (node.key == null ||
+          node.isClosingBracket ||
+          !_canEditAction(node, JsonTreeEditAction.editKey)) {
+        field = JsonTreeEditField.value;
       }
-    };
+    }
+    if (field == JsonTreeEditField.value) {
+      if (node.isCollection || node.isClosingBracket) return;
+      if (!_canEditAction(node, JsonTreeEditAction.editValue)) return;
+    }
+    _controller.beginEdit(node.id, field: field);
   }
 
   VoidCallback? _rowInsertAction(JsonNode node) {
@@ -1514,12 +1586,7 @@ class _JsonTreeState extends State<JsonTree> {
     JsonNodeId? focusId,
   }) {
     if (!result.applied) {
-      final validation = result.validation;
-      final message = validation.source == JsonEditValidationSource.validator
-          ? (validation.message ?? _strings.edit.errorRejectedByValidator)
-          : _strings.edit.errorMessage(
-              validation.code ?? JsonEditErrorCode.rejectedByValidator,
-            );
+      final message = _validationMessage(result.validation);
       _reportStatus(message);
       widget.onEditRejected?.call(result);
       return;
@@ -1732,6 +1799,11 @@ class _JsonTreeState extends State<JsonTree> {
     return '${base}_$suffix';
   }
 
+  /// Inserts a provisional row and opens its inline editor.
+  ///
+  /// The row is visible immediately but records nothing in history or dirty
+  /// state until the editor commits (Enter), and disappearing without a trace
+  /// when it is cancelled (Escape).
   void _insertNode(JsonNode node, {bool inside = false, bool before = false}) {
     final action = inside
         ? JsonTreeEditAction.insertInside
@@ -1744,13 +1816,29 @@ class _JsonTreeState extends State<JsonTree> {
     final key = target.collection.isObject
         ? _uniqueChildKey(target.collection, node.key ?? 'key')
         : null;
-    final result = controller.insert(
-      target.collection.id,
-      null,
-      key: key,
-      index: target.index,
+    final result = _controller.beginProvisionalInsert(
+      JsonInsertEdit(
+        parentId: target.collection.id,
+        value: null,
+        key: key,
+        index: target.index,
+      ),
     );
-    _handleEditResult(result);
+    if (!result.applied) {
+      _handleEditResult(result);
+      return;
+    }
+    final insertedId = result.affectedNodeId;
+    final inserted = insertedId == null
+        ? null
+        : _controller.document.nodeById(insertedId);
+    if (inserted == null) return;
+    _controller.beginEdit(
+      inserted.id,
+      field: target.collection.isObject
+          ? JsonTreeEditField.key
+          : JsonTreeEditField.value,
+    );
   }
 
   void _changeType(JsonNode node, JsonNodeKind kind) {
@@ -1802,6 +1890,431 @@ class _JsonTreeState extends State<JsonTree> {
       result,
       successMessage: _strings.edit.updatedAnnouncement,
     );
+  }
+
+  // ---------------------------------------------------------------------
+  // Inline edit session
+  // ---------------------------------------------------------------------
+
+  /// Schedules a rebuild, deferring it when a build is already in progress.
+  void _requestRebuild() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return;
+    }
+    setState(() {});
+  }
+
+  /// Reacts to [JsonTreeController.editingTarget] changes.
+  ///
+  /// A new target starts (or restarts) the single session; a cleared target
+  /// tears it down unless this state itself is ending it.
+  void _onEditingChanged() {
+    final target = _controller.editingTarget;
+    if (target == null) {
+      if (_endingInlineSession || _inlineNodeId == null) return;
+      _inlineValidationTimer?.cancel();
+      _inlineValidationTimer = null;
+      _inlineNodeId = null;
+      _inlineError = null;
+      _inlineProvisional = false;
+      _requestRebuild();
+      return;
+    }
+    if (target.nodeId == _inlineNodeId && target.field == _inlineField) {
+      return;
+    }
+    _startInlineSession(target);
+  }
+
+  /// Initializes the session for [target] and focuses the inline field.
+  void _startInlineSession(JsonTreeEditingTarget target) {
+    final node = _controller.document.nodeById(target.nodeId);
+    if (node == null) {
+      _controller.cancelEdit();
+      return;
+    }
+    _inlineValidationTimer?.cancel();
+    _inlineValidationTimer = null;
+    _inlineNodeId = node.id;
+    _inlineField = target.field;
+    _inlineProvisional = _controller.provisionalNodeId == node.id;
+    _draftKey = node.key ?? '';
+    _draftValue = _initialDraftValue(node);
+    _initialValueText = _draftValue;
+    _inlineError = null;
+    _syncInlineText(selectAll: true);
+    _controller.revealNode(node);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _inlineNodeId != node.id) return;
+      if (_inlineFocus.canRequestFocus) _inlineFocus.requestFocus();
+    });
+    _requestRebuild();
+  }
+
+  /// Clears the local session without touching the controller.
+  ///
+  /// Used when the tree switches to another controller or is disposed.
+  void _resetInlineSession() {
+    _inlineValidationTimer?.cancel();
+    _inlineValidationTimer = null;
+    _inlineNodeId = null;
+    _inlineField = JsonTreeEditField.value;
+    _inlineProvisional = false;
+    _draftKey = '';
+    _draftValue = '';
+    _initialValueText = '';
+    _inlineError = null;
+    _inlineText.clear();
+  }
+
+  /// Initial draft text for [node].
+  String _initialDraftValue(JsonNode node) {
+    if (_inlineProvisional) return '';
+    switch (node.kind) {
+      case JsonNodeKind.string:
+        return node.value as String;
+      case JsonNodeKind.number:
+      case JsonNodeKind.boolean:
+        return '${node.value}';
+      case JsonNodeKind.nullValue:
+        // Empty so the placeholder hint is visible; committing an unchanged
+        // draft keeps the node as null.
+        return '';
+      case JsonNodeKind.circularReference:
+      case JsonNodeKind.closingBracket:
+        return '';
+      case JsonNodeKind.object:
+      case JsonNodeKind.array:
+        return _controller.encodeNode(node);
+    }
+  }
+
+  /// Loads the active draft into the shared text controller.
+  void _syncInlineText({bool selectAll = false}) {
+    final text = _inlineField == JsonTreeEditField.key
+        ? _draftKey
+        : _draftValue;
+    _inlineText.value = TextEditingValue(
+      text: text,
+      selection: selectAll
+          ? TextSelection(baseOffset: 0, extentOffset: text.length)
+          : TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  /// The node of the active session, or `null` once it disappeared.
+  JsonNode? _nodeForInlineSession() {
+    final id = _inlineNodeId;
+    return id == null ? null : _controller.document.nodeById(id);
+  }
+
+  /// Handles every text change: update the draft, check it locally, then
+  /// debounce the dry-run validation that catches duplicate keys and custom
+  /// validator rejections.
+  void _onInlineChanged(String text) {
+    if (_inlineNodeId == null) return;
+    if (_inlineField == JsonTreeEditField.key) {
+      _draftKey = text;
+    } else {
+      _draftValue = text;
+    }
+    _inlineValidationTimer?.cancel();
+    _inlineValidationTimer = null;
+    final local = _localInlineError();
+    setState(() => _inlineError = local);
+    if (local != null) return;
+    _inlineValidationTimer = Timer(
+      const Duration(milliseconds: 150),
+      _validateInlineDraft,
+    );
+  }
+
+  /// Local parse check run on every keystroke.
+  String? _localInlineError() {
+    if (_inlineField != JsonTreeEditField.value) return null;
+    final parsed = parseJsonTreeInlineValue(
+      text: _draftValue,
+      node: _nodeForInlineSession(),
+      typing: widget.valueTyping,
+      strings: _strings,
+      alwaysInfer: _inlineProvisional,
+    );
+    return parsed.error;
+  }
+
+  /// The edit the active draft would produce, or `null` when nothing changed.
+  JsonEdit? _pendingInlineEdit(JsonNode node) {
+    if (_inlineField == JsonTreeEditField.key) {
+      if (node.key == null || _draftKey == node.key) return null;
+      return JsonRenameKeyEdit(targetId: node.id, newKey: _draftKey);
+    }
+    final parsed = parseJsonTreeInlineValue(
+      text: _draftValue,
+      node: node,
+      typing: widget.valueTyping,
+      strings: _strings,
+      alwaysInfer: _inlineProvisional,
+    );
+    if (!parsed.isValid) return null;
+    if (_draftValue == _initialValueText) return null;
+    if (parsed.value == node.value) return null;
+    return JsonSetValueEdit(targetId: node.id, value: parsed.value);
+  }
+
+  /// Debounced dry-run validation of the active draft.
+  void _validateInlineDraft() {
+    _inlineValidationTimer = null;
+    if (!mounted) return;
+    final node = _nodeForInlineSession();
+    if (node == null) return;
+    // A local parse error is authoritative and must not be cleared here.
+    final local = _localInlineError();
+    if (local != null) {
+      if (_inlineError != local) setState(() => _inlineError = local);
+      return;
+    }
+    final edit = _pendingInlineEdit(node);
+    if (edit == null) {
+      if (_inlineError != null) setState(() => _inlineError = null);
+      return;
+    }
+    final result = _controller.validateEdit(edit);
+    if (!mounted || _inlineNodeId != node.id) return;
+    setState(() {
+      _inlineError = result.isValid ? null : _validationMessage(result);
+    });
+  }
+
+  /// Dry-run validation of the key draft, for Tab and commit.
+  String? _keyValidationError(JsonNode node) {
+    if (node.key == null || _draftKey == node.key) return null;
+    final result = _controller.validateEdit(
+      JsonRenameKeyEdit(targetId: node.id, newKey: _draftKey),
+    );
+    return result.isValid ? null : _validationMessage(result);
+  }
+
+  /// Localized message for a rejected validation.
+  String _validationMessage(JsonEditValidationResult validation) {
+    if (validation.source == JsonEditValidationSource.validator) {
+      return validation.message ?? _strings.edit.errorRejectedByValidator;
+    }
+    return _strings.edit.errorMessage(
+      validation.code ?? JsonEditErrorCode.rejectedByValidator,
+    );
+  }
+
+  void _showInlineError(String message) {
+    if (!mounted) return;
+    setState(() => _inlineError = message);
+  }
+
+  /// Commits key and value drafts as one atomic edit (or one provisional
+  /// insert commit).
+  void _commitInlineSession({bool focusResult = true}) {
+    if (_endingInlineSession) return;
+    if (_inlineNodeId == null) return;
+    final node = _nodeForInlineSession();
+    if (node == null) {
+      _finishInlineSession();
+      return;
+    }
+
+    final edits = <JsonEdit>[];
+    if (node.key != null && _draftKey != node.key) {
+      final keyError = _keyValidationError(node);
+      if (keyError != null) {
+        _showInlineError(keyError);
+        return;
+      }
+      edits.add(JsonRenameKeyEdit(targetId: node.id, newKey: _draftKey));
+    }
+
+    if (!node.isCollection || _inlineProvisional) {
+      final parsed = parseJsonTreeInlineValue(
+        text: _draftValue,
+        node: node,
+        typing: widget.valueTyping,
+        strings: _strings,
+        alwaysInfer: _inlineProvisional,
+      );
+      if (!parsed.isValid) {
+        _showInlineError(parsed.error!);
+        return;
+      }
+      final changed =
+          _draftValue != _initialValueText && parsed.value != node.value;
+      if (changed) {
+        final validation = _controller.validateEdit(
+          JsonSetValueEdit(targetId: node.id, value: parsed.value),
+        );
+        if (!validation.isValid) {
+          _showInlineError(_validationMessage(validation));
+          return;
+        }
+        edits.add(JsonSetValueEdit(targetId: node.id, value: parsed.value));
+      }
+    }
+
+    if (edits.isEmpty) {
+      if (_inlineProvisional) {
+        _commitProvisional(const [], focusResult: focusResult);
+      } else {
+        _finishInlineSession();
+      }
+      return;
+    }
+    if (_inlineProvisional) {
+      _commitProvisional(edits, focusResult: focusResult);
+      return;
+    }
+    final result = edits.length == 1
+        ? _controller.applyEdit(edits.single)
+        : _controller.applyEdits(edits);
+    if (!result.applied) {
+      _showInlineError(_validationMessage(result.validation));
+      widget.onEditRejected?.call(result);
+      return;
+    }
+    _finishInlineSession(restoreFocus: false);
+    _reportCommitted(result, focusResult: focusResult);
+  }
+
+  /// Commits the provisional row together with [edits] as one undo step.
+  void _commitProvisional(List<JsonEdit> edits, {bool focusResult = true}) {
+    final result = _controller.commitProvisionalInsert(edits);
+    if (!result.applied) {
+      _showInlineError(_validationMessage(result.validation));
+      widget.onEditRejected?.call(result);
+      return;
+    }
+    _finishInlineSession(restoreFocus: false);
+    _reportCommitted(result, focusResult: focusResult);
+  }
+
+  /// Reports a committed inline edit, optionally moving focus to its node.
+  void _reportCommitted(JsonEditResult result, {required bool focusResult}) {
+    if (focusResult) {
+      _handleEditResult(
+        result,
+        successMessage: _strings.edit.updatedAnnouncement,
+      );
+    } else {
+      _reportStatus(_strings.edit.updatedAnnouncement);
+    }
+  }
+
+  /// Ends the session, discarding an uncommitted provisional insert.
+  void _finishInlineSession({bool restoreFocus = true}) {
+    _endingInlineSession = true;
+    _inlineValidationTimer?.cancel();
+    _inlineValidationTimer = null;
+    _inlineNodeId = null;
+    _inlineError = null;
+    _inlineProvisional = false;
+    _controller.cancelEdit();
+    _endingInlineSession = false;
+    if (mounted) setState(() {});
+    if (restoreFocus) _restoreTreeFocus();
+  }
+
+  KeyEventResult _onInlineKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.tab) {
+      return _onInlineTab(shift: HardwareKeyboard.instance.isShiftPressed);
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _commitInlineSession();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      _finishInlineSession();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Tab moves key → value without committing; Shift+Tab moves back.
+  ///
+  /// Tab from the value field (or from a key that has no value editor) commits.
+  KeyEventResult _onInlineTab({required bool shift}) {
+    final node = _nodeForInlineSession();
+    if (shift) {
+      if (_inlineField == JsonTreeEditField.value &&
+          node != null &&
+          node.key != null) {
+        _switchInlineField(JsonTreeEditField.key);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (_inlineField == JsonTreeEditField.key) {
+      if (node == null) return KeyEventResult.handled;
+      final error = _keyValidationError(node);
+      if (error != null) {
+        _showInlineError(error);
+        return KeyEventResult.handled;
+      }
+      if (_canEditValueInline(node)) {
+        _switchInlineField(JsonTreeEditField.value);
+        return KeyEventResult.handled;
+      }
+    }
+    _commitInlineSession();
+    return KeyEventResult.handled;
+  }
+
+  /// Whether [node] exposes a value field in the inline editor.
+  bool _canEditValueInline(JsonNode node) =>
+      _inlineProvisional || !node.isCollection;
+
+  void _switchInlineField(JsonTreeEditField field) {
+    if (_inlineField == field) return;
+    _inlineValidationTimer?.cancel();
+    _inlineValidationTimer = null;
+    _inlineField = field;
+    _inlineError = null;
+    _syncInlineText();
+    setState(() {});
+  }
+
+  /// Handles focus leaving the inline field.
+  ///
+  /// Deferred one frame so a field switch (which reparents the same text field)
+  /// never looks like a blur. On a real blur a valid draft commits and an
+  /// invalid one is discarded with an announcement, so focus is never trapped.
+  void _onInlineFocusChanged() {
+    if (_inlineFocus.hasFocus) return;
+    if (_endingInlineSession || _inlineNodeId == null) return;
+    final nodeId = _inlineNodeId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _inlineNodeId != nodeId) return;
+      if (_inlineFocus.hasFocus) return;
+      _handleInlineBlur();
+    });
+  }
+
+  void _handleInlineBlur() {
+    final node = _nodeForInlineSession();
+    final error =
+        _inlineError ??
+        _localInlineError() ??
+        (node == null ? null : _keyValidationError(node));
+    if (error == null) {
+      // The pointer already moved focus elsewhere (for example into a context
+      // menu), so committing must not pull focus back to the row.
+      _commitInlineSession(focusResult: false);
+      return;
+    }
+    _announce(error);
+    _finishInlineSession(restoreFocus: false);
   }
 
   bool get _isApplePlatform {
@@ -2358,6 +2871,8 @@ class _JsonTreeState extends State<JsonTree> {
 
   KeyEventResult _onTreeKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // The inline editor owns every key while it is active.
+    if (controller.isEditing) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
     if (widget.enableSearchShortcut &&
         (keyboard.isControlPressed || keyboard.isMetaPressed) &&
@@ -2689,9 +3204,9 @@ class _JsonTreeState extends State<JsonTree> {
                   padding: widget.padding,
                   itemExtent: rowHeight,
                   itemCount: nodes.length,
-                  addAutomaticKeepAlives: false,
                   itemBuilder: (context, index) {
                     final node = nodes[index];
+                    final isEditingRow = _inlineNodeId == node.id;
                     final isRowSelected = controller.isRowVisuallySelected(
                       node,
                     );
@@ -2798,6 +3313,20 @@ class _JsonTreeState extends State<JsonTree> {
                         _menuController.close();
                         return true;
                       },
+                      isEditingRow: isEditingRow,
+                      inlineField: _inlineField,
+                      inlineController: _inlineText,
+                      inlineFocusNode: _inlineFocus,
+                      inlineError: isEditingRow ? _inlineError : null,
+                      inlineProvisional: isEditingRow && _inlineProvisional,
+                      valueTyping: widget.valueTyping,
+                      onInlineChanged: _onInlineChanged,
+                      onInlineSubmitted: _commitInlineSession,
+                      onBeginInlineEdit: _beginInlineEdit,
+                      onToggleBoolean:
+                          _canEditAction(node, JsonTreeEditAction.editValue)
+                          ? _toggleBoolean
+                          : null,
                       horizontalController: _horizontalController,
                       viewportWidth: boundedWidth,
                       rowWidth: rowWidth,

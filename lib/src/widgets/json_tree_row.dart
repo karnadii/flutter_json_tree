@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_tree_controller.dart';
 import '../core/json_document.dart';
+import '../core/json_edit.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/indent_guide_painter.dart';
@@ -16,8 +18,10 @@ import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
 import '../theme/json_tree_guide_style.dart';
 import '../theme/json_tree_style.dart';
+import 'json_tree_inline_editor.dart';
 import 'json_tree_row_data.dart';
 import 'json_tree_value_display.dart';
+import 'json_tree_value_typing.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
 
@@ -80,6 +84,17 @@ class JsonTreeRow extends StatefulWidget {
     this.onRemove,
     this.onEditKey,
     this.onDismissContextMenu,
+    this.isEditingRow = false,
+    this.inlineField = JsonTreeEditField.value,
+    this.inlineController,
+    this.inlineFocusNode,
+    this.inlineError,
+    this.inlineProvisional = false,
+    this.valueTyping = JsonTreeValueTyping.preserve,
+    this.onInlineChanged,
+    this.onInlineSubmitted,
+    this.onBeginInlineEdit,
+    this.onToggleBoolean,
     this.horizontalController,
     this.viewportWidth,
     this.rowWidth,
@@ -263,6 +278,43 @@ class JsonTreeRow extends StatefulWidget {
   /// the menu without also clearing the selection.
   final bool Function()? onDismissContextMenu;
 
+  /// Whether this row hosts the tree's active inline edit session.
+  ///
+  /// Editing rows are kept alive while virtualized so scrolling never discards
+  /// the draft text or focus.
+  final bool isEditingRow;
+
+  /// The field the inline editor edits: the key or the value.
+  final JsonTreeEditField inlineField;
+
+  /// Text controller of the tree's edit session.
+  final TextEditingController? inlineController;
+
+  /// Focus node of the tree's edit session.
+  final FocusNode? inlineFocusNode;
+
+  /// Localized validation message shown by the inline editor, or `null`.
+  final String? inlineError;
+
+  /// Whether the edited node is an uncommitted provisional insert.
+  final bool inlineProvisional;
+
+  /// How inline drafts are converted to JSON values.
+  final JsonTreeValueTyping valueTyping;
+
+  /// Called on every inline text change.
+  final ValueChanged<String>? onInlineChanged;
+
+  /// Called when the inline field reports a submit action.
+  final VoidCallback? onInlineSubmitted;
+
+  /// Starts an inline edit session for [node] on the given field.
+  final void Function(JsonNode node, JsonTreeEditField field)?
+  onBeginInlineEdit;
+
+  /// Toggles a boolean node's value.
+  final ValueChanged<JsonNode>? onToggleBoolean;
+
   /// Optional horizontal scroll controller used to keep overlay actions pinned
   /// to the visible viewport edge.
   final ScrollController? horizontalController;
@@ -277,7 +329,8 @@ class JsonTreeRow extends StatefulWidget {
   State<JsonTreeRow> createState() => _JsonTreeRowState();
 }
 
-class _JsonTreeRowState extends State<JsonTreeRow> {
+class _JsonTreeRowState extends State<JsonTreeRow>
+    with AutomaticKeepAliveClientMixin<JsonTreeRow> {
   bool _isHovered = false;
   bool _hasKeyboardFocus = false;
   TapGestureRecognizer? _linkRecognizer;
@@ -297,6 +350,19 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   bool _tooltipAlignEnd = false;
   double? _availableTextWidth;
 
+  // Manual double-tap detection: InkWell.onDoubleTap would delay every single
+  // tap by the double-tap timeout, so taps stay immediate and the second tap is
+  // recognized here instead.
+  final GlobalKey _rowTextKey = GlobalKey();
+  JsonNodeId? _lastTapNodeId;
+  int _lastTapMicros = 0;
+  Offset? _lastTapPosition;
+  Offset? _currentTapPosition;
+  int _keyPrefixEndOffset = 0;
+
+  @override
+  bool get wantKeepAlive => widget.isEditingRow;
+
   @override
   void initState() {
     super.initState();
@@ -307,6 +373,10 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   void didUpdateWidget(covariant JsonTreeRow old) {
     super.didUpdateWidget(old);
     if (old.node.id != widget.node.id) _hideValueTooltip();
+    if (old.isEditingRow != widget.isEditingRow) {
+      _lastTapNodeId = null;
+      updateKeepAlive();
+    }
     _syncLink();
   }
 
@@ -375,6 +445,14 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    // A key press ends any pending double-click pair.
+    _lastTapNodeId = null;
+    _lastTapPosition = null;
+    // While the inline editor owns focus, every key belongs to its text field.
+    // Its own focus node handles Enter, Escape, Tab, and Shift+Tab first; the
+    // remaining keys (Delete, Ctrl+Z, Space, arrows, ...) must reach the field
+    // untouched instead of triggering tree shortcuts.
+    if (widget.controller.isEditing) return KeyEventResult.ignored;
     final key = event.logicalKey;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final ctrl =
@@ -402,6 +480,32 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         !widget.controller.isEditing) {
       final result = widget.onEditKey!(widget.node, event);
       if (result == KeyEventResult.handled) return result;
+    }
+
+    if (!widget.readOnly && widget.enableEditShortcuts && !ctrl) {
+      if (key == LogicalKeyboardKey.f2) {
+        if (widget.node.key != null && widget.onBeginInlineEdit != null) {
+          widget.onBeginInlineEdit!(widget.node, JsonTreeEditField.key);
+          return KeyEventResult.handled;
+        }
+        if (!widget.node.isCollection &&
+            !widget.node.isClosingBracket &&
+            widget.onBeginInlineEdit != null) {
+          widget.onBeginInlineEdit!(widget.node, JsonTreeEditField.value);
+          return KeyEventResult.handled;
+        }
+      }
+      if (key == LogicalKeyboardKey.enter && !widget.node.isCollection) {
+        if (widget.node.kind == JsonNodeKind.boolean &&
+            widget.onToggleBoolean != null) {
+          widget.onToggleBoolean!(widget.node);
+          return KeyEventResult.handled;
+        }
+        if (!widget.node.isClosingBracket && widget.onBeginInlineEdit != null) {
+          widget.onBeginInlineEdit!(widget.node, JsonTreeEditField.value);
+          return KeyEventResult.handled;
+        }
+      }
     }
 
     if (ctrl && key == LogicalKeyboardKey.keyA && widget.enableSelection) {
@@ -512,7 +616,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   void _scheduleValueTooltip(Offset position) {
     _tooltipTimer?.cancel();
     _tooltipTimer = null;
-    if (!widget.allowValueTooltip) return;
+    if (!widget.allowValueTooltip || widget.isEditingRow) return;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     _tooltipTimer = Timer(reducedMotion ? Duration.zero : _tooltipDelay, () {
       _tooltipTimer = null;
@@ -845,6 +949,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final node = widget.node;
     final scheme = Theme.of(context).colorScheme;
     final selectionExtent = JsonTreeChromeMetrics.selectionExtentFor(
@@ -877,6 +982,38 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         widget.style.palette.foreground ??
         widget.style.palette.bracket;
 
+    final TextDirection rowTextDirection = Directionality.of(context);
+    final RowSpanDetails? spanDetails = widget.readOnly
+        ? null
+        : buildRowSpansDetailed(
+            node: node,
+            style: widget.style,
+            strings: widget.strings,
+            isExpanded: expanded,
+            searchRegExp: widget.controller.searchRegExp,
+            matchColor: matchColor,
+            matchTextColor: matchTextColor,
+            linkUrl: _currentLinkUrl,
+            linkRecognizer: _linkRecognizer,
+            valueDisplay: valueDisplay,
+            textDirection: rowTextDirection,
+          );
+    _keyPrefixEndOffset = spanDetails?.keyPrefixEndOffset ?? 0;
+    final List<InlineSpan> rowSpans =
+        spanDetails?.spans ??
+        buildRowSpans(
+          node: node,
+          style: widget.style,
+          strings: widget.strings,
+          isExpanded: expanded,
+          searchRegExp: widget.controller.searchRegExp,
+          matchColor: matchColor,
+          matchTextColor: matchTextColor,
+          linkUrl: _currentLinkUrl,
+          linkRecognizer: _linkRecognizer,
+          valueDisplay: valueDisplay,
+          textDirection: rowTextDirection,
+        );
     final Widget? customContent = widget.rowBuilder?.call(
       context,
       node,
@@ -897,27 +1034,40 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         valueDisplay: valueDisplay,
       ),
     );
-    final Widget rowContent =
-        customContent ??
-        Text.rich(
-          TextSpan(
-            children: buildRowSpans(
-              node: node,
-              style: widget.style,
-              strings: widget.strings,
-              isExpanded: expanded,
-              searchRegExp: widget.controller.searchRegExp,
-              matchColor: matchColor,
-              matchTextColor: matchTextColor,
-              linkUrl: _currentLinkUrl,
-              linkRecognizer: _linkRecognizer,
-              valueDisplay: valueDisplay,
-              textDirection: Directionality.of(context),
-            ),
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        );
+    final bool editing =
+        widget.isEditingRow &&
+        widget.inlineController != null &&
+        widget.inlineFocusNode != null &&
+        spanDetails != null;
+    final Widget rowContent;
+    if (editing) {
+      rowContent = JsonTreeInlineEditor(
+        node: node,
+        field: widget.inlineField,
+        controller: widget.inlineController!,
+        focusNode: widget.inlineFocusNode!,
+        error: widget.inlineError,
+        isProvisional: widget.inlineProvisional,
+        style: widget.style,
+        strings: widget.strings,
+        valueTyping: widget.valueTyping,
+        rowHeight: widget.rowHeight,
+        spans: spanDetails,
+        onChanged: widget.onInlineChanged ?? (_) {},
+        onSubmitted: widget.onInlineSubmitted ?? () {},
+      );
+    } else if (customContent != null) {
+      rowContent = customContent;
+    } else if (spanDetails != null && _showsEmptyStringAffordance(node)) {
+      rowContent = _buildEmptyStringAffordance(spanDetails.keySpans);
+    } else {
+      rowContent = Text.rich(
+        TextSpan(children: rowSpans),
+        key: _rowTextKey,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
     // Capture the text area's available width for the hover truncation check.
     // Only the cheap constraint read happens per build; the text measurement
     // itself runs once per hovered row after the tooltip delay.
@@ -1131,42 +1281,10 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               highlightColor: Colors.transparent,
               hoverColor: Colors.transparent,
               focusColor: Colors.transparent,
-              onTap: () {
-                widget.onFocused(node.id);
-                widget.focusNode?.requestFocus();
-                final keyboard = HardwareKeyboard.instance;
-                final ctrl =
-                    keyboard.isControlPressed || keyboard.isMetaPressed;
-                final shift = keyboard.isShiftPressed;
-                if (widget.enableSelection && (ctrl || shift)) {
-                  // Modifier clicks never toggle collections; they only change
-                  // selection (range selection when Shift is held).
-                  widget.onToggleSelection(
-                    node,
-                    range: shift,
-                    replace: shift && !ctrl,
-                  );
-                  return;
-                }
-                final selectOnTap =
-                    widget.selectOnRowTap &&
-                    widget.enableSelection &&
-                    !node.isClosingBracket;
-                if (widget.enableSelection &&
-                    !node.isClosingBracket &&
-                    !selectOnTap) {
-                  widget.controller.setSelectionAnchor(node);
-                }
-                if (selectOnTap) {
-                  widget.onToggleSelection(node, range: false, replace: false);
-                }
-                if (node.isCollection &&
-                    widget.expandOnRowTap &&
-                    !selectOnTap) {
-                  widget.onToggle(node);
-                }
-                widget.onNodeTap?.call(node);
-              },
+              onTapDown: editing
+                  ? null
+                  : (details) => _currentTapPosition = details.globalPosition,
+              onTap: editing ? null : () => _handleTap(node),
               onSecondaryTapDown: widget.enableContextMenu
                   ? (details) =>
                         widget.onContextMenu(node, details.globalPosition)
@@ -1177,6 +1295,152 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         ),
       ),
     );
+  }
+
+  /// Whether an empty string value should render as a clickable affordance.
+  bool _showsEmptyStringAffordance(JsonNode node) =>
+      !widget.readOnly &&
+      !widget.isEditingRow &&
+      widget.onEdit != null &&
+      widget.valueBuilder == null &&
+      node.kind == JsonNodeKind.string &&
+      node.value == '';
+
+  /// Renders an empty string as a muted dashed-box `""` chip that starts
+  /// editing when tapped, so empty strings are easy to spot.
+  Widget _buildEmptyStringAffordance(List<InlineSpan> keySpans) {
+    final foreground =
+        widget.style.palette.foreground ?? widget.style.palette.bracket;
+    final muted = foreground.withValues(alpha: 0.45);
+    return Text.rich(
+      TextSpan(
+        children: [
+          ...keySpans,
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: GestureDetector(
+              onTap: widget.onEdit,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: muted.withValues(alpha: 0.6)),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: Text(
+                    '""',
+                    style: widget.style.stringTextStyle.copyWith(color: muted),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      key: _rowTextKey,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  /// Resolves whether a double-tap landed on the key or the value.
+  ///
+  /// Uses the rendered `RenderParagraph` so RTL, BiDi isolates, and text
+  /// scaling map the pointer to the same logical offset the span builder used
+  /// for [_keyPrefixEndOffset]. Custom row builders fall back to the value.
+  JsonTreeEditField _hitTestField(Offset globalPosition) {
+    if (widget.rowBuilder != null || _keyPrefixEndOffset <= 0) {
+      return JsonTreeEditField.value;
+    }
+    final renderObject = _rowTextKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderParagraph) return JsonTreeEditField.value;
+    final position = renderObject.getPositionForOffset(
+      renderObject.globalToLocal(globalPosition),
+    );
+    return position.offset < _keyPrefixEndOffset
+        ? JsonTreeEditField.key
+        : JsonTreeEditField.value;
+  }
+
+  /// Handles the second tap of a manual double-click.
+  void _handleDoubleTap(JsonNode node, Offset globalPosition) {
+    if (widget.readOnly) return;
+    final selectOnTap =
+        widget.selectOnRowTap &&
+        widget.enableSelection &&
+        !node.isClosingBracket;
+    if (node.isCollection) {
+      // The first tap toggled expansion; undo it so a double-click leaves the
+      // collection exactly as it was.
+      if (widget.expandOnRowTap && !selectOnTap) widget.onToggle(node);
+      if (node.key != null) {
+        widget.onBeginInlineEdit?.call(node, JsonTreeEditField.key);
+      }
+      return;
+    }
+    if (node.kind == JsonNodeKind.boolean) {
+      widget.onToggleBoolean?.call(node);
+      return;
+    }
+    if (node.isClosingBracket) return;
+    widget.onBeginInlineEdit?.call(node, _hitTestField(globalPosition));
+  }
+
+  /// Single-tap handler that also recognizes the second tap of a manual
+  /// double-click.
+  ///
+  /// `InkWell.onDoubleTap` would delay every single tap by the double-tap
+  /// timeout, so the pair is detected here from the tap timestamps and
+  /// positions while single taps keep responding immediately.
+  void _handleTap(JsonNode node) {
+    widget.onFocused(node.id);
+    widget.focusNode?.requestFocus();
+    final keyboard = HardwareKeyboard.instance;
+    final ctrl = keyboard.isControlPressed || keyboard.isMetaPressed;
+    final shift = keyboard.isShiftPressed;
+    final position = _currentTapPosition;
+    final now = DateTime.now().microsecondsSinceEpoch;
+    final isDoubleTap =
+        !widget.readOnly &&
+        !widget.enableTextSelection &&
+        !ctrl &&
+        !shift &&
+        position != null &&
+        _lastTapNodeId == node.id &&
+        _lastTapPosition != null &&
+        now - _lastTapMicros < kDoubleTapTimeout.inMicroseconds &&
+        (_lastTapPosition! - position).distance < kDoubleTapSlop;
+    if (isDoubleTap) {
+      _lastTapNodeId = null;
+      _lastTapPosition = null;
+      _lastTapMicros = 0;
+      _handleDoubleTap(node, position);
+      return;
+    }
+    _lastTapNodeId = node.id;
+    _lastTapPosition = position;
+    _lastTapMicros = now;
+    if (widget.enableSelection && (ctrl || shift)) {
+      // Modifier clicks never toggle collections; they only change
+      // selection (range selection when Shift is held).
+      widget.onToggleSelection(node, range: shift, replace: shift && !ctrl);
+      return;
+    }
+    final selectOnTap =
+        widget.selectOnRowTap &&
+        widget.enableSelection &&
+        !node.isClosingBracket;
+    if (widget.enableSelection && !node.isClosingBracket && !selectOnTap) {
+      widget.controller.setSelectionAnchor(node);
+    }
+    if (selectOnTap) {
+      widget.onToggleSelection(node, range: false, replace: false);
+    }
+    if (node.isCollection && widget.expandOnRowTap && !selectOnTap) {
+      widget.onToggle(node);
+    }
+    widget.onNodeTap?.call(node);
   }
 
   Widget _buildChevron(bool expanded, double iconSize) {
