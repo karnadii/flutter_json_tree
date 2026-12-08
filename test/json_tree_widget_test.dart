@@ -86,7 +86,7 @@ void main() {
     expect(find.text('nodes:4'), findsOneWidget);
   });
 
-  testWidgets('custom loading, error, empty and header/footer slots', (
+  testWidgets('custom loading, error, empty and search/footer slots', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -107,13 +107,15 @@ void main() {
         JsonTree(
           data: null,
           emptyBuilder: (_) => const Text('CUSTOM-EMPTY'),
-          headerBuilder: (_, __) => const Text('CUSTOM-HEADER'),
-          footerBuilder: (_, __, ___) => const Text('CUSTOM-FOOTER'),
+          showSearchBar: true,
+          searchBarBuilder: (_, _, _) => const Text('CUSTOM-SEARCH'),
+          showFooter: true,
+          footerBuilder: (_, _, _) => const Text('CUSTOM-FOOTER'),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('CUSTOM-HEADER'), findsOneWidget);
+    expect(find.text('CUSTOM-SEARCH'), findsOneWidget);
     expect(find.text('CUSTOM-FOOTER'), findsOneWidget);
     expect(find.text('CUSTOM-EMPTY'), findsOneWidget);
 
@@ -156,17 +158,20 @@ void main() {
     expect(controller.hasSearchQuery, isFalse);
   });
 
-  testWidgets('custom header replaces the search bar', (tester) async {
+  testWidgets('custom search bar builder replaces the default bar', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _wrap(
         JsonTree(
           data: {'a': 1},
-          headerBuilder: (_, __) => const Text('HEADER'),
+          showSearchBar: true,
+          searchBarBuilder: (_, _, _) => const Text('SEARCH'),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('HEADER'), findsOneWidget);
+    expect(find.text('SEARCH'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
   });
 

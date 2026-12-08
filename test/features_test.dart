@@ -719,11 +719,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(JsonTreeSelectionBar), findsOneWidget);
+      expect(find.byType(JsonTreeSelectionBar), findsNothing);
       expect(find.text('Select all'), findsNothing);
 
       controller.toggleNodeSelection(controller.document.nodes[1]);
       await tester.pumpAndSettle();
+      expect(find.byType(JsonTreeSelectionBar), findsOneWidget);
       expect(find.text('1 selected'), findsOneWidget);
       expect(find.text('Select all'), findsOneWidget);
       expect(find.text('Copy selected'), findsOneWidget);
@@ -763,8 +764,8 @@ void main() {
           JsonTree.controlled(
             controller: controller,
             enableSelection: true,
-            selectionBarBuilder: (context, ctrl, copy, clear) =>
-                Text('CUSTOM ${ctrl.selectionCount}'),
+            selectionBarBuilder: (context, details, defaultSelectionBar) =>
+                Text('CUSTOM ${details.selectionCount}'),
           ),
         ),
       );
@@ -845,7 +846,7 @@ void main() {
             builder: (context, setState) => JsonTree.controlled(
               controller: controller,
               showSearchBar: visible,
-              searchBar: const Text('Custom Search'),
+              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
               onSearchVisibilityChanged: (next) {
                 events.add(next);
                 setState(() => visible = next);
@@ -879,7 +880,7 @@ void main() {
           JsonTree.controlled(
             controller: controller,
             showSearchBar: true,
-            searchBar: const Text('Custom Search'),
+            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
             onSearchVisibilityChanged: events.add,
           ),
         ),
@@ -894,7 +895,7 @@ void main() {
           JsonTree.controlled(
             controller: controller,
             showSearchBar: false,
-            searchBar: const Text('Custom Search'),
+            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
             onSearchVisibilityChanged: events.add,
           ),
         ),
