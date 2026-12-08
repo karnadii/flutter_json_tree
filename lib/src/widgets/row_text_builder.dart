@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import 'json_tree_value_display.dart';
 
 /// Maximum number of leading characters scanned for search highlights.
 ///
@@ -20,12 +21,14 @@ class _RowSegment {
     required this.style,
     this.recognizer,
     this.isValue = false,
+    this.valueDisplay,
   });
 
   final String text;
   final TextStyle style;
   final TapGestureRecognizer? recognizer;
   final bool isValue;
+  final JsonTreeValueDisplay? valueDisplay;
 }
 
 /// Builds the rich text spans for a single row, including search highlighting
@@ -36,6 +39,11 @@ class _RowSegment {
 /// even though each segment carries its own text style. When
 /// [leadingValueSpan] is supplied, it is inserted immediately before the value
 /// segment (for example, an inline color swatch before a hex string).
+///
+/// When [valueDisplay] is supplied, it replaces or decorates the value segment
+/// of primitive nodes and collapsed collections. Search highlighting still
+/// applies to its replacement text, and a link recognizer still applies to a
+/// displayed URL.
 List<InlineSpan> buildRowSpans({
   required JsonNode node,
   required JsonTreeStyle style,
@@ -47,6 +55,7 @@ List<InlineSpan> buildRowSpans({
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
   InlineSpan? leadingValueSpan,
+  JsonTreeValueDisplay? valueDisplay,
 }) {
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
@@ -109,11 +118,14 @@ List<InlineSpan> buildRowSpans({
     case JsonNodeKind.boolean:
     case JsonNodeKind.nullValue:
       segments.add(
-        _valueSegment(
-          node,
-          style,
-          linkUrl: linkUrl,
-          linkRecognizer: linkRecognizer,
+        _withValueDisplay(
+          _valueSegment(
+            node,
+            style,
+            linkUrl: linkUrl,
+            linkRecognizer: linkRecognizer,
+          ),
+          valueDisplay,
         ),
       );
     case JsonNodeKind.object:
@@ -126,16 +138,19 @@ List<InlineSpan> buildRowSpans({
           );
         }
       } else {
-        final label = strings.childrenLabel(
-          isObject: node.isObject,
-          count: node.childCount,
-        );
-        final summary = StringBuffer();
-        if (showBrackets) summary.write('${node.openBracket} ');
-        summary.write('${node.childCount} $label');
-        if (showBrackets) summary.write(' ${node.closeBracket}');
         segments.add(
-          _RowSegment(text: summary.toString(), style: bracket, isValue: true),
+          _withValueDisplay(
+            _RowSegment(
+              text: _collectionSummary(
+                node: node,
+                style: style,
+                strings: strings,
+              ),
+              style: bracket,
+              isValue: true,
+            ),
+            valueDisplay,
+          ),
         );
       }
     case JsonNodeKind.closingBracket:
@@ -154,11 +169,18 @@ List<InlineSpan> buildRowSpans({
   var segmentStart = 0;
   var insertedLeadingValue = false;
   for (final segment in segments) {
-    if (segment.text.isEmpty) continue;
+    final leading = segment.valueDisplay?.leading;
+    final trailing = segment.valueDisplay?.trailing;
+    if (segment.text.isEmpty) {
+      if (leading != null) spans.add(leading);
+      if (trailing != null) spans.add(trailing);
+      continue;
+    }
     if (!insertedLeadingValue && segment.isValue && leadingValueSpan != null) {
       spans.add(leadingValueSpan);
       insertedLeadingValue = true;
     }
+    if (leading != null) spans.add(leading);
     final segmentEnd = segmentStart + segment.text.length;
     final ranges = <({int start, int end})>[];
     for (final match in matches) {
@@ -191,9 +213,72 @@ List<InlineSpan> buildRowSpans({
     if (cursor < segment.text.length) {
       spans.add(_span(segment, segment.text.substring(cursor)));
     }
+    if (trailing != null) spans.add(trailing);
     segmentStart = segmentEnd;
   }
   return spans;
+}
+
+/// Returns the default value text rendered for [node] without a custom value
+/// display.
+///
+/// Strings include their quotes, collapsed collections include their bracket
+/// summary, and expanded collections render only their opening bracket.
+String defaultRowValueText({
+  required JsonNode node,
+  required JsonTreeStyle style,
+  required JsonTreeStrings strings,
+  required bool isExpanded,
+}) {
+  switch (node.kind) {
+    case JsonNodeKind.circularReference:
+      return strings.circularReference;
+    case JsonNodeKind.string:
+      return '"${node.value}"';
+    case JsonNodeKind.number:
+    case JsonNodeKind.boolean:
+    case JsonNodeKind.nullValue:
+      return '${node.value}';
+    case JsonNodeKind.object:
+    case JsonNodeKind.array:
+      if (isExpanded) {
+        return style.format.showBrackets ? node.openBracket : '';
+      }
+      return _collectionSummary(node: node, style: style, strings: strings);
+    case JsonNodeKind.closingBracket:
+      return style.format.showBrackets ? node.closeBracket : '';
+  }
+}
+
+String _collectionSummary({
+  required JsonNode node,
+  required JsonTreeStyle style,
+  required JsonTreeStrings strings,
+}) {
+  final label = strings.childrenLabel(
+    isObject: node.isObject,
+    count: node.childCount,
+  );
+  final summary = StringBuffer();
+  if (style.format.showBrackets) summary.write('${node.openBracket} ');
+  summary.write('${node.childCount} $label');
+  if (style.format.showBrackets) summary.write(' ${node.closeBracket}');
+  return summary.toString();
+}
+
+_RowSegment _withValueDisplay(
+  _RowSegment segment,
+  JsonTreeValueDisplay? display,
+) {
+  if (display == null) return segment;
+  final style = display.style;
+  return _RowSegment(
+    text: display.text ?? segment.text,
+    style: style == null ? segment.style : segment.style.merge(style),
+    recognizer: segment.recognizer,
+    isValue: segment.isValue,
+    valueDisplay: display,
+  );
 }
 
 _RowSegment _valueSegment(

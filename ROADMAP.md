@@ -13,24 +13,24 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 
 Make every part of the viewer customizable before the API settles.
 
-- ✅ Inline checkbox selection indicator (`JsonTreeSelectionIndicator.inlineCheckbox`)
+- ✅ Inline checkbox selection indicator (`JsonTreeSelectionIndicator.checkbox`)
 - ✅ Size presets (`JsonTreeSize`: `adaptive`, `xs`, `sm`, `md`, `lg`) and
   metric-adaptive chrome sizing
-- 🚧 One slot-builder pattern for the search bar, selection bar, and footer
+- ✅ One slot-builder pattern for the search bar, selection bar, and footer
   (`(context, details, defaultWidget)`), `noMatchesBuilder`, `trailing` slots,
   configurable narrow breakpoints
-- 🚧 Touch ergonomics: `rowActionsVisibility`, `selectOnRowTap`
-- 🚧 `JsonTreeIcons.clearSelection`
-- ⬜ Long values: `JsonTreeValueOverflow { ellipsis, scroll }`, with scroll
+- ✅ Touch ergonomics: `rowActionsVisibility`, `selectOnRowTap`
+- ✅ `JsonTreeIcons.clearSelection`
+- ✅ Long values: `JsonTreeValueOverflow { ellipsis, scroll }`, with scroll
   width computed once per document from the monospace advance
-- ⬜ Custom value display: `valueBuilder` (dates, color swatches, boolean
-  checkboxes, units) and a collapsed-summary builder (`{…} 12 keys`)
-- ⬜ Per-token `TextStyle` overrides (bold keys, italic strings)
+- ✅ Custom value display: `valueBuilder` (dates, color swatches, boolean
+  checkboxes, units) and collapsed-summary overrides (`{…} 12 keys`)
+- ✅ Per-token `TextStyle` overrides (bold keys, italic strings)
 
 ## 0.2.0 — Navigation and reading
 
-- ⬜ See full long values: tooltip on hover or long-press, full value in the
-  footer, per-row "expand string" block
+- ⬜ See full long values without variable row heights: tooltip on hover or
+  long-press, full value in the footer, and a "Show full value" popup
 - ⬜ Sticky parent rows while scrolling deep objects
 - ✅ Copy path as JSONPath, JavaScript accessor, or jq
 - ✅ Expand/collapse to a depth from the UI (`collapseToDepth` on the

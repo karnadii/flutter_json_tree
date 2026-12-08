@@ -1,0 +1,126 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core/json_node.dart';
+import '../l10n/json_tree_strings.dart';
+import '../theme/json_tree_style.dart';
+
+/// Builds a custom display for a row's value.
+///
+/// Called for primitive values (string, number, boolean, and `null`) and for
+/// collapsed collections, which render a summary such as `{ 3 properties }`.
+/// It is not called for expanded collections, closing brackets, or circular
+/// references. Return `null` to keep the default rendering.
+typedef JsonTreeValueBuilder = JsonTreeValueDisplay? Function(
+  BuildContext context,
+  JsonTreeValueDetails details,
+);
+
+/// Context passed to [JsonTreeValueBuilder] for a single value.
+@immutable
+class JsonTreeValueDetails {
+  /// Creates value metadata for a custom value builder.
+  const JsonTreeValueDetails({
+    required this.node,
+    required this.isExpanded,
+    required this.defaultText,
+    required this.style,
+    required this.strings,
+    required this.fontSize,
+    required this.rowHeight,
+  });
+
+  /// The node whose value is displayed.
+  final JsonNode node;
+
+  /// Whether the node is an expanded collection.
+  final bool isExpanded;
+
+  /// The value text that would render without a builder.
+  ///
+  /// Strings include their quotes, and collapsed collections include their
+  /// bracket summary.
+  final String defaultText;
+
+  /// The resolved tree style.
+  final JsonTreeStyle style;
+
+  /// The resolved localized strings.
+  final JsonTreeStrings strings;
+
+  /// The scaled font size used by the row.
+  final double fontSize;
+
+  /// The fixed row extent.
+  ///
+  /// Widgets placed in [JsonTreeValueDisplay.leading] or
+  /// [JsonTreeValueDisplay.trailing] spans must fit within this height.
+  final double rowHeight;
+}
+
+/// Replacement value content returned by a [JsonTreeValueBuilder].
+///
+/// ```dart
+/// JsonTree(
+///   data: data,
+///   valueBuilder: (context, details) {
+///     final value = details.node.value;
+///     if (value is String && value.startsWith('#') && value.length == 7) {
+///       return JsonTreeValueDisplay(
+///         // A color swatch before the value text.
+///         leading: WidgetSpan(
+///           alignment: PlaceholderAlignment.middle,
+///           child: Container(
+///             width: 12,
+///             height: 12,
+///             color: Color(int.parse(value.substring(1), radix: 16)),
+///           ),
+///         ),
+///       );
+///     }
+///     if (value is bool) {
+///       return JsonTreeValueDisplay(
+///         // A checkbox icon instead of the raw boolean text.
+///         leading: WidgetSpan(
+///           alignment: PlaceholderAlignment.middle,
+///           child: Icon(
+///             value ? Icons.check_box : Icons.check_box_outline_blank,
+///             size: details.fontSize,
+///           ),
+///         ),
+///       );
+///     }
+///     if (value is num) {
+///       // A unit suffix after the number.
+///       return const JsonTreeValueDisplay(trailing: TextSpan(text: ' ms'));
+///     }
+///     return null;
+///   },
+/// )
+/// ```
+@immutable
+class JsonTreeValueDisplay {
+  /// Creates a value display override.
+  const JsonTreeValueDisplay({
+    this.text,
+    this.style,
+    this.leading,
+    this.trailing,
+  });
+
+  /// Replacement text for the value, or `null` to keep the default text.
+  ///
+  /// Search highlighting applies to this displayed text. When the node is a
+  /// validated URL string, the link recognizer still applies. In
+  /// `JsonTreeValueOverflow.scroll` mode the row width is estimated from the
+  /// default text, so much longer replacement text may still ellipsize.
+  final String? text;
+
+  /// Style merged over the token style resolved for this value.
+  final TextStyle? style;
+
+  /// Span rendered immediately before the value.
+  final InlineSpan? leading;
+
+  /// Span rendered immediately after the value.
+  final InlineSpan? trailing;
+}

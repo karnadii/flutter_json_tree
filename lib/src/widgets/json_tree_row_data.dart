@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import 'json_tree_value_display.dart';
 import 'row_text_builder.dart';
 
 /// Context passed to `JsonTree.rowBuilder` for a single row.
@@ -23,6 +24,7 @@ class JsonTreeRowData {
     required this.matchTextColor,
     required this.style,
     required this.strings,
+    this.valueDisplay,
   });
 
   /// The node rendered by this row.
@@ -64,6 +66,12 @@ class JsonTreeRowData {
   /// The resolved strings.
   final JsonTreeStrings strings;
 
+  /// The custom value display resolved for this row, if any.
+  ///
+  /// [buildSpans] honors it automatically; use it directly to render the same
+  /// leading or trailing spans around custom content.
+  final JsonTreeValueDisplay? valueDisplay;
+
   /// Splits [text] into styled [TextSpan] runs with active search matches
   /// highlighted using [matchColor] and [matchTextColor].
   List<TextSpan> highlightText(String text, {required TextStyle style}) {
@@ -79,7 +87,8 @@ class JsonTreeRowData {
   /// Builds default syntax-colored and search-highlighted row spans for [node].
   ///
   /// When [leadingValueSpan] is supplied, it is inserted immediately before the
-  /// value segment (for example, an inline badge or color swatch).
+  /// value segment (for example, an inline badge or color swatch). A
+  /// [valueDisplay] resolved by `JsonTree.valueBuilder` is applied as well.
   List<InlineSpan> buildSpans({InlineSpan? leadingValueSpan}) {
     return buildRowSpans(
       node: node,
@@ -90,6 +99,7 @@ class JsonTreeRowData {
       matchColor: matchColor,
       matchTextColor: matchTextColor,
       leadingValueSpan: leadingValueSpan,
+      valueDisplay: valueDisplay,
     );
   }
 }

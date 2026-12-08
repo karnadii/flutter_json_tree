@@ -212,6 +212,11 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
       pattern: _config.guidePattern,
       layout: _config.guideLayout,
     );
+    final tokenStyles = JsonTreeTokenStyles(
+      key: _config.boldKeys
+          ? const TextStyle(fontWeight: FontWeight.bold)
+          : null,
+    );
 
     final highlight = _highlightThemes[_config.themeName];
     if (highlight != null) {
@@ -220,6 +225,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
         metrics: metrics,
         format: format,
         guides: guides,
+        tokenStyles: tokenStyles,
         selectionIndicator: _config.selectionIndicator,
       );
     }
@@ -228,6 +234,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
       metrics: metrics,
       format: format,
       guides: guides,
+      tokenStyles: tokenStyles,
       selectionIndicator: _config.selectionIndicator,
     );
   }
@@ -290,45 +297,62 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     );
   }
 
-  Widget? _buildCustomNode(
+  JsonTreeValueDisplay? _buildValueDisplay(
     BuildContext context,
-    JsonNode node,
-    JsonTreeRowData data,
+    JsonTreeValueDetails details,
   ) {
-    if (!_config.enableColorSwatches || node.kind != JsonNodeKind.string) {
-      return null;
-    }
-    final raw = node.value as String?;
-    if (raw == null || !_hexColorPattern.hasMatch(raw)) return null;
-    final parsed = _parseHexColor(raw);
-    if (parsed == null) return null;
-    final style = data.style;
-    final swatchSize = (style.metrics.fontSize * 0.85).clamp(10.0, 18.0);
+    if (!_config.enableValueDisplay) return null;
+    final node = details.node;
+    final style = details.style;
+    final borderColor = (style.palette.foreground ?? style.palette.bracket)
+        .withValues(alpha: 0.4);
 
-    return Text.rich(
-      TextSpan(
-        children: data.buildSpans(
-          leadingValueSpan: WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: Container(
-              width: swatchSize,
-              height: swatchSize,
-              margin: const EdgeInsetsDirectional.only(end: 6),
-              decoration: BoxDecoration(
-                color: parsed,
-                borderRadius: BorderRadius.circular(3),
-                border: Border.all(
-                  color: (style.palette.foreground ?? style.palette.bracket)
-                      .withValues(alpha: 0.4),
-                ),
-              ),
+    if (node.kind == JsonNodeKind.string) {
+      final raw = node.value as String?;
+      if (raw == null || !_hexColorPattern.hasMatch(raw)) return null;
+      final parsed = _parseHexColor(raw);
+      if (parsed == null) return null;
+      final swatchSize = (details.fontSize * 0.85).clamp(
+        10.0,
+        details.rowHeight - 4,
+      );
+      return JsonTreeValueDisplay(
+        leading: WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            width: swatchSize,
+            height: swatchSize,
+            margin: const EdgeInsetsDirectional.only(end: 6),
+            decoration: BoxDecoration(
+              color: parsed,
+              borderRadius: BorderRadius.circular(3),
+              border: Border.all(color: borderColor),
             ),
           ),
         ),
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+      );
+    }
+
+    if (node.kind == JsonNodeKind.boolean) {
+      final value = node.value == true;
+      return JsonTreeValueDisplay(
+        leading: WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(end: 4),
+            child: Icon(
+              value
+                  ? Icons.check_box_rounded
+                  : Icons.check_box_outline_blank_rounded,
+              size: details.fontSize,
+              color: value ? style.palette.boolean : style.palette.bracket,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return null;
   }
 
   static Color? _parseHexColor(String value) {
@@ -493,8 +517,10 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
               setState(() => _showSearchBar = visible);
             },
             copyIndent: _config.prettyPrintCopy ? '  ' : null,
+            valueBuilder: _config.enableValueDisplay
+                ? _buildValueDisplay
+                : null,
             copyPathFormats: _config.copyPathFormats,
-            rowBuilder: _config.enableColorSwatches ? _buildCustomNode : null,
             onLinkTap: (url) => _showSnack('Link tapped: $url'),
           ),
         );

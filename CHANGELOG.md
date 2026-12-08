@@ -43,6 +43,9 @@
 - `JsonTree.rowActionsVisibility` with `JsonTreeRowActionsVisibility.hoverOrFocus` / `JsonTreeRowActionsVisibility.always`, and `JsonTree.selectOnRowTap`.
 - `trailing` on `JsonTreeSearchBar`, `JsonTreeSelectionBar`, and `JsonTreeFooter`; `narrowLayoutBreakpoint` on the two bars.
 - `JsonTreeIcons.clearSelection`.
+- `JsonTree.valueOverflow` (`JsonTreeValueOverflow.ellipsis` / `JsonTreeValueOverflow.scroll`) and `JsonTree.maxRowWidth` for long values, with the widest row measured once per document and cached.
+- `JsonTree.valueBuilder`, `JsonTreeValueBuilder`, `JsonTreeValueDetails`, and `JsonTreeValueDisplay` for custom value text, styles, and leading/trailing spans. `JsonTreeRowData.buildSpans` honors the resolved display.
+- `JsonTreeTokenStyles` and `JsonTreeStyle.tokenStyles` for per-token text style overrides (bold keys, italic strings, and so on).
 - `JsonTreePathFormat` (`jsonPath`, `javaScript`, `jq`) and `JsonDocument.formatPath`, with per-format context-menu items driven by `JsonTree.copyPathFormats`.
 - `JsonTreeStrings.copyPathAsJsonPath`, `copyPathAsJavaScript`, and `copyPathAsJq`.
 - Context-menu actions to expand all, collapse all, or collapse to the focused row's depth, plus the `*` shortcut that expands the focused collection's subtree.
