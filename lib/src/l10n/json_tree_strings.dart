@@ -12,8 +12,14 @@ class JsonTreeStrings {
     this.copyValue = 'Copy Value',
     this.copyJson = 'Copy JSON',
     this.copyPath = 'Copy JSON Path',
+    this.copyPathAsJsonPath = 'Copy path (JSONPath)',
+    this.copyPathAsJavaScript = 'Copy path (JavaScript)',
+    this.copyPathAsJq = 'Copy path (jq)',
     this.expandSubtree = 'Expand subtree',
     this.collapseSubtree = 'Collapse subtree',
+    this.expandAll = 'Expand all',
+    this.collapseAll = 'Collapse all',
+    this.collapseToThisDepth = 'Collapse to this level',
     this.expandPath = 'Expand path to node',
     this.select = 'Select',
     this.deselect = 'Deselect',
@@ -61,11 +67,29 @@ class JsonTreeStrings {
   /// Tooltip for the action that copies the node's JSONPath.
   final String copyPath;
 
+  /// Menu label for copying the path as JSONPath.
+  final String copyPathAsJsonPath;
+
+  /// Menu label for copying the path as a JavaScript accessor.
+  final String copyPathAsJavaScript;
+
+  /// Menu label for copying the path as a jq filter.
+  final String copyPathAsJq;
+
   /// Label for expanding a collection subtree.
   final String expandSubtree;
 
   /// Label for collapsing a collection subtree.
   final String collapseSubtree;
+
+  /// Label for expanding every collection.
+  final String expandAll;
+
+  /// Label for collapsing every collection.
+  final String collapseAll;
+
+  /// Label for collapsing collections at or deeper than the focused level.
+  final String collapseToThisDepth;
 
   /// Label for expanding all ancestors of a node.
   final String expandPath;
@@ -206,8 +230,14 @@ class JsonTreeStrings {
     String? copyValue,
     String? copyJson,
     String? copyPath,
+    String? copyPathAsJsonPath,
+    String? copyPathAsJavaScript,
+    String? copyPathAsJq,
     String? expandSubtree,
     String? collapseSubtree,
+    String? expandAll,
+    String? collapseAll,
+    String? collapseToThisDepth,
     String? expandPath,
     String? select,
     String? deselect,
@@ -249,8 +279,14 @@ class JsonTreeStrings {
       copyValue: copyValue ?? this.copyValue,
       copyJson: copyJson ?? this.copyJson,
       copyPath: copyPath ?? this.copyPath,
+      copyPathAsJsonPath: copyPathAsJsonPath ?? this.copyPathAsJsonPath,
+      copyPathAsJavaScript: copyPathAsJavaScript ?? this.copyPathAsJavaScript,
+      copyPathAsJq: copyPathAsJq ?? this.copyPathAsJq,
       expandSubtree: expandSubtree ?? this.expandSubtree,
       collapseSubtree: collapseSubtree ?? this.collapseSubtree,
+      expandAll: expandAll ?? this.expandAll,
+      collapseAll: collapseAll ?? this.collapseAll,
+      collapseToThisDepth: collapseToThisDepth ?? this.collapseToThisDepth,
       expandPath: expandPath ?? this.expandPath,
       select: select ?? this.select,
       deselect: deselect ?? this.deselect,
@@ -299,8 +335,14 @@ class JsonTreeStrings {
           copyValue == other.copyValue &&
           copyJson == other.copyJson &&
           copyPath == other.copyPath &&
+          copyPathAsJsonPath == other.copyPathAsJsonPath &&
+          copyPathAsJavaScript == other.copyPathAsJavaScript &&
+          copyPathAsJq == other.copyPathAsJq &&
           expandSubtree == other.expandSubtree &&
           collapseSubtree == other.collapseSubtree &&
+          expandAll == other.expandAll &&
+          collapseAll == other.collapseAll &&
+          collapseToThisDepth == other.collapseToThisDepth &&
           expandPath == other.expandPath &&
           select == other.select &&
           deselect == other.deselect &&
@@ -343,8 +385,14 @@ class JsonTreeStrings {
     copyValue,
     copyJson,
     copyPath,
+    copyPathAsJsonPath,
+    copyPathAsJavaScript,
+    copyPathAsJq,
     expandSubtree,
     collapseSubtree,
+    expandAll,
+    collapseAll,
+    collapseToThisDepth,
     expandPath,
     select,
     deselect,

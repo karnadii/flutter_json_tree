@@ -493,6 +493,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
               setState(() => _showSearchBar = visible);
             },
             copyIndent: _config.prettyPrintCopy ? '  ' : null,
+            copyPathFormats: _config.copyPathFormats,
             rowBuilder: _config.enableColorSwatches ? _buildCustomNode : null,
             onLinkTap: (url) => _showSnack('Link tapped: $url'),
           ),

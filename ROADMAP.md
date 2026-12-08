@@ -32,9 +32,9 @@ Make every part of the viewer customizable before the API settles.
 - ⬜ See full long values: tooltip on hover or long-press, full value in the
   footer, per-row "expand string" block
 - ⬜ Sticky parent rows while scrolling deep objects
-- ⬜ Copy path as JSONPath, JavaScript accessor, or jq
-- ⬜ Expand/collapse to a depth from the UI (`collapseToLevel` exists on the
-  controller but is not exposed)
+- ✅ Copy path as JSONPath, JavaScript accessor, or jq
+- ✅ Expand/collapse to a depth from the UI (`collapseToDepth` on the
+  controller, exposed in the context menu and the `*` shortcut)
 
 ## 0.3.0 — Editing foundations (core, no UI)
 

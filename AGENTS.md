@@ -30,8 +30,8 @@ flutter build web --release --base-href /flutter_json_tree/
 ## Architecture
 
 - `lib/flutter_json_tree.dart` — curated public Flutter + core barrel (`JsonTreeMenuEntry` stays hidden; `@internal` symbols are not exported).
-- `lib/flutter_json_tree_core.dart` — pure-Dart core barrel (`JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreeSearchOptions`, `JsonTreeStrings`, `kMaxJsonDepth`, `kMaxJsonNodes`) with zero Flutter widget imports.
-- `lib/src/core/` — immutable `JsonNode` / `JsonDocument`, iterative parser (`parseJson`) and encoder (`encodeJsonNode`, `encodeJsonSelection`), JSONPath evaluator (`evaluateJsonPath`), internal `SearchMatcher`, `JsonTreeFormat`, and `JsonTreeSearchOptions`.
+- `lib/flutter_json_tree_core.dart` — pure-Dart core barrel (`JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, `JsonTreeStrings`, `kMaxJsonDepth`, `kMaxJsonNodes`) with zero Flutter widget imports.
+- `lib/src/core/` — immutable `JsonNode` / `JsonDocument`, iterative parser (`parseJson`) and encoder (`encodeJsonNode`, `encodeJsonSelection`), JSONPath evaluator (`evaluateJsonPath`), path formatting (`JsonTreePathFormat`), internal `SearchMatcher`, `JsonTreeFormat`, and `JsonTreeSearchOptions`.
 - `lib/src/controller/` — `JsonTreeController` and decomposed expansion, selection, and search state.
 - `lib/src/theme/` — `color_contrast.dart`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonTreeIcons`, `JsonTreeStyle` (`JsonTreeSelectionIndicator`), and `JsonTreeTheme`.
 - `lib/src/l10n/` — `JsonTreeStrings` and `JsonTreeStringsDelegate`.

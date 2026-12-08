@@ -7,6 +7,7 @@
 - Slot visibility is uniform: `showSearchBar`, `showSelectionBar`, and `showFooter` decide whether a slot is shown; builders no longer force a slot visible.
 - `JsonTree.footerBuilder` now requires `showFooter: true`; previously it rendered regardless.
 - `JsonTreeSelectionIndicator` is now `{ highlight, checkbox }`. The left-gutter checkbox column is removed; `checkbox` renders inline at each row's indentation (formerly `inlineCheckbox`).
+- Copied paths now default to dot-notation JSONPath (`$.users[0].name`) instead of bracket notation (`$['users'][0]['name']`). `JsonNode.path` is unchanged; choose the output with `JsonTree.copyPathFormats` or `JsonDocument.formatPath`.
 - Removed the deprecated `JsonTreeStyle.compact` / `comfortable` and `JsonTreeMetrics.compact` / `comfortable` aliases; use `JsonTreeMetrics.sm` / `lg`.
 - Removed `JsonTreeController.isNodeCollapsed` (use `!isExpanded(node)`) and `JsonNode.flatIndex` (use `node.id.index`).
 - Renamed for clarity and consistency:
@@ -42,6 +43,10 @@
 - `JsonTree.rowActionsVisibility` with `JsonTreeRowActionsVisibility.hoverOrFocus` / `JsonTreeRowActionsVisibility.always`, and `JsonTree.selectOnRowTap`.
 - `trailing` on `JsonTreeSearchBar`, `JsonTreeSelectionBar`, and `JsonTreeFooter`; `narrowLayoutBreakpoint` on the two bars.
 - `JsonTreeIcons.clearSelection`.
+- `JsonTreePathFormat` (`jsonPath`, `javaScript`, `jq`) and `JsonDocument.formatPath`, with per-format context-menu items driven by `JsonTree.copyPathFormats`.
+- `JsonTreeStrings.copyPathAsJsonPath`, `copyPathAsJavaScript`, and `copyPathAsJq`.
+- Context-menu actions to expand all, collapse all, or collapse to the focused row's depth, plus the `*` shortcut that expands the focused collection's subtree.
+- `JsonTreeStrings.expandAll`, `collapseAll`, and `collapseToThisDepth`; `JsonTreeIcons.expandAll`, `collapseAll`, and `collapseToDepth`.
 
 ### Fixes
 
