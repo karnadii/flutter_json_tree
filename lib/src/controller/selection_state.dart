@@ -91,10 +91,13 @@ class SelectionState {
     if (selected) {
       if (isSelected(node)) return false;
       _partialAncestors = null;
-      if (node.isCollection && node.subtreeEndIndex > node.id.index) {
-        final start = node.id.index;
+      if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
+        final start = node.flatIndex;
         final end = node.subtreeEndIndex;
-        _selected.removeWhere((id) => id.index > start && id.index < end);
+        _selected.removeWhere((id) {
+          final index = _document.nodeById(id)?.flatIndex;
+          return index != null && index > start && index < end;
+        });
       }
       return _selected.add(node.id);
     }
@@ -131,11 +134,14 @@ class SelectionState {
       return true;
     }
 
-    if (node.isCollection && node.subtreeEndIndex > node.id.index) {
-      final start = node.id.index;
+    if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
+      final start = node.flatIndex;
       final end = node.subtreeEndIndex;
       final before = _selected.length;
-      _selected.removeWhere((id) => id.index > start && id.index < end);
+      _selected.removeWhere((id) {
+        final index = _document.nodeById(id)?.flatIndex;
+        return index != null && index > start && index < end;
+      });
       if (_selected.length != before) {
         _partialAncestors = null;
         return true;

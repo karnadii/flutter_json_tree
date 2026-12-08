@@ -1,0 +1,247 @@
+import 'package:meta/meta.dart';
+
+import 'json_node.dart';
+
+/// A declarative edit applied to a `JsonDocument`.
+///
+/// Edits are immutable value objects. Apply one with
+/// `JsonDocument.applyEdit` (or one of its convenience methods such as
+/// `JsonDocument.setValue`); the document itself is never mutated.
+///
+/// Payload values must be JSON-compatible: `null`, `bool`, `num`, `String`,
+/// `Map`, or `List`. Nested payloads are validated iteratively by the editor.
+@immutable
+sealed class JsonEdit {
+  /// Base constructor for edit subclasses.
+  const JsonEdit();
+}
+
+/// Replaces the value at [targetId] with [value].
+///
+/// The target keeps its [JsonNodeId]; only its value (and, when the value is a
+/// collection, its descendants) is replaced.
+@immutable
+final class JsonSetValueEdit extends JsonEdit {
+  /// Creates an edit replacing [targetId]'s value with [value].
+  const JsonSetValueEdit({required this.targetId, required this.value});
+
+  /// The node whose value is replaced.
+  final JsonNodeId targetId;
+
+  /// The new JSON-compatible value.
+  final Object? value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonSetValueEdit &&
+      other.targetId == targetId &&
+      other.value == value;
+
+  @override
+  int get hashCode => Object.hash(targetId, value);
+
+  @override
+  String toString() => 'JsonSetValueEdit(targetId: $targetId, value: $value)';
+}
+
+/// Renames the object property at [targetId] to [newKey].
+@immutable
+final class JsonRenameKeyEdit extends JsonEdit {
+  /// Creates an edit renaming [targetId]'s key to [newKey].
+  const JsonRenameKeyEdit({required this.targetId, required this.newKey});
+
+  /// The object property whose key is renamed.
+  final JsonNodeId targetId;
+
+  /// The replacement property name.
+  final String newKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonRenameKeyEdit &&
+      other.targetId == targetId &&
+      other.newKey == newKey;
+
+  @override
+  int get hashCode => Object.hash(targetId, newKey);
+
+  @override
+  String toString() =>
+      'JsonRenameKeyEdit(targetId: $targetId, newKey: $newKey)';
+}
+
+/// Inserts [value] into the collection at [parentId].
+///
+/// Object parents require [key]; array parents use [index] (appending when it
+/// is `null`).
+@immutable
+final class JsonInsertEdit extends JsonEdit {
+  /// Creates an edit inserting [value] under [parentId].
+  const JsonInsertEdit({
+    required this.parentId,
+    required this.value,
+    this.key,
+    this.index,
+  });
+
+  /// The collection receiving the new child.
+  final JsonNodeId parentId;
+
+  /// The new JSON-compatible value.
+  final Object? value;
+
+  /// Property name for object parents.
+  final String? key;
+
+  /// Array position for array parents; appended when `null`.
+  final int? index;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonInsertEdit &&
+      other.parentId == parentId &&
+      other.value == value &&
+      other.key == key &&
+      other.index == index;
+
+  @override
+  int get hashCode => Object.hash(parentId, value, key, index);
+
+  @override
+  String toString() =>
+      'JsonInsertEdit(parentId: $parentId, value: $value, key: $key, '
+      'index: $index)';
+}
+
+/// Removes the node (and, for collections, its whole subtree) at [targetId].
+@immutable
+final class JsonRemoveEdit extends JsonEdit {
+  /// Creates an edit removing [targetId].
+  const JsonRemoveEdit({required this.targetId});
+
+  /// The node to remove.
+  final JsonNodeId targetId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonRemoveEdit && other.targetId == targetId;
+
+  @override
+  int get hashCode => targetId.hashCode;
+
+  @override
+  String toString() => 'JsonRemoveEdit(targetId: $targetId)';
+}
+
+/// Moves the subtree at [targetId] under [newParentId].
+///
+/// [index] selects the destination position for array parents. [newKey]
+/// renames an object property; when omitted, the current key is kept.
+@immutable
+final class JsonMoveEdit extends JsonEdit {
+  /// Creates an edit moving [targetId] under [newParentId].
+  const JsonMoveEdit({
+    required this.targetId,
+    required this.newParentId,
+    this.index,
+    this.newKey,
+  });
+
+  /// The node (and subtree) being moved.
+  final JsonNodeId targetId;
+
+  /// The destination collection.
+  final JsonNodeId newParentId;
+
+  /// Destination array position; appended when `null`.
+  final int? index;
+
+  /// Optional replacement property name for object destinations.
+  final String? newKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonMoveEdit &&
+      other.targetId == targetId &&
+      other.newParentId == newParentId &&
+      other.index == index &&
+      other.newKey == newKey;
+
+  @override
+  int get hashCode => Object.hash(targetId, newParentId, index, newKey);
+
+  @override
+  String toString() =>
+      'JsonMoveEdit(targetId: $targetId, newParentId: $newParentId, '
+      'index: $index, newKey: $newKey)';
+}
+
+/// Duplicates the subtree at [targetId] immediately after it.
+///
+/// Every cloned node receives a fresh [JsonNodeId]. For object properties,
+/// [newKey] names the copy; when omitted a collision-free name derived from the
+/// original key (`key_copy`, `key_copy2`, ...) is generated.
+@immutable
+final class JsonDuplicateEdit extends JsonEdit {
+  /// Creates an edit duplicating [targetId].
+  const JsonDuplicateEdit({required this.targetId, this.newKey});
+
+  /// The node (and subtree) being duplicated.
+  final JsonNodeId targetId;
+
+  /// Optional property name for the duplicate.
+  final String? newKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonDuplicateEdit &&
+      other.targetId == targetId &&
+      other.newKey == newKey;
+
+  @override
+  int get hashCode => Object.hash(targetId, newKey);
+
+  @override
+  String toString() =>
+      'JsonDuplicateEdit(targetId: $targetId, newKey: $newKey)';
+}
+
+/// Changes the kind of the node at [targetId].
+///
+/// [targetId] is preserved. When [initialValue] is `null` a kind-appropriate
+/// default is used: `''` for strings, `0` for numbers, `false` for booleans,
+/// `null` for null values, `{}` for objects, and `[]` for arrays. A non-null
+/// [initialValue] must be compatible with [newKind].
+@immutable
+final class JsonChangeTypeEdit extends JsonEdit {
+  /// Creates an edit changing [targetId] to [newKind].
+  const JsonChangeTypeEdit({
+    required this.targetId,
+    required this.newKind,
+    this.initialValue,
+  });
+
+  /// The node whose kind changes.
+  final JsonNodeId targetId;
+
+  /// The replacement kind.
+  final JsonNodeKind newKind;
+
+  /// Optional value for the new kind.
+  final Object? initialValue;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonChangeTypeEdit &&
+      other.targetId == targetId &&
+      other.newKind == newKind &&
+      other.initialValue == initialValue;
+
+  @override
+  int get hashCode => Object.hash(targetId, newKind, initialValue);
+
+  @override
+  String toString() =>
+      'JsonChangeTypeEdit(targetId: $targetId, newKind: $newKind, '
+      'initialValue: $initialValue)';
+}

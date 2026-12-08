@@ -895,9 +895,9 @@ class _JsonTreeState extends State<JsonTree> {
         if (node.isCollection &&
             controller.isExpanded(node) &&
             node.childCount > 0) {
-          final child = controller.document.nodeById(
-            JsonNodeId(node.id.index + 1),
-          );
+          final child = node.flatIndex + 1 < controller.document.length
+              ? controller.document.nodes[node.flatIndex + 1]
+              : null;
           if (child != null) target = controller.visibleIndexOf(child);
         }
       case LogicalKeyboardKey.arrowLeft:

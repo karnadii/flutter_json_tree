@@ -1,0 +1,140 @@
+import 'package:meta/meta.dart';
+
+import 'json_document.dart';
+import 'json_edit.dart';
+import 'json_node.dart';
+
+/// Why an edit was rejected.
+enum JsonEditErrorCode {
+  /// The target, parent, or destination id does not exist.
+  nodeNotFound,
+
+  /// The root node cannot be removed.
+  cannotRemoveRoot,
+
+  /// The root node cannot be moved.
+  cannotMoveRoot,
+
+  /// The root node cannot be duplicated.
+  cannotDuplicateRoot,
+
+  /// A node cannot be moved into itself or one of its own descendants.
+  cannotMoveIntoSelf,
+
+  /// The destination is not an object or array.
+  invalidParent,
+
+  /// The target cannot be edited (for example a closing bracket).
+  invalidTarget,
+
+  /// An object edit needs a property key.
+  missingKey,
+
+  /// A sibling in the destination object already uses the key.
+  duplicateKey,
+
+  /// An array index is negative or past the end of the array.
+  invalidArrayIndex,
+
+  /// The requested kind cannot be created by an edit.
+  invalidKind,
+
+  /// The payload is not a JSON-compatible value for the requested kind.
+  invalidValue,
+
+  /// The edit would exceed the configured maximum nesting depth.
+  maxDepthExceeded,
+
+  /// The edit would exceed the configured maximum node count.
+  maxNodesExceeded,
+
+  /// A custom [JsonEditValidator] rejected the edit.
+  rejectedByValidator,
+}
+
+/// Outcome of validating a [JsonEdit].
+@immutable
+class JsonEditValidationResult {
+  /// A successful validation.
+  const JsonEditValidationResult.valid()
+    : isValid = true,
+      message = null,
+      code = null;
+
+  /// A failed validation with a human-readable [message].
+  const JsonEditValidationResult.invalid(
+    String this.message, {
+    this.code = JsonEditErrorCode.rejectedByValidator,
+  }) : isValid = false;
+
+  /// Whether the edit may be applied.
+  final bool isValid;
+
+  /// Why the edit was rejected, or `null` when valid.
+  final String? message;
+
+  /// Machine-readable rejection reason, or `null` when valid.
+  final JsonEditErrorCode? code;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonEditValidationResult &&
+      other.isValid == isValid &&
+      other.message == message &&
+      other.code == code;
+
+  @override
+  int get hashCode => Object.hash(isValid, message, code);
+
+  @override
+  String toString() => isValid
+      ? 'JsonEditValidationResult.valid()'
+      : 'JsonEditValidationResult.invalid($message, code: $code)';
+}
+
+/// User-supplied check run after the built-in structural validation.
+///
+/// [document] is the document the edit would be applied to (not the edited
+/// result), so a validator can inspect the target before accepting or
+/// rejecting the change. Return [JsonEditValidationResult.valid] to allow the
+/// edit or [JsonEditValidationResult.invalid] to reject it.
+typedef JsonEditValidator = JsonEditValidationResult Function(
+  JsonDocument document,
+  JsonEdit edit,
+);
+
+/// The outcome of applying a [JsonEdit] to a [JsonDocument].
+@immutable
+class JsonEditResult {
+  /// Creates an edit result.
+  const JsonEditResult({
+    required this.document,
+    required this.edit,
+    required this.validation,
+    this.affectedNodeId,
+  });
+
+  /// The edited document, or the original document when the edit was
+  /// rejected.
+  final JsonDocument document;
+
+  /// The edit that was requested.
+  final JsonEdit edit;
+
+  /// Whether the edit was applied and, when not, why.
+  final JsonEditValidationResult validation;
+
+  /// Id of the primary node affected by a successful edit, or `null`.
+  ///
+  /// This is the target for in-place edits, the new node for inserts and
+  /// duplicates, the moved node for moves, and the removed id for removals.
+  final JsonNodeId? affectedNodeId;
+
+  /// Whether the edit was applied.
+  bool get applied => validation.isValid;
+
+  @override
+  String toString() =>
+      'JsonEditResult(applied: $applied, edit: $edit, '
+      'affectedNodeId: $affectedNodeId)';
+}

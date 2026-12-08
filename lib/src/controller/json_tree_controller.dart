@@ -284,7 +284,7 @@ class JsonTreeController extends ChangeNotifier {
     var high = _visibleNodes.length;
     while (low < high) {
       final mid = (low + high) >> 1;
-      if (_visibleNodes[mid].id.index < node.id.index) {
+      if (_visibleNodes[mid].flatIndex < node.flatIndex) {
         low = mid + 1;
       } else {
         high = mid;
@@ -302,14 +302,14 @@ class JsonTreeController extends ChangeNotifier {
   /// this O(log n), so sticky-parent computation stays cheap per scroll frame.
   @internal
   int lastVisibleIndexOfSubtree(JsonNode node) {
-    final end = node.isCollection && node.subtreeEndIndex >= node.id.index
+    final end = node.isCollection && node.subtreeEndIndex >= node.flatIndex
         ? node.subtreeEndIndex
-        : node.id.index;
+        : node.flatIndex;
     var low = 0;
     var high = _visibleNodes.length;
     while (low < high) {
       final mid = (low + high) >> 1;
-      if (_visibleNodes[mid].id.index <= end) {
+      if (_visibleNodes[mid].flatIndex <= end) {
         low = mid + 1;
       } else {
         high = mid;
@@ -412,7 +412,7 @@ class JsonTreeController extends ChangeNotifier {
   bool get _canSplice => !_search.isFiltered && !_search.filterToMatches;
 
   bool _trySplice(JsonNode node, bool expanded) {
-    final start = node.id.index;
+    final start = node.flatIndex;
     final end = node.subtreeEndIndex;
     if (start < 0 || end < start || end >= _document.length) return false;
     final visibleIndex = visibleIndexOf(node);
@@ -421,7 +421,7 @@ class JsonTreeController extends ChangeNotifier {
     if (!expanded) {
       var from = visibleIndex + 1;
       while (from < _visibleNodes.length &&
-          _visibleNodes[from].id.index <= end) {
+          _visibleNodes[from].flatIndex <= end) {
         from++;
       }
       if (from > visibleIndex + 1) {
@@ -586,7 +586,11 @@ class JsonTreeController extends ChangeNotifier {
     final cached = _selectedNodesView;
     if (cached != null) return cached;
     final sorted = _selection.selectedIds.toList()
-      ..sort((a, b) => a.index.compareTo(b.index));
+      ..sort((a, b) {
+        final ai = _document.nodeById(a)?.flatIndex ?? -1;
+        final bi = _document.nodeById(b)?.flatIndex ?? -1;
+        return ai.compareTo(bi);
+      });
     final nodes = sorted
         .map((id) => _document.nodeById(id))
         .whereType<JsonNode>()

@@ -83,7 +83,7 @@ class SearchState {
       _invalidatePresentationCache();
       return;
     }
-    final index = node.id.index;
+    final index = node.flatIndex;
     if (index >= 0 && index < _textCache.length) {
       _textCache[index] = null;
     }
@@ -200,8 +200,8 @@ class SearchState {
         }
       }
       final parent = document.parentOf(node);
-      if (parent != null && parent.id.index < matchedSubtree.length) {
-        matchedSubtree[parent.id.index] = true;
+      if (parent != null && parent.flatIndex < matchedSubtree.length) {
+        matchedSubtree[parent.flatIndex] = true;
       }
     }
     return expansionChanged;
@@ -261,7 +261,7 @@ class SearchState {
   bool matches(JsonNode node, {required bool isExpanded}) {
     final fastPath =
         !_options.caseSensitive && !_options.regex && !_options.wholeWord;
-    final index = node.id.index;
+    final index = node.flatIndex;
     final cacheable = index >= 0 && index < _textCache.length;
     final cached = cacheable ? _textCache[index] : null;
     // Both the cached and the freshly-built branch hold lowercase text on the
