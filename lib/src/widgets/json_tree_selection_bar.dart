@@ -24,6 +24,8 @@ class JsonTreeSelectionBar extends StatefulWidget {
     this.onSelectAll,
     this.onClearSelection,
     this.padding,
+    this.trailing = const [],
+    this.narrowLayoutBreakpoint = 380,
   });
 
   /// Controller supplying live selection state.
@@ -46,6 +48,16 @@ class JsonTreeSelectionBar extends StatefulWidget {
 
   /// Padding around the bar contents; defaults from `style.metrics`.
   final EdgeInsetsGeometry? padding;
+
+  /// Extra widgets appended after the built-in actions.
+  ///
+  /// They appear in both the wide labeled layout and the narrow icon layout,
+  /// follow the ambient [Directionality], and should stay compact so the bar
+  /// does not overflow.
+  final List<Widget> trailing;
+
+  /// Width below which the bar switches to compact icon buttons.
+  final double narrowLayoutBreakpoint;
 
   @override
   State<JsonTreeSelectionBar> createState() => _JsonTreeSelectionBarState();
@@ -103,7 +115,8 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
 
         return LayoutBuilder(
           builder: (context, constraints) {
-            final isNarrow = constraints.maxWidth < 380;
+            final isNarrow =
+                constraints.maxWidth < widget.narrowLayoutBreakpoint;
             return Material(
               color: barColor,
               child: DecoratedBox(
@@ -184,7 +197,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                         const SizedBox(width: 2),
                         IconButton(
                           icon: Icon(
-                            style.icons.clearSearch,
+                            style.icons.clearSelection,
                             size: iconSize,
                             color: foreground.withValues(alpha: 0.85),
                           ),
@@ -199,6 +212,10 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                           ),
                           onPressed: widget.onClearSelection,
                         ),
+                      ],
+                      if (widget.trailing.isNotEmpty) ...[
+                        const SizedBox(width: 2),
+                        ...widget.trailing,
                       ],
                     ],
                   ),

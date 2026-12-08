@@ -55,12 +55,14 @@ class JsonTreeRow extends StatefulWidget {
     this.onLinkTap,
     this.onNodeTap,
     this.onRowDisposed,
-    this.showDefaultActions = true,
-    this.actionsBuilder,
+    this.showDefaultRowActions = true,
+    this.rowActionsBuilder,
     this.rowBuilder,
     this.enableContextMenu = true,
     this.enableSelection = false,
     this.expandOnRowTap = true,
+    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.selectOnRowTap = false,
     this.enableTextSelection = false,
     this.horizontalController,
     this.viewportWidth,
@@ -159,10 +161,10 @@ class JsonTreeRow extends StatefulWidget {
   final void Function(JsonNodeId id, FocusNode focusNode)? onRowDisposed;
 
   /// Whether default copy actions are shown.
-  final bool showDefaultActions;
+  final bool showDefaultRowActions;
 
   /// Extra row actions.
-  final List<Widget> Function(BuildContext, JsonNode, Color)? actionsBuilder;
+  final List<Widget> Function(BuildContext, JsonNode, Color)? rowActionsBuilder;
 
   /// Custom row content.
   final JsonTreeRowBuilder? rowBuilder;
@@ -175,6 +177,12 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Whether tapping anywhere on a collection row toggles expansion.
   final bool expandOnRowTap;
+
+  /// When the row's overlay action bar is shown.
+  final JsonTreeRowActionsVisibility rowActionsVisibility;
+
+  /// Whether a plain tap toggles selection instead of expanding.
+  final bool selectOnRowTap;
 
   /// Whether selectable text is enabled in the enclosing tree.
   final bool enableTextSelection;
@@ -320,8 +328,8 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
       }
     }
     if (key == LogicalKeyboardKey.arrowRight && widget.node.isCollection) {
-      if (!widget.controller.isNodeExpanded(widget.node)) {
-        widget.controller.setNodeExpanded(widget.node, true);
+      if (!widget.controller.isExpanded(widget.node)) {
+        widget.controller.setExpanded(widget.node, true);
       } else {
         widget.onNavigate(widget.node, LogicalKeyboardKey.arrowRight);
       }
@@ -329,8 +337,8 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
       if (widget.node.isCollection &&
-          widget.controller.isNodeExpanded(widget.node)) {
-        widget.controller.setNodeExpanded(widget.node, false);
+          widget.controller.isExpanded(widget.node)) {
+        widget.controller.setExpanded(widget.node, false);
       } else {
         widget.onNavigate(widget.node, LogicalKeyboardKey.arrowLeft);
       }
@@ -390,16 +398,16 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
       case JsonNodeKind.object:
       case JsonNodeKind.array:
         final kind = node.isObject ? strings.object : strings.array;
-        final state = widget.controller.isNodeExpanded(node)
+        final state = widget.controller.isExpanded(node)
             ? strings.expanded
             : strings.collapsed;
         final label = strings.childrenLabel(
           isObject: node.isObject,
-          count: node.childrenCount,
+          count: node.childCount,
         );
-        parts.add('$kind, $state, ${node.childrenCount} $label');
+        parts.add('$kind, $state, ${node.childCount} $label');
       case JsonNodeKind.closingBracket:
-        parts.add('${strings.closingBracketLabel} ${node.closeBracket}');
+        parts.add('${strings.closingBracket} ${node.closeBracket}');
     }
     return parts.join(', ');
   }
@@ -442,8 +450,8 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         height: widget.rowHeight,
         onCopyValue: _copyValue,
         onCopyPath: _copyPath,
-        showDefaultActions: widget.showDefaultActions,
-        actionsBuilder: widget.actionsBuilder,
+        showDefaultRowActions: widget.showDefaultRowActions,
+        rowActionsBuilder: widget.rowActionsBuilder,
         copiedKind: _copiedKind,
       ),
     );
@@ -491,28 +499,26 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
     final selectionExtent = JsonTreeChromeMetrics.selectionExtentFor(
       widget.style.metrics,
     );
-    final showGutterCheckbox =
+    final hasCheckbox =
         widget.enableSelection &&
         widget.style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
-    final showInlineCheckbox =
-        widget.enableSelection &&
-        widget.style.selectionIndicator ==
-            JsonTreeSelectionIndicator.inlineCheckbox;
-    final hasCheckbox = showGutterCheckbox || showInlineCheckbox;
     final contentGap = widget.style.metrics.verticalPadding <= 0 ? 2.0 : 4.0;
     final iconSize = widget.fontSize * 1.4;
-    final highlightColor = widget.isCurrentMatch
-        ? (widget.style.palette.activeMatch ?? scheme.primary)
-        : (widget.style.palette.highlight ?? scheme.primaryContainer);
-    final highlightTextColor = widget.isCurrentMatch
-        ? widget.style.palette.activeMatchText
-        : widget.style.palette.highlightText;
-    final isSelected = widget.controller.isNodeSelected(node);
+    final matchColor = widget.isCurrentMatch
+        ? (widget.style.palette.currentMatchFill ?? scheme.primary)
+        : (widget.style.palette.matchFill ?? scheme.primaryContainer);
+    final matchTextColor = widget.isCurrentMatch
+        ? widget.style.palette.currentMatchText
+        : widget.style.palette.matchText;
+    final isSelected = widget.controller.isSelected(node);
     final isPartiallySelected =
-        !isSelected && widget.controller.isNodePartiallySelected(node);
+        !isSelected && widget.controller.isPartiallySelected(node);
     final visuallySelected = widget.isRowSelected || isSelected;
-    final isFocused = _isHovered || _hasKeyboardFocus;
-    final expanded = widget.controller.isNodeExpanded(node);
+    final showRowActions =
+        _isHovered ||
+        _hasKeyboardFocus ||
+        widget.rowActionsVisibility == JsonTreeRowActionsVisibility.always;
+    final expanded = widget.controller.isExpanded(node);
     final leadingOffset = widget.style.metrics.horizontalPadding;
     final checkboxInactiveColor =
         widget.style.palette.actionIcon ??
@@ -532,8 +538,8 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         isHovered: _isHovered,
         hasSearchQuery: widget.controller.hasSearchQuery,
         searchRegExp: widget.controller.searchRegExp,
-        highlightColor: highlightColor,
-        highlightTextColor: highlightTextColor,
+        matchColor: matchColor,
+        matchTextColor: matchTextColor,
         style: widget.style,
         strings: widget.strings,
       ),
@@ -548,8 +554,8 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               strings: widget.strings,
               isExpanded: expanded,
               searchRegExp: widget.controller.searchRegExp,
-              highlightColor: highlightColor,
-              highlightTextColor: highlightTextColor,
+              matchColor: matchColor,
+              matchTextColor: matchTextColor,
               linkUrl: _currentLinkUrl,
               linkRecognizer: _linkRecognizer,
             ),
@@ -568,30 +574,11 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Fixed selection slot outside the indented painter so closing
-              // rows keep chevrons and guide columns aligned.
-              if (showGutterCheckbox)
-                SelectionContainer.disabled(
-                  child: SizedBox(
-                    width: selectionExtent + 4,
-                    height: widget.rowHeight,
-                    child: node.isClosingBracket
-                        ? null
-                        : Center(
-                            child: _buildCheckbox(
-                              selectionExtent: selectionExtent,
-                              isSelected: isSelected,
-                              isPartiallySelected: isPartiallySelected,
-                              inactiveColor: checkboxInactiveColor,
-                            ),
-                          ),
-                  ),
-                ),
               Expanded(
                 child: CustomPaint(
                   painter: IndentGuidePainter(
                     depth: node.depth,
-                    indentSize: widget.style.metrics.indentSize,
+                    indentWidth: widget.style.metrics.indentWidth,
                     leadingOffset: leadingOffset,
                     iconSize: iconSize,
                     guideContinues: _guideFlags(),
@@ -607,7 +594,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                   child: Padding(
                     padding: EdgeInsetsDirectional.only(
                       start:
-                          node.depth * widget.style.metrics.indentSize +
+                          node.depth * widget.style.metrics.indentWidth +
                           leadingOffset,
                     ),
                     child: Row(
@@ -616,7 +603,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                         SelectionContainer.disabled(
                           child: _buildChevron(expanded, iconSize),
                         ),
-                        if (showInlineCheckbox && !node.isClosingBracket) ...[
+                        if (hasCheckbox && !node.isClosingBracket) ...[
                           SizedBox(width: contentGap),
                           SelectionContainer.disabled(
                             child: _buildCheckbox(
@@ -636,7 +623,8 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               ),
             ],
           ),
-          if (isFocused && !node.isClosingBracket) _buildRowActions(scheme),
+          if (showRowActions && !node.isClosingBracket)
+            _buildRowActions(scheme),
         ],
       ),
     );
@@ -759,10 +747,21 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                   );
                   return;
                 }
-                if (widget.enableSelection && !node.isClosingBracket) {
+                final selectOnTap =
+                    widget.selectOnRowTap &&
+                    widget.enableSelection &&
+                    !node.isClosingBracket;
+                if (widget.enableSelection &&
+                    !node.isClosingBracket &&
+                    !selectOnTap) {
                   widget.controller.setSelectionAnchor(node);
                 }
-                if (node.isCollection && widget.expandOnRowTap) {
+                if (selectOnTap) {
+                  widget.onToggleSelection(node, range: false, replace: false);
+                }
+                if (node.isCollection &&
+                    widget.expandOnRowTap &&
+                    !selectOnTap) {
                   widget.onToggle(node);
                 }
                 widget.onNodeTap?.call(node);
@@ -793,7 +792,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
       final turns = expanded ? (rtl ? -0.25 : 0.25) : 0.0;
       final duration = MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
-          : widget.style.iconAnimationDuration;
+          : widget.style.expandAnimationDuration;
       icon = AnimatedRotation(
         turns: turns,
         duration: duration,
@@ -806,7 +805,10 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         color: color,
       );
     }
-    if (widget.expandOnRowTap) return icon;
+    if (widget.expandOnRowTap &&
+        !(widget.selectOnRowTap && widget.enableSelection)) {
+      return icon;
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => widget.onToggle(widget.node),

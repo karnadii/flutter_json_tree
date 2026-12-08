@@ -41,7 +41,7 @@ class JsonTreeMetrics {
     this.horizontalPadding = 4,
     this.actionExtent = 24,
     this.menuItemHeight = 40,
-    this.indentSize = 16,
+    this.indentWidth = 16,
     this.borderRadius = 12,
   });
 
@@ -58,7 +58,7 @@ class JsonTreeMetrics {
       verticalPadding: touch ? 6 : 2,
       actionExtent: touch ? 36 : 24,
       menuItemHeight: touch ? 48 : 40,
-      indentSize: narrow ? 12 : 16,
+      indentWidth: narrow ? 12 : 16,
     );
   }
 
@@ -95,7 +95,7 @@ class JsonTreeMetrics {
     horizontalPadding: 2,
     actionExtent: 18,
     menuItemHeight: 32,
-    indentSize: 12,
+    indentWidth: 12,
     borderRadius: 6,
   );
 
@@ -105,7 +105,7 @@ class JsonTreeMetrics {
     verticalPadding: 1,
     actionExtent: 22,
     menuItemHeight: 36,
-    indentSize: 14,
+    indentWidth: 14,
   );
 
   /// Medium default standalone measurements.
@@ -120,14 +120,6 @@ class JsonTreeMetrics {
 
   /// Default standalone measurements (identical to [md]).
   static const JsonTreeMetrics defaults = md;
-
-  /// Legacy alias for [sm].
-  @Deprecated('Use JsonTreeMetrics.sm instead.')
-  static const JsonTreeMetrics compact = sm;
-
-  /// Legacy alias for [lg].
-  @Deprecated('Use JsonTreeMetrics.lg instead.')
-  static const JsonTreeMetrics comfortable = lg;
 
   /// Base text size before [MediaQuery] text scaling.
   final double fontSize;
@@ -151,7 +143,7 @@ class JsonTreeMetrics {
   final double menuItemHeight;
 
   /// Horizontal space per indentation level.
-  final double indentSize;
+  final double indentWidth;
 
   /// Corner radius used by the search bar and context menu surface.
   final double borderRadius;
@@ -168,7 +160,7 @@ class JsonTreeMetrics {
     double? horizontalPadding,
     double? actionExtent,
     double? menuItemHeight,
-    double? indentSize,
+    double? indentWidth,
     double? borderRadius,
   }) {
     return JsonTreeMetrics(
@@ -179,7 +171,7 @@ class JsonTreeMetrics {
       horizontalPadding: horizontalPadding ?? this.horizontalPadding,
       actionExtent: actionExtent ?? this.actionExtent,
       menuItemHeight: menuItemHeight ?? this.menuItemHeight,
-      indentSize: indentSize ?? this.indentSize,
+      indentWidth: indentWidth ?? this.indentWidth,
       borderRadius: borderRadius ?? this.borderRadius,
     );
   }
@@ -204,7 +196,7 @@ class JsonTreeMetrics {
       horizontalPadding: mix(a.horizontalPadding, b.horizontalPadding),
       actionExtent: mix(a.actionExtent, b.actionExtent),
       menuItemHeight: mix(a.menuItemHeight, b.menuItemHeight),
-      indentSize: mix(a.indentSize, b.indentSize),
+      indentWidth: mix(a.indentWidth, b.indentWidth),
       borderRadius: mix(a.borderRadius, b.borderRadius),
     );
   }
@@ -220,7 +212,7 @@ class JsonTreeMetrics {
           horizontalPadding == other.horizontalPadding &&
           actionExtent == other.actionExtent &&
           menuItemHeight == other.menuItemHeight &&
-          indentSize == other.indentSize &&
+          indentWidth == other.indentWidth &&
           borderRadius == other.borderRadius;
 
   @override
@@ -232,7 +224,7 @@ class JsonTreeMetrics {
     horizontalPadding,
     actionExtent,
     menuItemHeight,
-    indentSize,
+    indentWidth,
     borderRadius,
   ]);
 }

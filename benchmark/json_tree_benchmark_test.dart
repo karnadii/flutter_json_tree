@@ -30,7 +30,7 @@ void _expectValidTree(JsonDocument document) {
   final ids = <JsonNodeId>{};
   for (var i = 0; i < nodes.length; i++) {
     final node = nodes[i];
-    expect(node.flatIndex, i);
+    expect(node.id.index, i);
     expect(ids.add(node.id), isTrue, reason: 'duplicate id $node.id');
 
     if (node.isCollection) {
@@ -51,7 +51,7 @@ void _expectValidTree(JsonDocument document) {
 
     final parent = document.parentOf(node);
     if (parent != null) {
-      expect(parent.flatIndex, lessThan(i));
+      expect(parent.id.index, lessThan(i));
     }
   }
 }
@@ -59,8 +59,8 @@ void _expectValidTree(JsonDocument document) {
 void _expectSortedVisible(JsonTreeController controller) {
   for (var i = 1; i < controller.visibleNodes.length; i++) {
     expect(
-      controller.visibleNodes[i].flatIndex,
-      greaterThan(controller.visibleNodes[i - 1].flatIndex),
+      controller.visibleNodes[i].id.index,
+      greaterThan(controller.visibleNodes[i - 1].id.index),
     );
   }
 }
@@ -106,12 +106,12 @@ void main() {
 
       controller.showBrackets = false;
       final pruneWatch = Stopwatch()..start();
-      controller.pruneNonMatches = true;
+      controller.filterToMatches = true;
       for (var i = 0; i < controller.visibleNodes.length; i++) {
         controller.treeGuideFlagsAt(i);
       }
       pruneWatch.stop();
-      controller.pruneNonMatches = false;
+      controller.filterToMatches = false;
       controller.showBrackets = true;
 
       final clearWatch = Stopwatch()..start();
@@ -246,7 +246,7 @@ void main() {
     ) {
       final node = document.nodes[i];
       if (!node.isClosingBracket && !node.isCollection) {
-        controller.setNodeSelected(node, true);
+        controller.setSelected(node, true);
       }
     }
     expect(controller.selectionCount, 5000);

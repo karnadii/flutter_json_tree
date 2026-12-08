@@ -175,7 +175,7 @@ class JsonTreeController extends ChangeNotifier {
     _search.setDocument(document);
     _search.setMatcher(_buildMatcher());
     if (initialExpandDepth != null) {
-      _expansion.collapseToLevel(initialExpandDepth);
+      _expansion.collapseToDepth(initialExpandDepth);
     }
     _recompute();
     notifyListeners();
@@ -234,7 +234,7 @@ class JsonTreeController extends ChangeNotifier {
   void _recompute() {
     // Visibility depends on the current expansion state, so publish it before
     // matching (which may expand ancestors) and build the visible rows last.
-    _search.isExpandedForVisible = isNodeExpanded;
+    _search.isExpandedForVisible = isExpanded;
     if (_search.isFiltered) _updateMatchesAndPaths();
     // _updateVisibleNodes recomputes visible matches itself.
     _updateVisibleNodes();
@@ -247,11 +247,11 @@ class JsonTreeController extends ChangeNotifier {
     final collapsedDepths = <int>[];
     for (final node in _document.nodes) {
       final visibleByExpansion = collapsedDepths.isEmpty;
-      final pruneVisible =
-          !_search.pruneMode ||
+      final filterVisible =
+          !_search.filterToMatches ||
           !_search.isFiltered ||
           _search.matchPathIds.contains(node.id);
-      if (visibleByExpansion && pruneVisible) {
+      if (visibleByExpansion && filterVisible) {
         final hiddenBracket = !_format.showBrackets && node.isClosingBracket;
         if (!hiddenBracket) visible.add(node);
       }
@@ -272,7 +272,7 @@ class JsonTreeController extends ChangeNotifier {
   void _updateMatchesAndPaths() {
     final changed = _search.updateMatchesAndPaths(
       _document,
-      isExpanded: isNodeExpanded,
+      isExpanded: isExpanded,
       setExpanded: (node) => _expansion.setExpanded(node, true),
     );
     if (changed) _expansionVersion.value++;
@@ -284,7 +284,7 @@ class JsonTreeController extends ChangeNotifier {
     var high = _visibleNodes.length;
     while (low < high) {
       final mid = (low + high) >> 1;
-      if (_visibleNodes[mid].flatIndex < node.flatIndex) {
+      if (_visibleNodes[mid].id.index < node.id.index) {
         low = mid + 1;
       } else {
         high = mid;
@@ -299,9 +299,9 @@ class JsonTreeController extends ChangeNotifier {
   /// [visibleIndex] when rendering folder-tree guides without closing
   /// brackets.
   ///
-  /// Outside search prune mode this reads precomputed flags from [JsonNode] in
-  /// O(depth). When prune mode hides non-matching siblings, continuation flags
-  /// are computed lazily once from [visibleNodes] so pruned branches never
+  /// Outside filter-to-matches mode this reads precomputed flags from [JsonNode] in
+  /// O(depth). When filter-to-matches mode hides non-matching siblings, continuation flags
+  /// are computed lazily once from [visibleNodes] so filtered-out branches never
   /// leave dangling vertical lines.
   @internal
   List<bool> treeGuideFlagsAt(int visibleIndex) {
@@ -310,7 +310,7 @@ class JsonTreeController extends ChangeNotifier {
     }
     final node = _visibleNodes[visibleIndex];
     if (node.depth == 0) return const [];
-    if (!_search.isFiltered || !_search.pruneMode) {
+    if (!_search.isFiltered || !_search.filterToMatches) {
       final flags = List<bool>.filled(node.depth, false);
       for (var column = 0; column < node.depth; column++) {
         flags[column] = node.guideContinuesAt(column);
@@ -360,23 +360,20 @@ class JsonTreeController extends ChangeNotifier {
   bool get areAllCollapsed => _expansion.areAllCollapsed;
 
   /// Whether [node] is an expanded collection.
-  bool isNodeExpanded(JsonNode node) => _expansion.isExpanded(node);
-
-  /// Whether [node] is a collapsed collection.
-  bool isNodeCollapsed(JsonNode node) => _expansion.isCollapsed(node);
+  bool isExpanded(JsonNode node) => _expansion.isExpanded(node);
 
   /// Returns the node with [id], or `null`.
-  JsonNode? nodeById(JsonNodeId id) => _document.nodeAt(id);
+  JsonNode? nodeById(JsonNodeId id) => _document.nodeById(id);
 
   /// Whether [node] belongs to the currently installed document.
   ///
   /// Node ids are document-local, so an old `JsonNode` must never mutate the
   /// node with the same id in a newly loaded document.
   bool _isCurrentNode(JsonNode node) =>
-      identical(_document.nodeAt(node.id), node);
+      identical(_document.nodeById(node.id), node);
 
   /// Sets a collection's expansion state.
-  void setNodeExpanded(JsonNode node, bool expanded) {
+  void setExpanded(JsonNode node, bool expanded) {
     if (!_isCurrentNode(node)) return;
     if (!_expansion.setExpanded(node, expanded)) return;
     _expansionVersion.value++;
@@ -389,10 +386,10 @@ class JsonTreeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get _canSplice => !_search.isFiltered && !_search.pruneMode;
+  bool get _canSplice => !_search.isFiltered && !_search.filterToMatches;
 
   bool _trySplice(JsonNode node, bool expanded) {
-    final start = node.flatIndex;
+    final start = node.id.index;
     final end = node.subtreeEndIndex;
     if (start < 0 || end < start || end >= _document.length) return false;
     final visibleIndex = visibleIndexOf(node);
@@ -401,7 +398,7 @@ class JsonTreeController extends ChangeNotifier {
     if (!expanded) {
       var from = visibleIndex + 1;
       while (from < _visibleNodes.length &&
-          _visibleNodes[from].flatIndex <= end) {
+          _visibleNodes[from].id.index <= end) {
         from++;
       }
       if (from > visibleIndex + 1) {
@@ -436,7 +433,7 @@ class JsonTreeController extends ChangeNotifier {
   /// Toggles a collection's expansion state.
   void toggleExpanded(JsonNode node) {
     if (!_isCurrentNode(node)) return;
-    setNodeExpanded(node, !isNodeExpanded(node));
+    setExpanded(node, !isExpanded(node));
   }
 
   /// Expands every collection.
@@ -458,7 +455,7 @@ class JsonTreeController extends ChangeNotifier {
   }
 
   /// Toggles between all-expanded and all-collapsed.
-  void toggleAll() => areAllExpanded ? collapseAll() : expandAll();
+  void toggleExpandAll() => areAllExpanded ? collapseAll() : expandAll();
 
   /// Expands [root] and all its descendants.
   void expandSubtree(JsonNode root) => _setSubtree(root, true);
@@ -475,9 +472,9 @@ class JsonTreeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Collapses all collections at or below [level].
-  void collapseToLevel(int level) {
-    _expansion.collapseToLevel(level);
+  /// Collapses all collections at or deeper than [depth].
+  void collapseToDepth(int depth) {
+    _expansion.collapseToDepth(depth);
     _expansionVersion.value++;
     if (_search.isFiltered) _search.invalidateCollectionCache();
     _updateVisibleNodes();
@@ -485,9 +482,9 @@ class JsonTreeController extends ChangeNotifier {
   }
 
   /// Expands every ancestor of [node].
-  void expandPathTo(JsonNode node) {
+  void expandAncestors(JsonNode node) {
     if (!_isCurrentNode(node)) return;
-    if (!_expansion.expandPathTo(node)) return;
+    if (!_expansion.expandAncestors(node)) return;
     _expansionVersion.value++;
     if (_search.isFiltered) _search.invalidateCollectionCache();
     _updateVisibleNodes();
@@ -497,14 +494,14 @@ class JsonTreeController extends ChangeNotifier {
   /// Expands ancestors of [node] and requests that the tree reveal it.
   ///
   /// Every call schedules a scroll-into-view request, even when the same node
-  /// is revealed twice. If an active search hides the node (notably in prune
+  /// is revealed twice. If an active search hides the node (notably in filter-to-matches
   /// mode), the search is cleared and expansion restored first.
   void revealNode(JsonNode node) {
     if (!_isCurrentNode(node)) return;
     if (_search.isFiltered && visibleIndexOf(node) < 0) {
       clearSearch();
     }
-    expandPathTo(node);
+    expandAncestors(node);
     _reveal.value = node.id;
     _revealVersion.value++;
     notifyListeners();
@@ -523,14 +520,14 @@ class JsonTreeController extends ChangeNotifier {
       _document.queryJsonPath(expression);
 
   /// Returns the first JSONPath match, or `null`.
-  JsonNode? findJsonPath(String expression) {
+  JsonNode? queryFirstJsonPath(String expression) {
     final matches = queryJsonPath(expression);
     return matches.isEmpty ? null : matches.first;
   }
 
   /// Reveals the first JSONPath match.
   bool revealJsonPath(String expression) {
-    final node = findJsonPath(expression);
+    final node = queryFirstJsonPath(expression);
     if (node == null) return false;
     revealNode(node);
     return true;
@@ -568,18 +565,18 @@ class JsonTreeController extends ChangeNotifier {
     final sorted = _selection.selectedIds.toList()
       ..sort((a, b) => a.index.compareTo(b.index));
     final nodes = sorted
-        .map((id) => _document.nodeAt(id))
+        .map((id) => _document.nodeById(id))
         .whereType<JsonNode>()
         .toList();
     return _selectedNodesView = UnmodifiableListView(nodes);
   }
 
   /// Whether [node] is selected (either directly or via a selected ancestor).
-  bool isNodeSelected(JsonNode node) => _selection.isSelected(node);
+  bool isSelected(JsonNode node) => _selection.isSelected(node);
 
   /// Whether [node] is an unselected collection with at least one selected
   /// descendant.
-  bool isNodePartiallySelected(JsonNode node) =>
+  bool isPartiallySelected(JsonNode node) =>
       _selection.isPartiallySelected(node);
 
   /// Whether [node]'s rendered row should appear highlighted as selected,
@@ -589,7 +586,7 @@ class JsonTreeController extends ChangeNotifier {
       _selection.isVisuallySelected(node);
 
   /// Toggles [node]'s selection.
-  void toggleNodeSelection(JsonNode node) {
+  void toggleSelected(JsonNode node) {
     if (!_isCurrentNode(node)) return;
     if (!_selection.toggle(node)) return;
     _selectedNodesView = null;
@@ -598,7 +595,7 @@ class JsonTreeController extends ChangeNotifier {
   }
 
   /// Sets [node]'s selection explicitly.
-  void setNodeSelected(JsonNode node, bool selected) {
+  void setSelected(JsonNode node, bool selected) {
     if (!_isCurrentNode(node)) return;
     if (!_selection.set(node, selected)) return;
     _selectedNodesView = null;
@@ -654,7 +651,7 @@ class JsonTreeController extends ChangeNotifier {
 
   /// Encodes [node] as JSON, optionally pretty-printed with [indent].
   String encodeNode(JsonNode node, {String? indent}) =>
-      _document.encode(node, indent: indent);
+      _document.encodeNode(node, indent: indent);
 
   /// Encodes the current selection as JSON, optionally pretty-printed with
   /// [indent].
@@ -691,13 +688,13 @@ class JsonTreeController extends ChangeNotifier {
   /// Whether a search query is active.
   bool get hasSearchQuery => _search.isFiltered;
 
-  /// Whether non-matching branches are pruned while searching.
-  bool get pruneNonMatches => _search.pruneMode;
+  /// Whether rows outside match paths are hidden while searching.
+  bool get filterToMatches => _search.filterToMatches;
 
   /// Enables or disables pruning non-matching branches while searching.
-  set pruneNonMatches(bool value) {
-    if (_search.pruneMode == value) return;
-    _search.pruneMode = value;
+  set filterToMatches(bool value) {
+    if (_search.filterToMatches == value) return;
+    _search.filterToMatches = value;
     _updateVisibleNodes();
     _searchVersion.value++;
     notifyListeners();
@@ -744,7 +741,7 @@ class JsonTreeController extends ChangeNotifier {
   void search(String query, {JsonTreeSearchOptions? options}) {
     _searchDebounce?.cancel();
     _searchDebounce = null;
-    _search.captureExpansion(_document, isNodeExpanded);
+    _search.captureExpansion(_document, isExpanded);
     _search.filter(query, options: options);
     if (query.isEmpty) {
       _restoreSavedExpansion();
@@ -757,7 +754,7 @@ class JsonTreeController extends ChangeNotifier {
 
   void _restoreSavedExpansion() {
     _search.restoreExpansion((id, expanded) {
-      final node = _document.nodeAt(id);
+      final node = _document.nodeById(id);
       if (node != null) _expansion.setExpanded(node, expanded);
     });
   }

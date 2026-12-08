@@ -26,6 +26,7 @@ class JsonTreeFooter extends StatefulWidget {
     this.onCopySelection,
     this.onClearSelection,
     this.padding,
+    this.trailing = const [],
   });
 
   /// Controller used to resolve ancestors, reveal nodes, and read selection
@@ -57,6 +58,13 @@ class JsonTreeFooter extends StatefulWidget {
 
   /// Optional padding around the footer strip; defaults from `style.metrics`.
   final EdgeInsetsGeometry? padding;
+
+  /// Extra widgets appended to the strip.
+  ///
+  /// They sit after the breadcrumb and before the selection controls, follow
+  /// the ambient [Directionality], and should stay compact so the strip does
+  /// not overflow.
+  final List<Widget> trailing;
 
   @override
   State<JsonTreeFooter> createState() => _JsonTreeFooterState();
@@ -197,6 +205,10 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
               ),
             ),
           ),
+          if (widget.trailing.isNotEmpty) ...[
+            const SizedBox(width: 2),
+            ...widget.trailing,
+          ],
           if (widget.enableSelection)
             ListenableBuilder(
               listenable: widget.controller.selectionListenable,
@@ -248,7 +260,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         icon: Icon(
-                          style.icons.clearSearch,
+                          style.icons.clearSelection,
                           size: actionIconSize,
                           color: textColor,
                         ),

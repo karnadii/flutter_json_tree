@@ -7,6 +7,20 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 
+/// Controls when a row's overlay action bar is shown.
+enum JsonTreeRowActionsVisibility {
+  /// Actions appear while the row is hovered or has keyboard focus.
+  ///
+  /// This is the default and matches pointer and keyboard use, but leaves the
+  /// actions unreachable on touch devices.
+  hoverOrFocus,
+
+  /// Actions are always visible on every non-closing-bracket row.
+  ///
+  /// Use this to keep copy and custom actions reachable on touch devices.
+  always,
+}
+
 /// Overlay hover/focus action bar for a row.
 ///
 /// Renders plain action buttons at the trailing edge of the row so showing
@@ -22,8 +36,8 @@ class JsonTreeRowActions extends StatelessWidget {
     required this.height,
     required this.onCopyValue,
     required this.onCopyPath,
-    this.showDefaultActions = true,
-    this.actionsBuilder,
+    this.showDefaultRowActions = true,
+    this.rowActionsBuilder,
     this.copiedKind,
   });
 
@@ -49,10 +63,10 @@ class JsonTreeRowActions extends StatelessWidget {
   final VoidCallback onCopyPath;
 
   /// Whether built-in copy buttons are shown.
-  final bool showDefaultActions;
+  final bool showDefaultRowActions;
 
   /// Extra custom actions.
-  final List<Widget> Function(BuildContext, JsonNode, Color)? actionsBuilder;
+  final List<Widget> Function(BuildContext, JsonNode, Color)? rowActionsBuilder;
 
   /// Which copy button shows confirmation (`'value'` or `'path'`).
   final String? copiedKind;
@@ -74,7 +88,7 @@ class JsonTreeRowActions extends StatelessWidget {
         .toDouble();
     final actions = <Widget>[];
 
-    if (showDefaultActions) {
+    if (showDefaultRowActions) {
       actions.addAll([
         IconButton(
           style: const ButtonStyle(
@@ -114,7 +128,7 @@ class JsonTreeRowActions extends StatelessWidget {
       ]);
     }
 
-    final custom = actionsBuilder?.call(context, node, iconColor) ?? [];
+    final custom = rowActionsBuilder?.call(context, node, iconColor) ?? [];
     if (custom.isNotEmpty && actions.isNotEmpty) {
       actions.add(SizedBox(width: gap));
     }

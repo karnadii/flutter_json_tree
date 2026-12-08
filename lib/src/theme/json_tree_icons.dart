@@ -21,8 +21,9 @@ class JsonTreeIcons {
     this.checkboxIndeterminate = Icons.indeterminate_check_box,
     this.search = Icons.search,
     this.clearSearch = Icons.clear,
+    this.clearSelection = Icons.clear,
     this.closeSearch = Icons.close_rounded,
-    this.pruneMode = Icons.filter_alt_outlined,
+    this.filter = Icons.filter_alt_outlined,
     this.previousMatch = Icons.keyboard_arrow_up,
     this.nextMatch = Icons.keyboard_arrow_down,
     this.breadcrumbSeparator = Icons.chevron_right_rounded,
@@ -73,11 +74,14 @@ class JsonTreeIcons {
   /// Clear button icon in the built-in search bar.
   final IconData clearSearch;
 
+  /// Clear-selection icon in the selection bar and footer.
+  final IconData clearSelection;
+
   /// Close button icon in the built-in search bar.
   final IconData closeSearch;
 
-  /// Toggle icon for search prune mode.
-  final IconData pruneMode;
+  /// Toggle icon for the filter-to-matches search mode.
+  final IconData filter;
 
   /// Previous-match button icon in the built-in search bar.
   final IconData previousMatch;
@@ -108,8 +112,9 @@ class JsonTreeIcons {
     IconData? checkboxIndeterminate,
     IconData? search,
     IconData? clearSearch,
+    IconData? clearSelection,
     IconData? closeSearch,
-    IconData? pruneMode,
+    IconData? filter,
     IconData? previousMatch,
     IconData? nextMatch,
     IconData? breadcrumbSeparator,
@@ -131,8 +136,9 @@ class JsonTreeIcons {
           checkboxIndeterminate ?? this.checkboxIndeterminate,
       search: search ?? this.search,
       clearSearch: clearSearch ?? this.clearSearch,
+      clearSelection: clearSelection ?? this.clearSelection,
       closeSearch: closeSearch ?? this.closeSearch,
-      pruneMode: pruneMode ?? this.pruneMode,
+      filter: filter ?? this.filter,
       previousMatch: previousMatch ?? this.previousMatch,
       nextMatch: nextMatch ?? this.nextMatch,
       breadcrumbSeparator: breadcrumbSeparator ?? this.breadcrumbSeparator,
@@ -158,8 +164,9 @@ class JsonTreeIcons {
           checkboxIndeterminate == other.checkboxIndeterminate &&
           search == other.search &&
           clearSearch == other.clearSearch &&
+          clearSelection == other.clearSelection &&
           closeSearch == other.closeSearch &&
-          pruneMode == other.pruneMode &&
+          filter == other.filter &&
           previousMatch == other.previousMatch &&
           nextMatch == other.nextMatch &&
           breadcrumbSeparator == other.breadcrumbSeparator;
@@ -181,8 +188,9 @@ class JsonTreeIcons {
     checkboxIndeterminate,
     search,
     clearSearch,
+    clearSelection,
     closeSearch,
-    pruneMode,
+    filter,
     previousMatch,
     nextMatch,
     breadcrumbSeparator,

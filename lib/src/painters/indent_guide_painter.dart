@@ -17,7 +17,7 @@ class IndentGuidePainter extends CustomPainter {
   /// Creates an indent guide painter.
   IndentGuidePainter({
     required this.depth,
-    required this.indentSize,
+    required this.indentWidth,
     required this.leadingOffset,
     required this.iconSize,
     required this.guideContinues,
@@ -35,7 +35,7 @@ class IndentGuidePainter extends CustomPainter {
   final int depth;
 
   /// Horizontal space per level.
-  final double indentSize;
+  final double indentWidth;
 
   /// Fixed space to the left of the depth-0 chevron.
   final double leadingOffset;
@@ -71,7 +71,7 @@ class IndentGuidePainter extends CustomPainter {
   final double width;
 
   double _xFor(int column, double rowWidth) {
-    final fromStart = leadingOffset + column * indentSize + iconSize / 2;
+    final fromStart = leadingOffset + column * indentWidth + iconSize / 2;
     return textDirection == TextDirection.rtl
         ? rowWidth - fromStart
         : fromStart;
@@ -106,8 +106,8 @@ class IndentGuidePainter extends CustomPainter {
       final x = _xFor(column, size.width);
       final midY = size.height / 2;
       final tickLen = hasChevron
-          ? math.max(2.0, indentSize - iconSize / 2)
-          : math.max(6.0, indentSize + iconSize / 2 - 4);
+          ? math.max(2.0, indentWidth - iconSize / 2)
+          : math.max(6.0, indentWidth + iconSize / 2 - 4);
       final tick = textDirection == TextDirection.rtl ? -tickLen : tickLen;
       final continues =
           column < guideContinues.length && guideContinues[column];
@@ -244,7 +244,7 @@ class IndentGuidePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant IndentGuidePainter old) =>
       depth != old.depth ||
-      indentSize != old.indentSize ||
+      indentWidth != old.indentWidth ||
       leadingOffset != old.leadingOffset ||
       iconSize != old.iconSize ||
       color != old.color ||

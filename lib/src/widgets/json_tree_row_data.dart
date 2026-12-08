@@ -19,8 +19,8 @@ class JsonTreeRowData {
     required this.isHovered,
     required this.hasSearchQuery,
     required this.searchRegExp,
-    required this.highlightColor,
-    required this.highlightTextColor,
+    required this.matchColor,
+    required this.matchTextColor,
     required this.style,
     required this.strings,
   });
@@ -52,11 +52,11 @@ class JsonTreeRowData {
   /// The active search expression, or `null`.
   final RegExp? searchRegExp;
 
-  /// Background color for search highlights.
-  final Color highlightColor;
+  /// Background color for search-match text in this row.
+  final Color matchColor;
 
-  /// Text color for search highlights.
-  final Color? highlightTextColor;
+  /// Text color for search-match text in this row.
+  final Color? matchTextColor;
 
   /// The resolved tree style.
   final JsonTreeStyle style;
@@ -65,14 +65,14 @@ class JsonTreeRowData {
   final JsonTreeStrings strings;
 
   /// Splits [text] into styled [TextSpan] runs with active search matches
-  /// highlighted using [highlightColor] and [highlightTextColor].
+  /// highlighted using [matchColor] and [matchTextColor].
   List<TextSpan> highlightText(String text, {required TextStyle style}) {
     return buildHighlightedSpans(
       text: text,
       style: style,
       searchRegExp: searchRegExp,
-      highlightColor: highlightColor,
-      highlightTextColor: highlightTextColor,
+      matchColor: matchColor,
+      matchTextColor: matchTextColor,
     );
   }
 
@@ -87,8 +87,8 @@ class JsonTreeRowData {
       strings: strings,
       isExpanded: isExpanded,
       searchRegExp: searchRegExp,
-      highlightColor: highlightColor,
-      highlightTextColor: highlightTextColor,
+      matchColor: matchColor,
+      matchTextColor: matchTextColor,
       leadingValueSpan: leadingValueSpan,
     );
   }

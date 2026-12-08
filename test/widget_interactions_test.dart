@@ -60,16 +60,16 @@ void main() {
 
       await tester.tap(find.byTooltip('Regex'));
       await tester.pumpAndSettle();
-      expect(controller.searchOptions.useRegex, isTrue);
+      expect(controller.searchOptions.regex, isTrue);
       await tester.tap(find.byTooltip('Case sensitive'));
       await tester.pumpAndSettle();
       expect(controller.searchOptions.caseSensitive, isTrue);
       await tester.tap(find.byTooltip('Whole word'));
       await tester.pumpAndSettle();
       expect(controller.searchOptions.wholeWord, isTrue);
-      await tester.tap(find.byTooltip('Prune mode'));
+      await tester.tap(find.byTooltip('Show only matches'));
       await tester.pumpAndSettle();
-      expect(controller.pruneNonMatches, isTrue);
+      expect(controller.filterToMatches, isTrue);
     },
   );
 
@@ -118,7 +118,7 @@ void main() {
         JsonTree.controlled(
           controller: controller,
           rowBuilder: (context, node, data) => Text('CUSTOM-${node.key}'),
-          actionsBuilder: (context, node, color) => [
+          rowActionsBuilder: (context, node, color) => [
             const Icon(Icons.star, key: Key('custom-action')),
           ],
           contextMenuBuilder: (context, node, data) => [
@@ -475,15 +475,15 @@ void main() {
 
       await tester.tap(finder);
       await tester.pumpAndSettle();
-      expect(controller.isNodeCollapsed(a), isTrue);
+      expect(controller.isExpanded(a), isFalse);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(controller.isNodeExpanded(a), isTrue);
+      expect(controller.isExpanded(a), isTrue);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
-      expect(controller.isNodeCollapsed(a), isTrue);
+      expect(controller.isExpanded(a), isFalse);
     });
 
     testWidgets('custom expanded and collapsed icons are rendered', (
@@ -521,7 +521,7 @@ void main() {
             data: {
               'a': {'b': 1},
             },
-            maxDepth: 1,
+            maxParseDepth: 1,
             parseInIsolate: true,
           ),
         ),

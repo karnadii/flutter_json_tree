@@ -22,7 +22,7 @@ class JsonTreeStrings {
     this.clearSelection = 'Clear selection',
     this.selectAll = 'Select all',
     this.copied = 'Copied',
-    this.pruneMode = 'Prune mode',
+    this.filterToMatches = 'Show only matches',
     this.openMenu = 'Open context menu',
     this.property = 'property',
     this.properties = 'properties',
@@ -33,7 +33,7 @@ class JsonTreeStrings {
     this.collapsed = 'collapsed',
     this.object = 'object',
     this.array = 'array',
-    this.closingBracketLabel = 'close',
+    this.closingBracket = 'close',
     this.circularReference = '[Circular Reference]',
     this.noMatches = 'No matches',
     this.loading = 'Loading JSON…',
@@ -45,7 +45,7 @@ class JsonTreeStrings {
     this.previousMatch = 'Previous match',
     this.nextMatch = 'Next match',
     this.caseSensitive = 'Case sensitive',
-    this.regexLabel = 'Regex',
+    this.regex = 'Regex',
     this.wholeWord = 'Whole word',
     this.searchError = 'Invalid pattern',
     this.matchCountTemplate = '{current} of {total}',
@@ -92,7 +92,7 @@ class JsonTreeStrings {
   final String copied;
 
   /// Label for the search-bar toggle that hides non-matching branches.
-  final String pruneMode;
+  final String filterToMatches;
 
   /// Accessibility label for the row's open-context-menu action.
   final String openMenu;
@@ -125,7 +125,7 @@ class JsonTreeStrings {
   final String array;
 
   /// Accessibility description for a closing bracket.
-  final String closingBracketLabel;
+  final String closingBracket;
 
   /// Label displayed and searched for circular-reference sentinel rows.
   final String circularReference;
@@ -161,7 +161,7 @@ class JsonTreeStrings {
   final String caseSensitive;
 
   /// Label for the regular-expression search option.
-  final String regexLabel;
+  final String regex;
 
   /// Label for the whole-word search option.
   final String wholeWord;
@@ -216,7 +216,7 @@ class JsonTreeStrings {
     String? clearSelection,
     String? selectAll,
     String? copied,
-    String? pruneMode,
+    String? filterToMatches,
     String? openMenu,
     String? property,
     String? properties,
@@ -227,7 +227,7 @@ class JsonTreeStrings {
     String? collapsed,
     String? object,
     String? array,
-    String? closingBracketLabel,
+    String? closingBracket,
     String? circularReference,
     String? noMatches,
     String? loading,
@@ -239,7 +239,7 @@ class JsonTreeStrings {
     String? previousMatch,
     String? nextMatch,
     String? caseSensitive,
-    String? regexLabel,
+    String? regex,
     String? wholeWord,
     String? searchError,
     String? matchCountTemplate,
@@ -260,7 +260,7 @@ class JsonTreeStrings {
       clearSelection: clearSelection ?? this.clearSelection,
       selectAll: selectAll ?? this.selectAll,
       copied: copied ?? this.copied,
-      pruneMode: pruneMode ?? this.pruneMode,
+      filterToMatches: filterToMatches ?? this.filterToMatches,
       openMenu: openMenu ?? this.openMenu,
       property: property ?? this.property,
       properties: properties ?? this.properties,
@@ -271,7 +271,7 @@ class JsonTreeStrings {
       collapsed: collapsed ?? this.collapsed,
       object: object ?? this.object,
       array: array ?? this.array,
-      closingBracketLabel: closingBracketLabel ?? this.closingBracketLabel,
+      closingBracket: closingBracket ?? this.closingBracket,
       circularReference: circularReference ?? this.circularReference,
       noMatches: noMatches ?? this.noMatches,
       loading: loading ?? this.loading,
@@ -283,7 +283,7 @@ class JsonTreeStrings {
       previousMatch: previousMatch ?? this.previousMatch,
       nextMatch: nextMatch ?? this.nextMatch,
       caseSensitive: caseSensitive ?? this.caseSensitive,
-      regexLabel: regexLabel ?? this.regexLabel,
+      regex: regex ?? this.regex,
       wholeWord: wholeWord ?? this.wholeWord,
       searchError: searchError ?? this.searchError,
       matchCountTemplate: matchCountTemplate ?? this.matchCountTemplate,
@@ -309,7 +309,7 @@ class JsonTreeStrings {
           clearSelection == other.clearSelection &&
           selectAll == other.selectAll &&
           copied == other.copied &&
-          pruneMode == other.pruneMode &&
+          filterToMatches == other.filterToMatches &&
           openMenu == other.openMenu &&
           property == other.property &&
           properties == other.properties &&
@@ -320,7 +320,7 @@ class JsonTreeStrings {
           collapsed == other.collapsed &&
           object == other.object &&
           array == other.array &&
-          closingBracketLabel == other.closingBracketLabel &&
+          closingBracket == other.closingBracket &&
           circularReference == other.circularReference &&
           noMatches == other.noMatches &&
           loading == other.loading &&
@@ -332,7 +332,7 @@ class JsonTreeStrings {
           previousMatch == other.previousMatch &&
           nextMatch == other.nextMatch &&
           caseSensitive == other.caseSensitive &&
-          regexLabel == other.regexLabel &&
+          regex == other.regex &&
           wholeWord == other.wholeWord &&
           searchError == other.searchError &&
           matchCountTemplate == other.matchCountTemplate &&
@@ -353,7 +353,7 @@ class JsonTreeStrings {
     clearSelection,
     selectAll,
     copied,
-    pruneMode,
+    filterToMatches,
     openMenu,
     property,
     properties,
@@ -364,7 +364,7 @@ class JsonTreeStrings {
     collapsed,
     object,
     array,
-    closingBracketLabel,
+    closingBracket,
     circularReference,
     noMatches,
     loading,
@@ -376,7 +376,7 @@ class JsonTreeStrings {
     previousMatch,
     nextMatch,
     caseSensitive,
-    regexLabel,
+    regex,
     wholeWord,
     searchError,
     matchCountTemplate,

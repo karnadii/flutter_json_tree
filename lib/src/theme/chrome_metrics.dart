@@ -136,7 +136,7 @@ class JsonTreeChromeMetrics {
   /// Icon size for primary bar action buttons.
   final double iconSize;
 
-  /// Icon size for search-bar icon and prune toggle.
+  /// Icon size for search-bar icon and filter toggle.
   final double toggleIconSize;
 
   /// Monospace font size for `Aa`, `ab`, and `.*` toggles.

@@ -1,7 +1,7 @@
 /// An adaptive, customizable Flutter widget for inspecting JSON trees.
 ///
 /// Supports virtualized flat-list rendering, literal and regex search with
-/// prune mode, JSONPath querying, multi-row selection, context menus, keyboard
+/// filter-to-matches mode, JSONPath querying, multi-row selection, context menus, keyboard
 /// navigation, localization, RTL layouts, and composable theming via
 /// `JsonTreeStyle`, `JsonTreeIcons`, and `JsonTreeTheme`.
 ///
@@ -27,3 +27,5 @@ export 'src/widgets/json_tree_footer.dart';
 export 'src/widgets/json_tree_row_data.dart';
 export 'src/widgets/json_tree_search_bar.dart';
 export 'src/widgets/json_tree_selection_bar.dart';
+export 'src/widgets/json_tree_slot_builders.dart';
+export 'src/widgets/row_actions.dart' show JsonTreeRowActionsVisibility;

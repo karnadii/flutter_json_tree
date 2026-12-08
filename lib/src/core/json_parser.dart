@@ -108,7 +108,7 @@ JsonDocument parseJson(
           depth: depth,
           path: path,
           parentId: parentId,
-          childrenCount: count,
+          childCount: count,
           hasNextSibling: hasNextSibling,
           ancestorGuideMask: guideMask,
         ),
@@ -207,7 +207,7 @@ JsonDocument parseJson(
         depth: specs[i].depth,
         path: specs[i].path,
         parentId: specs[i].parentId,
-        childrenCount: specs[i].childrenCount,
+        childCount: specs[i].childCount,
         subtreeEndIndex: specs[i].subtreeEndIndex,
         hasNextSibling: specs[i].hasNextSibling,
         ancestorGuideMask: specs[i].ancestorGuideMask,
@@ -231,7 +231,7 @@ class _Spec {
     required this.depth,
     required this.path,
     this.parentId,
-    this.childrenCount = 0,
+    this.childCount = 0,
     required this.hasNextSibling,
     required this.ancestorGuideMask,
     this.closesObject = false,
@@ -244,7 +244,7 @@ class _Spec {
   final int depth;
   final String path;
   final JsonNodeId? parentId;
-  final int childrenCount;
+  final int childCount;
   final bool hasNextSibling;
   final int ancestorGuideMask;
   final bool closesObject;

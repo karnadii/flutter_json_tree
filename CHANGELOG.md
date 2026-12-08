@@ -1,3 +1,54 @@
+## Unreleased
+
+### Breaking changes
+
+- Removed `JsonTree.headerBuilder`, `JsonTree.searchBar`, and the old `JsonTreeHeaderBuilder`, `JsonTreeSelectionBarBuilder`, and `JsonTreeFooterBuilder` typedefs.
+- `JsonTree.selectionBarBuilder` and `JsonTree.footerBuilder` now use slot builders that receive a details object and the default widget.
+- Slot visibility is uniform: `showSearchBar`, `showSelectionBar`, and `showFooter` decide whether a slot is shown; builders no longer force a slot visible.
+- `JsonTree.footerBuilder` now requires `showFooter: true`; previously it rendered regardless.
+- `JsonTreeSelectionIndicator` is now `{ highlight, checkbox }`. The left-gutter checkbox column is removed; `checkbox` renders inline at each row's indentation (formerly `inlineCheckbox`).
+- Removed the deprecated `JsonTreeStyle.compact` / `comfortable` and `JsonTreeMetrics.compact` / `comfortable` aliases; use `JsonTreeMetrics.sm` / `lg`.
+- Removed `JsonTreeController.isNodeCollapsed` (use `!isExpanded(node)`) and `JsonNode.flatIndex` (use `node.id.index`).
+- Renamed for clarity and consistency:
+
+  | Before | After |
+  |---|---|
+  | `JsonTree.maxDepth` / `maxNodes` | `maxParseDepth` / `maxParseNodes` |
+  | `JsonTree.actionsBuilder`, `showDefaultActions`, `JsonTreeActionsBuilder` | `rowActionsBuilder`, `showDefaultRowActions`, `JsonTreeRowActionsBuilder` |
+  | `JsonDocument.maxDepth` | `JsonDocument.depth` |
+  | `JsonDocument.nodeAt` | `JsonDocument.nodeById` |
+  | `JsonDocument.encode` | `JsonDocument.encodeNode` |
+  | `JsonNode.childrenCount` | `JsonNode.childCount` |
+  | `controller.pruneNonMatches` | `controller.filterToMatches` |
+  | `controller.findJsonPath` | `controller.queryFirstJsonPath` |
+  | `controller.toggleAll` | `controller.toggleExpandAll` |
+  | `controller.collapseToLevel(level)` | `controller.collapseToDepth(depth)` |
+  | `controller.expandPathTo` | `controller.expandAncestors` |
+  | `controller.isNodeExpanded` / `setNodeExpanded` | `isExpanded` / `setExpanded` |
+  | `controller.isNodeSelected` / `setNodeSelected` / `toggleNodeSelection` / `isNodePartiallySelected` | `isSelected` / `setSelected` / `toggleSelected` / `isPartiallySelected` |
+  | `JsonTreeSearchOptions.useRegex` | `JsonTreeSearchOptions.regex` |
+  | `JsonTreeSearchBar.showPruneToggle`, `debounce` | `showFilterToggle`, `debounceDuration` |
+  | `JsonTreePalette.highlight` / `highlightText` | `matchFill` / `matchText` |
+  | `JsonTreePalette.activeMatch` / `activeMatchText` | `currentMatchFill` / `currentMatchText` |
+  | `JsonTreeRowData.highlightColor` / `highlightTextColor` | `matchColor` / `matchTextColor` |
+  | `JsonTreeMetrics.indentSize` | `JsonTreeMetrics.indentWidth` |
+  | `JsonTreeStyle.iconAnimationDuration` | `JsonTreeStyle.expandAnimationDuration` |
+  | `JsonTreeIcons.pruneMode` | `JsonTreeIcons.filter` |
+  | `JsonTreeStrings.pruneMode` / `regexLabel` / `closingBracketLabel` | `filterToMatches` / `regex` / `closingBracket` |
+
+### Additions
+
+- `searchBarBuilder`, `noMatchesBuilder`, `JsonTreeSearchBarDetails`, `JsonTreeSelectionBarDetails`, `JsonTreeFooterDetails`, and `JsonTreeNoMatchesBuilder`.
+- `JsonTree.rowActionsVisibility` with `JsonTreeRowActionsVisibility.hoverOrFocus` / `JsonTreeRowActionsVisibility.always`, and `JsonTree.selectOnRowTap`.
+- `trailing` on `JsonTreeSearchBar`, `JsonTreeSelectionBar`, and `JsonTreeFooter`; `narrowLayoutBreakpoint` on the two bars.
+- `JsonTreeIcons.clearSelection`.
+
+### Fixes
+
+- Custom search bars now receive the tree's search focus node, so `Ctrl`/`Cmd`+`F` focuses them.
+- Custom footers now rebuild when the focused row changes.
+- Row overlay actions can be reached on touch devices via `rowActionsVisibility: JsonTreeRowActionsVisibility.always`.
+
 ## 0.0.1
 
 Initial release of `flutter_json_tree`.
