@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:meta/meta.dart';
 
 import 'json_document_editor.dart';
@@ -53,13 +55,20 @@ class JsonDocument {
   /// [idToIndex] maps every stable id to its position, or is `null` when ids
   /// still equal positions. [nextId] is the next unused id and [depth] may be
   /// forwarded when the caller already knows it.
+  ///
+  /// [copyList] defaults to `true` so the document never aliases a caller's
+  /// mutable list. Internal callers that already own a fresh working list can
+  /// pass `false` to wrap it without a second allocation.
   @internal
   JsonDocument.edited(
     List<JsonNode> nodes, {
     required Map<JsonNodeId, int>? idToIndex,
     required int nextId,
     int? depth,
-  }) : _nodes = List<JsonNode>.unmodifiable(nodes),
+    bool copyList = true,
+  }) : _nodes = copyList
+           ? List<JsonNode>.unmodifiable(nodes)
+           : UnmodifiableListView(nodes),
        depth = depth ?? _computeDepth(nodes),
        _idToIndex = idToIndex, // ignore: prefer_initializing_formals
        _nextId = nextId; // ignore: prefer_initializing_formals
@@ -265,11 +274,45 @@ class JsonDocument {
     JsonEditValidator? validator,
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
+  }) => _applyEdit(
+    edit,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
+  /// Like [applyEdit], but node ids created by the edit start at [minNextId].
+  ///
+  /// Used by `JsonTreeController` to keep ids monotonic across undo/redo:
+  /// after undoing an insert, applying another insert must not reuse the id
+  /// the undone edit handed out.
+  @internal
+  JsonEditResult applyEditWithMinNextId(
+    JsonEdit edit, {
+    required int minNextId,
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => _applyEdit(
+    edit,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    minNextId: minNextId,
+  );
+
+  JsonEditResult _applyEdit(
+    JsonEdit edit, {
+    JsonEditValidator? validator,
+    required int maxDepth,
+    required int maxNodes,
+    int? minNextId,
   }) {
     final editor = JsonDocumentEditor(
       this,
       maxDepth: maxDepth,
       maxNodes: maxNodes,
+      minNextId: minNextId,
     );
     return editor.run(edit, validator);
   }

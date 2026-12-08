@@ -21,16 +21,28 @@ class JsonDocumentEditor {
     this._document, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
+    int? minNextId,
   }) : _maxDepth = maxDepth, // ignore: prefer_initializing_formals
        _maxNodes = maxNodes, // ignore: prefer_initializing_formals
-       _nodes = List<JsonNode>.of(_document.nodes),
-       _nextId = _document.nextId,
+       _nextId = minNextId != null && minNextId > _document.nextId
+           ? minNextId
+           : _document.nextId,
        _depth = _document.depth;
 
   final JsonDocument _document;
   final int _maxDepth;
   final int _maxNodes;
-  final List<JsonNode> _nodes;
+
+  /// Mutable working copy of the node list, created on the first mutation.
+  ///
+  /// Validation reads [_document]'s immutable list directly, so a rejected
+  /// edit never pays for copying the document's nodes.
+  List<JsonNode>? _working;
+
+  List<JsonNode> get _nodes => _working ?? _document.nodes;
+
+  void _beginMutation() => _working ??= List<JsonNode>.of(_document.nodes);
+
   int _nextId;
   int _depth;
 
@@ -49,6 +61,9 @@ class JsonDocumentEditor {
 
   static const JsonEditValidationResult _valid =
       JsonEditValidationResult.valid();
+
+  /// Sentinel distinguishing "field not requested" from an explicit `null`.
+  static const Object _unset = Object();
 
   /// Validates and applies [edit], then returns the result.
   ///
@@ -122,13 +137,6 @@ class JsonDocumentEditor {
     return null;
   }
 
-  int? _indexOf(JsonNodeId id) {
-    final index = _index ??= {
-      for (var i = 0; i < _nodes.length; i++) _nodes[i].id: i,
-    };
-    return index[id];
-  }
-
   // ---------------------------------------------------------------------
   // Validation
   // ---------------------------------------------------------------------
@@ -138,9 +146,7 @@ class JsonDocumentEditor {
       case JsonSetValueEdit(:final targetId, :final value):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
-        if (target.isClosingBracket || target.isCircularReference) {
-          return _invalidTarget;
-        }
+        if (target.isClosingBracket) return _invalidTarget;
         return _prepareFragment(
           value,
           rootId: target.id,
@@ -152,9 +158,7 @@ class JsonDocumentEditor {
       case JsonRenameKeyEdit(:final targetId, :final newKey):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
-        if (target.isClosingBracket || target.isCircularReference) {
-          return _invalidTarget;
-        }
+        if (target.isClosingBracket) return _invalidTarget;
         final parent = _parentOf(target);
         if (parent == null || !parent.isObject) return _invalidTarget;
         if (newKey == target.key) return _valid;
@@ -250,13 +254,14 @@ class JsonDocumentEditor {
       ):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
-        if (target.isClosingBracket || target.isCircularReference) {
-          return _invalidTarget;
-        }
+        if (target.isClosingBracket) return _invalidTarget;
         if (newKind == JsonNodeKind.closingBracket ||
             newKind == JsonNodeKind.circularReference) {
           return _invalidKind;
         }
+        // Changing to the kind a node already has is a no-op unless a
+        // replacement value is supplied: never wipe an existing subtree.
+        if (newKind == target.kind && initialValue == null) return _valid;
         final Object? effective;
         if (initialValue != null) {
           if (!_matchesKind(initialValue, newKind)) return _invalidValue;
@@ -379,9 +384,12 @@ class JsonDocumentEditor {
 
   /// Parses [value] as a standalone fragment and records it in [_prepared].
   ///
-  /// The fragment root keeps [rootId]; every other node is assigned a fresh id
-  /// from [_nextId]. Depth and node limits are enforced during parsing so an
-  /// oversized payload is rejected instead of crashing.
+  /// The payload is validated first: non-String map keys, non-finite numbers,
+  /// and cyclic collections are rejected so a fragment can never silently
+  /// stringify a key, emit a non-finite number, or turn a cycle into a
+  /// circular-reference row. The fragment root keeps [rootId]; every other node
+  /// is assigned a fresh id from [_nextId]. Depth and node limits are enforced
+  /// during parsing so an oversized payload is rejected instead of crashing.
   JsonEditValidationResult _prepareFragment(
     Object? value, {
     required JsonNodeId rootId,
@@ -389,6 +397,9 @@ class JsonDocumentEditor {
     required int baseDepth,
     required int replacing,
   }) {
+    final payload = _validatePayload(value);
+    if (payload != null) return payload;
+
     final availableDepth = _maxDepth - baseDepth;
     if (availableDepth < 0) return _maxDepthExceeded;
 
@@ -429,18 +440,64 @@ class JsonDocumentEditor {
     return _valid;
   }
 
+  /// Rejects payloads that cannot be represented faithfully as JSON.
+  ///
+  /// Walks maps and lists iteratively with an identity set of the current
+  /// ancestor path, so cyclic payloads are rejected while shared acyclic
+  /// references are still allowed (the parser expands them). Also rejects
+  /// non-String map keys and non-finite numbers anywhere in the payload.
+  JsonEditValidationResult? _validatePayload(Object? value) {
+    final ancestors = Set<Object?>.identity();
+    final stack = <Object?>[value];
+    while (stack.isNotEmpty) {
+      final current = stack.removeLast();
+      if (current is _LeavePayload) {
+        ancestors.remove(current.value);
+        continue;
+      }
+      if (current is Map) {
+        if (ancestors.contains(current)) return _invalidValue;
+        ancestors.add(current);
+        stack.add(_LeavePayload(current));
+        for (final entry in current.entries) {
+          if (entry.key is! String) return _invalidValue;
+          stack.add(entry.value);
+        }
+      } else if (current is List) {
+        if (ancestors.contains(current)) return _invalidValue;
+        ancestors.add(current);
+        stack.add(_LeavePayload(current));
+        stack.addAll(current);
+      } else if (current is num && !current.isFinite) {
+        return _invalidValue;
+      }
+    }
+    return null;
+  }
+
   // ---------------------------------------------------------------------
   // Application
   // ---------------------------------------------------------------------
 
   JsonNodeId? _apply(JsonEdit edit) {
+    // No-op edits never need the working copy.
+    if (edit is JsonRenameKeyEdit) {
+      final target = _node(edit.targetId)!;
+      if (edit.newKey == target.key) return target.id;
+    } else if (edit is JsonChangeTypeEdit) {
+      final target = _node(edit.targetId)!;
+      if (edit.newKind == target.kind && edit.initialValue == null) {
+        return target.id;
+      }
+    }
+    _beginMutation();
     switch (edit) {
       case JsonSetValueEdit(:final targetId):
         return _applyValue(_node(targetId)!);
 
       case JsonRenameKeyEdit(:final targetId, :final newKey):
         final target = _node(targetId)!;
-        _nodes[target.flatIndex] = target.copyWith(key: newKey);
+        _nodes[target.flatIndex] = _reshape(target, key: newKey);
         _repairPathsFrom(target.flatIndex);
         return target.id;
 
@@ -573,12 +630,16 @@ class JsonDocumentEditor {
 
   /// Recomputes paths for [start] and its descendants after a key rename.
   ///
-  /// Positions do not change, so only path strings need repair.
+  /// Positions do not change, so parents are resolved through
+  /// [_document]'s O(1) lookup instead of materializing a full id map, and
+  /// nodes whose path is unchanged are reused.
   void _repairPathsFrom(int start) {
     final root = _nodes[start];
-    final parentIndex = root.parentId == null ? null : _indexOf(root.parentId!);
-    final parentPath = parentIndex == null ? null : _nodes[parentIndex].path;
-    _nodes[start] = root.copyWith(path: _pathFor(parentPath, root));
+    final parentNode = root.parentId == null
+        ? null
+        : _document.nodeById(root.parentId!);
+    final parentPath = parentNode?.path;
+    _nodes[start] = _reshape(root, path: _pathFor(parentPath, root));
 
     final end = _subtreeEnd(root);
     for (var i = start + 1; i <= end && i < _nodes.length; i++) {
@@ -586,15 +647,17 @@ class JsonDocumentEditor {
       if (node.isClosingBracket) {
         final openIndex = node.parentId == null
             ? null
-            : _indexOf(node.parentId!);
+            : _document.nodeById(node.parentId!)?.flatIndex;
         if (openIndex != null) {
-          _nodes[i] = node.copyWith(path: _nodes[openIndex].path);
+          _nodes[i] = _reshape(node, path: _nodes[openIndex].path);
         }
         continue;
       }
-      final index = node.parentId == null ? null : _indexOf(node.parentId!);
+      final index = node.parentId == null
+          ? null
+          : _document.nodeById(node.parentId!)?.flatIndex;
       if (index == null) continue;
-      _nodes[i] = node.copyWith(path: _pathFor(_nodes[index].path, node));
+      _nodes[i] = _reshape(node, path: _pathFor(_nodes[index].path, node));
     }
   }
 
@@ -615,6 +678,11 @@ class JsonDocumentEditor {
   /// The pass is iterative and linear: a stack of open collections assigns
   /// parents, depths, subtree bounds, and child counts, then a forward pass
   /// derives paths, array indices, sibling flags, and guide masks.
+  ///
+  /// Every write goes through [_reshape], so nodes whose metadata did not
+  /// change are reused identically instead of being reallocated. That keeps
+  /// structural sharing intact: editing near the end of a large document
+  /// leaves every unaffected node `identical` to its previous instance.
   void _rebuild() {
     _structural = true;
     final nodes = _nodes;
@@ -627,13 +695,14 @@ class JsonDocumentEditor {
       index[node.id] = i;
       if (node.isClosingBracket) {
         if (stack.isEmpty) {
-          nodes[i] = node.copyWith(flatIndex: i);
+          nodes[i] = _reshape(node, flatIndex: i);
           continue;
         }
         final open = stack.removeLast();
         final openNode = nodes[open];
-        nodes[open] = openNode.copyWith(flatIndex: open, subtreeEndIndex: i);
-        nodes[i] = node.copyWith(
+        nodes[open] = _reshape(openNode, flatIndex: open, subtreeEndIndex: i);
+        nodes[i] = _reshape(
+          node,
           flatIndex: i,
           parentId: openNode.id,
           depth: openNode.depth,
@@ -642,21 +711,18 @@ class JsonDocumentEditor {
         continue;
       }
       final parent = stack.isEmpty ? -1 : stack.last;
-      nodes[i] = node.copyWith(
+      nodes[i] = _reshape(
+        node,
         flatIndex: i,
         parentId: parent < 0 ? null : nodes[parent].id,
         depth: parent < 0 ? 0 : nodes[parent].depth + 1,
-        childCount: 0,
-        subtreeEndIndex: -1,
       );
       if (parent >= 0) childCounts[parent]++;
       if (node.isCollection) stack.add(i);
     }
 
     for (var i = 0; i < nodes.length; i++) {
-      if (nodes[i].isCollection) {
-        nodes[i] = nodes[i].copyWith(childCount: childCounts[i]);
-      }
+      nodes[i] = _reshape(nodes[i], childCount: childCounts[i]);
     }
 
     final arrayCounters = <int, int>{};
@@ -666,7 +732,8 @@ class JsonDocumentEditor {
       if (node.isClosingBracket) {
         final open = node.parentId == null ? null : index[node.parentId];
         if (open == null) {
-          nodes[i] = node.copyWith(
+          nodes[i] = _reshape(
+            node,
             depth: 0,
             path: r'$',
             hasNextSibling: false,
@@ -675,7 +742,8 @@ class JsonDocumentEditor {
           continue;
         }
         final openNode = nodes[open];
-        nodes[i] = node.copyWith(
+        nodes[i] = _reshape(
+          node,
           depth: openNode.depth,
           path: openNode.path,
           hasNextSibling: openNode.hasNextSibling,
@@ -713,7 +781,8 @@ class JsonDocumentEditor {
       final guideMask =
           (parent?.ancestorGuideMask ?? 0) | (hasNextSibling ? guideBit : 0);
 
-      nodes[i] = node.copyWith(
+      nodes[i] = _reshape(
+        node,
         depth: depth,
         path: path,
         arrayIndex: arrayIndex,
@@ -726,10 +795,73 @@ class JsonDocumentEditor {
     _depth = maxDepth;
   }
 
+  /// Returns [node] with the given fields replaced, or [node] itself when every
+  /// requested field already matches.
+  ///
+  /// Nullable fields use a sentinel so they can be explicitly cleared to
+  /// `null`, matching [JsonNode.copyWith].
+  JsonNode _reshape(
+    JsonNode node, {
+    Object? key = _unset,
+    int? flatIndex,
+    int? depth,
+    int? childCount,
+    int? subtreeEndIndex,
+    String? path,
+    Object? arrayIndex = _unset,
+    bool? hasNextSibling,
+    int? ancestorGuideMask,
+    Object? parentId = _unset,
+    bool? closesObject,
+  }) {
+    final String? nextKey = identical(key, _unset) ? node.key : key as String?;
+    final int nextFlatIndex = flatIndex ?? node.flatIndex;
+    final int nextDepth = depth ?? node.depth;
+    final int nextChildCount = childCount ?? node.childCount;
+    final int nextSubtreeEnd = subtreeEndIndex ?? node.subtreeEndIndex;
+    final String nextPath = path ?? node.path;
+    final int? nextArrayIndex = identical(arrayIndex, _unset)
+        ? node.arrayIndex
+        : arrayIndex as int?;
+    final bool nextHasSibling = hasNextSibling ?? node.hasNextSibling;
+    final int nextGuideMask = ancestorGuideMask ?? node.ancestorGuideMask;
+    final JsonNodeId? nextParentId = identical(parentId, _unset)
+        ? node.parentId
+        : parentId as JsonNodeId?;
+    final bool nextClosesObject = closesObject ?? node.closesObject;
+    if (node.key == nextKey &&
+        node.flatIndex == nextFlatIndex &&
+        node.depth == nextDepth &&
+        node.childCount == nextChildCount &&
+        node.subtreeEndIndex == nextSubtreeEnd &&
+        node.path == nextPath &&
+        node.arrayIndex == nextArrayIndex &&
+        node.hasNextSibling == nextHasSibling &&
+        node.ancestorGuideMask == nextGuideMask &&
+        node.parentId == nextParentId &&
+        node.closesObject == nextClosesObject) {
+      return node;
+    }
+    return node.copyWith(
+      key: nextKey,
+      flatIndex: nextFlatIndex,
+      depth: nextDepth,
+      childCount: nextChildCount,
+      subtreeEndIndex: nextSubtreeEnd,
+      path: nextPath,
+      arrayIndex: nextArrayIndex,
+      hasNextSibling: nextHasSibling,
+      ancestorGuideMask: nextGuideMask,
+      parentId: nextParentId,
+      closesObject: nextClosesObject,
+    );
+  }
+
   JsonDocument _buildDocument() {
     if (_structural) {
       return JsonDocument.edited(
         _nodes,
+        copyList: false,
         idToIndex: _index,
         nextId: _nextId,
         depth: _depth,
@@ -737,11 +869,20 @@ class JsonDocumentEditor {
     }
     return JsonDocument.edited(
       _nodes,
+      copyList: false,
       idToIndex: _document.idToIndex,
       nextId: _document.nextId,
       depth: _document.depth,
     );
   }
+}
+
+/// Marker popping a collection off the ancestor path during payload
+/// validation.
+class _LeavePayload {
+  const _LeavePayload(this.value);
+
+  final Object value;
 }
 
 String _escapeKey(String key) =>

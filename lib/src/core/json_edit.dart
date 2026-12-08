@@ -210,8 +210,11 @@ final class JsonDuplicateEdit extends JsonEdit {
 ///
 /// [targetId] is preserved. When [initialValue] is `null` a kind-appropriate
 /// default is used: `''` for strings, `0` for numbers, `false` for booleans,
-/// `null` for null values, `{}` for objects, and `[]` for arrays. A non-null
-/// [initialValue] must be compatible with [newKind].
+/// `null` for null values, `{}` for objects, and `[]` for arrays. Changing to
+/// the kind a node already has is a no-op when [initialValue] is `null` (the
+/// existing value and subtree are kept), while a non-null [initialValue]
+/// replaces the value in place. A non-null [initialValue] must be compatible
+/// with [newKind].
 @immutable
 final class JsonChangeTypeEdit extends JsonEdit {
   /// Creates an edit changing [targetId] to [newKind].

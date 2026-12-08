@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -77,6 +78,7 @@ class JsonTreeController extends ChangeNotifier {
   List<JsonNode>? _treeGuideSource;
   List<List<bool>>? _treeGuideFlags;
   int _loadGeneration = 0;
+  int _nextNodeId = 0;
   Timer? _searchDebounce;
 
   JsonEditValidator? _validator;
@@ -115,6 +117,13 @@ class JsonTreeController extends ChangeNotifier {
 
   /// The current parsed document.
   JsonDocument get document => _document;
+
+  /// Counter incremented whenever a whole new document is installed.
+  ///
+  /// In-place edits, undo, and redo keep the value stable, so widgets can tell
+  /// a fresh load (reset per-document state) from an edit (preserve it).
+  @internal
+  int get loadGeneration => _loadGeneration;
 
   /// All nodes as a cached unmodifiable view.
   List<JsonNode> get allNodes =>
@@ -193,6 +202,7 @@ class JsonTreeController extends ChangeNotifier {
     _history?.clear();
     _history = null;
     _document = document;
+    _nextNodeId = document.nextId;
     _allNodesView = null;
     _visibleNodesView = null;
     _selectedNodesView = null;
@@ -923,16 +933,20 @@ class JsonTreeController extends ChangeNotifier {
     int? maxNodes,
   }) {
     final previous = _document;
-    final result = previous.applyEdit(
+    final result = previous.applyEditWithMinNextId(
       edit,
+      minNextId: _nextNodeId,
       validator: _combinedValidator(validator),
       maxDepth: maxDepth ?? _maxDepth,
       maxNodes: maxNodes ?? _maxNodes,
     );
     if (!result.applied) return result;
-    (_history ??= JsonEditHistory(
-      maxEntries: _maxHistoryEntries,
-    )).record(previous: previous, edit: edit);
+    _nextNodeId = math.max(_nextNodeId, result.document.nextId);
+    (_history ??= JsonEditHistory(maxEntries: _maxHistoryEntries)).record(
+      previous: previous,
+      edit: edit,
+      affectedNodeId: result.affectedNodeId,
+    );
     _applyEditedDocument(
       previous: previous,
       next: result.document,
@@ -1039,7 +1053,7 @@ class JsonTreeController extends ChangeNotifier {
       next: entry.document,
       edit: entry.edit,
       source: JsonChangeSource.undo,
-      affectedNodeId: null,
+      affectedNodeId: _undoTargetFor(entry.edit),
     );
     return true;
   }
@@ -1056,10 +1070,25 @@ class JsonTreeController extends ChangeNotifier {
       next: entry.document,
       edit: entry.edit,
       source: JsonChangeSource.redo,
-      affectedNodeId: null,
+      affectedNodeId: entry.affectedNodeId,
     );
     return true;
   }
+
+  /// Best node to focus after undoing [edit] in the restored document.
+  ///
+  /// An inserted node disappears on undo, so its parent is the natural target;
+  /// every other edit restores or keeps its target (a duplicated node's
+  /// original still exists).
+  static JsonNodeId? _undoTargetFor(JsonEdit edit) => switch (edit) {
+    JsonSetValueEdit(:final targetId) => targetId,
+    JsonRenameKeyEdit(:final targetId) => targetId,
+    JsonRemoveEdit(:final targetId) => targetId,
+    JsonMoveEdit(:final targetId) => targetId,
+    JsonChangeTypeEdit(:final targetId) => targetId,
+    JsonDuplicateEdit(:final targetId) => targetId,
+    JsonInsertEdit(:final parentId) => parentId,
+  };
 
   /// Converts the current document back to Dart JSON values.
   Object? toJson() => _document.toJson();
@@ -1110,7 +1139,10 @@ class JsonTreeController extends ChangeNotifier {
 
     _documentVersion.value++;
     _expansionVersion.value++;
-    if (_selection.count != selectionCountBefore ||
+    // A selected node can change value, key, or path without changing the
+    // selection count or anchor, so refresh whenever a selection exists.
+    if (_selection.hasSelection ||
+        _selection.count != selectionCountBefore ||
         _selection.anchor != anchorBefore) {
       _selectionVersion.value++;
     }

@@ -200,14 +200,22 @@ void main() {
       expectStructurallyEquivalent(result.document);
     });
 
-    test('non-finite numbers round-trip through toJson as null', () {
+    test('non-finite numbers are rejected', () {
       final document = sample();
       final target = nodeAt(document, r"$['count']");
-      final result = document.setValue(target.id, double.nan);
-      expect(result.applied, isTrue);
-      expect(result.document.nodeById(target.id)!.value, isNaN);
-      expect(result.document.encode(), contains('"count":null'));
-      expect((result.document.toJson()! as Map)['count'], isNull);
+      for (final value in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        final result = document.setValue(target.id, value);
+        expect(result.applied, isFalse, reason: '$value');
+        expect(
+          result.validation.code,
+          JsonEditErrorCode.invalidValue,
+          reason: '$value',
+        );
+      }
     });
   });
 
@@ -524,11 +532,10 @@ void main() {
   });
 
   group('changeType', () {
-    test('defaults for every kind', () {
+    test('defaults for every other kind', () {
       final document = sample();
       final cases = <JsonNodeKind, Object?>{
         JsonNodeKind.string: '',
-        JsonNodeKind.number: 0,
         JsonNodeKind.boolean: false,
         JsonNodeKind.nullValue: null,
         JsonNodeKind.object: null,
@@ -544,6 +551,31 @@ void main() {
         expect(node.value, entry.value, reason: '${entry.key}');
         expectStructurallyEquivalent(edited);
       }
+    });
+
+    test('changing to the same kind keeps the existing value', () {
+      final document = sample();
+      final count = nodeAt(document, r"$['count']");
+      final number = document.changeType(count.id, JsonNodeKind.number);
+      expect(number.applied, isTrue);
+      expect(number.document.nodeById(count.id)!.value, 2);
+
+      final user = nodeAt(document, r"$['user']");
+      final object = document.changeType(user.id, JsonNodeKind.object);
+      expect(object.applied, isTrue);
+      expect(object.document.encode(), document.encode());
+      expect(object.document.nodeById(user.id)!.childCount, user.childCount);
+      expectStructurallyEquivalent(object.document);
+
+      // An explicit value still replaces a same-kind node.
+      final replaced = document.changeType(
+        user.id,
+        JsonNodeKind.object,
+        initialValue: {'only': 1},
+      );
+      expect(replaced.applied, isTrue);
+      expect(replaced.document.encode(), contains('"user":{"only":1}'));
+      expectStructurallyEquivalent(replaced.document);
     });
 
     test('explicit initial values', () {
@@ -796,16 +828,6 @@ void main() {
         ),
         JsonEditErrorCode.invalidTarget,
       );
-
-      final circular = JsonDocument.parse({'self': _circularMap()});
-      final circularId = circular.nodes
-          .firstWhere((node) => node.isCircularReference)
-          .id;
-      expectCode(
-        circular,
-        JsonSetValueEdit(targetId: circularId, value: 1),
-        JsonEditErrorCode.invalidTarget,
-      );
     });
 
     test('missingKey and duplicateKey', () {
@@ -1025,6 +1047,219 @@ void main() {
       expect(result.applied, isFalse);
       expect(identical(result.document, document), isTrue);
       expect(result.affectedNodeId, isNull);
+    });
+  });
+
+  group('payload validation', () {
+    test('non-String map keys are rejected', () {
+      final document = sample();
+      final count = idAt(document, r"$['count']");
+      final user = idAt(document, r"$['user']");
+      final edits = <JsonEdit>[
+        JsonSetValueEdit(targetId: count, value: {1: 'a', '1': 'b'}),
+        JsonInsertEdit(
+          parentId: user,
+          key: 'x',
+          value: {
+            'ok': {2: 'nested'},
+          },
+        ),
+        JsonChangeTypeEdit(
+          targetId: count,
+          newKind: JsonNodeKind.object,
+          initialValue: {1: 'a'},
+        ),
+      ];
+      for (final edit in edits) {
+        final result = document.applyEdit(edit);
+        expect(result.applied, isFalse, reason: '$edit');
+        expect(
+          result.validation.code,
+          JsonEditErrorCode.invalidValue,
+          reason: '$edit',
+        );
+      }
+    });
+
+    test('non-finite numbers are rejected at any depth', () {
+      final document = sample();
+      final count = idAt(document, r"$['count']");
+      final user = idAt(document, r"$['user']");
+      final payloads = <Object?>[
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+        {
+          'nested': [double.nan],
+        },
+        [
+          {'deep': double.infinity},
+        ],
+      ];
+      for (final payload in payloads) {
+        final edits = <JsonEdit>[
+          JsonSetValueEdit(targetId: count, value: payload),
+          JsonInsertEdit(parentId: user, key: 'x', value: payload),
+          JsonChangeTypeEdit(
+            targetId: count,
+            newKind: JsonNodeKind.object,
+            initialValue: payload,
+          ),
+        ];
+        for (final edit in edits) {
+          final result = document.applyEdit(edit);
+          expect(result.applied, isFalse, reason: '$edit -> $payload');
+          expect(
+            result.validation.code,
+            JsonEditErrorCode.invalidValue,
+            reason: '$edit -> $payload',
+          );
+        }
+      }
+    });
+
+    test('cyclic payloads are rejected but shared references are allowed', () {
+      final document = sample();
+      final count = idAt(document, r"$['count']");
+      final user = idAt(document, r"$['user']");
+
+      final cyclicMap = <String, Object?>{};
+      cyclicMap['self'] = cyclicMap;
+      final cyclicList = <Object?>[];
+      cyclicList.add(cyclicList);
+      final indirect = <String, Object?>{'list': <Object?>[]};
+      (indirect['list']! as List).add(indirect);
+
+      for (final payload in <Object?>[cyclicMap, cyclicList, indirect]) {
+        final edits = <JsonEdit>[
+          JsonSetValueEdit(targetId: count, value: payload),
+          JsonInsertEdit(parentId: user, key: 'x', value: payload),
+          JsonChangeTypeEdit(
+            targetId: count,
+            newKind: JsonNodeKind.object,
+            initialValue: payload,
+          ),
+        ];
+        for (final edit in edits) {
+          final result = document.applyEdit(edit);
+          expect(result.applied, isFalse, reason: '$edit');
+          expect(
+            result.validation.code,
+            JsonEditErrorCode.invalidValue,
+            reason: '$edit',
+          );
+        }
+      }
+
+      // The same acyclic collection twice is a DAG, not a cycle.
+      final shared = <String, Object?>{'x': 1};
+      final allowed = document.setValue(count, {'a': shared, 'b': shared});
+      expect(allowed.applied, isTrue);
+      expectStructurallyEquivalent(allowed.document);
+    });
+  });
+
+  group('circular reference rows', () {
+    test('can be repaired with setValue, changeType, and renameKey', () {
+      final document = JsonDocument.parse(_circularMap());
+      final circularId = document.nodes
+          .firstWhere((node) => node.isCircularReference)
+          .id;
+
+      final replaced = document.setValue(circularId, 'fixed');
+      expect(replaced.applied, isTrue);
+      expect(replaced.document.nodeById(circularId)!.value, 'fixed');
+      expect(replaced.document.encode(), '{"self":"fixed"}');
+
+      final retyped = document.changeType(
+        circularId,
+        JsonNodeKind.object,
+        initialValue: {'a': 1},
+      );
+      expect(retyped.applied, isTrue);
+      expect(retyped.document.nodeById(circularId)!.isObject, isTrue);
+      expect(retyped.document.encode(), '{"self":{"a":1}}');
+      expectStructurallyEquivalent(retyped.document);
+
+      final defaulted = document.changeType(circularId, JsonNodeKind.array);
+      expect(defaulted.applied, isTrue);
+      expect(defaulted.document.nodeById(circularId)!.isArray, isTrue);
+
+      final renamed = document.renameKey(circularId, 'renamed');
+      expect(renamed.applied, isTrue);
+      expect(renamed.document.nodeById(circularId)!.key, 'renamed');
+      expect(renamed.document.nodeById(circularId)!.path, r"$['renamed']");
+    });
+
+    test('closing brackets stay uneditable', () {
+      final document = sample();
+      final closing = document.nodes.last.id;
+      for (final edit in <JsonEdit>[
+        JsonSetValueEdit(targetId: closing, value: 1),
+        JsonRenameKeyEdit(targetId: closing, newKey: 'x'),
+        JsonChangeTypeEdit(targetId: closing, newKind: JsonNodeKind.string),
+      ]) {
+        final result = document.applyEdit(edit);
+        expect(result.applied, isFalse);
+        expect(result.validation.code, JsonEditErrorCode.invalidTarget);
+      }
+    });
+  });
+
+  group('structural sharing', () {
+    test('appending to a large document reuses unchanged nodes', () {
+      final document = JsonDocument.parse({
+        'items': [
+          for (var i = 0; i < 250; i++) {'id': i, 'name': 'item $i'},
+        ],
+      });
+      expect(document.length, greaterThan(1000));
+
+      final parent = nodeAt(document, r"$['items']");
+      final insertionPoint = parent.subtreeEndIndex;
+      final result = document.insert(parent.id, 'tail');
+      expect(result.applied, isTrue);
+      final edited = result.document;
+
+      var shared = 0;
+      for (var i = 0; i < insertionPoint; i++) {
+        if (identical(document.nodes[i], edited.nodes[i])) shared++;
+      }
+      // Only the insert's ancestors and the previous last child (whose
+      // hasNextSibling and guide mask flipped) may be rebuilt.
+      expect(shared, greaterThan(insertionPoint - 8));
+      expect(shared, greaterThan(document.length * 0.9));
+      expectStructurallyEquivalent(edited);
+    });
+
+    test('editing near the end shares the untouched prefix', () {
+      final document = JsonDocument.parse({
+        'head': [for (var i = 0; i < 300; i++) i],
+        'tail': {'a': 1},
+      });
+      final tail = nodeAt(document, r"$['tail']");
+      final result = document.insert(tail.id, 2, key: 'b');
+      expect(result.applied, isTrue);
+      final edited = result.document;
+
+      // Everything before the edited subtree keeps its identity, except the
+      // ancestors whose subtree bounds necessarily grow.
+      for (var i = 0; i < tail.flatIndex; i++) {
+        final node = document.nodes[i];
+        if (document.isWithinSubtree(tail, node)) continue;
+        expect(
+          identical(node, edited.nodes[i]),
+          isTrue,
+          reason: 'node $i (${node.path})',
+        );
+      }
+
+      final editedById = {for (final node in edited.nodes) node.id: node};
+      final shared = document.nodes
+          .where((node) => identical(editedById[node.id], node))
+          .length;
+      expect(shared, greaterThan(document.length * 0.9));
+      expectStructurallyEquivalent(edited);
     });
   });
 

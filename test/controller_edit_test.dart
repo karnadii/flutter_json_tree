@@ -314,14 +314,14 @@ void main() {
       expect(change.document, same(before));
       expect(change.edit, edit);
       expect(change.source, JsonChangeSource.undo);
-      expect(change.affectedNodeId, isNull);
+      expect(change.affectedNodeId, edit.targetId);
 
       expect(controller.redo(), isTrue);
       expect(changes, hasLength(3));
       expect(changes.last.previousDocument, same(before));
       expect(changes.last.document, same(edited));
       expect(changes.last.source, JsonChangeSource.redo);
-      expect(changes.last.affectedNodeId, isNull);
+      expect(changes.last.affectedNodeId, result.affectedNodeId);
 
       final rejected = controller.setValue(const JsonNodeId(999), 1);
       expect(rejected.applied, isFalse);
@@ -351,6 +351,103 @@ void main() {
 
       controller.setValue(const JsonNodeId(999), 1);
       expect(notifications, 6);
+    });
+
+    test('undo and redo report meaningful affected node ids', () {
+      final controller = JsonTreeController()
+        ..load({
+          'obj': {'a': 1, 'b': 2},
+          'list': [1, 2],
+          'num': 3,
+        });
+      addTearDown(controller.dispose);
+      final changes = <JsonDocumentChange>[];
+      controller.onChanged = changes.add;
+      JsonDocumentChange last() => changes.last;
+
+      final a = nodeWithKey(controller, 'a');
+      controller.setValue(a.id, 10);
+      expect(last().affectedNodeId, a.id);
+      controller.undo();
+      expect(last().affectedNodeId, a.id);
+      controller.redo();
+      expect(last().affectedNodeId, a.id);
+
+      final obj = nodeWithKey(controller, 'obj');
+      controller.renameKey(obj.id, 'renamed');
+      expect(last().affectedNodeId, obj.id);
+      controller.undo();
+      expect(last().affectedNodeId, obj.id);
+      controller.redo();
+      expect(last().affectedNodeId, obj.id);
+
+      final number = nodeWithKey(controller, 'num');
+      controller.changeType(number.id, JsonNodeKind.string);
+      expect(last().affectedNodeId, number.id);
+      controller.undo();
+      expect(last().affectedNodeId, number.id);
+      controller.redo();
+      expect(last().affectedNodeId, number.id);
+
+      final list = nodeWithKey(controller, 'list');
+      final first = controller.document.childrenOf(list).first;
+      controller.move(
+        first.id,
+        nodeWithKey(controller, 'renamed').id,
+        newKey: 'moved',
+      );
+      expect(last().affectedNodeId, first.id);
+      controller.undo();
+      expect(last().affectedNodeId, first.id);
+      controller.redo();
+      expect(last().affectedNodeId, first.id);
+
+      final moved = nodeWithKey(controller, 'moved');
+      controller.remove(moved.id);
+      expect(last().affectedNodeId, moved.id);
+      controller.undo();
+      expect(last().affectedNodeId, moved.id);
+      controller.redo();
+      expect(last().affectedNodeId, moved.id);
+
+      // Inserts disappear on undo, so the parent is the restored target.
+      final root = controller.document.root!;
+      final inserted = controller.insert(root.id, 5, key: 'five');
+      final insertedId = inserted.affectedNodeId!;
+      expect(last().affectedNodeId, insertedId);
+      controller.undo();
+      expect(last().affectedNodeId, root.id);
+      controller.redo();
+      expect(last().affectedNodeId, insertedId);
+
+      // Duplicates restore the original on undo, the clone on redo.
+      final five = nodeWithKey(controller, 'five');
+      final duplicated = controller.duplicate(five.id, newKey: 'six');
+      final cloneId = duplicated.affectedNodeId!;
+      expect(last().affectedNodeId, cloneId);
+      controller.undo();
+      expect(last().affectedNodeId, five.id);
+      controller.redo();
+      expect(last().affectedNodeId, cloneId);
+    });
+
+    test('node ids stay monotonic across undo and redo', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final root = controller.document.root!;
+
+      final first = controller.insert(root.id, 2, key: 'b');
+      final firstId = first.affectedNodeId!;
+
+      expect(controller.undo(), isTrue);
+      final second = controller.insert(root.id, 3, key: 'c');
+      final secondId = second.affectedNodeId!;
+      expect(secondId.index, greaterThan(firstId.index));
+
+      expect(controller.undo(), isTrue);
+      expect(controller.redo(), isTrue);
+      final third = controller.insert(root.id, 4, key: 'd');
+      expect(third.affectedNodeId!.index, greaterThan(secondId.index));
     });
   });
 
@@ -509,6 +606,27 @@ void main() {
       expect(controller.selectionAnchor, isNull);
     });
 
+    test('selectionListenable fires when a selected node is edited', () {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+      final a = nodeWithKey(controller, 'a');
+      controller.setSelected(a, true);
+      var notifications = 0;
+      controller.selectionListenable.addListener(() => notifications++);
+
+      controller.setValue(a.id, 3);
+      expect(notifications, 1);
+      expect(controller.selectionCount, 1);
+      expect(controller.selectedNodes.single.value, 3);
+
+      controller.renameKey(a.id, 'renamed');
+      expect(notifications, 2);
+      expect(controller.selectedNodes.single.key, 'renamed');
+
+      controller.clearSelection();
+      expect(notifications, 3);
+    });
+
     test('active search re-evaluates matches after edit, undo, and redo', () {
       final controller = JsonTreeController()..load({'a': 1, 'b': 2});
       addTearDown(controller.dispose);
@@ -646,11 +764,85 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.textContaining('target :'), findsNothing);
       expect(find.textContaining('first :'), findsOneWidget);
+      // Focus fell back to a surviving row instead of leaving the tree.
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        contains('JsonTreeRow'),
+      );
 
       // The tree remains interactive after the focused row disappears.
       await tester.tap(find.textContaining('last :'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('in-place edits, undo, and redo keep keyboard focus', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('a :'));
+      await tester.pumpAndSettle();
+      final focused = FocusManager.instance.primaryFocus;
+      expect(focused?.debugLabel, contains('JsonTreeRow'));
+
+      final a = nodeWithKey(controller, 'a');
+      controller.setValue(a.id, 10);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, same(focused));
+
+      controller.renameKey(a.id, 'renamed');
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, same(focused));
+
+      controller.insert(controller.document.root!.id, 3, key: 'c');
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, same(focused));
+
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, same(focused));
+
+      controller.redo();
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, same(focused));
+    });
+
+    testWidgets('editing while search is active keeps the scroll offset', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()
+        ..load({for (var i = 0; i < 100; i++) 'key$i': i, 'needle': 'found'});
+      addTearDown(controller.dispose);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(controller: controller, scrollController: scroll),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      controller.search('needle');
+      await tester.pumpAndSettle();
+      expect(controller.visibleMatchCount, 1);
+      expect(scroll.offset, greaterThan(0));
+
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, 0);
+
+      controller.setValue(nodeWithKey(controller, 'key0').id, 999);
+      await tester.pumpAndSettle();
+      expect(controller.visibleMatchCount, 1);
+      expect(scroll.offset, 0);
     });
 
     testWidgets('editing while a search is active keeps rows consistent', (

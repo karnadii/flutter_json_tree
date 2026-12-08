@@ -2,12 +2,17 @@ import 'package:meta/meta.dart';
 
 import 'json_document.dart';
 import 'json_edit.dart';
+import 'json_node.dart';
 
 /// One recorded edit together with the document it was applied to.
 @immutable
 class JsonEditHistoryEntry {
   /// Creates a history entry.
-  const JsonEditHistoryEntry({required this.document, required this.edit});
+  const JsonEditHistoryEntry({
+    required this.document,
+    required this.edit,
+    this.affectedNodeId,
+  });
 
   /// The document *before* [edit] was applied.
   final JsonDocument document;
@@ -15,14 +20,24 @@ class JsonEditHistoryEntry {
   /// The edit that produced the following document.
   final JsonEdit edit;
 
+  /// The primary node [edit] affected when it was applied, or `null`.
+  ///
+  /// This is `JsonEditResult.affectedNodeId`: the target of in-place edits,
+  /// the new node for inserts and duplicates, the moved node for moves, and
+  /// the removed id for removals. Redo reports it so callers can focus the
+  /// node the redone edit produced.
+  final JsonNodeId? affectedNodeId;
+
   @override
   bool operator ==(Object other) =>
       other is JsonEditHistoryEntry &&
       identical(other.document, document) &&
-      other.edit == edit;
+      other.edit == edit &&
+      other.affectedNodeId == affectedNodeId;
 
   @override
-  int get hashCode => Object.hash(identityHashCode(document), edit);
+  int get hashCode =>
+      Object.hash(identityHashCode(document), edit, affectedNodeId);
 
   @override
   String toString() => 'JsonEditHistoryEntry(edit: $edit)';
@@ -91,11 +106,22 @@ class JsonEditHistory {
 
   /// Records an applied edit.
   ///
-  /// [previous] is the document before [edit]. Recording clears the redo stack
+  /// [previous] is the document before [edit] and [affectedNodeId] is the id
+  /// the edit reported as its primary effect. Recording clears the redo stack
   /// and drops the oldest undo entries beyond [maxEntries].
-  void record({required JsonDocument previous, required JsonEdit edit}) {
+  void record({
+    required JsonDocument previous,
+    required JsonEdit edit,
+    JsonNodeId? affectedNodeId,
+  }) {
     _redo.clear();
-    _undo.add(JsonEditHistoryEntry(document: previous, edit: edit));
+    _undo.add(
+      JsonEditHistoryEntry(
+        document: previous,
+        edit: edit,
+        affectedNodeId: affectedNodeId,
+      ),
+    );
     var dropped = 0;
     while (_undo.length > _maxEntries) {
       _undo.removeAt(0);
@@ -112,7 +138,13 @@ class JsonEditHistory {
   JsonEditHistoryEntry? undo(JsonDocument current) {
     if (_undo.isEmpty) return null;
     final entry = _undo.removeLast();
-    _redo.add(JsonEditHistoryEntry(document: current, edit: entry.edit));
+    _redo.add(
+      JsonEditHistoryEntry(
+        document: current,
+        edit: entry.edit,
+        affectedNodeId: entry.affectedNodeId,
+      ),
+    );
     return entry;
   }
 
@@ -124,7 +156,13 @@ class JsonEditHistory {
   JsonEditHistoryEntry? redo(JsonDocument current) {
     if (_redo.isEmpty) return null;
     final entry = _redo.removeLast();
-    _undo.add(JsonEditHistoryEntry(document: current, edit: entry.edit));
+    _undo.add(
+      JsonEditHistoryEntry(
+        document: current,
+        edit: entry.edit,
+        affectedNodeId: entry.affectedNodeId,
+      ),
+    );
     return entry;
   }
 

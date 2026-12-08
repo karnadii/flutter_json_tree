@@ -49,9 +49,15 @@ class JsonDocumentChange {
   ///
   /// For [JsonChangeSource.edit] this is `JsonEditResult.affectedNodeId`: the
   /// target of in-place edits, the new node for inserts and duplicates, the
-  /// moved node for moves, and the removed id for removals. For
-  /// [JsonChangeSource.undo] and [JsonChangeSource.redo] it is `null`, because
-  /// the edit's target may no longer exist in the restored document.
+  /// moved node for moves, and the removed id for removals.
+  ///
+  /// For [JsonChangeSource.undo] it is the best node to focus in the restored
+  /// document: the edit's target for in-place edits, moves, removals,
+  /// duplicates, and type changes (those nodes exist again), or the parent for
+  /// inserts (the inserted node is gone after undo).
+  ///
+  /// For [JsonChangeSource.redo] it is the same id the original edit reported,
+  /// so the inserted or duplicated node can be focused again.
   final JsonNodeId? affectedNodeId;
 
   @override
