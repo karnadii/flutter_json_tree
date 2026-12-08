@@ -8,6 +8,9 @@ import 'package:meta/meta.dart';
 
 import '../controller/json_tree_controller.dart';
 import '../core/json_document.dart';
+import '../core/json_document_change.dart';
+import '../core/json_edit.dart';
+import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
 import '../core/json_tree_format.dart';
@@ -18,6 +21,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_tree_context_menu.dart';
+import 'json_tree_edit_bar.dart';
 import 'json_tree_footer.dart';
 import 'json_tree_full_value_dialog.dart';
 import 'json_tree_row.dart';
@@ -118,6 +122,15 @@ class JsonTree extends StatefulWidget {
     this.fullValueBuilder,
     this.showStickyParents = false,
     this.maxStickyParents = 5,
+    this.readOnly = true,
+    this.narrowLayoutBreakpoint = 520,
+    this.showEditBar = true,
+    this.editBarBuilder,
+    this.canEdit,
+    this.enableEditShortcuts = true,
+    this.onEditRejected,
+    this.onChanged,
+    this.validator,
   }) : controller = null;
 
   /// Creates a tree driven by an externally owned [controller].
@@ -170,11 +183,20 @@ class JsonTree extends StatefulWidget {
     this.fullValueBuilder,
     this.showStickyParents = false,
     this.maxStickyParents = 5,
+    this.readOnly = true,
+    this.narrowLayoutBreakpoint = 520,
+    this.showEditBar = true,
+    this.editBarBuilder,
+    this.canEdit,
+    this.enableEditShortcuts = true,
+    this.onEditRejected,
   }) : data = null,
        initialExpandDepth = null,
        maxParseDepth = kMaxJsonDepth,
        maxParseNodes = kMaxJsonNodes,
-       parseInIsolate = false;
+       parseInIsolate = false,
+       onChanged = null,
+       validator = null;
 
   /// JSON data to display. May be a `Map`, `List`, JSON string, or scalar.
   ///
@@ -416,6 +438,51 @@ class JsonTree extends StatefulWidget {
   /// `5`.
   final int maxStickyParents;
 
+  /// Whether the tree is read-only (the default) and only offers viewer
+  /// actions.
+  ///
+  /// Set to `false` to enable the edit bar, editing row actions, editing
+  /// context-menu entries, and editing keyboard shortcuts.
+  final bool readOnly;
+
+  /// Width below which chrome and row actions switch to compact layouts.
+  final double narrowLayoutBreakpoint;
+
+  /// Whether the edit bar slot is shown while [readOnly] is `false`.
+  final bool showEditBar;
+
+  /// Builds custom content for the edit bar slot.
+  ///
+  /// Only called while the slot is visible: [readOnly] is `false` and
+  /// [showEditBar] is `true`.
+  final JsonTreeEditBarBuilder? editBarBuilder;
+
+  /// Gates editing affordances per node and action.
+  ///
+  /// When `null`, every structurally valid action is allowed. Returning
+  /// `false` hides the matching context-menu entries, row actions, and
+  /// keyboard shortcuts for that node.
+  final JsonTreeCanEdit? canEdit;
+
+  /// Whether editing keyboard shortcuts are enabled while [readOnly] is
+  /// `false`.
+  final bool enableEditShortcuts;
+
+  /// Called whenever an edit is rejected by validation.
+  final ValueChanged<JsonEditResult>? onEditRejected;
+
+  /// Called after an edit is applied, undone, or redone.
+  ///
+  /// Only used by the default constructor, which owns its controller;
+  /// forwarded to the owned [JsonTreeController].
+  final ValueChanged<JsonDocumentChange>? onChanged;
+
+  /// Validator run after built-in structural validation for every edit.
+  ///
+  /// Only used by the default constructor, which owns its controller;
+  /// forwarded to the owned [JsonTreeController].
+  final JsonEditValidator? validator;
+
   @override
   State<JsonTree> createState() => _JsonTreeState();
 }
@@ -469,6 +536,13 @@ class _JsonTreeState extends State<JsonTree> {
   bool? _widestShowRowActions;
   double? _widestMaxWidth;
 
+  final MenuController _menuController = MenuController();
+  JsonNode? _menuNode;
+  List<JsonTreeContextMenuItem> _menuItems = const [];
+  Offset? _menuPosition;
+  String? _editStatusMessage;
+  Timer? _editStatusTimer;
+
   JsonTreeController get controller => _controller;
   JsonTreeStyle get _style => _resolvedStyle ?? JsonTreeStyle.defaults;
 
@@ -486,6 +560,8 @@ class _JsonTreeState extends State<JsonTree> {
         JsonTreeController(
           strings: widget.strings,
           format: widget.style?.format ?? JsonTreeFormat.defaults,
+          validator: widget.validator,
+          onChanged: widget.onChanged,
         );
     _ownsScrollController = widget.scrollController == null;
     _scrollController = widget.scrollController ?? ScrollController();
@@ -590,6 +666,8 @@ class _JsonTreeState extends State<JsonTree> {
           JsonTreeController(
             strings: widget.strings,
             format: widget.style?.format ?? JsonTreeFormat.defaults,
+            validator: widget.validator,
+            onChanged: widget.onChanged,
           );
       _attachControllerListeners();
       _resetFocusState();
@@ -597,6 +675,14 @@ class _JsonTreeState extends State<JsonTree> {
       _lastLoadGeneration = _controller.loadGeneration;
       _syncPresentationSoon();
       if (_ownsController && widget.data != null) _load();
+    }
+    if (_ownsController) {
+      if (widget.validator != old.validator) {
+        _controller.validator = widget.validator;
+      }
+      if (widget.onChanged != old.onChanged) {
+        _controller.onChanged = widget.onChanged;
+      }
     }
     final wasSearchVisible = _isSearchVisible;
     if (widget.showSearchBar != old.showSearchBar) {
@@ -635,6 +721,8 @@ class _JsonTreeState extends State<JsonTree> {
   @override
   void dispose() {
     _loadGeneration++;
+    _editStatusTimer?.cancel();
+    _editStatusTimer = null;
     _detachControllerListeners();
     if (_ownsController) _controller.dispose();
     _scrollController.removeListener(_onScroll);
@@ -1284,11 +1372,511 @@ class _JsonTreeState extends State<JsonTree> {
     }
   }
 
-  Future<void> _showContextMenu(JsonNode node, Offset? position) async {
+  void _showContextMenu(JsonNode node, Offset? position) {
     if (!widget.enableContextMenu) return;
-    final context = this.context;
+    final items = _menuItemsFor(node);
+    if (items.isEmpty) return;
+    final renderObject = context.findRenderObject();
+    Offset local = Offset.zero;
+    if (renderObject is RenderBox) {
+      local = position == null
+          ? renderObject.size.center(Offset.zero)
+          : renderObject.globalToLocal(position);
+    }
+    setState(() {
+      _menuNode = node;
+      _menuItems = items;
+      _menuPosition = local;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _menuNode?.id != node.id) return;
+      _menuController.open(position: _menuPosition);
+    });
+  }
+
+  void _onMenuClosed() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _menuController.isOpen) return;
+      if (_menuNode == null && _menuItems.isEmpty) return;
+      setState(() {
+        _menuNode = null;
+        _menuItems = const [];
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Editing actions
+  // ---------------------------------------------------------------------
+
+  /// Whether [node] may run [action]: structural limits first, then the
+  /// host-provided [JsonTree.canEdit] gate.
+  bool _canEditAction(JsonNode node, JsonTreeEditAction action) {
+    if (widget.readOnly) return false;
+    if (!_structurallyAllows(node, action)) return false;
+    return widget.canEdit?.call(node, action) ?? true;
+  }
+
+  bool _structurallyAllows(JsonNode node, JsonTreeEditAction action) {
+    final parent = controller.document.parentOf(node);
+    return switch (action) {
+      JsonTreeEditAction.editKey =>
+        !node.isClosingBracket &&
+            node.key != null &&
+            parent != null &&
+            parent.isObject,
+      JsonTreeEditAction.editValue => !node.isClosingBracket,
+      JsonTreeEditAction.changeType =>
+        !node.isClosingBracket && !node.isCircularReference,
+      JsonTreeEditAction.insertBefore || JsonTreeEditAction.insertAfter =>
+        node.depth > 0 && !node.isClosingBracket,
+      JsonTreeEditAction.insertInside =>
+        node.isCollection || node.isClosingBracket,
+      JsonTreeEditAction.duplicate ||
+      JsonTreeEditAction.remove ||
+      JsonTreeEditAction.cut => node.depth > 0 && !node.isClosingBracket,
+      JsonTreeEditAction.paste => true,
+    };
+  }
+
+  /// Whether [node] is part of a multi-selection with more than one root.
+  bool _isMultiSelection(JsonNode node) =>
+      controller.selectionCount > 1 && controller.isSelected(node);
+
+  bool _canEditSelection(JsonTreeEditAction action) {
+    final selected = controller.selectedNodes;
+    if (selected.isEmpty) return false;
+    return selected.every((node) => _canEditAction(node, action));
+  }
+
+  /// Whether a row shows an edit affordance in its first action slot.
+  bool _isRowEditable(JsonNode node) {
+    if (node.isClosingBracket || node.isCircularReference) return false;
+    if (node.isCollection) {
+      return node.key != null &&
+          _canEditAction(node, JsonTreeEditAction.editKey);
+    }
+    return _canEditAction(node, JsonTreeEditAction.editValue);
+  }
+
+  VoidCallback? _rowEditAction(JsonNode node) {
+    if (!_isRowEditable(node)) return null;
+    return () {
+      if (node.isCollection) {
+        controller.beginEdit(node.id, field: JsonTreeEditField.key);
+      } else {
+        controller.beginEdit(node.id);
+      }
+    };
+  }
+
+  VoidCallback? _rowInsertAction(JsonNode node) {
+    if (node.isCollection || node.isClosingBracket) {
+      if (!_canEditAction(node, JsonTreeEditAction.insertInside)) return null;
+      return () => _insertNode(node, inside: true);
+    }
+    if (!_canEditAction(node, JsonTreeEditAction.insertAfter)) return null;
+    return () => _insertNode(node);
+  }
+
+  void _showStatus(String? message) {
+    _editStatusTimer?.cancel();
+    _editStatusTimer = null;
+    if (!mounted) return;
+    setState(() => _editStatusMessage = message);
+    if (message == null) return;
+    _editStatusTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      setState(() => _editStatusMessage = null);
+    });
+  }
+
+  void _announce(String message) {
+    if (!MediaQuery.supportsAnnounceOf(context)) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+      ),
+    );
+  }
+
+  void _reportStatus(String message) {
+    _showStatus(message);
+    _announce(message);
+  }
+
+  /// Handles an edit outcome: reports rejections and focuses the affected row.
+  void _handleEditResult(
+    JsonEditResult result, {
+    String? successMessage,
+    JsonNodeId? focusId,
+  }) {
+    if (!result.applied) {
+      final validation = result.validation;
+      final message = validation.source == JsonEditValidationSource.validator
+          ? (validation.message ?? _strings.edit.errorRejectedByValidator)
+          : _strings.edit.errorMessage(
+              validation.code ?? JsonEditErrorCode.rejectedByValidator,
+            );
+      _reportStatus(message);
+      widget.onEditRejected?.call(result);
+      return;
+    }
+    final target = focusId ?? result.affectedNodeId;
+    if (target != null) _focusEditedNode(target);
+    if (successMessage != null) {
+      _reportStatus(successMessage);
+    } else if (_editStatusMessage != null) {
+      // A new edit without its own message clears the previous status.
+      _showStatus(null);
+    }
+  }
+
+  void _focusEditedNode(JsonNodeId id) {
+    final node = controller.document.nodeById(id);
+    if (node == null) return;
+    controller.expandAncestors(node);
+    final index = controller.visibleIndexOf(node);
+    if (index < 0) return;
+    final target = controller.visibleNodes[index].id;
+    // Claim the roving index synchronously so other post-frame focus
+    // restoration skips its fallback, then focus once the rebuild has made
+    // the target row focusable.
+    setState(() {
+      _activeId.value = target;
+      _footerId.value = target;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _activeId.value != target) return;
+      final current = controller.document.nodeById(target);
+      if (current == null) return;
+      final currentIndex = controller.visibleIndexOf(current);
+      if (currentIndex >= 0) _focusVisibleIndex(currentIndex);
+    });
+  }
+
+  void _undo() {
+    if (!controller.undo()) return;
+    _reportStatus(_strings.edit.undoneAnnouncement);
+  }
+
+  void _redo() {
+    if (!controller.redo()) return;
+    _reportStatus(_strings.edit.redoneAnnouncement);
+  }
+
+  void _markClean() {
+    controller.markClean();
+    setState(() {});
+  }
+
+  /// Best row to focus after removing [node], resolved before the edit.
+  JsonNodeId? _removalFocusTarget(JsonNode node, JsonDocument document) {
+    final parent = document.parentOf(node);
+    if (parent == null) return null;
+    final children = document.childrenOf(parent).toList();
+    final index = children.indexWhere((child) => child.id == node.id);
+    if (index >= 0) {
+      if (index + 1 < children.length) return children[index + 1].id;
+      if (index > 0) return children[index - 1].id;
+    }
+    return parent.id;
+  }
+
+  /// Keeps a removal target only when it survived, otherwise climbs to the
+  /// nearest surviving ancestor (or the first visible row).
+  JsonNodeId? _resolveSurvivingFocus(
+    JsonNodeId? target,
+    JsonNode clicked,
+    JsonDocument previous,
+  ) {
+    if (target != null && controller.document.nodeById(target) != null) {
+      return target;
+    }
+    var ancestor = clicked;
+    while (true) {
+      final parent = previous.parentOf(ancestor);
+      if (parent == null) break;
+      if (controller.document.nodeById(parent.id) != null) return parent.id;
+      ancestor = parent;
+    }
+    final visible = controller.visibleNodes;
+    return visible.isEmpty ? null : visible.first.id;
+  }
+
+  void _removeNode(
+    JsonNode node, {
+    JsonTreeEditAction permission = JsonTreeEditAction.remove,
+  }) {
+    if (!_canEditAction(node, permission)) return;
+    final previous = controller.document;
+    final target = _removalFocusTarget(node, previous);
+    final JsonEditResult result;
+    if (_isMultiSelection(node)) {
+      result = controller.applyEdits([
+        for (final selected in controller.selectedNodes)
+          JsonRemoveEdit(targetId: selected.id),
+      ]);
+    } else {
+      result = controller.remove(node.id);
+    }
+    if (!result.applied) {
+      _handleEditResult(result);
+      return;
+    }
+    _handleEditResult(
+      result,
+      successMessage: _strings.edit.removedAnnouncement,
+      focusId: _resolveSurvivingFocus(target, node, previous),
+    );
+  }
+
+  void _duplicateNode(JsonNode node) {
+    if (!_canEditAction(node, JsonTreeEditAction.duplicate)) return;
+    final JsonEditResult result;
+    if (_isMultiSelection(node)) {
+      result = controller.applyEdits([
+        for (final selected in controller.selectedNodes)
+          JsonDuplicateEdit(targetId: selected.id),
+      ]);
+    } else {
+      result = controller.duplicate(node.id);
+    }
+    _handleEditResult(result);
+  }
+
+  Future<void> _cutNode(JsonNode node) async {
+    final allowed = _isMultiSelection(node)
+        ? _canEditSelection(JsonTreeEditAction.cut)
+        : _canEditAction(node, JsonTreeEditAction.cut);
+    if (!allowed) return;
+    final text = _isMultiSelection(node)
+        ? controller.encodeSelection()
+        : controller.encodeNode(node);
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    _removeNode(node, permission: JsonTreeEditAction.cut);
+  }
+
+  void _copyNode(JsonNode node) {
+    if (_isMultiSelection(node)) {
+      _copySelection();
+    } else {
+      _copyValue(node);
+    }
+  }
+
+  Future<void> _pasteNode(JsonNode node, {required bool inside}) async {
+    if (!_canEditAction(node, JsonTreeEditAction.paste)) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text == null || text.trim().isEmpty) return;
+    Object? value;
+    try {
+      value = JsonDocument.parse(text).toJson();
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final target = _insertionTarget(node, inside: inside);
+    if (target == null) return;
+    final key = target.collection.isObject
+        ? _uniqueChildKey(target.collection, 'key')
+        : null;
+    final result = controller.insert(
+      target.collection.id,
+      value,
+      key: key,
+      index: target.index,
+    );
+    _handleEditResult(result, successMessage: _strings.edit.pastedAnnouncement);
+  }
+
+  /// Resolves the collection and optional array position for an insert.
+  ({JsonNode collection, int? index})? _insertionTarget(
+    JsonNode node, {
+    bool inside = false,
+    bool before = false,
+  }) {
+    if (node.isClosingBracket) {
+      final collection = controller.document.parentOf(node);
+      if (collection == null || !collection.isCollection) return null;
+      return (collection: collection, index: null);
+    }
+    if (inside || node.depth == 0) {
+      if (!node.isCollection) return null;
+      return (collection: node, index: null);
+    }
+    final parent = controller.document.parentOf(node);
+    if (parent == null || !parent.isCollection) return null;
+    if (!parent.isArray) return (collection: parent, index: null);
+    final index = node.arrayIndex ?? 0;
+    return (collection: parent, index: before ? index : index + 1);
+  }
+
+  String _uniqueChildKey(JsonNode parent, String base) {
+    final used = <String?>{
+      for (final child in controller.document.childrenOf(parent)) child.key,
+    };
+    if (!used.contains(base)) return base;
+    var suffix = 2;
+    while (used.contains('${base}_$suffix')) {
+      suffix++;
+    }
+    return '${base}_$suffix';
+  }
+
+  void _insertNode(JsonNode node, {bool inside = false, bool before = false}) {
+    final action = inside
+        ? JsonTreeEditAction.insertInside
+        : (before
+              ? JsonTreeEditAction.insertBefore
+              : JsonTreeEditAction.insertAfter);
+    if (!_canEditAction(node, action)) return;
+    final target = _insertionTarget(node, inside: inside, before: before);
+    if (target == null) return;
+    final key = target.collection.isObject
+        ? _uniqueChildKey(target.collection, node.key ?? 'key')
+        : null;
+    final result = controller.insert(
+      target.collection.id,
+      null,
+      key: key,
+      index: target.index,
+    );
+    _handleEditResult(result);
+  }
+
+  void _changeType(JsonNode node, JsonNodeKind kind) {
+    if (!_canEditAction(node, JsonTreeEditAction.changeType)) return;
+    if (node.kind == kind) return;
+    final result = controller.changeType(
+      node.id,
+      kind,
+      initialValue: _conversionValue(node, kind),
+    );
+    _handleEditResult(
+      result,
+      successMessage: _strings.edit.updatedAnnouncement,
+    );
+  }
+
+  /// Smart value kept when [node] changes to [kind].
+  Object? _conversionValue(JsonNode node, JsonNodeKind kind) {
+    final value = node.value;
+    return switch (kind) {
+      JsonNodeKind.string =>
+        node.isCollection || node.isCircularReference
+            ? controller.encodeNode(node)
+            : (value == null ? 'null' : '$value'),
+      JsonNodeKind.number => switch (value) {
+        num number => number,
+        String text => num.tryParse(text) ?? 0,
+        bool flag => flag ? 1 : 0,
+        _ => 0,
+      },
+      JsonNodeKind.boolean => switch (value) {
+        bool flag => flag,
+        String text => text == 'true',
+        num number => number != 0,
+        _ => false,
+      },
+      JsonNodeKind.nullValue => null,
+      JsonNodeKind.object => <String, Object?>{},
+      JsonNodeKind.array => <Object?>[],
+      JsonNodeKind.circularReference || JsonNodeKind.closingBracket => null,
+    };
+  }
+
+  void _toggleBoolean(JsonNode node) {
+    if (node.kind != JsonNodeKind.boolean) return;
+    if (!_canEditAction(node, JsonTreeEditAction.editValue)) return;
+    final result = controller.setValue(node.id, !(node.value as bool));
+    _handleEditResult(
+      result,
+      successMessage: _strings.edit.updatedAnnouncement,
+    );
+  }
+
+  bool get _isApplePlatform {
+    final platform = Theme.of(context).platform;
+    return platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+  }
+
+  SingleActivator _platformShortcut(
+    LogicalKeyboardKey key, {
+    bool shift = false,
+  }) {
+    final apple = _isApplePlatform;
+    return SingleActivator(key, meta: apple, control: !apple, shift: shift);
+  }
+
+  /// Editing shortcuts for the focused row.
+  ///
+  /// Returns [KeyEventResult.ignored] while an inline editor is active so a
+  /// `TextField` keeps every key.
+  KeyEventResult _onEditKey(JsonNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (controller.isEditing) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    final ctrl = keyboard.isControlPressed || keyboard.isMetaPressed;
+    final shift = keyboard.isShiftPressed;
+
+    if (ctrl && key == LogicalKeyboardKey.keyZ) {
+      shift ? _redo() : _undo();
+      return KeyEventResult.handled;
+    }
+    if (!_isApplePlatform &&
+        keyboard.isControlPressed &&
+        key == LogicalKeyboardKey.keyY) {
+      _redo();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.delete ||
+        (_isApplePlatform && !ctrl && key == LogicalKeyboardKey.backspace)) {
+      _removeNode(node);
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyD) {
+      _duplicateNode(node);
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyX) {
+      unawaited(_cutNode(node));
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.enter) {
+      shift ? _insertNode(node, before: true) : _insertNode(node);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.insert) {
+      _insertNode(node);
+      return KeyEventResult.handled;
+    }
+    if (!ctrl &&
+        !shift &&
+        key == LogicalKeyboardKey.space &&
+        node.kind == JsonNodeKind.boolean) {
+      _toggleBoolean(node);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  // ---------------------------------------------------------------------
+  // Context menu
+  // ---------------------------------------------------------------------
+
+  JsonTreeRowData _rowDataFor(JsonNode node) {
     final isSelected = controller.isSelected(node);
-    final data = JsonTreeRowData(
+    return JsonTreeRowData(
       node: node,
       isExpanded: controller.isExpanded(node),
       isCurrentMatch: false,
@@ -1305,76 +1893,318 @@ class _JsonTreeState extends State<JsonTree> {
       style: _style,
       strings: _strings,
     );
-    final items =
-        widget.contextMenuBuilder?.call(context, node, data) ??
-        _defaultMenu(node);
-    if (items.isEmpty) return;
-    final chrome = _style.palette.foreground ?? _style.palette.bracket;
-    final offset =
-        position ??
-        Offset(
-          MediaQuery.sizeOf(context).width / 2,
-          MediaQuery.sizeOf(context).height / 2,
-        );
-    final overlay = Overlay.of(context).context.findRenderObject();
-    if (overlay is! RenderBox) return;
-    final local = overlay.globalToLocal(offset);
-    final chromeMetrics = JsonTreeChromeMetrics.from(_style.metrics);
-    final selected = await showMenu<JsonTreeContextMenuItem>(
-      context: context,
-      color: _style.palette.background ?? Theme.of(context).colorScheme.surface,
-      elevation: 2,
-      constraints: const BoxConstraints(minWidth: 180, maxWidth: 360),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(_style.metrics.borderRadius),
-        side: BorderSide(color: chrome.withValues(alpha: 0.16)),
-      ),
-      position: RelativeRect.fromLTRB(
-        local.dx,
-        local.dy,
-        overlay.size.width - local.dx,
-        overlay.size.height - local.dy,
-      ),
-      items: [
-        for (final item in items)
-          JsonTreeMenuEntry<JsonTreeContextMenuItem>(
-            value: item,
-            itemHeight: _style.metrics.menuItemHeight,
-            hoverColor:
-                (_style.palette.matchFill ??
-                        Theme.of(context).colorScheme.primaryContainer)
-                    .withValues(alpha: 0.3),
-            iconColor: chrome,
-            labelColor: chrome,
-            fontSize: chromeMetrics.fontSize,
-            horizontalPadding: chromeMetrics.menuHorizontalPadding,
-            enabled: item.enabled,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 180, maxWidth: 320),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (item.icon != null) ...[
-                    Icon(
-                      item.icon,
-                      size: chromeMetrics.menuIconSize,
-                      color: chrome,
-                    ),
-                    SizedBox(width: chromeMetrics.menuHorizontalPadding),
-                  ],
-                  Flexible(
-                    child: Text(item.label, overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-    selected?.onSelected();
   }
 
-  List<JsonTreeContextMenuItem> _defaultMenu(JsonNode node) {
+  List<JsonTreeContextMenuItem> _menuItemsFor(JsonNode node) {
+    final custom = widget.contextMenuBuilder?.call(
+      context,
+      node,
+      _rowDataFor(node),
+    );
+    final viewer = custom ?? _viewerMenuItems(node);
+    if (widget.readOnly) return viewer;
+    return [..._editMenuItems(node), ...viewer];
+  }
+
+  List<Widget> _menuChildren() => [
+    for (final item in _menuItems) _menuWidgetFor(item),
+  ];
+
+  MenuStyle _contextMenuStyle(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = _style.palette.foreground ?? _style.palette.bracket;
+    return MenuStyle(
+      backgroundColor: WidgetStatePropertyAll(
+        _style.palette.background ?? scheme.surface,
+      ),
+      elevation: const WidgetStatePropertyAll(2),
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 4)),
+      minimumSize: const WidgetStatePropertyAll(Size(180, 0)),
+      maximumSize: WidgetStatePropertyAll(
+        Size(360, math.max(0, MediaQuery.sizeOf(context).height - 32)),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_style.metrics.borderRadius),
+          side: BorderSide(color: foreground.withValues(alpha: 0.16)),
+        ),
+      ),
+      alignment: AlignmentDirectional.topStart,
+    );
+  }
+
+  Widget _menuWidgetFor(JsonTreeContextMenuItem item) {
+    final foreground = _style.palette.foreground ?? _style.palette.bracket;
+    if (item.isDivider) {
+      return Divider(
+        height: 1,
+        thickness: 1,
+        color: foreground.withValues(alpha: 0.12),
+      );
+    }
+    final chrome = JsonTreeChromeMetrics.from(_style.metrics);
+    final scheme = Theme.of(context).colorScheme;
+    final color = item.isDestructive
+        ? (_style.palette.error ?? scheme.error)
+        : foreground;
+    final hover = (_style.palette.matchFill ?? scheme.primaryContainer)
+        .withValues(alpha: 0.3);
+    final buttonStyle = ButtonStyle(
+      foregroundColor: WidgetStatePropertyAll(color),
+      iconColor: WidgetStatePropertyAll(color),
+      textStyle: WidgetStatePropertyAll(TextStyle(fontSize: chrome.fontSize)),
+      minimumSize: WidgetStatePropertyAll(
+        Size(160, _style.metrics.menuItemHeight),
+      ),
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: chrome.menuHorizontalPadding),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      overlayColor: WidgetStatePropertyAll(hover),
+    );
+    final leading = item.icon == null
+        ? null
+        : Icon(item.icon, size: chrome.menuIconSize);
+    final child = Text(
+      item.label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (item.children.isNotEmpty) {
+      return SubmenuButton(
+        menuStyle: _contextMenuStyle(context),
+        style: buttonStyle,
+        leadingIcon: leading,
+        menuChildren: [
+          for (final childItem in item.children) _menuWidgetFor(childItem),
+        ],
+        child: child,
+      );
+    }
+    final shortcut = item.shortcut;
+    return MenuItemButton(
+      onPressed: item.enabled ? item.onSelected : null,
+      style: buttonStyle,
+      leadingIcon: leading,
+      shortcut: shortcut is MenuSerializableShortcut ? shortcut : null,
+      child: child,
+    );
+  }
+
+  List<JsonTreeContextMenuItem> _editMenuItems(JsonNode node) {
+    final strings = _strings;
+    final edit = strings.edit;
+    final icons = _style.icons;
+    final multi = _isMultiSelection(node);
+    final count = controller.selectionCount;
+    final items = <JsonTreeContextMenuItem>[];
+
+    void addDividerIfNeeded() {
+      if (items.isEmpty || items.last.isDivider) return;
+      items.add(const JsonTreeContextMenuItem.divider());
+    }
+
+    if (!multi && !node.isClosingBracket) {
+      if (_canEditAction(node, JsonTreeEditAction.editKey)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.editKey,
+            icon: icons.edit,
+            shortcut: const SingleActivator(LogicalKeyboardKey.f2),
+            onSelected: () =>
+                controller.beginEdit(node.id, field: JsonTreeEditField.key),
+          ),
+        );
+      }
+      if (!node.isCollection &&
+          _canEditAction(node, JsonTreeEditAction.editValue)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.editValue,
+            icon: icons.edit,
+            shortcut: const SingleActivator(LogicalKeyboardKey.enter),
+            onSelected: () => controller.beginEdit(node.id),
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonTreeEditAction.changeType)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.changeType,
+            icon: icons.changeType,
+            children: _changeTypeMenuItems(node),
+          ),
+        );
+      }
+      addDividerIfNeeded();
+    }
+
+    if (!multi) {
+      final insertItems = <JsonTreeContextMenuItem>[
+        if (node.depth > 0 &&
+            _canEditAction(node, JsonTreeEditAction.insertBefore))
+          JsonTreeContextMenuItem(
+            label: edit.insertBefore,
+            icon: icons.insertBefore,
+            onSelected: () => _insertNode(node, before: true),
+          ),
+        if (node.depth > 0 &&
+            _canEditAction(node, JsonTreeEditAction.insertAfter))
+          JsonTreeContextMenuItem(
+            label: edit.insertAfter,
+            icon: icons.insertAfter,
+            onSelected: () => _insertNode(node),
+          ),
+        if ((node.isCollection || node.isClosingBracket) &&
+            _canEditAction(node, JsonTreeEditAction.insertInside))
+          JsonTreeContextMenuItem(
+            label: edit.insertInside,
+            icon: icons.insertInside,
+            onSelected: () => _insertNode(node, inside: true),
+          ),
+      ];
+      if (insertItems.isNotEmpty) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.insert,
+            icon: icons.insert,
+            children: insertItems,
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonTreeEditAction.duplicate)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.duplicate,
+            icon: icons.duplicate,
+            shortcut: _platformShortcut(LogicalKeyboardKey.keyD),
+            onSelected: () => _duplicateNode(node),
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonTreeEditAction.remove)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.remove,
+            icon: icons.remove,
+            shortcut: const SingleActivator(LogicalKeyboardKey.delete),
+            isDestructive: true,
+            onSelected: () => _removeNode(node),
+          ),
+        );
+      }
+      addDividerIfNeeded();
+    }
+
+    if (multi) {
+      if (_canEditSelection(JsonTreeEditAction.duplicate)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.duplicateMultiple(count),
+            icon: icons.duplicate,
+            shortcut: _platformShortcut(LogicalKeyboardKey.keyD),
+            onSelected: () => _duplicateNode(node),
+          ),
+        );
+      }
+      if (_canEditSelection(JsonTreeEditAction.remove)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.removeMultiple(count),
+            icon: icons.remove,
+            shortcut: const SingleActivator(LogicalKeyboardKey.delete),
+            isDestructive: true,
+            onSelected: () => _removeNode(node),
+          ),
+        );
+      }
+      if (_canEditSelection(JsonTreeEditAction.cut)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.cutMultiple(count),
+            icon: icons.cut,
+            shortcut: _platformShortcut(LogicalKeyboardKey.keyX),
+            onSelected: () => unawaited(_cutNode(node)),
+          ),
+        );
+      }
+      items.add(
+        JsonTreeContextMenuItem(
+          label: edit.copy,
+          icon: icons.copySelected,
+          shortcut: _platformShortcut(LogicalKeyboardKey.keyC),
+          onSelected: () => _copyNode(node),
+        ),
+      );
+    } else {
+      if (_canEditAction(node, JsonTreeEditAction.cut)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.cut,
+            icon: icons.cut,
+            shortcut: _platformShortcut(LogicalKeyboardKey.keyX),
+            onSelected: () => unawaited(_cutNode(node)),
+          ),
+        );
+      }
+      if (!node.isClosingBracket) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.copy,
+            icon: icons.copyValue,
+            shortcut: _platformShortcut(LogicalKeyboardKey.keyC),
+            onSelected: () => _copyNode(node),
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonTreeEditAction.paste)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.paste,
+            icon: icons.paste,
+            shortcut: _platformShortcut(LogicalKeyboardKey.keyV),
+            onSelected: () => unawaited(_pasteNode(node, inside: false)),
+          ),
+        );
+        if (node.isCollection || node.isClosingBracket) {
+          items.add(
+            JsonTreeContextMenuItem(
+              label: edit.pasteInside,
+              icon: icons.paste,
+              onSelected: () => unawaited(_pasteNode(node, inside: true)),
+            ),
+          );
+        }
+      }
+    }
+    addDividerIfNeeded();
+    return items;
+  }
+
+  List<JsonTreeContextMenuItem> _changeTypeMenuItems(JsonNode node) {
+    final edit = _strings.edit;
+    final icons = _style.icons;
+    JsonTreeContextMenuItem typeItem(JsonNodeKind kind, IconData icon) {
+      return JsonTreeContextMenuItem(
+        label: edit.typeName(kind),
+        icon: node.kind == kind ? icons.copied : icon,
+        onSelected: () => _changeType(node, kind),
+      );
+    }
+
+    return [
+      typeItem(JsonNodeKind.string, icons.typeString),
+      typeItem(JsonNodeKind.number, icons.typeNumber),
+      typeItem(JsonNodeKind.boolean, icons.typeBoolean),
+      typeItem(JsonNodeKind.nullValue, icons.typeNull),
+      const JsonTreeContextMenuItem.divider(),
+      typeItem(JsonNodeKind.object, icons.typeObject),
+      typeItem(JsonNodeKind.array, icons.typeArray),
+    ];
+  }
+
+  List<JsonTreeContextMenuItem> _viewerMenuItems(JsonNode node) {
     final strings = _strings;
     final icons = _style.icons;
     return [
@@ -1401,12 +2231,17 @@ class _JsonTreeState extends State<JsonTree> {
           onSelected: () => _copyPath(node),
         )
       else
-        for (final format in widget.copyPathFormats)
-          JsonTreeContextMenuItem(
-            label: _copyPathLabel(format),
-            icon: icons.copyPath,
-            onSelected: () => _copyPath(node, format),
-          ),
+        JsonTreeContextMenuItem(
+          label: strings.copyPath,
+          icon: icons.copyPath,
+          children: [
+            for (final format in widget.copyPathFormats)
+              JsonTreeContextMenuItem(
+                label: _copyPathLabel(format),
+                onSelected: () => _copyPath(node, format),
+              ),
+          ],
+        ),
       if (node.depth > 0)
         JsonTreeContextMenuItem(
           label: strings.expandPath,
@@ -1900,6 +2735,20 @@ class _JsonTreeState extends State<JsonTree> {
                         // focusable. Mark the node focusable now so that
                         // request succeeds; Focus keeps it in sync on rebuild.
                         _focusNodeFor(id).canRequestFocus = true;
+                        // After an edit moved focus programmatically, the
+                        // first tap can lose the race against the rebuild that
+                        // disables the previously focused row. Retry once the
+                        // frame settles so the tapped row really gets focus.
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!mounted) return;
+                          final node = _focusNodes[id];
+                          if (node == null ||
+                              node.hasFocus ||
+                              !node.canRequestFocus) {
+                            return;
+                          }
+                          node.requestFocus();
+                        });
                       },
                       onRowDisposed: _onRowDisposed,
                       onNavigate: _onNavigate,
@@ -1925,6 +2774,30 @@ class _JsonTreeState extends State<JsonTree> {
                       rowActionsVisibility: widget.rowActionsVisibility,
                       selectOnRowTap: widget.selectOnRowTap,
                       enableTextSelection: widget.enableTextSelection,
+                      readOnly: widget.readOnly,
+                      enableEditShortcuts: widget.enableEditShortcuts,
+                      isEditable: _isRowEditable(node),
+                      narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
+                      onEdit: _rowEditAction(node),
+                      onInsert: _rowInsertAction(node),
+                      onMore: !widget.readOnly && widget.enableContextMenu
+                          ? (position) => _showContextMenu(node, position)
+                          : null,
+                      onDuplicate:
+                          _canEditAction(node, JsonTreeEditAction.duplicate)
+                          ? () => _duplicateNode(node)
+                          : null,
+                      onRemove: _canEditAction(node, JsonTreeEditAction.remove)
+                          ? () => _removeNode(node)
+                          : null,
+                      onEditKey: widget.readOnly || !widget.enableEditShortcuts
+                          ? null
+                          : _onEditKey,
+                      onDismissContextMenu: () {
+                        if (!_menuController.isOpen) return false;
+                        _menuController.close();
+                        return true;
+                      },
                       horizontalController: _horizontalController,
                       viewportWidth: boundedWidth,
                       rowWidth: rowWidth,
@@ -2037,6 +2910,42 @@ class _JsonTreeState extends State<JsonTree> {
           defaultSearchBar;
     }
 
+    Widget? editBar;
+    if (!widget.readOnly && widget.showEditBar) {
+      editBar = ListenableBuilder(
+        listenable: controller.documentListenable,
+        builder: (context, _) {
+          final defaultEditBar = JsonTreeEditBar(
+            controller: controller,
+            style: _style,
+            strings: _strings,
+            statusMessage: _editStatusMessage,
+            narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
+            onUndo: _undo,
+            onRedo: _redo,
+          );
+          final builder = widget.editBarBuilder;
+          if (builder == null) return defaultEditBar;
+          return builder(
+            context,
+            JsonTreeEditBarDetails(
+              controller: controller,
+              undo: _undo,
+              redo: _redo,
+              canUndo: controller.canUndo,
+              canRedo: controller.canRedo,
+              isDirty: controller.isDirty,
+              markClean: _markClean,
+              statusMessage: _editStatusMessage,
+              style: _style,
+              strings: _strings,
+            ),
+            defaultEditBar,
+          );
+        },
+      );
+    }
+
     Widget? selectionBar;
     if (widget.enableSelection && widget.showSelectionBar) {
       selectionBar = ListenableBuilder(
@@ -2119,6 +3028,7 @@ class _JsonTreeState extends State<JsonTree> {
       child: Column(
         children: [
           ?searchBar,
+          ?editBar,
           ?selectionBar,
           Expanded(key: const ValueKey('jsonTreeViewport'), child: content),
           ?footer,
@@ -2130,7 +3040,13 @@ class _JsonTreeState extends State<JsonTree> {
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: _onTreeKey,
-      child: body,
+      child: MenuAnchor(
+        controller: _menuController,
+        style: _contextMenuStyle(context),
+        onClose: _onMenuClosed,
+        menuChildren: _menuItems.isEmpty ? const <Widget>[] : _menuChildren(),
+        child: body,
+      ),
     );
   }
 }

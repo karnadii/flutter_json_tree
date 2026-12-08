@@ -29,13 +29,13 @@ flutter build web --release --wasm --base-href /flutter_json_tree/
 
 ## Architecture
 
-- `lib/flutter_json_tree.dart` — curated public Flutter + core barrel (`JsonTreeMenuEntry` stays hidden; `@internal` symbols are not exported).
+- `lib/flutter_json_tree.dart` — curated public Flutter + core barrel (`@internal` symbols are not exported).
 - `lib/flutter_json_tree_core.dart` — pure-Dart core barrel (`JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, `JsonTreeStrings`, `kMaxJsonDepth`, `kMaxJsonNodes`) with zero Flutter widget imports.
 - `lib/src/core/` — immutable `JsonNode` / `JsonDocument`, iterative parser (`parseJson`) and encoder (`encodeJsonNode`, `encodeJsonSelection`), JSONPath evaluator (`evaluateJsonPath`), path formatting (`JsonTreePathFormat`), internal `SearchMatcher`, `JsonTreeFormat`, and `JsonTreeSearchOptions`.
 - `lib/src/controller/` — `JsonTreeController` and decomposed expansion, selection, and search state.
 - `lib/src/theme/` — `color_contrast.dart`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonTreeIcons`, `JsonTreeStyle` (`JsonTreeSelectionIndicator`), `JsonTreeTokenStyles`, and `JsonTreeTheme`.
 - `lib/src/l10n/` — `JsonTreeStrings` and `JsonTreeStringsDelegate`.
-- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context-menu entry, text builders, `json_tree_value_display.dart` (value display builder typedef plus immutable details and display objects), `json_tree_full_value_dialog.dart` (themed full-value dialog), `json_tree_sticky_parents.dart` (sticky ancestor chain computation), and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, footer, and full-value customization).
+- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeEditBar`, `JsonTreeFooter`, context menu, text builders, `json_tree_value_display.dart` (value display builder typedef plus immutable details and display objects), `json_tree_full_value_dialog.dart` (themed full-value dialog), `json_tree_sticky_parents.dart` (sticky ancestor chain computation), and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, edit bar, footer, and full-value customization).
 - `lib/src/painters/` — `IndentGuidePainter`, `SelectionHighlightPainter`, and `ScrollbarMatchPainter`.
 - `example/` — interactive responsive showcase app.
 - `benchmark/` — manual performance benchmark harness.

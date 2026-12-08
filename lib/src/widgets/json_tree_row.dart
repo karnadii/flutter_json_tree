@@ -69,6 +69,17 @@ class JsonTreeRow extends StatefulWidget {
     this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
     this.selectOnRowTap = false,
     this.enableTextSelection = false,
+    this.readOnly = true,
+    this.enableEditShortcuts = true,
+    this.isEditable = false,
+    this.narrowLayoutBreakpoint = 520,
+    this.onEdit,
+    this.onInsert,
+    this.onMore,
+    this.onDuplicate,
+    this.onRemove,
+    this.onEditKey,
+    this.onDismissContextMenu,
     this.horizontalController,
     this.viewportWidth,
     this.rowWidth,
@@ -213,6 +224,45 @@ class JsonTreeRow extends StatefulWidget {
   /// Whether selectable text is enabled in the enclosing tree.
   final bool enableTextSelection;
 
+  /// Whether the row is read-only (the default) and shows only viewer actions.
+  final bool readOnly;
+
+  /// Whether editing keyboard shortcuts are enabled.
+  final bool enableEditShortcuts;
+
+  /// Whether this row exposes an edit affordance.
+  final bool isEditable;
+
+  /// Width below which row actions collapse to the more-actions button.
+  final double narrowLayoutBreakpoint;
+
+  /// Opens the inline editor for this row.
+  final VoidCallback? onEdit;
+
+  /// Inserts a child or sibling for this row.
+  final VoidCallback? onInsert;
+
+  /// Opens the context menu for this row at the given global position.
+  final ValueChanged<Offset?>? onMore;
+
+  /// Duplicates this row.
+  final VoidCallback? onDuplicate;
+
+  /// Removes this row.
+  final VoidCallback? onRemove;
+
+  /// Handles editing shortcuts for this row.
+  ///
+  /// Called only when [readOnly] and [enableEditShortcuts] allow it and no
+  /// inline editor is active.
+  final KeyEventResult Function(JsonNode node, KeyEvent event)? onEditKey;
+
+  /// Closes an open context menu.
+  ///
+  /// Returns whether a menu was open and got closed, so `Escape` can dismiss
+  /// the menu without also clearing the selection.
+  final bool Function()? onDismissContextMenu;
+
   /// Optional horizontal scroll controller used to keep overlay actions pinned
   /// to the visible viewport edge.
   final ScrollController? horizontalController;
@@ -311,6 +361,19 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
     );
   }
 
+  /// Global position just below the row actions at the trailing edge.
+  Offset? _rowActionsMenuPosition() {
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    return Offset(
+      Directionality.of(context) == TextDirection.rtl
+          ? rect.left + 8
+          : rect.right - 8,
+      rect.bottom,
+    );
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
     final shift = HardwareKeyboard.instance.isShiftPressed;
@@ -332,6 +395,14 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
       }
     }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    if (!widget.readOnly &&
+        widget.enableEditShortcuts &&
+        widget.onEditKey != null &&
+        !widget.controller.isEditing) {
+      final result = widget.onEditKey!(widget.node, event);
+      if (result == KeyEventResult.handled) return result;
+    }
 
     if (ctrl && key == LogicalKeyboardKey.keyA && widget.enableSelection) {
       widget.onSelectAll();
@@ -360,6 +431,9 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
+      if (widget.onDismissContextMenu?.call() ?? false) {
+        return KeyEventResult.handled;
+      }
       if (widget.controller.hasSearchQuery) {
         widget.onClearSearch();
         return KeyEventResult.handled;
@@ -708,6 +782,9 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
     final baseBg = paletteBg != null && paletteBg.a > 0
         ? paletteBg
         : scheme.surface;
+    final isNarrow =
+        (widget.viewportWidth ?? MediaQuery.sizeOf(context).width) <
+        widget.narrowLayoutBreakpoint;
     final actions = SelectionContainer.disabled(
       child: JsonTreeRowActions(
         node: widget.node,
@@ -720,6 +797,13 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         showDefaultRowActions: widget.showDefaultRowActions,
         rowActionsBuilder: widget.rowActionsBuilder,
         copiedKind: _copiedKind,
+        isEditable: widget.isEditable,
+        isNarrow: isNarrow,
+        onEdit: widget.onEdit,
+        onInsert: widget.onInsert,
+        onMore: widget.onMore == null
+            ? null
+            : () => widget.onMore!(_rowActionsMenuPosition()),
       ),
     );
 
@@ -905,7 +989,9 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               ),
             ],
           ),
-          if (showRowActions && !node.isClosingBracket)
+          if (showRowActions &&
+              (!node.isClosingBracket ||
+                  (!widget.readOnly && widget.onInsert != null)))
             _buildRowActions(scheme),
         ],
       ),
@@ -1018,6 +1104,18 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
             if (widget.enableContextMenu)
               CustomSemanticsAction(label: widget.strings.openMenu): () =>
                   widget.onContextMenu(node, _rowMenuPosition()),
+            if (!widget.readOnly && widget.onEdit != null)
+              CustomSemanticsAction(label: widget.strings.edit.edit):
+                  widget.onEdit!,
+            if (!widget.readOnly && widget.onInsert != null)
+              CustomSemanticsAction(label: widget.strings.edit.insert):
+                  widget.onInsert!,
+            if (!widget.readOnly && widget.onDuplicate != null)
+              CustomSemanticsAction(label: widget.strings.edit.duplicate):
+                  widget.onDuplicate!,
+            if (!widget.readOnly && widget.onRemove != null)
+              CustomSemanticsAction(label: widget.strings.edit.remove):
+                  widget.onRemove!,
           },
           onTap: node.isCollection ? () => widget.onToggle(node) : null,
           child: GestureDetector(

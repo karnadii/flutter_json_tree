@@ -5,6 +5,54 @@ import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 
+/// An editing action whose availability can be gated per node.
+///
+/// Passed to [JsonTreeCanEdit] so hosts can hide or disable editing
+/// affordances for specific nodes while structurally valid actions remain
+/// available by default.
+enum JsonTreeEditAction {
+  /// Editing an object property's key.
+  editKey,
+
+  /// Editing a node's value.
+  editValue,
+
+  /// Changing a node's [JsonNodeKind].
+  changeType,
+
+  /// Inserting a sibling before a node.
+  insertBefore,
+
+  /// Inserting a sibling after a node.
+  insertAfter,
+
+  /// Inserting a child at the end of a collection.
+  insertInside,
+
+  /// Duplicating a node.
+  duplicate,
+
+  /// Removing a node.
+  remove,
+
+  /// Cutting a node.
+  cut,
+
+  /// Pasting clipboard content.
+  paste,
+}
+
+/// Decides whether [node] may be edited with [action].
+///
+/// Return `false` to hide the matching context-menu entries, row actions, and
+/// keyboard shortcuts for that node. Structural limits (the root cannot be
+/// removed, closing brackets cannot be edited, and so on) are always enforced
+/// on top of this callback.
+typedef JsonTreeCanEdit = bool Function(
+  JsonNode node,
+  JsonTreeEditAction action,
+);
+
 /// Builds the search bar slot shown while search is visible.
 ///
 /// The slot is shown when `JsonTree.showSearchBar` is `true` or when the user
@@ -102,6 +150,50 @@ typedef JsonTreeSelectionBarBuilder = Widget Function(
   BuildContext context,
   JsonTreeSelectionBarDetails details,
   Widget defaultSelectionBar,
+);
+
+/// Builds the edit bar slot shown while editing is enabled.
+///
+/// The slot is shown only when `JsonTree.readOnly` is `false` and
+/// `JsonTree.showEditBar` is `true`. The builder is never called while the
+/// slot is hidden.
+///
+/// Three common patterns:
+///
+/// 1. Wrap the default bar to add an action:
+///
+/// ```dart
+/// editBarBuilder: (context, details, defaultEditBar) => Row(
+///   children: [
+///     Expanded(child: defaultEditBar),
+///     IconButton(icon: const Icon(Icons.save), onPressed: details.markClean),
+///   ],
+/// ),
+/// ```
+///
+/// 2. Rebuild the built-in `JsonTreeEditBar` with different parameters:
+///
+/// ```dart
+/// editBarBuilder: (context, details, defaultEditBar) => JsonTreeEditBar(
+///   controller: details.controller,
+///   style: details.style,
+///   strings: details.strings,
+///   statusMessage: details.statusMessage,
+///   trailing: [IconButton(...)],
+/// ),
+/// ```
+///
+/// 3. Return a fully custom widget:
+///
+/// ```dart
+/// editBarBuilder: (context, details, defaultEditBar) => Text(
+///   details.isDirty ? 'Unsaved' : 'Saved',
+/// ),
+/// ```
+typedef JsonTreeEditBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTreeEditBarDetails details,
+  Widget defaultEditBar,
 );
 
 /// Builds the footer slot shown while `JsonTree.showFooter` is `true`.
@@ -240,6 +332,55 @@ class JsonTreeSelectionBarDetails {
 
   /// Clears the active selection.
   final VoidCallback clearSelection;
+
+  /// Resolved style for the surrounding tree.
+  final JsonTreeStyle style;
+
+  /// Resolved localized strings.
+  final JsonTreeStrings strings;
+}
+
+/// Context passed to a [JsonTreeEditBarBuilder].
+@immutable
+class JsonTreeEditBarDetails {
+  /// Creates edit bar details.
+  const JsonTreeEditBarDetails({
+    required this.controller,
+    required this.undo,
+    required this.redo,
+    required this.canUndo,
+    required this.canRedo,
+    required this.isDirty,
+    required this.markClean,
+    required this.statusMessage,
+    required this.style,
+    required this.strings,
+  });
+
+  /// Controller supplying the document and edit history state.
+  final JsonTreeController controller;
+
+  /// Undoes the last edit.
+  final VoidCallback undo;
+
+  /// Redoes the last undone edit.
+  final VoidCallback redo;
+
+  /// Whether there is an edit to undo at the time of this build.
+  final bool canUndo;
+
+  /// Whether there is an undone edit to redo at the time of this build.
+  final bool canRedo;
+
+  /// Whether edits were made since the last clean baseline.
+  final bool isDirty;
+
+  /// Marks the current document as the clean baseline.
+  final VoidCallback markClean;
+
+  /// Transient status text (a rejected edit message or an edit
+  /// announcement), or `null` when the status area is empty.
+  final String? statusMessage;
 
   /// Resolved style for the surrounding tree.
   final JsonTreeStyle style;

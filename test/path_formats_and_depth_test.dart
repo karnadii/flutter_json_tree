@@ -57,10 +57,13 @@ void main() {
 
       await tester.longPress(find.textContaining('b :'));
       await tester.pumpAndSettle();
+      expect(find.text('Copy JSON Path'), findsOneWidget);
+      expect(find.text('Copy path (JSONPath)'), findsNothing);
+      await tester.tap(find.text('Copy JSON Path'));
+      await tester.pumpAndSettle();
       expect(find.text('Copy path (JSONPath)'), findsOneWidget);
       expect(find.text('Copy path (JavaScript)'), findsOneWidget);
       expect(find.text('Copy path (jq)'), findsOneWidget);
-      expect(find.text('Copy JSON Path'), findsNothing);
 
       await tester.tap(find.text('Copy path (JavaScript)'));
       await tester.pumpAndSettle();
@@ -68,6 +71,8 @@ void main() {
       expect(paths, ['data.a.b']);
 
       await tester.longPress(find.textContaining('b :'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy JSON Path'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Copy path (jq)'));
       await tester.pumpAndSettle();
@@ -158,6 +163,8 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.longPress(find.textContaining('b :'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy JSON Path'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Copy path (JavaScript)'));
       await tester.pumpAndSettle();

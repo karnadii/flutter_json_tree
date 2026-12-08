@@ -1,0 +1,700 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+Widget _wrap(
+  Widget child, {
+  TextDirection direction = TextDirection.ltr,
+  double width = 900,
+  double height = 700,
+}) => MaterialApp(
+  home: Directionality(
+    textDirection: direction,
+    child: Scaffold(
+      body: Center(
+        child: SizedBox(width: width, height: height, child: child),
+      ),
+    ),
+  ),
+);
+
+void _mockClipboard(List<String> clipboard) {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'Clipboard.setData') {
+      clipboard.add(call.arguments['text'] as String);
+    } else if (call.method == 'Clipboard.getData') {
+      return <String, dynamic>{
+        'text': clipboard.isEmpty ? null : clipboard.last,
+      };
+    }
+    return null;
+  });
+  addTearDown(() {
+    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+}
+
+void _useTallSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1200, 2000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+JsonNode _node(JsonTreeController controller, String key) =>
+    controller.document.nodes.firstWhere((node) => node.key == key);
+
+Finder _row(JsonNode node) => find.byKey(ValueKey(node.id));
+
+JsonTreeRow _focusedRow(WidgetTester tester) => tester.widget<JsonTreeRow>(
+  find.byWidgetPredicate(
+    (widget) => widget is JsonTreeRow && (widget.focusNode?.hasFocus ?? false),
+  ),
+);
+
+Future<void> _sendCtrl(
+  WidgetTester tester,
+  LogicalKeyboardKey key, {
+  bool shift = false,
+}) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+  if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+  await tester.sendKeyEvent(key);
+  if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openMenu(WidgetTester tester, Finder rowText) async {
+  await tester.longPress(rowText);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapMenu(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('readOnly', () {
+    testWidgets('defaults hide edit chrome and ignore editing input', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final before = controller.encode();
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(JsonTreeEditBar), findsNothing);
+      expect(find.byTooltip('Edit'), findsNothing);
+      expect(find.byTooltip('Insert'), findsNothing);
+      expect(find.byTooltip('More actions'), findsNothing);
+      expect(find.byTooltip('Copy Value'), findsOneWidget);
+      expect(find.byTooltip('Copy JSON Path'), findsNWidgets(2));
+
+      await tester.tap(find.textContaining('a :'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await _sendCtrl(tester, LogicalKeyboardKey.keyD);
+      expect(controller.encode(), before);
+
+      await _openMenu(tester, find.textContaining('a :'));
+      expect(find.text('Edit value'), findsNothing);
+      expect(find.text('Insert'), findsNothing);
+      expect(find.text('Remove'), findsNothing);
+      expect(find.text('Copy JSON Path'), findsOneWidget);
+    });
+  });
+
+  group('edit bar', () {
+    testWidgets('undo and redo enable reactively and dirty state tracks '
+        'history', (tester) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(JsonTreeEditBar), findsOneWidget);
+      IconButton undoButton() => tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.undo_rounded),
+      );
+      IconButton redoButton() => tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.redo_rounded),
+      );
+      expect(undoButton().onPressed, isNull);
+      expect(redoButton().onPressed, isNull);
+
+      final a = _node(controller, 'a');
+      expect(controller.setValue(a.id, 2).applied, isTrue);
+      await tester.pumpAndSettle();
+      expect(undoButton().onPressed, isNotNull);
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(find.text('Undone'), findsNothing);
+
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.undo_rounded));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeById(a.id)!.value, 1);
+      expect(redoButton().onPressed, isNotNull);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(find.text('Undone'), findsOneWidget);
+
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.redo_rounded));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeById(a.id)!.value, 2);
+      expect(find.text('Redone'), findsOneWidget);
+    });
+
+    testWidgets('narrow layouts show a dot, builders can wrap the bar, and '
+        'showEditBar hides it', (tester) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final a = _node(controller, 'a');
+      controller.setValue(a.id, 2);
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            narrowLayoutBreakpoint: 1000,
+            editBarBuilder: (context, details, defaultEditBar) => Row(
+              children: [
+                Expanded(child: defaultEditBar),
+                IconButton(
+                  key: const Key('mark-clean'),
+                  icon: const Icon(Icons.save),
+                  onPressed: details.markClean,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(JsonTreeEditBar), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('jsonTreeEditBarDirtyDot')),
+        findsOneWidget,
+      );
+      expect(find.text('Unsaved changes'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('mark-clean')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonTreeEditBarDirtyDot')),
+        findsNothing,
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            showEditBar: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(JsonTreeEditBar), findsNothing);
+    });
+  });
+
+  group('edit row actions', () {
+    testWidgets('fixed slots on wide rows and only more on narrow rows', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final a = _node(controller, 'a');
+      final root = controller.document.root!;
+      final closing = controller.document.nodes.firstWhere(
+        (node) => node.isClosingBracket,
+      );
+
+      expect(
+        find.descendant(of: _row(a), matching: find.byTooltip('Edit')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: _row(a), matching: find.byTooltip('Insert')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: _row(a), matching: find.byTooltip('More actions')),
+        findsOneWidget,
+      );
+
+      // Unkeyed collection rows keep the edit slot empty but keep insert.
+      expect(
+        find.descendant(of: _row(root), matching: find.byTooltip('Edit')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: _row(root), matching: find.byTooltip('Insert')),
+        findsOneWidget,
+      );
+
+      // Closing brackets only offer actions while editing.
+      expect(
+        find.descendant(of: _row(closing), matching: find.byTooltip('Insert')),
+        findsOneWidget,
+      );
+
+      // Appending through the closing-bracket insert adds a child.
+      final childrenBefore = controller.document.root!.childCount;
+      await tester.tap(
+        find.descendant(of: _row(closing), matching: find.byTooltip('Insert')),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, childrenBefore + 1);
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            narrowLayoutBreakpoint: 1000,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Edit'), findsNothing);
+      expect(find.byTooltip('Insert'), findsNothing);
+      expect(find.byTooltip('More actions'), findsWidgets);
+    });
+
+    testWidgets('canEdit gates row actions and menu entries', (tester) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            canEdit: (node, action) =>
+                action != JsonTreeEditAction.editValue &&
+                action != JsonTreeEditAction.remove,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final a = _node(controller, 'a');
+      expect(
+        find.descendant(of: _row(a), matching: find.byTooltip('Edit')),
+        findsNothing,
+      );
+      await _openMenu(tester, find.textContaining('a :'));
+      expect(find.text('Edit value'), findsNothing);
+      expect(find.text('Remove'), findsNothing);
+      expect(find.text('Duplicate'), findsOneWidget);
+    });
+  });
+
+  group('context menu editing', () {
+    testWidgets('change type uses smart conversions', (tester) async {
+      _useTallSurface(tester);
+      final controller = JsonTreeController()
+        ..load({
+          's': '42',
+          'c': {'x': 1},
+        });
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester, find.textContaining('s :'));
+      expect(find.text('Edit key'), findsOneWidget);
+      expect(find.text('Edit value'), findsOneWidget);
+      await _tapMenu(tester, 'Change type');
+      await _tapMenu(tester, 'Number');
+      var node = _node(controller, 's');
+      expect(node.kind, JsonNodeKind.number);
+      expect(node.value, 42);
+
+      await _openMenu(tester, find.textContaining('c :'));
+      await _tapMenu(tester, 'Change type');
+      await _tapMenu(tester, 'String');
+      node = _node(controller, 'c');
+      expect(node.kind, JsonNodeKind.string);
+      expect(node.value, '{"x":1}');
+    });
+
+    testWidgets('insert before, after, and inside', (tester) async {
+      _useTallSurface(tester);
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Insert');
+      await _tapMenu(tester, 'Insert after');
+      expect(controller.document.root!.childCount, 2);
+      expect(
+        controller.document
+            .childrenOf(controller.document.root!)
+            .map((node) => node.key),
+        ['a', 'a_2'],
+      );
+
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Insert');
+      await _tapMenu(tester, 'Insert before');
+      expect(controller.document.root!.childCount, 3);
+
+      final root = controller.document.root!;
+      await _openMenu(tester, find.byKey(ValueKey(root.id)));
+      await _tapMenu(tester, 'Insert');
+      await _tapMenu(tester, 'Insert inside');
+      expect(controller.document.root!.childCount, 4);
+      expect(
+        controller.document.childrenOf(controller.document.root!).last.key,
+        'key',
+      );
+    });
+
+    testWidgets('duplicate and remove are single undo steps', (tester) async {
+      _useTallSurface(tester);
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Duplicate');
+      expect(controller.document.root!.childCount, 2);
+      expect(controller.undoCount, 1);
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 1);
+
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Remove');
+      expect(controller.document.root!.childCount, 0);
+      expect(controller.undoCount, 1);
+      expect(find.text('Removed'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Removed'), findsNothing);
+    });
+
+    testWidgets('multi-selection remove and duplicate are atomic', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            enableSelection: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final a = _node(controller, 'a');
+      final b = _node(controller, 'b');
+      controller
+        ..toggleSelected(a)
+        ..toggleSelected(b);
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester, find.textContaining('a :'));
+      expect(find.text('Edit value'), findsNothing);
+      expect(find.text('Remove 2'), findsOneWidget);
+      expect(find.text('Duplicate 2'), findsOneWidget);
+      await _tapMenu(tester, 'Remove 2');
+      expect(controller.document.root!.childCount, 1);
+      expect(controller.undoCount, 1);
+
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 3);
+
+      controller
+        ..toggleSelected(_node(controller, 'a'))
+        ..toggleSelected(_node(controller, 'b'));
+      await tester.pumpAndSettle();
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Duplicate 2');
+      expect(controller.document.root!.childCount, 5);
+      expect(controller.undoCount, 1);
+    });
+
+    testWidgets('cut, copy, and paste use the clipboard', (tester) async {
+      _useTallSurface(tester);
+      final clipboard = <String>[];
+      _mockClipboard(clipboard);
+      final controller = JsonTreeController()
+        ..load({
+          'a': {'x': 1},
+          'b': 2,
+        });
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Copy');
+      expect(clipboard, ['{"x":1}']);
+
+      await _openMenu(tester, find.textContaining('b :'));
+      await _tapMenu(tester, 'Cut');
+      expect(clipboard.last, '2');
+      expect(controller.document.root!.childCount, 1);
+      expect(controller.undoCount, 1);
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 2);
+
+      clipboard.add('{"p": 9}');
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Paste');
+      expect(controller.document.root!.childCount, 3);
+      final pasted = controller.document
+          .childrenOf(controller.document.root!)
+          .last;
+      expect(pasted.key, 'key');
+      expect(pasted.isObject, isTrue);
+    });
+
+    testWidgets('validator rejection shows the message and calls '
+        'onEditRejected', (tester) async {
+      _useTallSurface(tester);
+      final rejected = <JsonEditResult>[];
+      final controller = JsonTreeController()..load({'a': 1});
+      controller.validator = (document, edit) =>
+          const JsonEditValidationResult.invalid('Blocked by host');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            onEditRejected: rejected.add,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Remove');
+      expect(controller.document.root!.childCount, 1);
+      expect(rejected, hasLength(1));
+      expect(rejected.single.validation.message, 'Blocked by host');
+      expect(find.text('Blocked by host'), findsOneWidget);
+    });
+  });
+
+  group('edit shortcuts', () {
+    testWidgets('undo, redo, duplicate, delete and boolean toggle', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'a': 1, 'flag': true});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('a :'));
+      await tester.pumpAndSettle();
+      await _sendCtrl(tester, LogicalKeyboardKey.keyD);
+      expect(controller.document.root!.childCount, 3);
+      expect(find.text('Duplicated'), findsNothing);
+
+      await _sendCtrl(tester, LogicalKeyboardKey.keyZ);
+      expect(controller.document.root!.childCount, 2);
+      expect(find.text('Undone'), findsOneWidget);
+
+      await _sendCtrl(tester, LogicalKeyboardKey.keyZ, shift: true);
+      expect(controller.document.root!.childCount, 3);
+      expect(find.text('Redone'), findsOneWidget);
+
+      await tester.tap(find.textContaining('flag :'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(_node(controller, 'flag').value, false);
+    });
+
+    testWidgets('Delete restores focus to next, previous, then parent', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load([0, 1, 2]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      final middle = controller.document.nodes.firstWhere(
+        (node) => node.arrayIndex == 1,
+      );
+      await tester.tap(_row(middle));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(_focusedRow(tester).node.value, 2);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(_focusedRow(tester).node.value, 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(_focusedRow(tester).node.depth, 0);
+    });
+
+    testWidgets('shortcuts are ignored while editing or when disabled', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            enableEditShortcuts: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('a :'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 1);
+
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+      final a = _node(controller, 'a');
+      controller.beginEdit(a.id);
+      await tester.pumpAndSettle();
+      await tester.tap(_row(a));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 1);
+    });
+  });
+
+  testWidgets('owned tree forwards validator and onChanged', (tester) async {
+    final changes = <JsonDocumentChange>[];
+    const data = {'a': 1};
+    JsonEditValidationResult reject(JsonDocument document, JsonEdit edit) =>
+        const JsonEditValidationResult.invalid('Blocked');
+
+    await tester.pumpWidget(
+      _wrap(
+        JsonTree(
+          data: data,
+          readOnly: false,
+          onChanged: changes.add,
+          validator: reject,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('a :'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+    expect(find.text('Blocked'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrap(JsonTree(data: data, readOnly: false, onChanged: changes.add)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('a :'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(changes, hasLength(1));
+  });
+
+  testWidgets('editing chrome renders in RTL and exposes edit semantics', (
+    tester,
+  ) async {
+    _useTallSurface(tester);
+    final semantics = tester.ensureSemantics();
+    final controller = JsonTreeController()..load({'a': 1});
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _wrap(
+        JsonTree.controlled(controller: controller, readOnly: false),
+        direction: TextDirection.rtl,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(JsonTreeEditBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final a = _node(controller, 'a');
+    final rowSemantics = tester
+        .widgetList<Semantics>(
+          find.descendant(of: _row(a), matching: find.byType(Semantics)),
+        )
+        .where((widget) => widget.properties.customSemanticsActions != null)
+        .toList();
+    expect(rowSemantics, isNotEmpty);
+    final labels = rowSemantics
+        .expand((widget) => widget.properties.customSemanticsActions!.keys)
+        .map((action) => action.label)
+        .toList();
+    expect(labels, containsAll(['Edit', 'Insert', 'Duplicate', 'Remove']));
+
+    await _openMenu(tester, find.textContaining('a :'));
+    await _tapMenu(tester, 'Edit value');
+    expect(controller.editingTarget, isNotNull);
+    semantics.dispose();
+  });
+}

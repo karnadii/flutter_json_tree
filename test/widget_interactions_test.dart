@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/painters/scrollbar_match_painter.dart';
-import 'package:flutter_json_tree/src/widgets/json_tree_context_menu.dart';
 import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -436,13 +435,21 @@ void main() {
     await tester.pumpAndSettle();
 
     final entries = find.byWidgetPredicate(
-      (widget) => widget is JsonTreeMenuEntry,
+      (widget) => widget is MenuItemButton || widget is SubmenuButton,
     );
     expect(entries, findsWidgets);
     for (final element in entries.evaluate()) {
-      final entry = element.widget as JsonTreeMenuEntry<dynamic>;
-      expect(entry.iconColor, foreground);
-      expect(entry.labelColor, foreground);
+      final widget = element.widget;
+      final buttonStyle = switch (widget) {
+        MenuItemButton(:final style) => style,
+        SubmenuButton(:final style) => style,
+        _ => null,
+      };
+      expect(
+        buttonStyle?.foregroundColor?.resolve(<WidgetState>{}),
+        foreground,
+      );
+      expect(buttonStyle?.iconColor?.resolve(<WidgetState>{}), foreground);
     }
   });
 
