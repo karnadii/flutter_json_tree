@@ -353,7 +353,7 @@ void main() {
       (widget) => widget is JsonTreeRow && widget.node.arrayIndex == 90,
     );
     expect(rowFinder, findsOneWidget);
-    expect(tester.widget<JsonTreeRow>(rowFinder).focusNode.hasFocus, isTrue);
+    expect(tester.widget<JsonTreeRow>(rowFinder).focusNode!.hasFocus, isTrue);
     final rect = tester.getRect(rowFinder);
     final viewportHeight =
         tester.view.physicalSize.height / tester.view.devicePixelRatio;

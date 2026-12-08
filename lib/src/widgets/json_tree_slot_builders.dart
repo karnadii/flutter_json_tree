@@ -159,6 +159,27 @@ typedef JsonTreeNoMatchesBuilder = Widget Function(
   String query,
 );
 
+/// Builds custom content for the "Show full value" dialog.
+///
+/// The builder replaces the dialog's scrollable text area and action buttons;
+/// the surrounding dialog shell, semantic label, and `Escape` handling stay.
+/// Use [JsonTreeFullValueDetails.close] to dismiss the dialog and
+/// [JsonTreeFullValueDetails.copy] to copy the complete value through the
+/// tree's clipboard path.
+///
+/// ```dart
+/// fullValueBuilder: (context, details) => Column(
+///   children: [
+///     Expanded(child: Text(details.valueText)),
+///     TextButton(onPressed: details.close, child: Text(details.strings.close)),
+///   ],
+/// ),
+/// ```
+typedef JsonTreeFullValueBuilder = Widget Function(
+  BuildContext context,
+  JsonTreeFullValueDetails details,
+);
+
 /// Context passed to a [JsonTreeSearchBarBuilder].
 @immutable
 class JsonTreeSearchBarDetails {
@@ -262,6 +283,48 @@ class JsonTreeFooterDetails {
 
   /// Clears the active selection.
   final VoidCallback clearSelection;
+
+  /// Resolved style for the surrounding tree.
+  final JsonTreeStyle style;
+
+  /// Resolved localized strings.
+  final JsonTreeStrings strings;
+}
+
+/// Maximum number of characters the default "Show full value" dialog lays
+/// out.
+///
+/// Copy still uses the complete value, so multi-megabyte strings stay fully
+/// copyable without freezing text layout.
+const int kMaxFullValuePreviewChars = 100000;
+
+/// Context passed to a [JsonTreeFullValueBuilder].
+@immutable
+class JsonTreeFullValueDetails {
+  /// Creates full-value details.
+  const JsonTreeFullValueDetails({
+    required this.node,
+    required this.valueText,
+    required this.copy,
+    required this.close,
+    required this.style,
+    required this.strings,
+  });
+
+  /// The primitive node whose value is shown.
+  final JsonNode node;
+
+  /// The complete value text.
+  ///
+  /// Strings are raw (unquoted); numbers, booleans, and `null` use their
+  /// rendered text.
+  final String valueText;
+
+  /// Copies [valueText] through the tree's clipboard path.
+  final VoidCallback copy;
+
+  /// Dismisses the dialog.
+  final VoidCallback close;
 
   /// Resolved style for the surrounding tree.
   final JsonTreeStyle style;

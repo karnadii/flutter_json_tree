@@ -40,7 +40,7 @@ class JsonTreeRow extends StatefulWidget {
     required this.strings,
     required this.controller,
     required this.document,
-    required this.focusNode,
+    this.focusNode,
     required this.onFocused,
     required this.onNavigate,
     required this.onToggle,
@@ -56,6 +56,9 @@ class JsonTreeRow extends StatefulWidget {
     this.onLinkTap,
     this.onNodeTap,
     this.onRowDisposed,
+    this.isSticky = false,
+    this.onStickyTap,
+    this.allowValueTooltip = true,
     this.showDefaultRowActions = true,
     this.rowActionsBuilder,
     this.rowBuilder,
@@ -112,7 +115,10 @@ class JsonTreeRow extends StatefulWidget {
   final JsonDocument document;
 
   /// Focus node managed by the tree.
-  final FocusNode focusNode;
+  ///
+  /// Sticky copies do not participate in focus traversal and may leave this
+  /// `null`.
+  final FocusNode? focusNode;
 
   /// Called when the row gains or loses focus.
   final ValueChanged<JsonNodeId?> onFocused;
@@ -161,6 +167,21 @@ class JsonTreeRow extends StatefulWidget {
   /// Called when the row state is disposed so the tree can release this row's
   /// focus node.
   final void Function(JsonNodeId id, FocusNode focusNode)? onRowDisposed;
+
+  /// Whether this row is a pinned ancestor copy above the viewport.
+  ///
+  /// Sticky copies are excluded from semantics, never take focus, and only
+  /// respond to taps through [onStickyTap] and their chevron.
+  final bool isSticky;
+
+  /// Called when a sticky row's body is tapped.
+  final ValueChanged<JsonNode>? onStickyTap;
+
+  /// Whether hovering this row may reveal the full value in a tooltip.
+  ///
+  /// The tree disables this when horizontal scrolling already exposes the
+  /// whole row.
+  final bool allowValueTooltip;
 
   /// Whether default copy actions are shown.
   final bool showDefaultRowActions;
@@ -215,6 +236,17 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   Timer? _copyTimer;
   static const _feedbackDuration = Duration(milliseconds: 1500);
 
+  static const int _tooltipMaxChars = 2000;
+  static const Duration _tooltipDelay = Duration(milliseconds: 500);
+
+  final OverlayPortalController _valueTooltip = OverlayPortalController();
+  final LayerLink _tooltipLink = LayerLink();
+  Timer? _tooltipTimer;
+  String? _tooltipMessage;
+  bool _tooltipAbove = false;
+  bool _tooltipAlignEnd = false;
+  double? _availableTextWidth;
+
   @override
   void initState() {
     super.initState();
@@ -224,6 +256,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   @override
   void didUpdateWidget(covariant JsonTreeRow old) {
     super.didUpdateWidget(old);
+    if (old.node.id != widget.node.id) _hideValueTooltip();
     _syncLink();
   }
 
@@ -249,7 +282,11 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
 
   @override
   void dispose() {
-    widget.onRowDisposed?.call(widget.node.id, widget.focusNode);
+    final focusNode = widget.focusNode;
+    if (!widget.isSticky && focusNode != null) {
+      widget.onRowDisposed?.call(widget.node.id, focusNode);
+    }
+    _tooltipTimer?.cancel();
     _linkRecognizer?.dispose();
     _copyTimer?.cancel();
     super.dispose();
@@ -382,6 +419,175 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   void _copyPath() {
     widget.onCopyPath(widget.node);
     _flash('path');
+  }
+
+  void _onHoverEnter(PointerEnterEvent event) {
+    setState(() => _isHovered = true);
+    _scheduleValueTooltip(event.position);
+  }
+
+  void _onHoverExit(PointerExitEvent event) {
+    setState(() => _isHovered = false);
+    _hideValueTooltip();
+  }
+
+  /// Arms the full-value tooltip after a short hover delay.
+  ///
+  /// Truncation is only measured once the delay elapses, so hovering never
+  /// costs a text layout per row.
+  void _scheduleValueTooltip(Offset position) {
+    _tooltipTimer?.cancel();
+    _tooltipTimer = null;
+    if (!widget.allowValueTooltip) return;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    _tooltipTimer = Timer(reducedMotion ? Duration.zero : _tooltipDelay, () {
+      _tooltipTimer = null;
+      _showValueTooltip(position);
+    });
+  }
+
+  void _hideValueTooltip() {
+    _tooltipTimer?.cancel();
+    _tooltipTimer = null;
+    if (_valueTooltip.isShowing) _valueTooltip.hide();
+    if (_tooltipMessage != null && mounted) {
+      setState(() => _tooltipMessage = null);
+    }
+  }
+
+  /// The complete value text for primitive rows, or `null` for rows that
+  /// do not show a single value.
+  String? _fullValueText() {
+    final node = widget.node;
+    if (node.isCollection ||
+        node.isClosingBracket ||
+        node.isCircularReference) {
+      return null;
+    }
+    final value = node.value;
+    return value is String ? value : '$value';
+  }
+
+  void _showValueTooltip(Offset position) {
+    if (!mounted || !_isHovered || !widget.allowValueTooltip) return;
+    final fullValue = _fullValueText();
+    if (fullValue == null || fullValue.isEmpty) return;
+    final available = _availableTextWidth;
+    if (available == null || !_isRowTruncated(available)) return;
+    final message = fullValue.length > _tooltipMaxChars
+        ? '${fullValue.substring(0, _tooltipMaxChars)}…'
+        : fullValue;
+    final size = MediaQuery.sizeOf(context);
+    setState(() {
+      _tooltipMessage = message;
+      _tooltipAbove = position.dy > size.height / 2;
+      _tooltipAlignEnd = position.dx > size.width / 2;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isHovered || _tooltipMessage == null) return;
+      _valueTooltip.show();
+    });
+  }
+
+  /// Estimates whether the row text exceeds [available] width.
+  ///
+  /// The monospace advance is measured once for the base text style, then
+  /// multiplied by the row's character count, mirroring the widest-row
+  /// estimate used for horizontal scrolling.
+  bool _isRowTruncated(double available) {
+    final painter = TextPainter(
+      text: TextSpan(text: 'M', style: widget.style.measurementTextStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final advance = painter.width;
+    painter.dispose();
+    if (advance <= 0) return false;
+    final spans = buildRowSpans(
+      node: widget.node,
+      style: widget.style,
+      strings: widget.strings,
+      isExpanded: widget.controller.isExpanded(widget.node),
+      searchRegExp: null,
+      matchColor: const Color(0x00000000),
+    );
+    final length = TextSpan(children: spans).toPlainText().length;
+    return length * advance > available + 1;
+  }
+
+  Widget _buildTooltipAnchor(BuildContext context, Widget child) {
+    return CompositedTransformTarget(
+      link: _tooltipLink,
+      child: OverlayPortal(
+        controller: _valueTooltip,
+        overlayChildBuilder: _buildValueTooltipOverlay,
+        child: child,
+      ),
+    );
+  }
+
+  Widget _buildValueTooltipOverlay(BuildContext context) {
+    final message = _tooltipMessage;
+    if (message == null) return const SizedBox.shrink();
+    final style = widget.style;
+    final metrics = style.metrics;
+    final palette = style.palette;
+    final scheme = Theme.of(context).colorScheme;
+    final background = palette.background ?? scheme.surface;
+    final foreground = palette.foreground ?? palette.bracket;
+    final maxWidth = math.min(480.0, MediaQuery.sizeOf(context).width - 32);
+    return Positioned(
+      left: 0,
+      top: 0,
+      child: CompositedTransformFollower(
+        link: _tooltipLink,
+        showWhenUnlinked: false,
+        targetAnchor: _tooltipAbove
+            ? (_tooltipAlignEnd ? Alignment.topRight : Alignment.topLeft)
+            : (_tooltipAlignEnd ? Alignment.bottomRight : Alignment.bottomLeft),
+        followerAnchor: _tooltipAbove
+            ? (_tooltipAlignEnd ? Alignment.bottomRight : Alignment.bottomLeft)
+            : (_tooltipAlignEnd ? Alignment.topRight : Alignment.topLeft),
+        offset: Offset(0, _tooltipAbove ? -4 : 4),
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: foreground.withValues(alpha: 0.2)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.18),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    message,
+                    style: TextStyle(
+                      fontFamily: metrics.fontFamily,
+                      fontFamilyFallback: metrics.fontFamilyFallback,
+                      fontSize: metrics.fontSize,
+                      height: 1.35,
+                      color: foreground,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   String _semanticLabel() {
@@ -612,10 +818,21 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         );
+    // Capture the text area's available width for the hover truncation check.
+    // Only the cheap constraint read happens per build; the text measurement
+    // itself runs once per hovered row after the tooltip delay.
+    final Widget content = widget.allowValueTooltip
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              _availableTextWidth = constraints.maxWidth;
+              return _buildTooltipAnchor(context, rowContent);
+            },
+          )
+        : rowContent;
 
     final body = MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: _onHoverEnter,
+      onExit: _onHoverExit,
       child: Stack(
         fit: StackFit.expand,
         alignment: AlignmentDirectional.centerStart,
@@ -664,7 +881,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                           ),
                         ],
                         SizedBox(width: contentGap),
-                        Expanded(child: rowContent),
+                        Expanded(child: content),
                       ],
                     ),
                   ),
@@ -728,6 +945,27 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
           )
         : null;
 
+    final surface = DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: ring ?? const BoxDecoration(),
+      child: Stack(fit: StackFit.expand, children: decorated),
+    );
+
+    if (widget.isSticky) {
+      // Pinned copies never take focus or add semantics: the real row already
+      // exists, and the tree scrolls to it on tap.
+      return SizedBox(
+        height: widget.rowHeight,
+        child: ExcludeSemantics(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => widget.onStickyTap?.call(node),
+            child: surface,
+          ),
+        ),
+      );
+    }
+
     return SizedBox(
       height: widget.rowHeight,
       child: Focus(
@@ -781,7 +1019,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               focusColor: Colors.transparent,
               onTap: () {
                 widget.onFocused(node.id);
-                widget.focusNode.requestFocus();
+                widget.focusNode?.requestFocus();
                 final keyboard = HardwareKeyboard.instance;
                 final ctrl =
                     keyboard.isControlPressed || keyboard.isMetaPressed;
@@ -819,11 +1057,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                   ? (details) =>
                         widget.onContextMenu(node, details.globalPosition)
                   : null,
-              child: DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: ring ?? const BoxDecoration(),
-                child: Stack(fit: StackFit.expand, children: decorated),
-              ),
+              child: surface,
             ),
           ),
         ),
@@ -854,7 +1088,8 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         color: color,
       );
     }
-    if (widget.expandOnRowTap &&
+    if (!widget.isSticky &&
+        widget.expandOnRowTap &&
         !(widget.selectOnRowTap && widget.enableSelection)) {
       return icon;
     }

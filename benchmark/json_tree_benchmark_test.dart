@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
+import 'package:flutter_json_tree/src/widgets/json_tree_sticky_parents.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Generates a list of objects with roughly `items * 10` tree nodes.
@@ -141,6 +142,20 @@ void main() {
       final encoded = controller.encodeNode(document.root!, indent: '  ');
       encodeWatch.stop();
 
+      final stickyWatch = Stopwatch()..start();
+      var stickyTotal = 0;
+      const stickyFrames = 2000;
+      for (var i = 0; i < stickyFrames; i++) {
+        final offset = (document.length * 0.5 + i) * 20.0;
+        stickyTotal += computeStickyParents(
+          controller: controller,
+          scrollOffset: offset,
+          rowHeight: 20,
+          maxParents: 5,
+        ).length;
+      }
+      stickyWatch.stop();
+
       // ignore: avoid_print
       print(
         'items=$items nodes=${document.length} '
@@ -156,9 +171,13 @@ void main() {
         'jsonPath=${_ms(jsonPathWatch)} '
         'prettyEncode=${_ms(encodeWatch)} '
         'widestRow=${widestRowWidth.toStringAsFixed(0)} '
-        'widestEstimate=${_ms(widthWatch)}',
+        'widestEstimate=${_ms(widthWatch)} '
+        'stickyFrames=$stickyFrames '
+        'sticky=${_ms(stickyWatch)} '
+        'stickyAvgUs=${(stickyWatch.elapsedMicroseconds / stickyFrames).toStringAsFixed(1)}',
       );
       expect(widestRowWidth, greaterThan(0));
+      expect(stickyTotal, greaterThan(0));
 
       expect(document.length, greaterThan(items * 8));
       expect(pathMatches.length, items);

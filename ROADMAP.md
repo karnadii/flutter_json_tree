@@ -29,9 +29,10 @@ Make every part of the viewer customizable before the API settles.
 
 ## 0.2.0 — Navigation and reading
 
-- ⬜ See full long values without variable row heights: tooltip on hover or
-  long-press, full value in the footer, and a "Show full value" popup
-- ⬜ Sticky parent rows while scrolling deep objects
+- ✅ See full long values without variable row heights: hover tooltip, and a
+  "Show full value" dialog with Copy / Close and `fullValueBuilder` customization
+- ✅ Sticky parent rows while scrolling deep objects (`showStickyParents`,
+  `maxStickyParents`)
 - ✅ Copy path as JSONPath, JavaScript accessor, or jq
 - ✅ Expand/collapse to a depth from the UI (`collapseToDepth` on the
   controller, exposed in the context menu and the `*` shortcut)

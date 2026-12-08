@@ -295,6 +295,29 @@ class JsonTreeController extends ChangeNotifier {
         : -1;
   }
 
+  /// Index in [visibleNodes] of the last visible row inside [node]'s subtree.
+  ///
+  /// Returns the closing bracket when it is visible, otherwise the deepest
+  /// visible descendant. Binary search over the id-sorted visible rows keeps
+  /// this O(log n), so sticky-parent computation stays cheap per scroll frame.
+  @internal
+  int lastVisibleIndexOfSubtree(JsonNode node) {
+    final end = node.isCollection && node.subtreeEndIndex >= node.id.index
+        ? node.subtreeEndIndex
+        : node.id.index;
+    var low = 0;
+    var high = _visibleNodes.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (_visibleNodes[mid].id.index <= end) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low - 1;
+  }
+
   /// Returns per-column continuation flags for the visible row at
   /// [visibleIndex] when rendering folder-tree guides without closing
   /// brackets.

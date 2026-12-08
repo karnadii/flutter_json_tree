@@ -48,6 +48,10 @@
 - `JsonTreeTokenStyles` and `JsonTreeStyle.tokenStyles` for per-token text style overrides (bold keys, italic strings, and so on).
 - `JsonTreePathFormat` (`jsonPath`, `javaScript`, `jq`) and `JsonDocument.formatPath`, with per-format context-menu items driven by `JsonTree.copyPathFormats`.
 - `JsonTreeStrings.copyPathAsJsonPath`, `copyPathAsJavaScript`, and `copyPathAsJq`.
+- Hover tooltips for truncated values: after a short delay, a row whose value does not fit shows the complete value (capped at 2,000 characters) in a themed popup.
+- `Show full value` context-menu action for primitive rows, opening a themed, selectable dialog with Copy and Close. `JsonTree.fullValueBuilder`, `JsonTreeFullValueBuilder`, `JsonTreeFullValueDetails`, and `kMaxFullValuePreviewChars` customize it; very large values preview their first 100,000 characters while Copy uses the whole value.
+- `JsonTree.showStickyParents` and `JsonTree.maxStickyParents` pin ancestor collection rows above the viewport (VS Code-style sticky scroll), with push-up as each collection ends, horizontal scrolling, and tap-to-reveal.
+- `JsonTreeStrings.showFullValue`, `close`, and `fullValueTruncatedTemplate`; `JsonTreeIcons.showFullValue`.
 - Context-menu actions to expand all, collapse all, or collapse to the focused row's depth, plus the `*` shortcut that expands the focused collection's subtree.
 - `JsonTreeStrings.expandAll`, `collapseAll`, and `collapseToThisDepth`; `JsonTreeIcons.expandAll`, `collapseAll`, and `collapseToDepth`.
 

@@ -19,11 +19,13 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_footer.dart';
+import 'json_tree_full_value_dialog.dart';
 import 'json_tree_row.dart';
 import 'json_tree_row_data.dart';
 import 'json_tree_search_bar.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
+import 'json_tree_sticky_parents.dart';
 import 'json_tree_value_display.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
@@ -113,6 +115,9 @@ class JsonTree extends StatefulWidget {
     this.padding,
     this.copyIndent,
     this.copyPathFormats = const [JsonTreePathFormat.jsonPath],
+    this.fullValueBuilder,
+    this.showStickyParents = false,
+    this.maxStickyParents = 5,
   }) : controller = null;
 
   /// Creates a tree driven by an externally owned [controller].
@@ -162,6 +167,9 @@ class JsonTree extends StatefulWidget {
     this.padding,
     this.copyIndent,
     this.copyPathFormats = const [JsonTreePathFormat.jsonPath],
+    this.fullValueBuilder,
+    this.showStickyParents = false,
+    this.maxStickyParents = 5,
   }) : data = null,
        initialExpandDepth = null,
        maxParseDepth = kMaxJsonDepth,
@@ -384,6 +392,30 @@ class JsonTree extends StatefulWidget {
   /// provided, the context menu lists one item per format. Must not be empty.
   final List<JsonTreePathFormat> copyPathFormats;
 
+  /// Builds custom content for the "Show full value" dialog.
+  ///
+  /// The default dialog shows the complete value in a scrollable, selectable
+  /// monospace area with Copy and Close actions. A builder replaces that
+  /// content while the dialog shell, semantic label, and `Escape` handling
+  /// stay. Very large values are previewed up to
+  /// [kMaxFullValuePreviewChars] characters; copying always uses the whole
+  /// value.
+  final JsonTreeFullValueBuilder? fullValueBuilder;
+
+  /// Whether ancestor collection rows stay pinned above the viewport while
+  /// scrolling.
+  ///
+  /// The pinned chain follows the first visible row, stacks outermost-first,
+  /// and is limited by [maxStickyParents]. Defaults to `false`.
+  final bool showStickyParents;
+
+  /// Maximum number of pinned ancestor rows kept when [showStickyParents] is
+  /// `true`.
+  ///
+  /// When the chain is deeper, the innermost ancestors are kept. Defaults to
+  /// `5`.
+  final int maxStickyParents;
+
   @override
   State<JsonTree> createState() => _JsonTreeState();
 }
@@ -407,6 +439,7 @@ class _JsonTreeState extends State<JsonTree> {
   final Map<JsonNodeId, FocusNode> _focusNodes = {};
   final ValueNotifier<JsonNodeId?> _activeId = ValueNotifier<JsonNodeId?>(null);
   final ValueNotifier<JsonNodeId?> _footerId = ValueNotifier<JsonNodeId?>(null);
+  final ValueNotifier<double> _stickyOffset = ValueNotifier<double>(0);
   late final FocusNode _searchFocus = FocusNode(
     debugLabel: 'JsonTreeSearch',
     onKeyEvent: _onSearchFocusKey,
@@ -455,6 +488,7 @@ class _JsonTreeState extends State<JsonTree> {
         );
     _ownsScrollController = widget.scrollController == null;
     _scrollController = widget.scrollController ?? ScrollController();
+    _scrollController.addListener(_onScroll);
     _ownsHorizontalController = widget.horizontalScrollController == null;
     _horizontalController =
         widget.horizontalScrollController ?? ScrollController();
@@ -523,9 +557,15 @@ class _JsonTreeState extends State<JsonTree> {
   void didUpdateWidget(covariant JsonTree old) {
     super.didUpdateWidget(old);
     if (widget.scrollController != old.scrollController) {
+      _scrollController.removeListener(_onScroll);
       if (_ownsScrollController) _scrollController.dispose();
       _ownsScrollController = widget.scrollController == null;
       _scrollController = widget.scrollController ?? ScrollController();
+      _scrollController.addListener(_onScroll);
+      _scheduleStickySync();
+    }
+    if (widget.showStickyParents != old.showStickyParents) {
+      _scheduleStickySync();
     }
     if (widget.horizontalScrollController != old.horizontalScrollController) {
       if (_ownsHorizontalController) _horizontalController.dispose();
@@ -594,10 +634,12 @@ class _JsonTreeState extends State<JsonTree> {
     _loadGeneration++;
     _detachControllerListeners();
     if (_ownsController) _controller.dispose();
+    _scrollController.removeListener(_onScroll);
     if (_ownsScrollController) _scrollController.dispose();
     if (_ownsHorizontalController) _horizontalController.dispose();
     _activeId.dispose();
     _footerId.dispose();
+    _stickyOffset.dispose();
     _searchFocus.dispose();
     for (final node in _focusNodes.values) {
       node.dispose();
@@ -711,11 +753,11 @@ class _JsonTreeState extends State<JsonTree> {
     node.dispose();
   }
 
-  void _focusVisibleIndex(int index) {
+  void _focusVisibleIndex(int index, {bool alignTop = false}) {
     final nodes = controller.visibleNodes;
     if (index < 0 || index >= nodes.length) return;
     final id = nodes[index].id;
-    _scrollToIndex(index);
+    _scrollToIndex(index, alignTop: alignTop);
     final focusNode = _focusNodeFor(id);
     setState(() {
       _activeId.value = id;
@@ -733,21 +775,77 @@ class _JsonTreeState extends State<JsonTree> {
     }
   }
 
-  void _scrollToIndex(int index) {
+  void _onScroll() {
+    if (!widget.showStickyParents) return;
+    final offset = _scrollController.hasClients
+        ? _scrollController.offset
+        : 0.0;
+    if (_stickyOffset.value != offset) _stickyOffset.value = offset;
+  }
+
+  /// Refreshes the sticky offset after the current frame.
+  ///
+  /// Scroll-controller swaps and option changes happen during build, so the
+  /// notifier must not be written synchronously there.
+  void _scheduleStickySync() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _onScroll();
+    });
+  }
+
+  /// Number of sticky rows that will cover the top of [index] once it is
+  /// scrolled into view.
+  ///
+  /// Starts from the target's own ancestor count and corrects for chains that
+  /// are deeper at the resulting offset, so a revealed row never lands under
+  /// the pinned region.
+  int _stickyInsetRows(int index, double rowHeight) {
+    final nodes = controller.visibleNodes;
+    if (!widget.showStickyParents ||
+        widget.maxStickyParents <= 0 ||
+        index < 0 ||
+        index >= nodes.length) {
+      return 0;
+    }
+    var inset = stickyAncestorCount(
+      controller: controller,
+      node: nodes[index],
+      maxParents: widget.maxStickyParents,
+    );
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final offset = math.max(0.0, index * rowHeight - inset * rowHeight);
+      final entries = computeStickyParents(
+        controller: controller,
+        scrollOffset: offset,
+        rowHeight: rowHeight,
+        maxParents: widget.maxStickyParents,
+      );
+      if (entries.length <= inset) break;
+      inset = entries.length;
+    }
+    return inset;
+  }
+
+  void _scrollToIndex(int index, {bool alignTop = false}) {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
     final rowHeight = _rowHeight(context);
+    // Pinned ancestors cover the top of the viewport, so scroll targets must
+    // stay below them.
+    final inset = _stickyInsetRows(index, rowHeight) * rowHeight;
     final top = index * rowHeight;
     final bottom = top + rowHeight;
     final viewport = position.viewportDimension;
     double? target;
-    if (top < position.pixels) {
-      target = top;
+    if (alignTop) {
+      target = math.max(0.0, top - inset);
+    } else if (top < position.pixels + inset) {
+      target = math.max(0.0, top - inset);
     } else if (bottom > position.pixels + viewport) {
       target = bottom - viewport;
     }
-    if (target == null) return;
+    if (target == null || (target - position.pixels).abs() < 0.5) return;
     unawaited(
       _scrollController.animateTo(
         target.clamp(0.0, position.maxScrollExtent),
@@ -755,6 +853,20 @@ class _JsonTreeState extends State<JsonTree> {
         curve: Curves.easeOut,
       ),
     );
+  }
+
+  void _onStickyTap(JsonNode node) {
+    final index = controller.visibleIndexOf(node);
+    if (index >= 0) _focusVisibleIndex(index, alignTop: true);
+  }
+
+  void _onStickyToggle(JsonNode node) {
+    controller.toggleExpanded(node);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final index = controller.visibleIndexOf(node);
+      if (index >= 0) _focusVisibleIndex(index, alignTop: true);
+    });
   }
 
   void _onNavigate(
@@ -867,6 +979,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (!identical(controller.document, _lastDocument)) {
       _lastDocument = controller.document;
       _resetFocusState();
+      _scheduleStickySync();
     }
     final matchIndex = controller.currentMatchIndex;
     final matches = controller.visibleMatchIndices;
@@ -1037,6 +1150,27 @@ class _JsonTreeState extends State<JsonTree> {
     }
   }
 
+  Future<void> _showFullValue(JsonNode node) async {
+    final value = node.value;
+    await showJsonTreeFullValueDialog(
+      context: context,
+      node: node,
+      valueText: value is String ? value : '$value',
+      style: _style,
+      strings: _strings,
+      onCopy: () => _copyValue(node),
+      builder: widget.fullValueBuilder,
+    );
+    if (!mounted) return;
+    final index = controller.visibleIndexOf(node);
+    if (index >= 0) {
+      _focusVisibleIndex(index);
+    } else {
+      final focusNode = _focusNodeFor(node.id);
+      if (focusNode.canRequestFocus) focusNode.requestFocus();
+    }
+  }
+
   void _copy(String text, {required ValueChanged<String>? onCopied}) {
     unawaited(_copyAsync(text, onCopied: onCopied));
   }
@@ -1177,6 +1311,14 @@ class _JsonTreeState extends State<JsonTree> {
               : strings.copyValue,
           icon: icons.copyValue,
           onSelected: () => _copyValue(node),
+        ),
+      if (!node.isCollection &&
+          !node.isClosingBracket &&
+          !node.isCircularReference)
+        JsonTreeContextMenuItem(
+          label: strings.showFullValue,
+          icon: icons.showFullValue,
+          onSelected: () => unawaited(_showFullValue(node)),
         ),
       if (widget.copyPathFormats.length == 1)
         JsonTreeContextMenuItem(
@@ -1343,6 +1485,132 @@ class _JsonTreeState extends State<JsonTree> {
     _activeId.value = nodes.first.id;
   }
 
+  /// Pinned ancestor rows above the viewport.
+  ///
+  /// Listens to the scroll offset alone, so scrolling rebuilds this overlay
+  /// without rebuilding the list itself.
+  Widget _buildStickyParents(
+    BuildContext context, {
+    required double rowHeight,
+    required double scaledFontSize,
+    required int currentVisibleMatch,
+  }) {
+    return ExcludeSemantics(
+      child: ValueListenableBuilder<double>(
+        valueListenable: _stickyOffset,
+        builder: (context, offset, _) {
+          final entries = computeStickyParents(
+            controller: controller,
+            scrollOffset: offset,
+            rowHeight: rowHeight,
+            maxParents: widget.maxStickyParents,
+          );
+          if (entries.isEmpty) return const SizedBox.shrink();
+          final scheme = Theme.of(context).colorScheme;
+          final background = _style.palette.background ?? scheme.surface;
+          final foreground =
+              _style.palette.foreground ?? _style.palette.bracket;
+          final height = math.max(rowHeight, entries.last.top + rowHeight);
+          return SizedBox(
+            key: const ValueKey('jsonTreeStickyParents'),
+            height: height,
+            child: ClipRect(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: ColoredBox(color: background)),
+                  for (final entry in entries)
+                    PositionedDirectional(
+                      top: entry.top,
+                      start: 0,
+                      end: 0,
+                      height: rowHeight,
+                      child: _buildStickyRow(
+                        context,
+                        entry,
+                        rowHeight: rowHeight,
+                        scaledFontSize: scaledFontSize,
+                        currentVisibleMatch: currentVisibleMatch,
+                      ),
+                    ),
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    bottom: 0,
+                    height: 1,
+                    child: ColoredBox(
+                      color: foreground.withValues(alpha: 0.15),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildStickyRow(
+    BuildContext context,
+    JsonTreeStickyParent entry, {
+    required double rowHeight,
+    required double scaledFontSize,
+    required int currentVisibleMatch,
+  }) {
+    final node = entry.node;
+    final index = entry.visibleIndex;
+    final nodes = controller.visibleNodes;
+    final isRowSelected = controller.isRowVisuallySelected(node);
+    final mergeTop =
+        isRowSelected &&
+        index > 0 &&
+        controller.isRowVisuallySelected(nodes[index - 1]);
+    final mergeBottom =
+        isRowSelected &&
+        index + 1 < nodes.length &&
+        controller.isRowVisuallySelected(nodes[index + 1]);
+    return JsonTreeRow(
+      key: ValueKey('sticky-${node.id.index}'),
+      node: node,
+      visibleIndex: index,
+      isActive: false,
+      isCurrentMatch: index == currentVisibleMatch,
+      isRowSelected: isRowSelected,
+      mergeSelectionTop: mergeTop,
+      mergeSelectionBottom: mergeBottom,
+      rowHeight: rowHeight,
+      fontSize: scaledFontSize,
+      style: _style,
+      strings: _strings,
+      controller: controller,
+      document: controller.document,
+      isSticky: true,
+      onStickyTap: _onStickyTap,
+      onFocused: (_) {},
+      onNavigate: (_, _, {shift = false}) {},
+      onToggle: _onStickyToggle,
+      onCopyValue: _copyValue,
+      onCopyPath: _copyPath,
+      onCopySelection: _copySelection,
+      onToggleSelection: _toggleSelection,
+      onSelectAll: controller.selectAll,
+      onContextMenu: _showContextMenu,
+      onNextMatch: controller.nextMatch,
+      onPreviousMatch: controller.previousMatch,
+      onClearSearch: controller.clearSearch,
+      showDefaultRowActions: widget.showDefaultRowActions,
+      rowActionsBuilder: widget.rowActionsBuilder,
+      rowBuilder: widget.rowBuilder,
+      valueBuilder: widget.valueBuilder,
+      enableContextMenu: false,
+      enableSelection: widget.enableSelection,
+      expandOnRowTap: widget.expandOnRowTap,
+      rowActionsVisibility: widget.rowActionsVisibility,
+      selectOnRowTap: widget.selectOnRowTap,
+      allowValueTooltip: false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     assert(
@@ -1459,6 +1727,11 @@ class _JsonTreeState extends State<JsonTree> {
                       checkboxSpace;
                   rowWidth = math.max(boundedWidth, minWidth);
                 }
+                // In scroll mode the whole row is reachable horizontally, so
+                // only capped rows can still hide part of a value.
+                final allowValueTooltip =
+                    widget.valueOverflow == JsonTreeValueOverflow.ellipsis ||
+                    rowWidth >= widget.maxRowWidth;
 
                 final list = ListView.builder(
                   controller: _scrollController,
@@ -1540,6 +1813,7 @@ class _JsonTreeState extends State<JsonTree> {
                       horizontalController: _horizontalController,
                       viewportWidth: boundedWidth,
                       rowWidth: rowWidth,
+                      allowValueTooltip: allowValueTooltip,
                     );
                   },
                 );
@@ -1547,7 +1821,27 @@ class _JsonTreeState extends State<JsonTree> {
                 return SingleChildScrollView(
                   controller: _horizontalController,
                   scrollDirection: Axis.horizontal,
-                  child: SizedBox(width: rowWidth, child: list),
+                  child: SizedBox(
+                    width: rowWidth,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        list,
+                        if (widget.showStickyParents)
+                          PositionedDirectional(
+                            top: 0,
+                            start: 0,
+                            end: 0,
+                            child: _buildStickyParents(
+                              context,
+                              rowHeight: rowHeight,
+                              scaledFontSize: scaledFontSize,
+                              currentVisibleMatch: currentVisible,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),
