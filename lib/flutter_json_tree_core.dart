@@ -1,11 +1,16 @@
 /// Flutter-free core library for `flutter_json_tree`.
 ///
 /// Provides `JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreePathFormat`,
-/// `JsonTreeSearchOptions`, and `JsonTreeStrings` with no Flutter widget
-/// imports.
+/// `JsonTreeSearchOptions`, `JsonTreeStrings`, and the editing models
+/// (`JsonEdit`, `JsonEditResult`, `JsonEditHistory`, `JsonDocumentChange`) with
+/// no Flutter widget imports.
 library;
 
 export 'src/core/json_document.dart';
+export 'src/core/json_document_change.dart';
+export 'src/core/json_edit.dart';
+export 'src/core/json_edit_history.dart';
+export 'src/core/json_edit_validation.dart';
 export 'src/core/json_node.dart' hide kMaxGuideMaskBits;
 export 'src/core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
 export 'src/core/json_tree_format.dart';

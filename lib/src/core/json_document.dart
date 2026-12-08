@@ -1,5 +1,10 @@
+import 'dart:collection';
+
 import 'package:meta/meta.dart';
 
+import 'json_document_editor.dart';
+import 'json_edit.dart';
+import 'json_edit_validation.dart';
 import 'json_encoder.dart';
 import 'json_node.dart';
 import 'json_parser.dart';
@@ -8,14 +13,18 @@ import 'json_tree_path_format.dart';
 
 /// An immutable parsed JSON document.
 ///
-/// Nodes are stored in pre-order. Because a node's [JsonNode.id] is its flat
-/// index, [nodeById], [parentOf], and subtree queries are all O(1) or O(children).
+/// Nodes are stored in pre-order. [JsonNodeId]s are stable across edits while
+/// [JsonNode.flatIndex] tracks the current position, so [nodeById], [parentOf],
+/// and subtree queries stay O(1) or O(children). A freshly parsed document has
+/// ids equal to positions and allocates no id lookup map; documents produced by
+/// edits carry one.
 @immutable
 class JsonDocument {
   /// Wraps [nodes] in an immutable document.
   ///
   /// The list is copied, so later caller mutations cannot corrupt the tree.
-  /// [depth] is computed once here from the copied nodes.
+  /// [depth] is computed once here from the copied nodes. When every
+  /// `nodes[i].id.index == i` no id lookup map is allocated.
   JsonDocument(Iterable<JsonNode> nodes)
     : this._(List<JsonNode>.unmodifiable(nodes));
 
@@ -37,7 +46,32 @@ class JsonDocument {
 
   JsonDocument._(List<JsonNode> nodes)
     : _nodes = nodes,
-      depth = _computeDepth(nodes);
+      depth = _computeDepth(nodes),
+      _idToIndex = _computeIdToIndex(nodes),
+      _nextId = _computeNextId(nodes);
+
+  /// Creates a document from already-flattened, edited nodes.
+  ///
+  /// [idToIndex] maps every stable id to its position, or is `null` when ids
+  /// still equal positions. [nextId] is the next unused id and [depth] may be
+  /// forwarded when the caller already knows it.
+  ///
+  /// [copyList] defaults to `true` so the document never aliases a caller's
+  /// mutable list. Internal callers that already own a fresh working list can
+  /// pass `false` to wrap it without a second allocation.
+  @internal
+  JsonDocument.edited(
+    List<JsonNode> nodes, {
+    required Map<JsonNodeId, int>? idToIndex,
+    required int nextId,
+    int? depth,
+    bool copyList = true,
+  }) : _nodes = copyList
+           ? List<JsonNode>.unmodifiable(nodes)
+           : UnmodifiableListView(nodes),
+       depth = depth ?? _computeDepth(nodes),
+       _idToIndex = idToIndex, // ignore: prefer_initializing_formals
+       _nextId = nextId; // ignore: prefer_initializing_formals
 
   static int _computeDepth(List<JsonNode> nodes) {
     var depth = 0;
@@ -47,7 +81,27 @@ class JsonDocument {
     return depth;
   }
 
+  /// Builds the id lookup map only when ids differ from positions.
+  static Map<JsonNodeId, int>? _computeIdToIndex(List<JsonNode> nodes) {
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].id.index != i) {
+        return {for (var j = 0; j < nodes.length; j++) nodes[j].id: j};
+      }
+    }
+    return null;
+  }
+
+  static int _computeNextId(List<JsonNode> nodes) {
+    var next = nodes.length;
+    for (final node in nodes) {
+      if (node.id.index >= next) next = node.id.index + 1;
+    }
+    return next;
+  }
+
   final List<JsonNode> _nodes;
+  final Map<JsonNodeId, int>? _idToIndex;
+  final int _nextId;
 
   /// The maximum [JsonNode.depth] among all nodes, or `0` for an empty
   /// document.
@@ -71,10 +125,26 @@ class JsonDocument {
   /// The root node, or `null` for an empty document.
   JsonNode? get root => _nodes.isEmpty ? null : _nodes.first;
 
-  /// Returns the node with [id], or `null` when the id is out of range.
+  /// The next unused [JsonNodeId] value in this document.
+  @internal
+  int get nextId => _nextId;
+
+  /// The id lookup map, or `null` when ids equal flat indices.
+  @internal
+  Map<JsonNodeId, int>? get idToIndex => _idToIndex;
+
+  /// Returns the node with [id], or `null` when no node has that id.
+  ///
+  /// Lookup is O(1): documents whose ids equal positions index the list
+  /// directly, while edited documents use an id-to-position map.
   JsonNode? nodeById(JsonNodeId id) {
-    final index = id.index;
-    return index >= 0 && index < _nodes.length ? _nodes[index] : null;
+    final map = _idToIndex;
+    if (map == null) {
+      final index = id.index;
+      return index >= 0 && index < _nodes.length ? _nodes[index] : null;
+    }
+    final index = map[id];
+    return index == null ? null : _nodes[index];
   }
 
   /// Returns [node]'s parent, or `null` for the root.
@@ -89,7 +159,7 @@ class JsonDocument {
   /// can never make this traversal loop forever.
   Iterable<JsonNode> childrenOf(JsonNode node) sync* {
     if (!node.isCollection) return;
-    var index = node.id.index + 1;
+    var index = node.flatIndex + 1;
     final end = node.subtreeEndIndex;
     while (index < end && index < _nodes.length) {
       final child = _nodes[index];
@@ -105,19 +175,19 @@ class JsonDocument {
   /// A malformed `subtreeEndIndex` of `-1` lies before the ancestor,
   /// so no node is reported as being inside that subtree.
   bool isWithinSubtree(JsonNode node, JsonNode ancestor) =>
-      node.id.index >= ancestor.id.index &&
-      ancestor.subtreeEndIndex >= ancestor.id.index &&
-      node.id.index <= ancestor.subtreeEndIndex;
+      node.flatIndex >= ancestor.flatIndex &&
+      ancestor.subtreeEndIndex >= ancestor.flatIndex &&
+      node.flatIndex <= ancestor.subtreeEndIndex;
 
   /// Returns every node in the subtree rooted at [root], including [root].
   ///
   /// An invalid `subtreeEndIndex` is treated as if the subtree contained only
   /// [root] itself.
   Iterable<JsonNode> subtreeOf(JsonNode root) sync* {
-    final end = root.isCollection && root.subtreeEndIndex >= root.id.index
+    final end = root.isCollection && root.subtreeEndIndex >= root.flatIndex
         ? root.subtreeEndIndex
-        : root.id.index;
-    for (var i = root.id.index; i <= end && i < _nodes.length; i++) {
+        : root.flatIndex;
+    for (var i = root.flatIndex; i <= end && i < _nodes.length; i++) {
       yield _nodes[i];
     }
   }
@@ -134,11 +204,222 @@ class JsonDocument {
   String encodeSelection(List<JsonNode> selected, {String? indent}) =>
       encodeJsonSelection(_nodes, selected, indent: indent);
 
+  /// Converts the document back to Dart JSON values.
+  ///
+  /// Returns `null` for an empty document. Object properties become
+  /// `Map<String, Object?>`, arrays become `List<Object?>`, and primitives are
+  /// returned unchanged. Circular-reference rows become the same
+  /// `"[Circular Reference]"` sentinel used by [encodeNode], and non-finite
+  /// numbers become `null`, matching JSON encoding.
+  ///
+  /// The conversion is iterative: values are rebuilt from the flat list with
+  /// an explicit value stack, so deeply nested documents cannot overflow the
+  /// call stack.
+  Object? toJson() {
+    if (_nodes.isEmpty) return null;
+    final values = <_JsonValue>[];
+    for (var i = _nodes.length - 1; i >= 0; i--) {
+      final node = _nodes[i];
+      if (node.isClosingBracket) continue;
+      if (!node.isCollection) {
+        values.add(_JsonValue(node.key, _jsonValueOf(node)));
+        continue;
+      }
+      final count = node.childCount;
+      final available = count <= values.length ? count : values.length;
+      final children = <_JsonValue>[
+        for (var child = 0; child < available; child++) values.removeLast(),
+      ];
+      final Object container = node.isObject
+          ? <String, Object?>{
+              for (final child in children) child.key ?? '': child.value,
+            }
+          : <Object?>[for (final child in children) child.value];
+      values.add(_JsonValue(node.key, container));
+    }
+    return values.isEmpty ? null : values.last.value;
+  }
+
+  /// Encodes the document root as JSON.
+  ///
+  /// Returns an empty string for an empty document. Pass [indent] for
+  /// pretty-printed output; see [encodeNode] for formatting details.
+  String encode({String? indent}) {
+    final rootNode = root;
+    if (rootNode == null) return '';
+    return encodeNode(rootNode, indent: indent);
+  }
+
   /// Evaluates a JSONPath [expression] against this document.
   ///
   /// Throws a [FormatException] for malformed or unsupported expressions.
   List<JsonNode> queryJsonPath(String expression) =>
       evaluateJsonPath(_nodes, expression);
+
+  // ---------------------------------------------------------------------
+  // Editing
+  // ---------------------------------------------------------------------
+
+  /// Applies [edit] and returns the edited document or a validation failure.
+  ///
+  /// Built-in structural validation always runs first. When it passes,
+  /// [validator] may inspect this (pre-edit) document and reject the edit.
+  /// [maxDepth] and [maxNodes] bound the resulting document; rejected edits
+  /// leave this document unchanged.
+  ///
+  /// Surviving nodes keep their [JsonNodeId]s, and the result is structurally
+  /// equivalent to parsing the edited JSON from scratch.
+  JsonEditResult applyEdit(
+    JsonEdit edit, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => _applyEdit(
+    edit,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
+  /// Like [applyEdit], but node ids created by the edit start at [minNextId].
+  ///
+  /// Used by `JsonTreeController` to keep ids monotonic across undo/redo:
+  /// after undoing an insert, applying another insert must not reuse the id
+  /// the undone edit handed out.
+  @internal
+  JsonEditResult applyEditWithMinNextId(
+    JsonEdit edit, {
+    required int minNextId,
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => _applyEdit(
+    edit,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    minNextId: minNextId,
+  );
+
+  JsonEditResult _applyEdit(
+    JsonEdit edit, {
+    JsonEditValidator? validator,
+    required int maxDepth,
+    required int maxNodes,
+    int? minNextId,
+  }) {
+    final editor = JsonDocumentEditor(
+      this,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+      minNextId: minNextId,
+    );
+    return editor.run(edit, validator);
+  }
+
+  /// Replaces [id]'s value with [value].
+  JsonEditResult setValue(
+    JsonNodeId id,
+    Object? value, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => applyEdit(
+    JsonSetValueEdit(targetId: id, value: value),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
+  /// Renames the object property [id] to [newKey].
+  JsonEditResult renameKey(
+    JsonNodeId id,
+    String newKey, {
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonRenameKeyEdit(targetId: id, newKey: newKey),
+    validator: validator,
+  );
+
+  /// Inserts [value] under [parentId].
+  ///
+  /// Object parents require [key]; array parents use [index], appending when
+  /// it is `null`.
+  JsonEditResult insert(
+    JsonNodeId parentId,
+    Object? value, {
+    String? key,
+    int? index,
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => applyEdit(
+    JsonInsertEdit(parentId: parentId, value: value, key: key, index: index),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
+  /// Removes [id] and, for collections, its whole subtree.
+  JsonEditResult remove(JsonNodeId id, {JsonEditValidator? validator}) =>
+      applyEdit(JsonRemoveEdit(targetId: id), validator: validator);
+
+  /// Moves [id] under [newParentId].
+  ///
+  /// [index] selects the destination position in array parents and [newKey]
+  /// renames an object property.
+  JsonEditResult move(
+    JsonNodeId id,
+    JsonNodeId newParentId, {
+    int? index,
+    String? newKey,
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+  }) => applyEdit(
+    JsonMoveEdit(
+      targetId: id,
+      newParentId: newParentId,
+      index: index,
+      newKey: newKey,
+    ),
+    validator: validator,
+    maxDepth: maxDepth,
+  );
+
+  /// Duplicates [id]'s subtree immediately after it with fresh node ids.
+  JsonEditResult duplicate(
+    JsonNodeId id, {
+    String? newKey,
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => applyEdit(
+    JsonDuplicateEdit(targetId: id, newKey: newKey),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
+  /// Changes [id]'s kind, preserving its id.
+  ///
+  /// When [initialValue] is `null` a kind-appropriate default is used.
+  JsonEditResult changeType(
+    JsonNodeId id,
+    JsonNodeKind newKind, {
+    Object? initialValue,
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => applyEdit(
+    JsonChangeTypeEdit(
+      targetId: id,
+      newKind: newKind,
+      initialValue: initialValue,
+    ),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
 
   /// Formats [node]'s location in the requested [format].
   ///
@@ -245,6 +526,22 @@ void _writeJqSegment(StringBuffer buffer, JsonNode node) {
   } else {
     buffer.write('."${_escapeQuoted(key, escapeLineSeparators: false)}"');
   }
+}
+
+/// A converted JSON value paired with its object key (if any).
+class _JsonValue {
+  const _JsonValue(this.key, this.value);
+
+  final String? key;
+  final Object? value;
+}
+
+/// Converts one node's payload to its Dart JSON representation.
+Object? _jsonValueOf(JsonNode node) {
+  if (node.isCircularReference) return '[Circular Reference]';
+  final value = node.value;
+  if (value is num && !value.isFinite) return null;
+  return value;
 }
 
 /// Escapes [value] for a double-quoted string literal.

@@ -429,6 +429,7 @@ class _JsonTreeState extends State<JsonTree> {
   bool _ownsHorizontalController = true;
 
   JsonDocument? _lastDocument;
+  int _lastLoadGeneration = -1;
   JsonTreeStyle? _resolvedStyle;
   JsonTreeStrings? _resolvedStrings;
   Object? _error;
@@ -516,6 +517,7 @@ class _JsonTreeState extends State<JsonTree> {
       }
     }
     _lastDocument = _controller.document;
+    _lastLoadGeneration = _controller.loadGeneration;
     _attachControllerListeners();
   }
 
@@ -592,6 +594,7 @@ class _JsonTreeState extends State<JsonTree> {
       _attachControllerListeners();
       _resetFocusState();
       _lastDocument = _controller.document;
+      _lastLoadGeneration = _controller.loadGeneration;
       _syncPresentationSoon();
       if (_ownsController && widget.data != null) _load();
     }
@@ -895,9 +898,9 @@ class _JsonTreeState extends State<JsonTree> {
         if (node.isCollection &&
             controller.isExpanded(node) &&
             node.childCount > 0) {
-          final child = controller.document.nodeById(
-            JsonNodeId(node.id.index + 1),
-          );
+          final child = node.flatIndex + 1 < controller.document.length
+              ? controller.document.nodes[node.flatIndex + 1]
+              : null;
           if (child != null) target = controller.visibleIndexOf(child);
         }
       case LogicalKeyboardKey.arrowLeft:
@@ -977,8 +980,15 @@ class _JsonTreeState extends State<JsonTree> {
 
   void _onControllerChanged() {
     if (!identical(controller.document, _lastDocument)) {
+      final previous = _lastDocument;
+      final freshLoad = controller.loadGeneration != _lastLoadGeneration;
       _lastDocument = controller.document;
-      _resetFocusState();
+      _lastLoadGeneration = controller.loadGeneration;
+      if (freshLoad) {
+        _resetFocusState();
+      } else if (previous != null) {
+        _preserveFocusAcrossEdit(previous);
+      }
       _scheduleStickySync();
     }
     final matchIndex = controller.currentMatchIndex;
@@ -1002,6 +1012,70 @@ class _JsonTreeState extends State<JsonTree> {
       if (controller.visibleNodes[target].id != id) return;
       _scrollToIndex(target);
     });
+  }
+
+  /// Keeps roving focus and search scroll position stable across an in-place
+  /// edit, undo, or redo.
+  ///
+  /// Unlike a fresh load, an edit must not clear [_lastScrolledMatchId] (that
+  /// would jump the viewport back to the current match) or drop focus nodes
+  /// for rows that still exist. Rows removed by the edit are pruned and, when
+  /// the tree owned keyboard focus, focus moves to the nearest surviving
+  /// ancestor (or the first visible row).
+  void _preserveFocusAcrossEdit(JsonDocument previousDocument) {
+    final hadFocus = _focusNodes.values.any((node) => node.hasFocus);
+    final active = _activeId.value;
+    _pruneFocusNodes();
+    if (active == null) return;
+
+    final activeNode = controller.document.nodeById(active);
+    if (activeNode != null && controller.visibleIndexOf(activeNode) >= 0) {
+      return;
+    }
+
+    JsonNode? fallback;
+    var ancestor = previousDocument.nodeById(active);
+    while (ancestor != null) {
+      final parent = previousDocument.parentOf(ancestor);
+      if (parent == null) break;
+      final survivor = controller.document.nodeById(parent.id);
+      if (survivor != null && controller.visibleIndexOf(survivor) >= 0) {
+        fallback = survivor;
+        break;
+      }
+      ancestor = parent;
+    }
+    fallback ??= controller.visibleNodes.isEmpty
+        ? null
+        : controller.visibleNodes.first;
+
+    _footerId.value = fallback?.id;
+    _activeId.value = fallback?.id;
+    if (!hadFocus || fallback == null) return;
+    final fallbackId = fallback.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _activeId.value != fallbackId) return;
+      final node = controller.document.nodeById(fallbackId);
+      if (node == null) return;
+      final index = controller.visibleIndexOf(node);
+      if (index >= 0) _focusVisibleIndex(index);
+    });
+  }
+
+  /// Disposes focus nodes whose rows no longer exist in the document.
+  ///
+  /// Surviving rows keep their focus nodes (and focus) untouched.
+  void _pruneFocusNodes() {
+    final stale = <JsonNodeId>[
+      for (final id in _focusNodes.keys)
+        if (controller.document.nodeById(id) == null) id,
+    ];
+    for (final id in stale) {
+      final node = _focusNodes.remove(id);
+      if (node == null) continue;
+      if (node.hasFocus) node.unfocus();
+      node.dispose();
+    }
   }
 
   double _rowHeight(BuildContext context) {
