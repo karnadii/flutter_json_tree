@@ -338,7 +338,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     return intValue == null ? null : Color(intValue);
   }
 
-  Widget _buildCustomSearchBar() {
+  Widget _buildCustomSearchBar(JsonTreeSearchBarDetails details) {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
@@ -355,6 +355,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
             children: [
               TextField(
                 controller: _customSearchController,
+                focusNode: details.focusNode,
                 decoration: InputDecoration(
                   hintText: 'Custom search bar…',
                   isDense: true,
@@ -463,9 +464,30 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
             showFooter: _config.showFooter,
             showSearchMarkers: _config.showMarkers,
             showSearchBar: _showSearchBar,
-            searchBar: _config.useBuiltInSearchBar
+            searchBarBuilder: _config.useBuiltInSearchBar
                 ? null
-                : _buildCustomSearchBar(),
+                : (context, details, defaultSearchBar) =>
+                      _buildCustomSearchBar(details),
+            selectionBarBuilder: (context, details, defaultSelectionBar) =>
+                JsonTreeSelectionBar(
+                  controller: details.controller,
+                  style: details.style,
+                  strings: details.strings,
+                  onCopySelection: details.copySelection,
+                  onSelectAll: details.selectAll,
+                  onClearSelection: details.clearSelection,
+                  trailing: [
+                    IconButton(
+                      icon: const Icon(Icons.info_outline_rounded, size: 18),
+                      tooltip: 'Selection details',
+                      onPressed: () => _showSnack(
+                        '${details.selectionCount} row(s) selected',
+                      ),
+                    ),
+                  ],
+                ),
+            rowActionsVisibility: _config.rowActionsVisibility,
+            selectOnRowTap: _config.selectOnRowTap,
             onSearchVisibilityChanged: (visible) {
               if (!visible) _customSearchController.clear();
               setState(() => _showSearchBar = visible);

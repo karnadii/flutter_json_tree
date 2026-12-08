@@ -28,6 +28,8 @@ class ExampleConfig {
     this.prettyPrintCopy = true,
     this.enableColorSwatches = true,
     this.parseInIsolate = false,
+    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.selectOnRowTap = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -93,6 +95,12 @@ class ExampleConfig {
   /// Whether dataset loads run in a background isolate.
   final bool parseInIsolate;
 
+  /// When row overlay actions are shown.
+  final JsonTreeRowActionsVisibility rowActionsVisibility;
+
+  /// Whether tapping a row toggles selection instead of expanding.
+  final bool selectOnRowTap;
+
   /// Returns a copy with selected properties replaced.
   ExampleConfig copyWith({
     int? datasetIndex,
@@ -116,6 +124,8 @@ class ExampleConfig {
     bool? prettyPrintCopy,
     bool? enableColorSwatches,
     bool? parseInIsolate,
+    JsonTreeRowActionsVisibility? rowActionsVisibility,
+    bool? selectOnRowTap,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -139,6 +149,8 @@ class ExampleConfig {
       prettyPrintCopy: prettyPrintCopy ?? this.prettyPrintCopy,
       enableColorSwatches: enableColorSwatches ?? this.enableColorSwatches,
       parseInIsolate: parseInIsolate ?? this.parseInIsolate,
+      rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
+      selectOnRowTap: selectOnRowTap ?? this.selectOnRowTap,
     );
   }
 }
@@ -610,6 +622,23 @@ class ControlsPanel extends StatelessWidget {
               'Isolate Parse',
               config.parseInIsolate,
               (v) => onConfigChanged(config.copyWith(parseInIsolate: v)),
+            ),
+            _toggleChip(
+              'Always Actions',
+              config.rowActionsVisibility ==
+                  JsonTreeRowActionsVisibility.always,
+              (v) => onConfigChanged(
+                config.copyWith(
+                  rowActionsVisibility: v
+                      ? JsonTreeRowActionsVisibility.always
+                      : JsonTreeRowActionsVisibility.hoverOrFocus,
+                ),
+              ),
+            ),
+            _toggleChip(
+              'Tap Selects',
+              config.selectOnRowTap,
+              (v) => onConfigChanged(config.copyWith(selectOnRowTap: v)),
             ),
           ],
         ),
