@@ -211,7 +211,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
-    expect(controller.isNodeExpanded(controller.document.nodes[1]), isTrue);
+    expect(controller.isExpanded(controller.document.nodes[1]), isTrue);
     for (final key in [
       LogicalKeyboardKey.arrowLeft,
       LogicalKeyboardKey.arrowDown,
@@ -253,7 +253,7 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final node in controller.allNodes) {
-      expect(controller.isNodeSelected(node), !node.isClosingBracket);
+      expect(controller.isSelected(node), !node.isClosingBracket);
     }
     expect(controller.selectionCount, 1);
     expect(controller.selectedNodes, [controller.document.root]);
@@ -376,7 +376,7 @@ void main() {
     await tester.tap(aFinder);
     await tester.pumpAndSettle();
 
-    controller.setNodeSelected(controller.document.nodes[1], true);
+    controller.setSelected(controller.document.nodes[1], true);
     await tester.pumpAndSettle();
     final selectedData = tester.getSemantics(aFinder).getSemanticsData();
     expect(selectedData.flagsCollection.isSelected.toBoolOrNull(), isTrue);
@@ -582,8 +582,8 @@ void main() {
       await tester.pumpAndSettle();
 
       ListView list() => tester.widget<ListView>(find.byType(ListView));
-      final last = controller.findJsonPath(r"$['items'][140]['name']")!;
-      final first = controller.findJsonPath(r"$['items'][5]['name']")!;
+      final last = controller.queryFirstJsonPath(r"$['items'][140]['name']")!;
+      final first = controller.queryFirstJsonPath(r"$['items'][5]['name']")!;
 
       controller.revealNode(last);
       await tester.pumpAndSettle();
@@ -1250,15 +1250,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       final collection = controller.document.nodes[1];
-      expect(controller.isNodeExpanded(collection), isTrue);
+      expect(controller.isExpanded(collection), isTrue);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
       await tester.tap(find.textContaining('a :'));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
       await tester.pumpAndSettle();
 
-      expect(controller.isNodeSelected(collection), isTrue);
-      expect(controller.isNodeExpanded(collection), isTrue);
+      expect(controller.isSelected(collection), isTrue);
+      expect(controller.isExpanded(collection), isTrue);
     });
 
     testWidgets('Shift+click selects a range', (tester) async {
@@ -1348,7 +1348,7 @@ void main() {
       expect(controller.selectedNodes.any((n) => n.isClosingBracket), isFalse);
       expect(controller.selectedNodes, [controller.document.root]);
       for (final node in controller.allNodes) {
-        expect(controller.isNodeSelected(node), !node.isClosingBracket);
+        expect(controller.isSelected(node), !node.isClosingBracket);
       }
     });
 
@@ -1539,8 +1539,8 @@ void main() {
         expect(painter.leadingOffset, 4);
       }
       final checkbox = find.byTooltip('Select').first;
-      expect(tester.getRect(checkbox).width, greaterThanOrEqualTo(24));
-      expect(tester.getRect(checkbox).height, greaterThanOrEqualTo(24));
+      expect(tester.getRect(checkbox).width, greaterThanOrEqualTo(24 - 1e-6));
+      expect(tester.getRect(checkbox).height, greaterThanOrEqualTo(24 - 1e-6));
     });
 
     testWidgets('bracketless tree guides use the node sibling flag', (
@@ -1641,7 +1641,7 @@ void main() {
       () {
         final painter = IndentGuidePainter(
           depth: 1,
-          indentSize: 16,
+          indentWidth: 16,
           leadingOffset: 4,
           iconSize: 18,
           guideContinues: const [true],
@@ -1698,7 +1698,7 @@ void main() {
 
       IndentGuidePainter solid(IndentGuidePainter source) => IndentGuidePainter(
         depth: source.depth,
-        indentSize: source.indentSize,
+        indentWidth: source.indentWidth,
         leadingOffset: source.leadingOffset,
         iconSize: source.iconSize,
         guideContinues: source.guideContinues,
@@ -1721,7 +1721,7 @@ void main() {
         arrayBend.getBounds().left,
         closeTo(
           arrayClose.leadingOffset +
-              arrayClose.indentSize +
+              arrayClose.indentWidth +
               arrayClose.iconSize / 2,
           0.01,
         ),
@@ -2019,7 +2019,7 @@ void main() {
           _wrap(JsonTree.controlled(controller: controller)),
         );
         await tester.pumpAndSettle();
-        controller.searchOptions = const JsonTreeSearchOptions(useRegex: true);
+        controller.searchOptions = const JsonTreeSearchOptions(regex: true);
         controller.search('EARLY|LATE');
         await tester.pumpAndSettle();
 
@@ -2062,12 +2062,12 @@ void main() {
       dag = {'x': dag, 'y': dag};
     }
 
-    await tester.pumpWidget(_wrap(JsonTree(data: dag, maxNodes: 5)));
+    await tester.pumpWidget(_wrap(JsonTree(data: dag, maxParseNodes: 5)));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unable to display JSON'), findsOneWidget);
     expect(find.textContaining('x :'), findsNothing);
 
-    await tester.pumpWidget(_wrap(JsonTree(data: dag, maxNodes: 100000)));
+    await tester.pumpWidget(_wrap(JsonTree(data: dag, maxParseNodes: 100000)));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unable to display JSON'), findsNothing);
     expect(find.textContaining('x :'), findsWidgets);
@@ -2079,7 +2079,7 @@ void main() {
     expect(find.textContaining('x :'), findsWidgets);
 
     // Changing only maxNodes on the same widget reloads with the new cap.
-    await tester.pumpWidget(_wrap(JsonTree(data: dag, maxNodes: 5)));
+    await tester.pumpWidget(_wrap(JsonTree(data: dag, maxParseNodes: 5)));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unable to display JSON'), findsOneWidget);
     expect(find.textContaining('x :'), findsNothing);

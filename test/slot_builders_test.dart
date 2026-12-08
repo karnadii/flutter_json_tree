@@ -184,14 +184,14 @@ void main() {
     expect(calls, 0);
     expect(find.textContaining('count'), findsNothing);
 
-    controller.toggleNodeSelection(controller.document.nodes[1]);
+    controller.toggleSelected(controller.document.nodes[1]);
     await tester.pumpAndSettle();
     expect(calls, 1);
     expect(find.text('count 1'), findsOneWidget);
 
     await tester.tap(find.text('ALL'));
     await tester.pumpAndSettle();
-    expect(controller.isNodeSelected(controller.document.nodes[2]), isTrue);
+    expect(controller.isSelected(controller.document.nodes[2]), isTrue);
 
     await tester.tap(find.text('COPY'));
     await tester.pumpAndSettle();
@@ -204,7 +204,7 @@ void main() {
 
     // With showSelectionBar: false the slot stays hidden even when a row is
     // selected, and the builder is never called.
-    controller.toggleNodeSelection(controller.document.nodes[1]);
+    controller.toggleSelected(controller.document.nodes[1]);
     await tester.pumpAndSettle();
     final callsBefore = calls;
     await tester.pumpWidget(
@@ -279,7 +279,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    controller.pruneNonMatches = true;
+    controller.filterToMatches = true;
     controller.search('zzz');
     await tester.pumpAndSettle();
     expect(find.text('NONE for zzz'), findsOneWidget);
@@ -289,7 +289,7 @@ void main() {
       'both text directions', (tester) async {
     final controller = JsonTreeController()..load({'a': 1, 'b': 2});
     addTearDown(controller.dispose);
-    controller.toggleNodeSelection(controller.document.nodes[1]);
+    controller.toggleSelected(controller.document.nodes[1]);
 
     for (final direction in TextDirection.values) {
       for (final width in [320.0, 800.0]) {
@@ -398,14 +398,14 @@ void main() {
     await tester.pumpAndSettle();
 
     final nodeA = controller.document.nodes.firstWhere((n) => n.key == 'a');
-    controller.setNodeExpanded(nodeA, false);
+    controller.setExpanded(nodeA, false);
     await tester.pumpAndSettle();
-    expect(controller.isNodeExpanded(nodeA), isFalse);
+    expect(controller.isExpanded(nodeA), isFalse);
 
     await tester.tap(find.textContaining('a :'));
     await tester.pumpAndSettle();
-    expect(controller.isNodeSelected(nodeA), isTrue);
-    expect(controller.isNodeExpanded(nodeA), isFalse);
+    expect(controller.isSelected(nodeA), isTrue);
+    expect(controller.isExpanded(nodeA), isFalse);
     expect(tapped, ['a']);
 
     final rowA = find.ancestor(
@@ -416,7 +416,7 @@ void main() {
       find.descendant(of: rowA, matching: find.byIcon(Icons.chevron_right)),
     );
     await tester.pumpAndSettle();
-    expect(controller.isNodeExpanded(nodeA), isTrue);
+    expect(controller.isExpanded(nodeA), isTrue);
     expect(find.textContaining('x :'), findsOneWidget);
   });
 
@@ -433,7 +433,7 @@ void main() {
 
     final controller = JsonTreeController()..load({'a': 1});
     addTearDown(controller.dispose);
-    controller.toggleNodeSelection(controller.document.nodes[1]);
+    controller.toggleSelected(controller.document.nodes[1]);
 
     await _pumpBar(
       tester,

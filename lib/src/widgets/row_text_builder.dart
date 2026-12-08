@@ -42,8 +42,8 @@ List<InlineSpan> buildRowSpans({
   required JsonTreeStrings strings,
   required bool isExpanded,
   required RegExp? searchRegExp,
-  required Color highlightColor,
-  Color? highlightTextColor,
+  required Color matchColor,
+  Color? matchTextColor,
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
   InlineSpan? leadingValueSpan,
@@ -128,11 +128,11 @@ List<InlineSpan> buildRowSpans({
       } else {
         final label = strings.childrenLabel(
           isObject: node.isObject,
-          count: node.childrenCount,
+          count: node.childCount,
         );
         final summary = StringBuffer();
         if (showBrackets) summary.write('${node.openBracket} ');
-        summary.write('${node.childrenCount} $label');
+        summary.write('${node.childCount} $label');
         if (showBrackets) summary.write(' ${node.closeBracket}');
         segments.add(
           _RowSegment(text: summary.toString(), style: bracket, isValue: true),
@@ -182,8 +182,8 @@ List<InlineSpan> buildRowSpans({
           segment,
           segment.text.substring(range.start, range.end),
           highlight: true,
-          highlightColor: highlightColor,
-          highlightTextColor: highlightTextColor,
+          matchColor: matchColor,
+          matchTextColor: matchTextColor,
         ),
       );
       cursor = range.end;
@@ -237,13 +237,13 @@ _RowSegment _valueSegment(
 
 /// Splits [text] into styled spans, highlighting every match of
 /// [searchRegExp] (within the leading [kMaxHighlightChars] characters)
-/// using [highlightColor] and [highlightTextColor].
+/// using [matchColor] and [matchTextColor].
 List<TextSpan> buildHighlightedSpans({
   required String text,
   required TextStyle style,
   required RegExp? searchRegExp,
-  required Color highlightColor,
-  Color? highlightTextColor,
+  required Color matchColor,
+  Color? matchTextColor,
 }) {
   if (text.isEmpty || searchRegExp == null) {
     return [TextSpan(text: text, style: style)];
@@ -263,8 +263,8 @@ List<TextSpan> buildHighlightedSpans({
       TextSpan(
         text: text.substring(match.start, match.end),
         style: style.copyWith(
-          backgroundColor: highlightColor,
-          color: highlightTextColor,
+          backgroundColor: matchColor,
+          color: matchTextColor,
         ),
       ),
     );
@@ -280,15 +280,12 @@ InlineSpan _span(
   _RowSegment segment,
   String text, {
   bool highlight = false,
-  Color? highlightColor,
-  Color? highlightTextColor,
+  Color? matchColor,
+  Color? matchTextColor,
 }) {
   var style = segment.style;
   if (highlight) {
-    style = style.copyWith(
-      backgroundColor: highlightColor,
-      color: highlightTextColor,
-    );
+    style = style.copyWith(backgroundColor: matchColor, color: matchTextColor);
   }
   return TextSpan(
     text: text,

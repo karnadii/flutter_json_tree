@@ -215,7 +215,7 @@ void main() {
         kind: JsonNodeKind.object,
         depth: 0,
         path: r'$',
-        childrenCount: 1,
+        childCount: 1,
         subtreeEndIndex: 2,
       ),
       JsonNode(

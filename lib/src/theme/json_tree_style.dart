@@ -14,14 +14,10 @@ enum JsonTreeSelectionIndicator {
   /// bar without adding a checkbox column.
   highlight,
 
-  /// Displays a leading checkbox column on selectable rows in addition to the
-  /// selected-row fill and border.
+  /// Displays a checkbox inline at the row's indentation level, right after
+  /// the expand/collapse chevron, like a nested Markdown task list, in
+  /// addition to the selected-row fill and border.
   checkbox,
-
-  /// Displays a checkbox inline at the row's indentation level (right after
-  /// the expand/collapse chevron) in addition to the selected-row fill and
-  /// border.
-  inlineCheckbox,
 }
 
 /// Composed styling configuration for a `JsonTree`.
@@ -38,7 +34,7 @@ class JsonTreeStyle {
     this.guides = JsonTreeGuideStyle.defaults,
     this.icons = JsonTreeIcons.defaults,
     this.selectionIndicator = JsonTreeSelectionIndicator.highlight,
-    this.iconAnimationDuration = const Duration(milliseconds: 150),
+    this.expandAnimationDuration = const Duration(milliseconds: 150),
   });
 
   /// Builds a style derived from a Material [ColorScheme].
@@ -51,7 +47,7 @@ class JsonTreeStyle {
     JsonTreeIcons icons = JsonTreeIcons.defaults,
     JsonTreeSelectionIndicator selectionIndicator =
         JsonTreeSelectionIndicator.highlight,
-    Duration iconAnimationDuration = const Duration(milliseconds: 150),
+    Duration expandAnimationDuration = const Duration(milliseconds: 150),
   }) {
     return JsonTreeStyle(
       palette: palette ?? JsonTreePalette.fromColorScheme(scheme),
@@ -60,7 +56,7 @@ class JsonTreeStyle {
       guides: guides,
       icons: icons,
       selectionIndicator: selectionIndicator,
-      iconAnimationDuration: iconAnimationDuration,
+      expandAnimationDuration: expandAnimationDuration,
     );
   }
 
@@ -74,7 +70,7 @@ class JsonTreeStyle {
     JsonTreeIcons icons = JsonTreeIcons.defaults,
     JsonTreeSelectionIndicator selectionIndicator =
         JsonTreeSelectionIndicator.highlight,
-    Duration iconAnimationDuration = const Duration(milliseconds: 150),
+    Duration expandAnimationDuration = const Duration(milliseconds: 150),
   }) {
     return JsonTreeStyle(
       palette: palette ?? JsonTreePalette.fromHighlightTheme(theme),
@@ -83,7 +79,7 @@ class JsonTreeStyle {
       guides: guides,
       icons: icons,
       selectionIndicator: selectionIndicator,
-      iconAnimationDuration: iconAnimationDuration,
+      expandAnimationDuration: expandAnimationDuration,
     );
   }
 
@@ -98,7 +94,7 @@ class JsonTreeStyle {
     JsonTreeIcons icons = JsonTreeIcons.defaults,
     JsonTreeSelectionIndicator selectionIndicator =
         JsonTreeSelectionIndicator.highlight,
-    Duration iconAnimationDuration = const Duration(milliseconds: 150),
+    Duration expandAnimationDuration = const Duration(milliseconds: 150),
   }) {
     return JsonTreeStyle(
       palette:
@@ -109,24 +105,12 @@ class JsonTreeStyle {
       guides: guides,
       icons: icons,
       selectionIndicator: selectionIndicator,
-      iconAnimationDuration: iconAnimationDuration,
+      expandAnimationDuration: expandAnimationDuration,
     );
   }
 
   /// Default standalone style.
   static const JsonTreeStyle defaults = JsonTreeStyle();
-
-  /// Touch-friendly preset.
-  @Deprecated('Use JsonTreeStyle(metrics: JsonTreeMetrics.lg) instead.')
-  static const JsonTreeStyle comfortable = JsonTreeStyle(
-    metrics: JsonTreeMetrics.lg,
-  );
-
-  /// Dense pointer preset.
-  @Deprecated('Use JsonTreeStyle(metrics: JsonTreeMetrics.sm) instead.')
-  static const JsonTreeStyle compact = JsonTreeStyle(
-    metrics: JsonTreeMetrics.sm,
-  );
 
   /// Color palette.
   final JsonTreePalette palette;
@@ -147,7 +131,7 @@ class JsonTreeStyle {
   final JsonTreeSelectionIndicator selectionIndicator;
 
   /// Chevron transition duration.
-  final Duration iconAnimationDuration;
+  final Duration expandAnimationDuration;
 
   TextStyle _textStyle(Color? color) => TextStyle(
     fontSize: metrics.fontSize,
@@ -190,7 +174,7 @@ class JsonTreeStyle {
     JsonTreeGuideStyle? guides,
     JsonTreeIcons? icons,
     JsonTreeSelectionIndicator? selectionIndicator,
-    Duration? iconAnimationDuration,
+    Duration? expandAnimationDuration,
   }) {
     return JsonTreeStyle(
       palette: palette ?? this.palette,
@@ -199,8 +183,8 @@ class JsonTreeStyle {
       guides: guides ?? this.guides,
       icons: icons ?? this.icons,
       selectionIndicator: selectionIndicator ?? this.selectionIndicator,
-      iconAnimationDuration:
-          iconAnimationDuration ?? this.iconAnimationDuration,
+      expandAnimationDuration:
+          expandAnimationDuration ?? this.expandAnimationDuration,
     );
   }
 
@@ -217,10 +201,10 @@ class JsonTreeStyle {
       guides: JsonTreeGuideStyle.lerp(a.guides, b.guides, t)!,
       icons: t < 0.5 ? a.icons : b.icons,
       selectionIndicator: t < 0.5 ? a.selectionIndicator : b.selectionIndicator,
-      iconAnimationDuration: Duration(
+      expandAnimationDuration: Duration(
         milliseconds: lerpDouble(
-          a.iconAnimationDuration.inMilliseconds,
-          b.iconAnimationDuration.inMilliseconds,
+          a.expandAnimationDuration.inMilliseconds,
+          b.expandAnimationDuration.inMilliseconds,
           t,
         )!.round(),
       ),
@@ -237,7 +221,7 @@ class JsonTreeStyle {
           guides == other.guides &&
           icons == other.icons &&
           selectionIndicator == other.selectionIndicator &&
-          iconAnimationDuration == other.iconAnimationDuration;
+          expandAnimationDuration == other.expandAnimationDuration;
 
   @override
   int get hashCode => Object.hash(
@@ -247,6 +231,6 @@ class JsonTreeStyle {
     guides,
     icons,
     selectionIndicator,
-    iconAnimationDuration,
+    expandAnimationDuration,
   );
 }

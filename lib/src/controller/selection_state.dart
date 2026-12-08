@@ -52,7 +52,7 @@ class SelectionState {
     if (!node.isClosingBracket) return isSelected(node);
     final parent = node.parentId == null
         ? null
-        : _document.nodeAt(node.parentId!);
+        : _document.nodeById(node.parentId!);
     return parent != null && isSelected(parent);
   }
 
@@ -69,7 +69,7 @@ class SelectionState {
   Set<JsonNodeId> _buildPartialAncestors() {
     final ancestors = <JsonNodeId>{};
     for (final id in _selected) {
-      var current = _document.nodeAt(id);
+      var current = _document.nodeById(id);
       while (current != null) {
         final parent = _document.parentOf(current);
         if (parent == null || !ancestors.add(parent.id)) break;
@@ -91,8 +91,8 @@ class SelectionState {
     if (selected) {
       if (isSelected(node)) return false;
       _partialAncestors = null;
-      if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
-        final start = node.flatIndex;
+      if (node.isCollection && node.subtreeEndIndex > node.id.index) {
+        final start = node.id.index;
         final end = node.subtreeEndIndex;
         _selected.removeWhere((id) => id.index > start && id.index < end);
       }
@@ -131,8 +131,8 @@ class SelectionState {
       return true;
     }
 
-    if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
-      final start = node.flatIndex;
+    if (node.isCollection && node.subtreeEndIndex > node.id.index) {
+      final start = node.id.index;
       final end = node.subtreeEndIndex;
       final before = _selected.length;
       _selected.removeWhere((id) => id.index > start && id.index < end);

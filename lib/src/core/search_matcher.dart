@@ -53,11 +53,11 @@ class SearchMatcher {
         }
         final label = strings.childrenLabel(
           isObject: node.isObject,
-          count: node.childrenCount,
+          count: node.childCount,
         );
         final open = showBrackets ? '${node.openBracket} ' : '';
         final close = showBrackets ? ' ${node.closeBracket}' : '';
-        return '$key$open${node.childrenCount} $label$close';
+        return '$key$open${node.childCount} $label$close';
       case JsonNodeKind.closingBracket:
         return showBrackets ? node.closeBracket : '';
     }

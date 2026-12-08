@@ -6,7 +6,7 @@ class JsonTreeSearchOptions {
   /// Creates search options.
   const JsonTreeSearchOptions({
     this.caseSensitive = false,
-    this.useRegex = false,
+    this.regex = false,
     this.wholeWord = false,
     this.maxPatternLength = 512,
   });
@@ -16,7 +16,7 @@ class JsonTreeSearchOptions {
 
   /// Whether `JsonTreeController.search` treats the query as a regular
   /// expression instead of a literal string.
-  final bool useRegex;
+  final bool regex;
 
   /// Whether matches must be whole words.
   ///
@@ -41,13 +41,13 @@ class JsonTreeSearchOptions {
   /// Creates a copy with the given fields replaced.
   JsonTreeSearchOptions copyWith({
     bool? caseSensitive,
-    bool? useRegex,
+    bool? regex,
     bool? wholeWord,
     int? maxPatternLength,
   }) {
     return JsonTreeSearchOptions(
       caseSensitive: caseSensitive ?? this.caseSensitive,
-      useRegex: useRegex ?? this.useRegex,
+      regex: regex ?? this.regex,
       wholeWord: wholeWord ?? this.wholeWord,
       maxPatternLength: maxPatternLength ?? this.maxPatternLength,
     );
@@ -58,17 +58,17 @@ class JsonTreeSearchOptions {
       identical(this, other) ||
       other is JsonTreeSearchOptions &&
           caseSensitive == other.caseSensitive &&
-          useRegex == other.useRegex &&
+          regex == other.regex &&
           wholeWord == other.wholeWord &&
           maxPatternLength == other.maxPatternLength;
 
   @override
   int get hashCode =>
-      Object.hash(caseSensitive, useRegex, wholeWord, maxPatternLength);
+      Object.hash(caseSensitive, regex, wholeWord, maxPatternLength);
 
   @override
   String toString() =>
       'JsonTreeSearchOptions(caseSensitive: $caseSensitive, '
-      'useRegex: $useRegex, wholeWord: $wholeWord, '
+      'regex: $regex, wholeWord: $wholeWord, '
       'maxPatternLength: $maxPatternLength)';
 }

@@ -129,18 +129,18 @@ void main() {
       final group = controller.document.nodes.firstWhere(
         (node) => node.key == 'group',
       );
-      expect(controller.isNodeExpanded(group), isTrue);
+      expect(controller.isExpanded(group), isTrue);
 
       await tester.tap(find.textContaining('group :'));
       await tester.pumpAndSettle();
-      expect(controller.isNodeExpanded(group), isTrue);
+      expect(controller.isExpanded(group), isTrue);
       expect(tapped.map((n) => n.key), ['group']);
 
       // Tapping the chevron icon itself still collapses the collection.
       final chevron = find.byIcon(Icons.chevron_right).at(1);
       await tester.tap(chevron);
       await tester.pumpAndSettle();
-      expect(controller.isNodeCollapsed(group), isTrue);
+      expect(controller.isExpanded(group), isFalse);
     },
   );
 
@@ -349,8 +349,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    controller.toggleNodeSelection(controller.document.nodes[1]);
-    controller.toggleNodeSelection(controller.document.nodes[2]);
+    controller.toggleSelected(controller.document.nodes[1]);
+    controller.toggleSelected(controller.document.nodes[2]);
     await tester.pumpAndSettle();
     expect(find.text('2 selected'), findsOneWidget);
 
@@ -598,8 +598,8 @@ void main() {
       final groupNode = controller.document.nodes.firstWhere(
         (n) => n.key == 'group',
       );
-      expect(controller.isNodeSelected(groupNode), isFalse);
-      expect(controller.isNodePartiallySelected(groupNode), isTrue);
+      expect(controller.isSelected(groupNode), isFalse);
+      expect(controller.isPartiallySelected(groupNode), isTrue);
       expect(highlightForRow(find.textContaining('group :')), isNull);
       expect(highlightForRow(find.textContaining('x :')), isNull);
       final pYAlone = highlightForRow(find.textContaining('y :'))!;
@@ -645,7 +645,7 @@ void main() {
       final codeCanvas = TestRecordingCanvas();
       IndentGuidePainter(
         depth: 1,
-        indentSize: 16,
+        indentWidth: 16,
         leadingOffset: 4,
         iconSize: 18,
         guideContinues: const [true],
@@ -662,7 +662,7 @@ void main() {
       final treeMidCanvas = TestRecordingCanvas();
       IndentGuidePainter(
         depth: 1,
-        indentSize: 16,
+        indentWidth: 16,
         leadingOffset: 4,
         iconSize: 18,
         guideContinues: const [true],
@@ -682,7 +682,7 @@ void main() {
       final treeLastCanvas = TestRecordingCanvas();
       IndentGuidePainter(
         depth: 1,
-        indentSize: 16,
+        indentWidth: 16,
         leadingOffset: 4,
         iconSize: 18,
         guideContinues: const [false],
@@ -722,7 +722,7 @@ void main() {
       expect(find.byType(JsonTreeSelectionBar), findsNothing);
       expect(find.text('Select all'), findsNothing);
 
-      controller.toggleNodeSelection(controller.document.nodes[1]);
+      controller.toggleSelected(controller.document.nodes[1]);
       await tester.pumpAndSettle();
       expect(find.byType(JsonTreeSelectionBar), findsOneWidget);
       expect(find.text('1 selected'), findsOneWidget);
@@ -731,7 +731,7 @@ void main() {
 
       await tester.tap(find.text('Select all'));
       await tester.pumpAndSettle();
-      expect(controller.isNodeSelected(controller.document.nodes[2]), isTrue);
+      expect(controller.isSelected(controller.document.nodes[2]), isTrue);
 
       await tester.tap(find.text('Copy selected'));
       await tester.pumpAndSettle();
@@ -769,7 +769,7 @@ void main() {
           ),
         ),
       );
-      controller.toggleNodeSelection(controller.document.nodes[1]);
+      controller.toggleSelected(controller.document.nodes[1]);
       await tester.pumpAndSettle();
       expect(find.text('CUSTOM 1'), findsOneWidget);
       expect(find.byType(JsonTreeSelectionBar), findsNothing);
@@ -1010,53 +1010,50 @@ void main() {
     },
   );
 
-  testWidgets(
-    'bracketless tree guides in prune mode compute continuation from visible '
-    'rows',
-    (tester) async {
-      final controller = JsonTreeController()
-        ..load({
-          'alpha': {'keep': 1, 'drop': 2},
-          'bravo': 3,
-        });
-      addTearDown(controller.dispose);
-      controller.pruneNonMatches = true;
-      controller.search('keep');
+  testWidgets('bracketless tree guides in filter-to-matches mode compute continuation from visible '
+      'rows', (tester) async {
+    final controller = JsonTreeController()
+      ..load({
+        'alpha': {'keep': 1, 'drop': 2},
+        'bravo': 3,
+      });
+    addTearDown(controller.dispose);
+    controller.filterToMatches = true;
+    controller.search('keep');
 
-      await tester.pumpWidget(
-        _wrap(
-          JsonTree.controlled(
-            controller: controller,
-            style: const JsonTreeStyle(
-              guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree),
-              format: JsonTreeFormat(showBrackets: false),
-            ),
+    await tester.pumpWidget(
+      _wrap(
+        JsonTree.controlled(
+          controller: controller,
+          style: const JsonTreeStyle(
+            guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree),
+            format: JsonTreeFormat(showBrackets: false),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      IndentGuidePainter painterFor(Finder row) =>
-          tester
-                  .widget<CustomPaint>(
-                    find.ancestor(
-                      of: row,
-                      matching: find.byWidgetPredicate(
-                        (widget) =>
-                            widget is CustomPaint &&
-                            widget.painter is IndentGuidePainter,
-                      ),
+    IndentGuidePainter painterFor(Finder row) =>
+        tester
+                .widget<CustomPaint>(
+                  find.ancestor(
+                    of: row,
+                    matching: find.byWidgetPredicate(
+                      (widget) =>
+                          widget is CustomPaint &&
+                          widget.painter is IndentGuidePainter,
                     ),
-                  )
-                  .painter!
-              as IndentGuidePainter;
+                  ),
+                )
+                .painter!
+            as IndentGuidePainter;
 
-      final alpha = painterFor(find.textContaining('alpha :').first);
-      expect(alpha.guideContinues, [false]);
-      final keep = painterFor(find.textContaining('keep :').first);
-      expect(keep.guideContinues, [false, false]);
-    },
-  );
+    final alpha = painterFor(find.textContaining('alpha :').first);
+    expect(alpha.guideContinues, [false]);
+    final keep = painterFor(find.textContaining('keep :').first);
+    expect(keep.guideContinues, [false, false]);
+  });
 
   testWidgets('rootLabel customizes root display, footer breadcrumb, and a11y', (
     tester,
@@ -1244,7 +1241,7 @@ void main() {
         findsOneWidget,
       );
 
-      controller.toggleNodeSelection(controller.document.nodes[2]);
+      controller.toggleSelected(controller.document.nodes[2]);
       await tester.pumpAndSettle();
       final barCount = find.descendant(
         of: find.byType(JsonTreeSelectionBar),
@@ -1287,7 +1284,7 @@ void main() {
   );
 
   testWidgets(
-    'inlineCheckbox indents with row depth, keeps guides, and mirrors in RTL',
+    'checkbox indents with row depth, keeps guides, and mirrors in RTL',
     (tester) async {
       final controller = JsonTreeController()
         ..load({
@@ -1308,7 +1305,7 @@ void main() {
               enableTextSelection: true,
               style: JsonTreeStyle(
                 guides: JsonTreeGuideStyle(visible: true, layout: layout),
-                selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+                selectionIndicator: JsonTreeSelectionIndicator.checkbox,
               ),
             ),
           ),
@@ -1325,8 +1322,8 @@ void main() {
       final x0 = tester.getRect(checkboxes.at(0)).left;
       final x1 = tester.getRect(checkboxes.at(1)).left;
       final x2 = tester.getRect(checkboxes.at(2)).left;
-      expect(x1 - x0, closeTo(JsonTreeMetrics.defaults.indentSize, 0.1));
-      expect(x2 - x1, closeTo(JsonTreeMetrics.defaults.indentSize, 0.1));
+      expect(x1 - x0, closeTo(JsonTreeMetrics.defaults.indentWidth, 0.1));
+      expect(x2 - x1, closeTo(JsonTreeMetrics.defaults.indentWidth, 0.1));
 
       // Guides remain active and non-transparent alongside inline checkboxes.
       final painters = find.byWidgetPredicate(
@@ -1365,7 +1362,7 @@ void main() {
       final rtlCheckboxes = find.byTooltip('Select');
       final rx0 = tester.getRect(rtlCheckboxes.at(0)).right;
       final rx1 = tester.getRect(rtlCheckboxes.at(1)).right;
-      expect(rx0 - rx1, closeTo(JsonTreeMetrics.defaults.indentSize, 0.1));
+      expect(rx0 - rx1, closeTo(JsonTreeMetrics.defaults.indentWidth, 0.1));
     },
   );
 
@@ -1374,7 +1371,7 @@ void main() {
     (tester) async {
       final controller = JsonTreeController()..load({'alpha': 1, 'beta': 2});
       addTearDown(controller.dispose);
-      controller.toggleNodeSelection(
+      controller.toggleSelected(
         controller.document.nodes.firstWhere((n) => n.key == 'alpha'),
       );
 
@@ -1452,18 +1449,18 @@ void main() {
       final xs = await measure(
         const JsonTreeStyle(
           metrics: JsonTreeMetrics.xs,
-          selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+          selectionIndicator: JsonTreeSelectionIndicator.checkbox,
         ),
       );
       final defaults = await measure(
         JsonTreeStyle.defaults.copyWith(
-          selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+          selectionIndicator: JsonTreeSelectionIndicator.checkbox,
         ),
       );
       final lg = await measure(
         const JsonTreeStyle(
           metrics: JsonTreeMetrics.lg,
-          selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+          selectionIndicator: JsonTreeSelectionIndicator.checkbox,
         ),
       );
 

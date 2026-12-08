@@ -66,16 +66,12 @@ class JsonNode {
     required this.depth,
     required this.path,
     this.parentId,
-    this.childrenCount = 0,
+    this.childCount = 0,
     this.subtreeEndIndex = -1,
     this.hasNextSibling = false,
     this.ancestorGuideMask = 0,
     this.closesObject = false,
   });
-
-  /// Position of this node in the document's pre-order node list.
-  @internal
-  int get flatIndex => id.index;
 
   /// The object property name, or `null` for array elements and non-child rows.
   final String? key;
@@ -99,7 +95,7 @@ class JsonNode {
   final JsonNodeId? parentId;
 
   /// Number of immediate children (collections only).
-  final int childrenCount;
+  final int childCount;
 
   /// Flat index of the matching [JsonNodeKind.closingBracket] row.
   ///

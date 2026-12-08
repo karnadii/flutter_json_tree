@@ -102,9 +102,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('XS size and inline checkbox options work in showcase', (
-    tester,
-  ) async {
+  testWidgets('XS size and checkbox options work in showcase', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -114,7 +112,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'XS'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Inline'));
+    await tester.tap(find.text('Checkbox'));
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Select'), findsWidgets);

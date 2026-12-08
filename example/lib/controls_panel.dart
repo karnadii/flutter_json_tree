@@ -497,14 +497,6 @@ class ControlsPanel extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              ButtonSegment(
-                value: JsonTreeSelectionIndicator.inlineCheckbox,
-                label: Text(
-                  'Inline',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
             ],
             selected: {config.selectionIndicator},
             onSelectionChanged: (value) => onConfigChanged(
@@ -527,7 +519,7 @@ class ControlsPanel extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
-                onPressed: () => controller.collapseToLevel(depth),
+                onPressed: () => controller.collapseToDepth(depth),
                 child: Text('Depth $depth'),
               ),
             OutlinedButton(

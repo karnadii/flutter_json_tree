@@ -12,7 +12,7 @@ void main() {
     );
     expect(options.caseSensitive, isTrue);
     expect(options.wholeWord, isTrue);
-    expect(options.copyWith(useRegex: true).useRegex, isTrue);
+    expect(options.copyWith(regex: true).regex, isTrue);
     expect(options == JsonTreeSearchOptions.defaults, isFalse);
 
     const format = JsonTreeFormat(quoteKeys: true, rootLabel: 'root');
@@ -25,11 +25,11 @@ void main() {
     });
     expect(document.length, 5); // root, a, b, closing a, closing root
     expect(document.root!.isObject, isTrue);
-    expect(document.encode(document.root!), '{"a":{"b":1}}');
+    expect(document.encodeNode(document.root!), '{"a":{"b":1}}');
     expect(document.encodeSelection([document.nodes[2]]), '1');
     expect(document.queryJsonPath(r'$.a.b').single.value, 1);
     expect(kMaxJsonDepth, greaterThan(0));
     expect(kMaxJsonNodes, greaterThan(0));
-    expect(JsonTreeStrings.defaults.regexLabel, isNotEmpty);
+    expect(JsonTreeStrings.defaults.regex, isNotEmpty);
   });
 }

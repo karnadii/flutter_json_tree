@@ -11,7 +11,7 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 
 /// A compact, code-editor style search bar with match navigation, inline mode
-/// toggles, prune mode, and optional close action.
+/// toggles, filter-to-matches mode, and optional close action.
 ///
 /// Adapts automatically between wide single-row layouts and narrow mobile
 /// widths. Keyboard shortcuts: `Enter` / `Shift+Enter` or `F3` / `Shift+F3`
@@ -24,9 +24,9 @@ class JsonTreeSearchBar extends StatefulWidget {
     required this.controller,
     this.style,
     this.strings,
-    this.debounce = const Duration(milliseconds: 150),
+    this.debounceDuration = const Duration(milliseconds: 150),
     this.showOptions = true,
-    this.showPruneToggle = true,
+    this.showFilterToggle = true,
     this.showMatchNavigation = true,
     this.showResultCount = true,
     this.hintText,
@@ -50,13 +50,13 @@ class JsonTreeSearchBar extends StatefulWidget {
   final JsonTreeStrings? strings;
 
   /// Debounce delay.
-  final Duration debounce;
+  final Duration debounceDuration;
 
   /// Whether the mode toggles (`Aa`, `Whole word`, `.*`) are shown.
   final bool showOptions;
 
-  /// Whether the prune-mode toggle is shown.
-  final bool showPruneToggle;
+  /// Whether the filter-to-matches toggle is shown.
+  final bool showFilterToggle;
 
   /// Whether previous/next match buttons are shown.
   final bool showMatchNavigation;
@@ -180,7 +180,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     widget.onChanged?.call(value);
     widget.controller.searchDebounced(
       value,
-      delay: widget.debounce,
+      delay: widget.debounceDuration,
       options: widget.controller.searchOptions,
     );
   }
@@ -262,30 +262,30 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
           ),
         ),
         _EditorToggle(
-          tooltip: strings.regexLabel,
-          selected: options.useRegex,
+          tooltip: strings.regex,
+          selected: options.regex,
           accent: accent,
           foreground: foreground,
           size: buttonExtent,
           onPressed: () => controller.search(
             _text.text,
-            options: options.copyWith(useRegex: !options.useRegex),
+            options: options.copyWith(regex: !options.regex),
           ),
           child: Text('.*', style: toggleStyle),
         ),
       ]);
     }
-    if (widget.showPruneToggle) {
+    if (widget.showFilterToggle) {
       toggles.add(
         _EditorToggle(
-          tooltip: strings.pruneMode,
-          selected: controller.pruneNonMatches,
+          tooltip: strings.filterToMatches,
+          selected: controller.filterToMatches,
           accent: accent,
           foreground: foreground,
           size: buttonExtent,
           onPressed: () =>
-              controller.pruneNonMatches = !controller.pruneNonMatches,
-          child: Icon(style.icons.pruneMode, size: chrome.toggleIconSize),
+              controller.filterToMatches = !controller.filterToMatches,
+          child: Icon(style.icons.filter, size: chrome.toggleIconSize),
         ),
       );
     }
@@ -381,7 +381,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
             );
             final accent = style.palette.focusRing;
             final hasText = _text.text.isNotEmpty;
-            final hasToggles = widget.showOptions || widget.showPruneToggle;
+            final hasToggles = widget.showOptions || widget.showFilterToggle;
             final showInlineResults =
                 !isNarrow &&
                 controller.hasSearchQuery &&

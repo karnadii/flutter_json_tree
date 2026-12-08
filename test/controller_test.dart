@@ -30,7 +30,7 @@ void main() {
     final controller = JsonTreeController();
     controller.setDocument(doc(), initialExpandDepth: 1);
     expect(controller.areAllExpanded, isFalse);
-    expect(controller.isNodeCollapsed(controller.document.nodes[1]), isTrue);
+    expect(controller.isExpanded(controller.document.nodes[1]), isFalse);
     controller.dispose();
   });
 
@@ -51,7 +51,7 @@ void main() {
     final root = controller.document.root!;
     final users = controller.document.nodes[1];
     controller.toggleExpanded(users);
-    expect(controller.isNodeCollapsed(users), isTrue);
+    expect(controller.isExpanded(users), isFalse);
     expect(
       controller.visibleNodes.length,
       lessThan(controller.allNodes.length),
@@ -59,26 +59,26 @@ void main() {
     expect(expansions, greaterThan(0));
     expect(controller.visibleIndexOf(users), greaterThanOrEqualTo(0));
 
-    controller.setNodeExpanded(users, true);
-    expect(controller.isNodeExpanded(users), isTrue);
+    controller.setExpanded(users, true);
+    expect(controller.isExpanded(users), isTrue);
     expect(controller.visibleNodes.length, controller.allNodes.length);
 
     controller.collapseAll();
     expect(controller.areAllCollapsed, isTrue);
     controller.expandAll();
     expect(controller.areAllExpanded, isTrue);
-    controller.toggleAll();
+    controller.toggleExpandAll();
     expect(controller.areAllCollapsed, isTrue);
-    controller.toggleAll();
+    controller.toggleExpandAll();
 
     controller.expandSubtree(users);
     controller.collapseSubtree(users);
-    controller.collapseToLevel(0);
-    expect(controller.isNodeCollapsed(root), isTrue);
+    controller.collapseToDepth(0);
+    expect(controller.isExpanded(root), isFalse);
     controller.dispose();
   });
 
-  test('expandPathTo and revealNode expose an internal reveal id', () {
+  test('expandAncestors and revealNode expose an internal reveal id', () {
     final controller = JsonTreeController();
     controller.setDocument(doc());
     controller.collapseAll();
@@ -88,7 +88,7 @@ void main() {
     controller.revealNode(idNode);
     expect(controller.takeRevealId(), idNode.id);
     expect(controller.takeRevealId(), isNull);
-    expect(controller.isNodeExpanded(controller.document.nodes[1]), isTrue);
+    expect(controller.isExpanded(controller.document.nodes[1]), isTrue);
     controller.dispose();
   });
 
@@ -101,15 +101,15 @@ void main() {
     final a = controller.document.nodes[1];
     final b = controller.document.nodes.firstWhere((n) => n.key == 'meta');
     controller.setSelectionAnchor(a);
-    controller.toggleNodeSelection(a);
+    controller.toggleSelected(a);
     expect(controller.hasSelection, isTrue);
     expect(controller.selectionCount, 1);
-    expect(controller.isNodeSelected(a), isTrue);
+    expect(controller.isSelected(a), isTrue);
     expect(controller.selectedNodes, [a]);
 
     controller.selectRangeTo(b);
     expect(controller.selectionCount, greaterThan(1));
-    controller.setNodeSelected(a, false);
+    controller.setSelected(a, false);
     controller.clearSelection();
     expect(controller.hasSelection, isFalse);
 
@@ -117,7 +117,7 @@ void main() {
     expect(controller.selectionCount, 1);
     expect(controller.selectedNodes, [controller.document.root]);
     for (final node in controller.allNodes) {
-      expect(controller.isNodeSelected(node), !node.isClosingBracket);
+      expect(controller.isSelected(node), !node.isClosingBracket);
     }
     expect(controller.encodeSelection().startsWith('{'), isTrue);
     expect(selections, greaterThan(0));
@@ -128,7 +128,7 @@ void main() {
     final controller = JsonTreeController();
     controller.setDocument(doc());
     final closing = controller.document.nodes.last;
-    controller.toggleNodeSelection(closing);
+    controller.toggleSelected(closing);
     expect(controller.hasSelection, isFalse);
     controller.dispose();
   });
@@ -150,16 +150,16 @@ void main() {
     controller.previousMatch();
     expect(controller.currentMatchIndex, before);
 
-    controller.pruneNonMatches = true;
-    expect(controller.pruneNonMatches, isTrue);
-    controller.pruneNonMatches = false;
+    controller.filterToMatches = true;
+    expect(controller.filterToMatches, isTrue);
+    controller.filterToMatches = false;
 
     controller.searchOptions = const JsonTreeSearchOptions(
       caseSensitive: true,
-      useRegex: true,
+      regex: true,
       wholeWord: true,
     );
-    expect(controller.searchOptions.useRegex, isTrue);
+    expect(controller.searchOptions.regex, isTrue);
     controller.search('[');
     expect(controller.searchError, isNotNull);
     controller.search('');
@@ -190,7 +190,7 @@ void main() {
     final controller = JsonTreeController();
     controller.setDocument(doc());
     expect(controller.queryJsonPath(r'$.meta.count').single.value, 2);
-    expect(controller.findJsonPath(r'$.nope'), isNull);
+    expect(controller.queryFirstJsonPath(r'$.nope'), isNull);
     expect(controller.revealJsonPath(r'$.meta.count'), isTrue);
     expect(controller.takeRevealId(), isNotNull);
     expect(controller.revealJsonPath(r'$.nope'), isFalse);
@@ -248,9 +248,9 @@ void main() {
     controller.dispose();
   });
 
-  test('setDocument while searching keeps matches visible in prune mode', () {
+  test('setDocument while searching keeps matches visible in filter-to-matches mode', () {
     final controller = JsonTreeController();
-    controller.pruneNonMatches = true;
+    controller.filterToMatches = true;
     controller.search('x');
     controller.setDocument(
       JsonDocument.parse({
@@ -282,7 +282,7 @@ void main() {
   test('revealNode clears a search that hides the target', () {
     final controller = JsonTreeController();
     controller.setDocument(doc());
-    controller.pruneNonMatches = true;
+    controller.filterToMatches = true;
     controller.search('meta');
     final target = controller.document.nodes.firstWhere(
       (node) => node.key == 'id',
@@ -361,7 +361,7 @@ void main() {
     );
     final stale = controller.document.nodes[1];
     controller.setSelectionAnchor(stale);
-    controller.toggleNodeSelection(stale);
+    controller.toggleSelected(stale);
     controller.revealNode(stale);
     expect(controller.takeRevealId(), stale.id);
 
@@ -376,12 +376,12 @@ void main() {
 
     final fresh = controller.document.nodes[1];
     expect(fresh.id, stale.id);
-    expect(controller.isNodeExpanded(fresh), isTrue);
+    expect(controller.isExpanded(fresh), isTrue);
     controller.toggleExpanded(stale);
-    controller.setNodeExpanded(stale, false);
-    expect(controller.isNodeExpanded(fresh), isTrue);
-    controller.toggleNodeSelection(stale);
-    controller.setNodeSelected(stale, true);
+    controller.setExpanded(stale, false);
+    expect(controller.isExpanded(fresh), isTrue);
+    controller.toggleSelected(stale);
+    controller.setSelected(stale, true);
     expect(controller.hasSelection, isFalse);
 
     // The stale anchor must not turn the next range selection into a range.
@@ -401,9 +401,9 @@ void main() {
     final third = nodes.firstWhere((n) => n.key == 'count');
     final second = nodes.firstWhere((n) => n.key == 'name');
     final first = nodes.firstWhere((n) => n.key == 'id');
-    controller.toggleNodeSelection(third);
-    controller.toggleNodeSelection(second);
-    controller.toggleNodeSelection(first);
+    controller.toggleSelected(third);
+    controller.toggleSelected(second);
+    controller.toggleSelected(first);
     expect(controller.selectedNodes, [first, second, third]);
     controller.dispose();
   });
@@ -413,7 +413,7 @@ void main() {
     () {
       final controller = JsonTreeController();
       controller.setDocument(doc());
-      const regex = JsonTreeSearchOptions(useRegex: true);
+      const regex = JsonTreeSearchOptions(regex: true);
 
       final longPattern = 'a' * 600;
       expect(
@@ -445,7 +445,7 @@ void main() {
     controller.setDocument(doc());
     controller.search(
       'abcde',
-      options: const JsonTreeSearchOptions(useRegex: true, maxPatternLength: 4),
+      options: const JsonTreeSearchOptions(regex: true, maxPatternLength: 4),
     );
     expect(controller.searchError, contains('maximum length'));
     expect(controller.searchRegExp, isNull);
@@ -509,7 +509,7 @@ void main() {
     expect(controller.visibleMatchCount, 1);
     controller.search(
       r'\d+',
-      options: const JsonTreeSearchOptions(useRegex: true, wholeWord: true),
+      options: const JsonTreeSearchOptions(regex: true, wholeWord: true),
     );
     expect(controller.visibleMatchCount, 1);
     controller.dispose();
@@ -532,20 +532,20 @@ void main() {
     final visible = controller.document.nodes.firstWhere(
       (node) => node.key == 'c',
     );
-    controller.setNodeExpanded(parent, false);
+    controller.setExpanded(parent, false);
     expect(controller.visibleIndexOf(hidden), -1);
-    controller.setNodeSelected(hidden, true);
-    expect(controller.isNodeSelected(hidden), isTrue);
+    controller.setSelected(hidden, true);
+    expect(controller.isSelected(hidden), isTrue);
 
     controller.selectAll(visibleOnly: true);
 
     expect(controller.selectedNodes, [controller.document.root]);
-    expect(controller.isNodeSelected(visible), isTrue);
-    expect(controller.isNodeSelected(hidden), isTrue);
+    expect(controller.isSelected(visible), isTrue);
+    expect(controller.isSelected(hidden), isTrue);
 
     // Searching/pruning hides unmatched branches: selectAll(visibleOnly: true)
     // still canonicalizes visible selections cleanly.
-    controller.setNodeExpanded(controller.document.root!, false);
+    controller.setExpanded(controller.document.root!, false);
     controller.selectAll(visibleOnly: true);
     expect(controller.selectedNodes, [controller.document.root]);
     controller.dispose();
@@ -565,12 +565,12 @@ void main() {
     final hidden = controller.document.nodes.firstWhere(
       (node) => node.key == 'b',
     );
-    controller.setNodeExpanded(parent, false);
+    controller.setExpanded(parent, false);
     expect(controller.visibleIndexOf(hidden), -1);
 
     controller.selectAll(visibleOnly: false);
 
-    expect(controller.isNodeSelected(hidden), isTrue);
+    expect(controller.isSelected(hidden), isTrue);
     expect(controller.selectedNodes, [controller.document.root]);
     controller.dispose();
   });
@@ -589,41 +589,41 @@ void main() {
     final other = controller.document.nodes.firstWhere((n) => n.key == 'other');
 
     // Selecting x partially selects group & root, without selecting group itself.
-    controller.toggleNodeSelection(x);
-    expect(controller.isNodeSelected(x), isTrue);
-    expect(controller.isNodeSelected(group), isFalse);
-    expect(controller.isNodePartiallySelected(group), isTrue);
-    expect(controller.isNodePartiallySelected(root), isTrue);
+    controller.toggleSelected(x);
+    expect(controller.isSelected(x), isTrue);
+    expect(controller.isSelected(group), isFalse);
+    expect(controller.isPartiallySelected(group), isTrue);
+    expect(controller.isPartiallySelected(root), isTrue);
 
     // Selecting parent group absorbs child x and clears partial flag on group.
-    controller.toggleNodeSelection(group);
-    expect(controller.isNodeSelected(group), isTrue);
-    expect(controller.isNodeSelected(x), isTrue);
-    expect(controller.isNodeSelected(y), isTrue);
-    expect(controller.isNodePartiallySelected(group), isFalse);
+    controller.toggleSelected(group);
+    expect(controller.isSelected(group), isTrue);
+    expect(controller.isSelected(x), isTrue);
+    expect(controller.isSelected(y), isTrue);
+    expect(controller.isPartiallySelected(group), isFalse);
     expect(controller.selectedNodes, [group]);
     expect(controller.encodeSelection(), '{"x":1,"y":2}');
 
     // Deselecting x inside selected group splits group into remaining child y.
-    controller.toggleNodeSelection(x);
-    expect(controller.isNodeSelected(x), isFalse);
-    expect(controller.isNodeSelected(y), isTrue);
-    expect(controller.isNodeSelected(group), isFalse);
-    expect(controller.isNodePartiallySelected(group), isTrue);
+    controller.toggleSelected(x);
+    expect(controller.isSelected(x), isFalse);
+    expect(controller.isSelected(y), isTrue);
+    expect(controller.isSelected(group), isFalse);
+    expect(controller.isPartiallySelected(group), isTrue);
     expect(controller.selectedNodes, [y]);
 
     // Deep ancestor split from root unselects ancestors along the path while
     // keeping unrelated siblings (`other`) and `y` selected.
-    controller.setNodeSelected(root, true);
+    controller.setSelected(root, true);
     expect(controller.selectedNodes, [root]);
-    controller.setNodeSelected(x, false);
-    expect(controller.isNodeSelected(root), isFalse);
-    expect(controller.isNodeSelected(group), isFalse);
-    expect(controller.isNodeSelected(x), isFalse);
-    expect(controller.isNodeSelected(y), isTrue);
-    expect(controller.isNodeSelected(other), isTrue);
-    expect(controller.isNodePartiallySelected(group), isTrue);
-    expect(controller.isNodePartiallySelected(root), isTrue);
+    controller.setSelected(x, false);
+    expect(controller.isSelected(root), isFalse);
+    expect(controller.isSelected(group), isFalse);
+    expect(controller.isSelected(x), isFalse);
+    expect(controller.isSelected(y), isTrue);
+    expect(controller.isSelected(other), isTrue);
+    expect(controller.isPartiallySelected(group), isTrue);
+    expect(controller.isPartiallySelected(root), isTrue);
     expect(controller.selectedNodes, [y, other]);
   });
 
@@ -690,7 +690,7 @@ void main() {
     controller.setDocument(JsonDocument.parse({'x': 'aa'}));
     controller.search(
       'a{2}',
-      options: const JsonTreeSearchOptions(useRegex: true, wholeWord: true),
+      options: const JsonTreeSearchOptions(regex: true, wholeWord: true),
     );
     expect(controller.searchError, isNull);
     expect(controller.visibleMatchCount, 1);
@@ -723,8 +723,8 @@ void main() {
       '  "b": 2\n'
       '}',
     );
-    controller.toggleNodeSelection(controller.document.nodes[1]);
-    controller.toggleNodeSelection(controller.document.nodes[4]);
+    controller.toggleSelected(controller.document.nodes[1]);
+    controller.toggleSelected(controller.document.nodes[4]);
     expect(
       controller.encodeSelection(indent: '  '),
       '[\n'

@@ -20,8 +20,8 @@ class SearchState {
   String? _error;
   JsonTreeSearchOptions _options = JsonTreeSearchOptions.defaults;
 
-  /// Whether prune mode is active.
-  bool pruneMode = false;
+  /// Whether filter-to-matches mode is active.
+  bool filterToMatches = false;
   List<String?> _textCache = const [];
 
   final List<int> _visibleMatchIndices = <int>[];
@@ -45,7 +45,7 @@ class SearchState {
   /// Whether a filter is active.
   bool get isFiltered => _query.isNotEmpty;
 
-  /// Ids on a match path (used by prune mode).
+  /// Ids on a match path (used by filter-to-matches mode).
   Set<JsonNodeId> get matchPathIds => _matchPathIds;
 
   /// Visible-row indices that match.
@@ -83,7 +83,7 @@ class SearchState {
       _invalidatePresentationCache();
       return;
     }
-    final index = node.flatIndex;
+    final index = node.id.index;
     if (index >= 0 && index < _textCache.length) {
       _textCache[index] = null;
     }
@@ -200,8 +200,8 @@ class SearchState {
         }
       }
       final parent = document.parentOf(node);
-      if (parent != null && parent.flatIndex < matchedSubtree.length) {
-        matchedSubtree[parent.flatIndex] = true;
+      if (parent != null && parent.id.index < matchedSubtree.length) {
+        matchedSubtree[parent.id.index] = true;
       }
     }
     return expansionChanged;
@@ -260,8 +260,8 @@ class SearchState {
   /// Whether [node] matches the current filter.
   bool matches(JsonNode node, {required bool isExpanded}) {
     final fastPath =
-        !_options.caseSensitive && !_options.useRegex && !_options.wholeWord;
-    final index = node.flatIndex;
+        !_options.caseSensitive && !_options.regex && !_options.wholeWord;
+    final index = node.id.index;
     final cacheable = index >= 0 && index < _textCache.length;
     final cached = cacheable ? _textCache[index] : null;
     // Both the cached and the freshly-built branch hold lowercase text on the
@@ -316,14 +316,14 @@ class SearchState {
   }
 
   void _buildRegExp(String query) {
-    if (_options.useRegex && query.length > _options.maxPatternLength) {
+    if (_options.regex && query.length > _options.maxPatternLength) {
       _regExp = null;
       _error =
           'Regex pattern exceeds the maximum length of '
           '${_options.maxPatternLength} characters.';
       return;
     }
-    var pattern = _options.useRegex ? query : RegExp.escape(query);
+    var pattern = _options.regex ? query : RegExp.escape(query);
     // Validate the raw pattern first. Wrapping an invalid pattern such as `[`
     // in a non-capturing group can turn it into a syntactically valid pattern,
     // which would hide the user's error.
