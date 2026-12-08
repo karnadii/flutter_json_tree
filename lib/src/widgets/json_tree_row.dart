@@ -61,6 +61,8 @@ class JsonTreeRow extends StatefulWidget {
     this.enableContextMenu = true,
     this.enableSelection = false,
     this.expandOnRowTap = true,
+    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.selectOnRowTap = false,
     this.enableTextSelection = false,
     this.horizontalController,
     this.viewportWidth,
@@ -175,6 +177,12 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Whether tapping anywhere on a collection row toggles expansion.
   final bool expandOnRowTap;
+
+  /// When the row's overlay action bar is shown.
+  final JsonTreeRowActionsVisibility rowActionsVisibility;
+
+  /// Whether a plain tap toggles selection instead of expanding.
+  final bool selectOnRowTap;
 
   /// Whether selectable text is enabled in the enclosing tree.
   final bool enableTextSelection;
@@ -511,7 +519,10 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
     final isPartiallySelected =
         !isSelected && widget.controller.isNodePartiallySelected(node);
     final visuallySelected = widget.isRowSelected || isSelected;
-    final isFocused = _isHovered || _hasKeyboardFocus;
+    final isFocused =
+        _isHovered ||
+        _hasKeyboardFocus ||
+        widget.rowActionsVisibility == JsonTreeRowActionsVisibility.always;
     final expanded = widget.controller.isNodeExpanded(node);
     final leadingOffset = widget.style.metrics.horizontalPadding;
     final checkboxInactiveColor =
@@ -759,10 +770,21 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
                   );
                   return;
                 }
-                if (widget.enableSelection && !node.isClosingBracket) {
+                final selectOnTap =
+                    widget.selectOnRowTap &&
+                    widget.enableSelection &&
+                    !node.isClosingBracket;
+                if (widget.enableSelection &&
+                    !node.isClosingBracket &&
+                    !selectOnTap) {
                   widget.controller.setSelectionAnchor(node);
                 }
-                if (node.isCollection && widget.expandOnRowTap) {
+                if (selectOnTap) {
+                  widget.onToggleSelection(node, range: false, replace: false);
+                }
+                if (node.isCollection &&
+                    widget.expandOnRowTap &&
+                    !selectOnTap) {
                   widget.onToggle(node);
                 }
                 widget.onNodeTap?.call(node);
@@ -806,7 +828,10 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         color: color,
       );
     }
-    if (widget.expandOnRowTap) return icon;
+    if (widget.expandOnRowTap &&
+        !(widget.selectOnRowTap && widget.enableSelection)) {
+      return icon;
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => widget.onToggle(widget.node),

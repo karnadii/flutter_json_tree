@@ -21,33 +21,14 @@ import 'json_tree_row.dart';
 import 'json_tree_row_data.dart';
 import 'json_tree_search_bar.dart';
 import 'json_tree_selection_bar.dart';
-
-/// Builds a custom header above the tree.
-typedef JsonTreeHeaderBuilder = Widget Function(
-  BuildContext context,
-  JsonTreeController controller,
-);
-
-/// Builds a custom selection action bar shown while rows are selected.
-typedef JsonTreeSelectionBarBuilder = Widget Function(
-  BuildContext context,
-  JsonTreeController controller,
-  VoidCallback copySelection,
-  VoidCallback clearSelection,
-);
+import 'json_tree_slot_builders.dart';
+import 'row_actions.dart';
 
 /// Builds custom trailing action widgets for a row.
 typedef JsonTreeActionsBuilder = List<Widget> Function(
   BuildContext context,
   JsonNode node,
   Color iconColor,
-);
-
-/// Builds a custom footer below the tree.
-typedef JsonTreeFooterBuilder = Widget Function(
-  BuildContext context,
-  JsonTreeController controller,
-  JsonNode? focusedNode,
 );
 
 /// Builds a custom error view when parsing fails.
@@ -86,15 +67,17 @@ class JsonTree extends StatefulWidget {
     this.showScrollbar = true,
     this.scrollbarThumbVisibility,
     this.expandOnRowTap = true,
+    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.selectOnRowTap = false,
     this.strings,
     this.maxDepth = kMaxJsonDepth,
     this.maxNodes = kMaxJsonNodes,
     this.parseInIsolate = false,
     this.showSearchBar = false,
-    this.searchBar,
+    this.searchBarBuilder,
+    this.noMatchesBuilder,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
-    this.headerBuilder,
     this.footerBuilder,
     this.loadingBuilder,
     this.errorBuilder,
@@ -132,12 +115,14 @@ class JsonTree extends StatefulWidget {
     this.showScrollbar = true,
     this.scrollbarThumbVisibility,
     this.expandOnRowTap = true,
+    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.selectOnRowTap = false,
     this.strings,
     this.showSearchBar = false,
-    this.searchBar,
+    this.searchBarBuilder,
+    this.noMatchesBuilder,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
-    this.headerBuilder,
     this.footerBuilder,
     this.loadingBuilder,
     this.errorBuilder,
@@ -199,14 +184,21 @@ class JsonTree extends StatefulWidget {
   /// Whether multi-selection is enabled.
   final bool enableSelection;
 
-  /// Whether the built-in [JsonTreeSelectionBar] is shown while rows are
-  /// selected (when [enableSelection] is `true`).
+  /// Whether the selection bar slot is shown while rows are selected.
+  ///
+  /// When `true` (and [enableSelection] is `true`), the built-in
+  /// [JsonTreeSelectionBar] or [selectionBarBuilder] is shown while the
+  /// selection is not empty. Set to `false` to move selection controls into
+  /// the footer instead.
   final bool showSelectionBar;
 
-  /// Optional custom selection bar builder shown while rows are selected.
+  /// Builds custom content for the selection bar slot.
+  ///
+  /// Only called while the slot is visible: [enableSelection] and
+  /// [showSelectionBar] are `true` and at least one row is selected.
   final JsonTreeSelectionBarBuilder? selectionBarBuilder;
 
-  /// Whether a footer is shown.
+  /// Whether the footer slot is shown.
   final bool showFooter;
 
   /// Whether search-match markers are painted on the scrollbar.
@@ -222,7 +214,28 @@ class JsonTree extends StatefulWidget {
   ///
   /// When `false`, tapping a row focuses it and triggers [onNodeTap], while
   /// tapping its chevron toggles expansion.
+  ///
+  /// When [selectOnRowTap] applies to a row, selection takes precedence over
+  /// this option for that row.
   final bool expandOnRowTap;
+
+  /// When row overlay actions are shown.
+  ///
+  /// Defaults to [JsonTreeRowActionsVisibility.hoverOrFocus]. Use
+  /// [JsonTreeRowActionsVisibility.always] to keep actions reachable on touch
+  /// devices, where rows have neither hover nor keyboard focus.
+  final JsonTreeRowActionsVisibility rowActionsVisibility;
+
+  /// Whether a plain tap on a selectable row toggles its selection.
+  ///
+  /// Requires [enableSelection]. When `true`, tapping a non-closing-bracket
+  /// row selects or deselects it like a `Ctrl`/`Cmd` click
+  /// ([JsonTreeController.toggleNodeSelection]), does not toggle expansion,
+  /// and still calls [onNodeTap]. The chevron still expands or collapses the
+  /// row, and modifier clicks keep their range/toggle behavior.
+  ///
+  /// This takes precedence over [expandOnRowTap] for selectable rows.
+  final bool selectOnRowTap;
 
   /// Localized strings override.
   ///
@@ -245,11 +258,24 @@ class JsonTree extends StatefulWidget {
   /// Whether to parse in a background isolate.
   final bool parseInIsolate;
 
-  /// Convenience: show the built-in search bar.
+  /// Whether the search bar slot starts visible.
+  ///
+  /// This decides whether the slot is shown; [searchBarBuilder] only decides
+  /// what it renders. `Ctrl`/`Cmd`+`F` still toggles visibility at runtime
+  /// when [enableSearchShortcut] is `true`.
   final bool showSearchBar;
 
-  /// Explicit search-bar widget.
-  final Widget? searchBar;
+  /// Builds custom content for the search bar slot.
+  ///
+  /// Only called while the slot is visible. The builder receives the tree's
+  /// search [FocusNode] so custom fields work with the `Ctrl`/`Cmd`+`F`
+  /// shortcut.
+  final JsonTreeSearchBarBuilder? searchBarBuilder;
+
+  /// Builds the placeholder shown when a search query hides every row.
+  ///
+  /// When omitted, [JsonTreeStrings.noMatches] is shown.
+  final JsonTreeNoMatchesBuilder? noMatchesBuilder;
 
   /// Whether `Ctrl/Cmd+F` toggles the search bar visible/hidden.
   final bool enableSearchShortcut;
@@ -258,10 +284,10 @@ class JsonTree extends StatefulWidget {
   /// shows or hides the search bar.
   final ValueChanged<bool>? onSearchVisibilityChanged;
 
-  /// Custom header slot.
-  final JsonTreeHeaderBuilder? headerBuilder;
-
-  /// Custom footer slot.
+  /// Builds custom content for the footer slot.
+  ///
+  /// Only called while [showFooter] is `true`. The builder runs inside a
+  /// listenable on the focused row, so it rebuilds when focus moves.
   final JsonTreeFooterBuilder? footerBuilder;
 
   /// Loading state builder.
@@ -359,9 +385,7 @@ class _JsonTreeState extends State<JsonTree> {
     _ownsHorizontalController = widget.horizontalScrollController == null;
     _horizontalController =
         widget.horizontalScrollController ?? ScrollController();
-    _isSearchVisible =
-        widget.showSearchBar ||
-        (widget.searchBar != null && widget.onSearchVisibilityChanged == null);
+    _isSearchVisible = widget.showSearchBar;
     if (_ownsController && widget.data != null) {
       if (!widget.parseInIsolate) {
         try {
@@ -461,9 +485,6 @@ class _JsonTreeState extends State<JsonTree> {
     final wasSearchVisible = _isSearchVisible;
     if (widget.showSearchBar != old.showSearchBar) {
       _isSearchVisible = widget.showSearchBar;
-    } else if ((widget.searchBar != null) != (old.searchBar != null) &&
-        widget.onSearchVisibilityChanged == null) {
-      _isSearchVisible = widget.showSearchBar || widget.searchBar != null;
     }
     if (!wasSearchVisible && _isSearchVisible) {
       _focusSearchSoon();
@@ -1075,7 +1096,6 @@ class _JsonTreeState extends State<JsonTree> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
     if (widget.enableSearchShortcut &&
-        widget.headerBuilder == null &&
         (keyboard.isControlPressed || keyboard.isMetaPressed) &&
         event.logicalKey == LogicalKeyboardKey.keyF) {
       _toggleSearchBar();
@@ -1126,14 +1146,8 @@ class _JsonTreeState extends State<JsonTree> {
     if (widget.enableSearchShortcut &&
         (keyboard.isControlPressed || keyboard.isMetaPressed) &&
         event.logicalKey == LogicalKeyboardKey.keyF) {
-      if (widget.headerBuilder == null) {
-        _toggleSearchBar();
-        return KeyEventResult.handled;
-      }
-      if (!_searchFocus.hasFocus) {
-        _searchFocus.requestFocus();
-        return KeyEventResult.handled;
-      }
+      _toggleSearchBar();
+      return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
@@ -1213,14 +1227,17 @@ class _JsonTreeState extends State<JsonTree> {
         final nodes = controller.visibleNodes;
         _ensureActiveVisible(nodes);
         if (nodes.isEmpty && controller.hasSearchQuery) {
+          final query = controller.searchQuery;
           return Semantics(
             liveRegion: true,
-            child: Center(
-              child: Text(
-                _strings.noMatches,
-                style: TextStyle(color: foreground),
-              ),
-            ),
+            child:
+                widget.noMatchesBuilder?.call(context, query) ??
+                Center(
+                  child: Text(
+                    _strings.noMatches,
+                    style: TextStyle(color: foreground),
+                  ),
+                ),
           );
         }
         if (nodes.isEmpty) {
@@ -1339,6 +1356,8 @@ class _JsonTreeState extends State<JsonTree> {
                       enableContextMenu: widget.enableContextMenu,
                       enableSelection: widget.enableSelection,
                       expandOnRowTap: widget.expandOnRowTap,
+                      rowActionsVisibility: widget.rowActionsVisibility,
+                      selectOnRowTap: widget.selectOnRowTap,
                       enableTextSelection: widget.enableTextSelection,
                       horizontalController: _horizontalController,
                       viewportWidth: boundedWidth,
@@ -1403,73 +1422,108 @@ class _JsonTreeState extends State<JsonTree> {
       },
     );
 
-    final searchBar =
-        widget.headerBuilder?.call(context, controller) ??
-        (_isSearchVisible
-            ? (widget.searchBar ??
-                  JsonTreeSearchBar(
-                    controller: controller,
-                    style: _style,
-                    strings: _strings,
-                    focusNode: _searchFocus,
-                    onClose:
-                        (widget.enableSearchShortcut ||
-                            widget.onSearchVisibilityChanged != null)
-                        ? () => _setSearchVisible(false)
-                        : null,
-                  ))
-            : null);
+    Widget? searchBar;
+    if (_isSearchVisible) {
+      final close =
+          (widget.enableSearchShortcut ||
+              widget.onSearchVisibilityChanged != null)
+          ? () => _setSearchVisible(false)
+          : null;
+      final defaultSearchBar = JsonTreeSearchBar(
+        controller: controller,
+        style: _style,
+        strings: _strings,
+        focusNode: _searchFocus,
+        onClose: close,
+      );
+      final details = JsonTreeSearchBarDetails(
+        controller: controller,
+        focusNode: _searchFocus,
+        close: close,
+        style: _style,
+        strings: _strings,
+      );
+      searchBar =
+          widget.searchBarBuilder?.call(context, details, defaultSearchBar) ??
+          defaultSearchBar;
+    }
 
-    final selectionBar =
-        widget.enableSelection &&
-            (widget.selectionBarBuilder != null || widget.showSelectionBar)
-        ? (widget.selectionBarBuilder != null
-              ? ListenableBuilder(
-                  listenable: controller.selectionListenable,
-                  builder: (context, _) => controller.hasSelection
-                      ? widget.selectionBarBuilder!(
-                          context,
-                          controller,
-                          _copySelection,
-                          controller.clearSelection,
-                        )
-                      : const SizedBox.shrink(),
-                )
-              : JsonTreeSelectionBar(
-                  controller: controller,
-                  style: _style,
-                  strings: _strings,
-                  onCopySelection: _copySelection,
-                  onSelectAll: controller.selectAll,
-                  onClearSelection: controller.clearSelection,
-                ))
-        : null;
+    Widget? selectionBar;
+    if (widget.enableSelection && widget.showSelectionBar) {
+      selectionBar = ListenableBuilder(
+        listenable: controller.selectionListenable,
+        builder: (context, _) {
+          if (!controller.hasSelection) return const SizedBox.shrink();
+          final defaultSelectionBar = JsonTreeSelectionBar(
+            controller: controller,
+            style: _style,
+            strings: _strings,
+            onCopySelection: _copySelection,
+            onSelectAll: controller.selectAll,
+            onClearSelection: controller.clearSelection,
+          );
+          final builder = widget.selectionBarBuilder;
+          if (builder == null) return defaultSelectionBar;
+          return builder(
+            context,
+            JsonTreeSelectionBarDetails(
+              controller: controller,
+              selectionCount: controller.selectionCount,
+              copySelection: _copySelection,
+              selectAll: controller.selectAll,
+              clearSelection: controller.clearSelection,
+              style: _style,
+              strings: _strings,
+            ),
+            defaultSelectionBar,
+          );
+        },
+      );
+    }
 
     final Widget content = ColoredBox(
       color: background,
       child: Material(type: MaterialType.transparency, child: tree),
     );
 
-    final footer =
-        widget.footerBuilder?.call(context, controller, _focusedNode) ??
-        (widget.showFooter
-            ? ValueListenableBuilder<JsonNodeId?>(
-                valueListenable: _footerId,
-                builder: (context, id, _) => JsonTreeFooter(
-                  node: id == null ? null : controller.document.nodeAt(id),
-                  controller: controller,
-                  style: _style,
-                  strings: _strings,
-                  onCopyPath: _copyPath,
-                  enableSelection:
-                      widget.enableSelection &&
-                      !widget.showSelectionBar &&
-                      widget.selectionBarBuilder == null,
-                  onCopySelection: _copySelection,
-                  onClearSelection: controller.clearSelection,
-                ),
-              )
-            : null);
+    final showSelectionControls =
+        widget.enableSelection && !widget.showSelectionBar;
+
+    Widget? footer;
+    if (widget.showFooter) {
+      footer = ValueListenableBuilder<JsonNodeId?>(
+        valueListenable: _footerId,
+        builder: (context, id, _) {
+          final node = id == null ? null : controller.document.nodeAt(id);
+          final defaultFooter = JsonTreeFooter(
+            node: node,
+            controller: controller,
+            style: _style,
+            strings: _strings,
+            onCopyPath: _copyPath,
+            enableSelection: showSelectionControls,
+            onCopySelection: _copySelection,
+            onClearSelection: controller.clearSelection,
+          );
+          final builder = widget.footerBuilder;
+          if (builder == null) return defaultFooter;
+          return builder(
+            context,
+            JsonTreeFooterDetails(
+              controller: controller,
+              focusedNode: node,
+              copyPath: _copyPath,
+              showSelectionControls: showSelectionControls,
+              copySelection: _copySelection,
+              clearSelection: controller.clearSelection,
+              style: _style,
+              strings: _strings,
+            ),
+            defaultFooter,
+          );
+        },
+      );
+    }
 
     final Widget body = ColoredBox(
       color: background,
@@ -1489,10 +1543,5 @@ class _JsonTreeState extends State<JsonTree> {
       onKeyEvent: _onTreeKey,
       child: body,
     );
-  }
-
-  JsonNode? get _focusedNode {
-    final id = _footerId.value;
-    return id == null ? null : controller.document.nodeAt(id);
   }
 }

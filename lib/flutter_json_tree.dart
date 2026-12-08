@@ -27,3 +27,5 @@ export 'src/widgets/json_tree_footer.dart';
 export 'src/widgets/json_tree_row_data.dart';
 export 'src/widgets/json_tree_search_bar.dart';
 export 'src/widgets/json_tree_selection_bar.dart';
+export 'src/widgets/json_tree_slot_builders.dart';
+export 'src/widgets/row_actions.dart' show JsonTreeRowActionsVisibility;

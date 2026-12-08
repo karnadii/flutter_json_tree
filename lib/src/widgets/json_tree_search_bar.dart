@@ -36,6 +36,8 @@ class JsonTreeSearchBar extends StatefulWidget {
     this.focusNode,
     this.onChanged,
     this.onClose,
+    this.trailing = const [],
+    this.narrowLayoutBreakpoint = 500,
   });
 
   /// Controller whose search state is edited.
@@ -84,6 +86,17 @@ class JsonTreeSearchBar extends StatefulWidget {
   /// Called when the user closes the search bar (via `×` or `Escape` on an
   /// empty query). When `null`, the close button is hidden.
   final VoidCallback? onClose;
+
+  /// Extra widgets appended to the bar.
+  ///
+  /// In the wide layout they sit before the close button. In the narrow
+  /// two-row layout they stay in the top row, before the close button. They
+  /// follow the ambient [Directionality] and should be compact enough to fit
+  /// next to the search field.
+  final List<Widget> trailing;
+
+  /// Width below which the bar switches to its narrow two-row layout.
+  final double narrowLayoutBreakpoint;
 
   @override
   State<JsonTreeSearchBar> createState() => _JsonTreeSearchBarState();
@@ -348,7 +361,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 500;
+        final isNarrow = constraints.maxWidth < widget.narrowLayoutBreakpoint;
         return ListenableBuilder(
           listenable: widget.controller,
           builder: (context, _) {
@@ -515,6 +528,10 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
                             foreground: foreground,
                             enabled: total > 0,
                           ),
+                        ],
+                        if (widget.trailing.isNotEmpty) ...[
+                          const SizedBox(width: 2),
+                          ...widget.trailing,
                         ],
                         if (widget.onClose != null) ...[
                           const SizedBox(width: 2),
