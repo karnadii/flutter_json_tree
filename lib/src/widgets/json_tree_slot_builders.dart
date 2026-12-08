@@ -34,7 +34,7 @@ import '../theme/json_tree_style.dart';
 ///       onClose: details.close,
 ///       style: details.style,
 ///       strings: details.strings,
-///       showPruneToggle: false,
+///       showFilterToggle: false,
 ///       trailing: [IconButton(...)],
 ///     ),
 /// ```

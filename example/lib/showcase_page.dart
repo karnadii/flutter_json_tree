@@ -344,7 +344,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
       builder: (context, _) {
         final options = JsonTreeSearchOptions(
           caseSensitive: _customCase,
-          useRegex: _customRegex,
+          regex: _customRegex,
           wholeWord: _customWholeWord,
         );
         return Padding(
@@ -415,7 +415,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                       setState(() => _customRegex = v);
                       _controller.search(
                         _customSearchController.text,
-                        options: options.copyWith(useRegex: v),
+                        options: options.copyWith(regex: v),
                       );
                     },
                   ),
@@ -432,10 +432,10 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     },
                   ),
                   FilterChip(
-                    label: const Text('Prune'),
-                    selected: _controller.pruneNonMatches,
+                    label: const Text('Filter'),
+                    selected: _controller.filterToMatches,
                     visualDensity: VisualDensity.compact,
-                    onSelected: (v) => _controller.pruneNonMatches = v,
+                    onSelected: (v) => _controller.filterToMatches = v,
                   ),
                 ],
               ),
@@ -550,7 +550,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                       expanded ? Icons.unfold_less : Icons.unfold_more,
                     ),
                     tooltip: expanded ? 'Collapse All' : 'Expand All',
-                    onPressed: _controller.toggleAll,
+                    onPressed: _controller.toggleExpandAll,
                   );
                 },
               ),

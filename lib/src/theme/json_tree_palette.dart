@@ -19,10 +19,10 @@ class JsonTreePalette {
     required this.nullValue,
     required this.bracket,
     this.actionIcon,
-    this.highlight,
-    this.highlightText,
-    this.activeMatch,
-    this.activeMatchText,
+    this.matchFill,
+    this.matchText,
+    this.currentMatchFill,
+    this.currentMatchText,
     required this.focusRing,
     required this.selectionFill,
     this.selectionBorder,
@@ -45,10 +45,10 @@ class JsonTreePalette {
     Color? nullValue,
     Color? bracket,
     Color? actionIcon,
-    Color? highlight,
-    Color? highlightText,
-    Color? activeMatch,
-    Color? activeMatchText,
+    Color? matchFill,
+    Color? matchText,
+    Color? currentMatchFill,
+    Color? currentMatchText,
     Color? focusRing,
     Color? selectionFill,
     Color? selectionBorder,
@@ -69,10 +69,10 @@ class JsonTreePalette {
       nullValue: nullValue ?? scheme.outline,
       bracket: bracket ?? scheme.outline,
       actionIcon: actionIcon ?? scheme.onSurfaceVariant,
-      highlight: highlight ?? scheme.primaryContainer,
-      highlightText: highlightText ?? scheme.onPrimaryContainer,
-      activeMatch: activeMatch ?? scheme.primary,
-      activeMatchText: activeMatchText ?? scheme.onPrimary,
+      matchFill: matchFill ?? scheme.primaryContainer,
+      matchText: matchText ?? scheme.onPrimaryContainer,
+      currentMatchFill: currentMatchFill ?? scheme.primary,
+      currentMatchText: currentMatchText ?? scheme.onPrimary,
       focusRing: focusRing ?? scheme.primary,
       selectionFill:
           selectionFill ??
@@ -105,10 +105,10 @@ class JsonTreePalette {
     Color? nullValue,
     Color? bracket,
     Color? actionIcon,
-    Color? highlight,
-    Color? highlightText,
-    Color? activeMatch,
-    Color? activeMatchText,
+    Color? matchFill,
+    Color? matchText,
+    Color? currentMatchFill,
+    Color? currentMatchText,
     Color? focusRing,
     Color? selectionFill,
     Color? selectionBorder,
@@ -137,16 +137,16 @@ class JsonTreePalette {
           theme['string']?.color,
         ]);
     final resolvedHighlight =
-        highlight ??
+        matchFill ??
         theme['addition']?.backgroundColor ??
         theme['keyword']?.color?.withValues(alpha: 0.3);
     final resolvedHighlightText =
-        highlightText ??
+        matchText ??
         theme['addition']?.color ??
         (resolvedHighlight != null && resolvedHighlight.a >= 0.8
             ? _contrastingOn(resolvedHighlight, over: surface)
-            : defaults.highlightText);
-    final resolvedActiveMatch = activeMatch ?? resolvedRing;
+            : defaults.matchText);
+    final resolvedActiveMatch = currentMatchFill ?? resolvedRing;
 
     return JsonTreePalette(
       background: surface,
@@ -177,11 +177,12 @@ class JsonTreePalette {
           find(const ['comment']) ??
           theme['root']?.color ??
           defaults.bracket,
-      highlight: resolvedHighlight,
-      highlightText: resolvedHighlightText,
-      activeMatch: resolvedActiveMatch,
-      activeMatchText:
-          activeMatchText ?? _contrastingOn(resolvedActiveMatch, over: surface),
+      matchFill: resolvedHighlight,
+      matchText: resolvedHighlightText,
+      currentMatchFill: resolvedActiveMatch,
+      currentMatchText:
+          currentMatchText ??
+          _contrastingOn(resolvedActiveMatch, over: surface),
       focusRing: resolvedRing,
       selectionFill:
           selectionFill ??
@@ -230,17 +231,17 @@ class JsonTreePalette {
   /// Color of row action icons.
   final Color? actionIcon;
 
-  /// Search highlight background.
-  final Color? highlight;
+  /// Background of rows matching the search query.
+  final Color? matchFill;
 
-  /// Search highlight foreground.
-  final Color? highlightText;
+  /// Text color of rows matching the search query.
+  final Color? matchText;
 
-  /// Active search match background.
-  final Color? activeMatch;
+  /// Background of the current search match.
+  final Color? currentMatchFill;
 
-  /// Active search match foreground.
-  final Color? activeMatchText;
+  /// Text color of the current search match.
+  final Color? currentMatchText;
 
   /// High-contrast keyboard focus-ring color.
   final Color focusRing;
@@ -295,10 +296,10 @@ class JsonTreePalette {
     Color? nullValue,
     Color? bracket,
     Color? actionIcon,
-    Color? highlight,
-    Color? highlightText,
-    Color? activeMatch,
-    Color? activeMatchText,
+    Color? matchFill,
+    Color? matchText,
+    Color? currentMatchFill,
+    Color? currentMatchText,
     Color? focusRing,
     Color? selectionFill,
     Color? selectionBorder,
@@ -310,10 +311,10 @@ class JsonTreePalette {
     bool clearBackground = false,
     bool clearForeground = false,
     bool clearActionIcon = false,
-    bool clearHighlight = false,
-    bool clearHighlightText = false,
-    bool clearActiveMatch = false,
-    bool clearActiveMatchText = false,
+    bool clearMatchFill = false,
+    bool clearMatchText = false,
+    bool clearCurrentMatchFill = false,
+    bool clearCurrentMatchText = false,
     bool clearSelectionBorder = false,
     bool clearHoverFill = false,
     bool clearActionBackground = false,
@@ -331,14 +332,14 @@ class JsonTreePalette {
       nullValue: nullValue ?? this.nullValue,
       bracket: bracket ?? this.bracket,
       actionIcon: clearActionIcon ? null : actionIcon ?? this.actionIcon,
-      highlight: clearHighlight ? null : highlight ?? this.highlight,
-      highlightText: clearHighlightText
+      matchFill: clearMatchFill ? null : matchFill ?? this.matchFill,
+      matchText: clearMatchText ? null : matchText ?? this.matchText,
+      currentMatchFill: clearCurrentMatchFill
           ? null
-          : highlightText ?? this.highlightText,
-      activeMatch: clearActiveMatch ? null : activeMatch ?? this.activeMatch,
-      activeMatchText: clearActiveMatchText
+          : currentMatchFill ?? this.currentMatchFill,
+      currentMatchText: clearCurrentMatchText
           ? null
-          : activeMatchText ?? this.activeMatchText,
+          : currentMatchText ?? this.currentMatchText,
       focusRing: focusRing ?? this.focusRing,
       selectionFill: selectionFill ?? this.selectionFill,
       selectionBorder: clearSelectionBorder
@@ -377,10 +378,10 @@ class JsonTreePalette {
       nullValue: Color.lerp(a.nullValue, b.nullValue, t)!,
       bracket: Color.lerp(a.bracket, b.bracket, t)!,
       actionIcon: mix(a.actionIcon, b.actionIcon),
-      highlight: mix(a.highlight, b.highlight),
-      highlightText: mix(a.highlightText, b.highlightText),
-      activeMatch: mix(a.activeMatch, b.activeMatch),
-      activeMatchText: mix(a.activeMatchText, b.activeMatchText),
+      matchFill: mix(a.matchFill, b.matchFill),
+      matchText: mix(a.matchText, b.matchText),
+      currentMatchFill: mix(a.currentMatchFill, b.currentMatchFill),
+      currentMatchText: mix(a.currentMatchText, b.currentMatchText),
       focusRing: Color.lerp(a.focusRing, b.focusRing, t)!,
       selectionFill: Color.lerp(a.selectionFill, b.selectionFill, t)!,
       selectionBorder: mix(a.selectionBorder, b.selectionBorder),
@@ -466,10 +467,10 @@ class JsonTreePalette {
           nullValue == other.nullValue &&
           bracket == other.bracket &&
           actionIcon == other.actionIcon &&
-          highlight == other.highlight &&
-          highlightText == other.highlightText &&
-          activeMatch == other.activeMatch &&
-          activeMatchText == other.activeMatchText &&
+          matchFill == other.matchFill &&
+          matchText == other.matchText &&
+          currentMatchFill == other.currentMatchFill &&
+          currentMatchText == other.currentMatchText &&
           focusRing == other.focusRing &&
           selectionFill == other.selectionFill &&
           selectionBorder == other.selectionBorder &&
@@ -490,10 +491,10 @@ class JsonTreePalette {
     nullValue,
     bracket,
     actionIcon,
-    highlight,
-    highlightText,
-    activeMatch,
-    activeMatchText,
+    matchFill,
+    matchText,
+    currentMatchFill,
+    currentMatchText,
     focusRing,
     selectionFill,
     selectionBorder,

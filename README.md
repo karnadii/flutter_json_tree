@@ -19,13 +19,13 @@ The tree view itself, in light and dark themes:
 ## Features
 
 - **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonTreeController.loadAsync`).
-- **Search and prune mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and prune-non-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
-- **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `findJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core).
-- **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonTreeSelectionIndicator.highlight`), fixed-gutter checkboxes (`JsonTreeSelectionIndicator.checkbox`), or inline indented checkboxes (`JsonTreeSelectionIndicator.inlineCheckbox`).
+- **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
+- **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `queryFirstJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core).
+- **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonTreeSelectionIndicator.highlight`) or checkboxes inline at each row's indentation, like a nested Markdown task list (`JsonTreeSelectionIndicator.checkbox`).
 - **Adaptive sizing and theming:** `JsonTreeStyle.adaptive`, `JsonTreeMetrics.adaptive`, and `JsonTreeSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonTreePalette`), sizing (`JsonTreeMetrics`), formatting (`JsonTreeFormat`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonTreeIcons`), and inherited app defaults (`JsonTreeTheme`).
-- **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`actionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome.
+- **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`rowActionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome.
 - **Accessibility and localization:** Roving tabindex keyboard navigation, semantic labels and custom semantic actions, live-region announcements, RTL support, and `JsonTreeStrings` / `JsonTreeStringsDelegate`.
-- **Bounded parsing:** Iterative parser and encoder with `maxDepth` and `maxNodes` limits, circular-reference markers, and non-finite number handling.
+- **Bounded parsing:** Iterative parser and encoder with `maxDepth` and `maxNodes` limits (`maxParseDepth` / `maxParseNodes` on `JsonTree`), circular-reference markers, and non-finite number handling.
 
 ## Installation
 
@@ -217,20 +217,20 @@ final selectedJson = controller.encodeSelection(indent: '  ');
 controller.search(
   r'^user_\d+$',
   options: const JsonTreeSearchOptions(
-    useRegex: true,
+    regex: true,
     wholeWord: true,
     caseSensitive: true,
   ),
 );
 controller.searchDebounced('query'); // 150 ms default debounce
-controller.pruneNonMatches = true;   // hide non-matching branches
+controller.filterToMatches = true;   // hide non-matching branches
 controller.nextMatch();
 controller.previousMatch();
 controller.clearSearch();
 
 // JSONPath
 final names = controller.queryJsonPath(r'$.users[*].name');
-final first = controller.findJsonPath(r'$..id');
+final first = controller.queryFirstJsonPath(r'$..id');
 controller.revealJsonPath(r'$.users[-1].name');
 ```
 
@@ -289,7 +289,7 @@ Every slot builder receives a details object with the resolved controller, style
 - **`footerBuilder`:** Receives `focusedNode`, `copyPath`, `showSelectionControls`, `copySelection`, `clearSelection`, `style`, and `strings`, and rebuilds whenever focus moves.
 - **`rowBuilder`:** Return a custom `Widget` for a row, or `null` for default rendering. Inside custom builders, call `data.buildSpans(leadingValueSpan: ...)` and `data.highlightText(...)` to preserve syntax coloring and cross-segment search highlighting.
 - **`expandOnRowTap` / `selectOnRowTap` / `onNodeTap`:** Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`. With `selectOnRowTap: true` (and `enableSelection: true`), a plain tap toggles selection instead of expanding; the chevron still expands.
-- **`actionsBuilder` (`JsonTreeActionsBuilder`) / `rowActionsVisibility` / `showDefaultActions`:** Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonTreeRowActionsVisibility.always`), or hide the built-in copy actions.
+- **`rowActionsBuilder` (`JsonTreeRowActionsBuilder`) / `rowActionsVisibility` / `showDefaultRowActions`:** Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonTreeRowActionsVisibility.always`), or hide the built-in copy actions.
 - **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row.
 - **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
 - **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`), `JsonTreeSelectionBar`, and `JsonTreeFooter` (`JsonTreeFooter(controller: controller)`) can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`.
@@ -324,7 +324,7 @@ import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 
 final document = JsonDocument.parse({'users': [{'id': 1, 'name': 'Ada'}]});
 final matches = document.queryJsonPath(r'$.users[*].name');
-final json = document.encode(matches.single, indent: '  ');
+final json = document.encodeNode(matches.single, indent: '  ');
 ```
 
 ## License

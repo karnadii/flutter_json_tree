@@ -102,7 +102,7 @@ void _write(
       _WriteFrame(
         isObject: current.kind == JsonNodeKind.object,
         end: current.subtreeEndIndex,
-        index: current.flatIndex + 1,
+        index: current.id.index + 1,
         depth: depth,
       ),
     );

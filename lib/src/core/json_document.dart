@@ -8,13 +8,13 @@ import 'json_path.dart';
 /// An immutable parsed JSON document.
 ///
 /// Nodes are stored in pre-order. Because a node's [JsonNode.id] is its flat
-/// index, [nodeAt], [parentOf], and subtree queries are all O(1) or O(children).
+/// index, [nodeById], [parentOf], and subtree queries are all O(1) or O(children).
 @immutable
 class JsonDocument {
   /// Wraps [nodes] in an immutable document.
   ///
   /// The list is copied, so later caller mutations cannot corrupt the tree.
-  /// [maxDepth] is computed once here from the copied nodes.
+  /// [depth] is computed once here from the copied nodes.
   JsonDocument(Iterable<JsonNode> nodes)
     : this._(List<JsonNode>.unmodifiable(nodes));
 
@@ -36,9 +36,9 @@ class JsonDocument {
 
   JsonDocument._(List<JsonNode> nodes)
     : _nodes = nodes,
-      maxDepth = _computeMaxDepth(nodes);
+      depth = _computeDepth(nodes);
 
-  static int _computeMaxDepth(List<JsonNode> nodes) {
+  static int _computeDepth(List<JsonNode> nodes) {
     var depth = 0;
     for (final node in nodes) {
       if (node.depth > depth) depth = node.depth;
@@ -53,7 +53,7 @@ class JsonDocument {
   ///
   /// Computed once in the constructor, so reading it is O(1) even for very
   /// large documents.
-  final int maxDepth;
+  final int depth;
 
   /// All nodes in pre-order, as an unmodifiable list.
   List<JsonNode> get nodes => _nodes;
@@ -71,14 +71,14 @@ class JsonDocument {
   JsonNode? get root => _nodes.isEmpty ? null : _nodes.first;
 
   /// Returns the node with [id], or `null` when the id is out of range.
-  JsonNode? nodeAt(JsonNodeId id) {
+  JsonNode? nodeById(JsonNodeId id) {
     final index = id.index;
     return index >= 0 && index < _nodes.length ? _nodes[index] : null;
   }
 
   /// Returns [node]'s parent, or `null` for the root.
   JsonNode? parentOf(JsonNode node) =>
-      node.parentId == null ? null : nodeAt(node.parentId!);
+      node.parentId == null ? null : nodeById(node.parentId!);
 
   /// Returns the immediate children of a collection node, in order.
   ///
@@ -88,7 +88,7 @@ class JsonDocument {
   /// can never make this traversal loop forever.
   Iterable<JsonNode> childrenOf(JsonNode node) sync* {
     if (!node.isCollection) return;
-    var index = node.flatIndex + 1;
+    var index = node.id.index + 1;
     final end = node.subtreeEndIndex;
     while (index < end && index < _nodes.length) {
       final child = _nodes[index];
@@ -104,19 +104,19 @@ class JsonDocument {
   /// A malformed `subtreeEndIndex` of `-1` lies before the ancestor,
   /// so no node is reported as being inside that subtree.
   bool isWithinSubtree(JsonNode node, JsonNode ancestor) =>
-      node.flatIndex >= ancestor.flatIndex &&
-      ancestor.subtreeEndIndex >= ancestor.flatIndex &&
-      node.flatIndex <= ancestor.subtreeEndIndex;
+      node.id.index >= ancestor.id.index &&
+      ancestor.subtreeEndIndex >= ancestor.id.index &&
+      node.id.index <= ancestor.subtreeEndIndex;
 
   /// Returns every node in the subtree rooted at [root], including [root].
   ///
   /// An invalid `subtreeEndIndex` is treated as if the subtree contained only
   /// [root] itself.
   Iterable<JsonNode> subtreeOf(JsonNode root) sync* {
-    final end = root.isCollection && root.subtreeEndIndex >= root.flatIndex
+    final end = root.isCollection && root.subtreeEndIndex >= root.id.index
         ? root.subtreeEndIndex
-        : root.flatIndex;
-    for (var i = root.flatIndex; i <= end && i < _nodes.length; i++) {
+        : root.id.index;
+    for (var i = root.id.index; i <= end && i < _nodes.length; i++) {
       yield _nodes[i];
     }
   }
@@ -125,7 +125,7 @@ class JsonDocument {
   ///
   /// Pass [indent] (for example `'  '`) for pretty-printed multiline output;
   /// when `null`, compact single-line JSON is produced.
-  String encode(JsonNode node, {String? indent}) =>
+  String encodeNode(JsonNode node, {String? indent}) =>
       encodeJsonNode(_nodes, node, indent: indent);
 
   /// Encodes [selected] nodes as a JSON string (a JSON array when multiple

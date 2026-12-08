@@ -25,8 +25,8 @@ void main() {
     });
     expect(fromTheme.string, const Color(0xFF00FF00));
     expect(fromTheme.background, const Color(0xFF111111));
-    expect(fromTheme.highlight, const Color(0xFF333333));
-    expect(fromTheme.highlightText, const Color(0xFFFFFFFF));
+    expect(fromTheme.matchFill, const Color(0xFF333333));
+    expect(fromTheme.matchText, const Color(0xFFFFFFFF));
 
     final copy = fromScheme.copyWith(string: const Color(0xFF222222));
     expect(copy.string, const Color(0xFF222222));
@@ -97,7 +97,7 @@ void main() {
     expect(style.format.showBrackets, isTrue);
     expect(style.icons.expanded, Icons.expand_more);
     expect(style.icons.collapsed, Icons.chevron_right);
-    expect(style.iconAnimationDuration, const Duration(milliseconds: 150));
+    expect(style.expandAnimationDuration, const Duration(milliseconds: 150));
 
     final themed = JsonTreeStyle.fromHighlightTheme({
       'attr': const TextStyle(color: Color(0xFF123456)),
@@ -109,12 +109,12 @@ void main() {
       metrics: JsonTreeMetrics.lg,
       guides: const JsonTreeGuideStyle(visible: false),
       icons: const JsonTreeIcons(expanded: Icons.add, collapsed: Icons.remove),
-      iconAnimationDuration: const Duration(milliseconds: 10),
+      expandAnimationDuration: const Duration(milliseconds: 10),
     );
     expect(copy.guides.visible, isFalse);
     expect(copy.icons.expanded, Icons.add);
     expect(copy.icons.collapsed, Icons.remove);
-    expect(copy.iconAnimationDuration, const Duration(milliseconds: 10));
+    expect(copy.expandAnimationDuration, const Duration(milliseconds: 10));
     expect(copy == style, isFalse);
     expect(copy.hashCode, isNot(style.hashCode));
 
@@ -122,16 +122,12 @@ void main() {
     expect(JsonTreeStyle.lerp(style, null, 0.5), same(style));
     final mixed = JsonTreeStyle.lerp(style, copy, 0.5)!;
     expect(mixed.icons.expanded, Icons.add);
-    expect(mixed.iconAnimationDuration, isNotNull);
+    expect(mixed.expandAnimationDuration, isNotNull);
     expect(JsonTreeStyle.lerp(style, JsonTreeStyle.defaults, 0), style);
     expect(
       JsonTreeStyle.lerp(style, JsonTreeStyle.defaults, 1),
       JsonTreeStyle.defaults,
     );
-    // ignore: deprecated_member_use_from_same_package
-    expect(JsonTreeStyle.comfortable.metrics.verticalPadding, 8);
-    // ignore: deprecated_member_use_from_same_package
-    expect(JsonTreeStyle.compact.metrics.actionExtent, 22);
   });
 
   test('theme extension resolves styles', () {
@@ -168,14 +164,14 @@ void main() {
 
   test('metrics expose spacing measurements', () {
     const metrics = JsonTreeMetrics();
-    expect(metrics.indentSize, 16);
-    expect(metrics.copyWith(indentSize: 24).indentSize, 24);
+    expect(metrics.indentWidth, 16);
+    expect(metrics.copyWith(indentWidth: 24).indentWidth, 24);
     expect(
       JsonTreeMetrics.lerp(
         metrics,
-        const JsonTreeMetrics(indentSize: 24),
+        const JsonTreeMetrics(indentWidth: 24),
         1,
-      )!.indentSize,
+      )!.indentWidth,
       24,
     );
   });
@@ -192,25 +188,25 @@ void main() {
     }
 
     final full = JsonTreePalette.fromColorScheme(const ColorScheme.light());
-    expect(full.highlight, isNotNull);
-    expect(full.activeMatch, isNotNull);
-    expect(full.copyWith(highlight: null).highlight, full.highlight);
+    expect(full.matchFill, isNotNull);
+    expect(full.currentMatchFill, isNotNull);
+    expect(full.copyWith(matchFill: null).matchFill, full.matchFill);
     final cleared = full.copyWith(
       clearBackground: true,
       clearForeground: true,
       clearActionIcon: true,
-      clearHighlight: true,
-      clearHighlightText: true,
-      clearActiveMatch: true,
-      clearActiveMatchText: true,
+      clearMatchFill: true,
+      clearMatchText: true,
+      clearCurrentMatchFill: true,
+      clearCurrentMatchText: true,
     );
     expect(cleared.background, isNull);
     expect(cleared.foreground, isNull);
     expect(cleared.actionIcon, isNull);
-    expect(cleared.highlight, isNull);
-    expect(cleared.highlightText, isNull);
-    expect(cleared.activeMatch, isNull);
-    expect(cleared.activeMatchText, isNull);
+    expect(cleared.matchFill, isNull);
+    expect(cleared.matchText, isNull);
+    expect(cleared.currentMatchFill, isNull);
+    expect(cleared.currentMatchText, isNull);
     expect(cleared == full, isFalse);
   });
 
@@ -377,12 +373,12 @@ void main() {
         ),
         'keyword': const TextStyle(color: Color(0xFF89B4FA)),
       });
-      expect(darkHighlight.activeMatch, darkHighlight.focusRing);
-      expect(darkHighlight.activeMatchText, isNotNull);
+      expect(darkHighlight.currentMatchFill, darkHighlight.focusRing);
+      expect(darkHighlight.currentMatchText, isNotNull);
       expect(
         contrastRatio(
-          darkHighlight.activeMatchText!,
-          darkHighlight.activeMatch!,
+          darkHighlight.currentMatchText!,
+          darkHighlight.currentMatchFill!,
         ),
         greaterThanOrEqualTo(4.5),
       );
@@ -471,7 +467,7 @@ void main() {
       }),
     );
     expect(mobileNarrow.fontSize, 13);
-    expect(mobileNarrow.indentSize, 12);
+    expect(mobileNarrow.indentWidth, 12);
     expect(mobileNarrow.actionExtent, 36);
     expect(mobileNarrow.menuItemHeight, 48);
     expect(resolvedDefault.metrics, mobileNarrow);
@@ -482,7 +478,7 @@ void main() {
       }),
     );
     expect(tabletWide.fontSize, 14);
-    expect(tabletWide.indentSize, 16);
+    expect(tabletWide.indentWidth, 16);
     expect(tabletWide.actionExtent, 36);
 
     await tester.pumpWidget(
@@ -491,7 +487,7 @@ void main() {
       }),
     );
     expect(desktopWide.fontSize, 14);
-    expect(desktopWide.indentSize, 16);
+    expect(desktopWide.indentWidth, 16);
     expect(desktopWide.actionExtent, 24);
     expect(desktopWide.menuItemHeight, 40);
   });
@@ -572,7 +568,7 @@ void main() {
     const icons = JsonTreeIcons.defaults;
     final customIcons = icons.copyWith(
       selectAll: Icons.done_all,
-      pruneMode: Icons.filter_list,
+      filter: Icons.filter_list,
       closeSearch: Icons.cancel,
       checkboxIndeterminate: Icons.remove_circle_outline,
     );
@@ -603,32 +599,25 @@ void main() {
     expect(JsonTreeStyle(format: rootFormat).format.rootLabel, 'root');
   });
 
-  test('xs preset, inlineCheckbox indicator, and legacy metric aliases', () {
+  test('xs preset, checkbox indicator, and legacy metric aliases', () {
     expect(JsonTreeMetrics.xs.fontSize, 12);
     expect(JsonTreeMetrics.xs.verticalPadding, 0);
     expect(JsonTreeMetrics.xs.actionExtent, 18);
     expect(JsonTreeMetrics.xs.menuItemHeight, 32);
-    expect(JsonTreeMetrics.xs.indentSize, 12);
+    expect(JsonTreeMetrics.xs.indentWidth, 12);
     expect(JsonTreeMetrics.xs.borderRadius, 6);
-    // ignore: deprecated_member_use_from_same_package
-    expect(JsonTreeMetrics.compact, JsonTreeMetrics.sm);
-    // ignore: deprecated_member_use_from_same_package
-    expect(JsonTreeMetrics.comfortable, JsonTreeMetrics.lg);
 
     const inlineStyle = JsonTreeStyle(
-      selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+      selectionIndicator: JsonTreeSelectionIndicator.checkbox,
     );
-    expect(
-      inlineStyle.selectionIndicator,
-      JsonTreeSelectionIndicator.inlineCheckbox,
-    );
+    expect(inlineStyle.selectionIndicator, JsonTreeSelectionIndicator.checkbox);
     expect(
       JsonTreeStyle.lerp(
         JsonTreeStyle.defaults,
         inlineStyle,
         0.75,
       )!.selectionIndicator,
-      JsonTreeSelectionIndicator.inlineCheckbox,
+      JsonTreeSelectionIndicator.checkbox,
     );
   });
 

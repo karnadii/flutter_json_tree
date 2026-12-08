@@ -12,10 +12,10 @@ void main() {
       });
       expect(document.length, 7);
       for (var i = 0; i < document.length; i++) {
-        expect(document.nodeAt(JsonNodeId(i)), same(document.nodes[i]));
+        expect(document.nodeById(JsonNodeId(i)), same(document.nodes[i]));
       }
-      expect(document.nodeAt(JsonNodeId(-1)), isNull);
-      expect(document.nodeAt(JsonNodeId(999)), isNull);
+      expect(document.nodeById(JsonNodeId(-1)), isNull);
+      expect(document.nodeById(JsonNodeId(999)), isNull);
       expect(JsonNodeId(2).isValidFor(3), isTrue);
       expect(JsonNodeId(3).isValidFor(3), isFalse);
     });
@@ -108,7 +108,7 @@ void main() {
         'b': {'c': 3},
       };
       final document = JsonDocument.parse(source);
-      final encoded = document.encode(document.root!);
+      final encoded = document.encodeNode(document.root!);
       expect(encoded, '{"a":[1,"two",true,null],"b":{"c":3}}');
     });
 
@@ -116,12 +116,15 @@ void main() {
       final document = JsonDocument.parse({
         'a': [1],
       });
-      expect(() => document.encode(document.nodes.last), throwsArgumentError);
+      expect(
+        () => document.encodeNode(document.nodes.last),
+        throwsArgumentError,
+      );
       final map = <String, Object?>{};
       map['self'] = map;
       final circular = JsonDocument.parse(map);
       expect(
-        circular.encode(circular.root!),
+        circular.encodeNode(circular.root!),
         '{"self":"[Circular Reference]"}',
       );
     });
@@ -146,7 +149,7 @@ void main() {
         ],
       });
       expect(
-        document.encode(document.root!, indent: '  '),
+        document.encodeNode(document.root!, indent: '  '),
         '{\n'
         '  "emptyObj": {},\n'
         '  "emptyArr": [],\n'
@@ -180,7 +183,7 @@ void main() {
         deep = [deep];
       }
       final deepDoc = JsonDocument.parse(deep, maxDepth: 300);
-      final prettyDeep = deepDoc.encode(deepDoc.root!, indent: '  ');
+      final prettyDeep = deepDoc.encodeNode(deepDoc.root!, indent: '  ');
       expect(prettyDeep, contains('\n'));
       expect(prettyDeep, contains('42'));
     });
@@ -206,7 +209,7 @@ void main() {
       final ids = document.queryJsonPath(r'$.users..id');
       expect(ids.map((node) => node.value), [1, 2]);
       expect(
-        ids.every((node) => users.single.subtreeEndIndex >= node.flatIndex),
+        ids.every((node) => users.single.subtreeEndIndex >= node.id.index),
         isTrue,
       );
 

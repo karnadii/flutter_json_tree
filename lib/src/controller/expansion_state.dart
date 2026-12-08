@@ -76,9 +76,9 @@ class ExpansionState {
       );
   }
 
-  /// Collapses all collections at or below [level].
-  void collapseToLevel(int level) {
-    final target = level < 0 ? 0 : level;
+  /// Collapses all collections at or deeper than [depth].
+  void collapseToDepth(int depth) {
+    final target = depth < 0 ? 0 : depth;
     for (final node in _document.nodes) {
       if (node.isCollection) setExpanded(node, node.depth < target);
     }
@@ -89,7 +89,7 @@ class ExpansionState {
     if (!root.isCollection) return;
     setExpanded(root, expanded);
     final end = root.subtreeEndIndex;
-    for (var i = root.flatIndex + 1; i < end && i < _document.length; i++) {
+    for (var i = root.id.index + 1; i < end && i < _document.length; i++) {
       final node = _document.nodes[i];
       if (node.depth <= root.depth) break;
       if (node.isCollection) setExpanded(node, expanded);
@@ -97,7 +97,7 @@ class ExpansionState {
   }
 
   /// Expands every ancestor of [node]. Returns `true` when anything changed.
-  bool expandPathTo(JsonNode node) {
+  bool expandAncestors(JsonNode node) {
     var changed = false;
     var parent = _document.parentOf(node);
     while (parent != null) {

@@ -20,7 +20,7 @@ void main() {
         copySelectedCountTemplate: 'Copy ({count})',
         clearSelection: 'cls',
         copied: 'cd',
-        pruneMode: 'pm',
+        filterToMatches: 'pm',
         selectedCountTemplate: '{count} sel',
         openMenu: 'om',
         property: 'pr',
@@ -32,7 +32,7 @@ void main() {
         collapsed: 'cl',
         object: 'ob',
         array: 'ar',
-        closingBracketLabel: 'c',
+        closingBracket: 'c',
         circularReference: '[cr]',
         noMatches: 'nm',
         loading: 'ld',
@@ -44,7 +44,7 @@ void main() {
         previousMatch: 'pv',
         nextMatch: 'nx',
         caseSensitive: 'case',
-        regexLabel: 're',
+        regex: 're',
         wholeWord: 'ww',
         searchError: 'se',
       );
@@ -61,7 +61,7 @@ void main() {
       expect(a.copySelectedCount(4), 'Copy (4)');
       expect(a.clearSelection, 'cls');
       expect(a.copied, 'cd');
-      expect(a.pruneMode, 'pm');
+      expect(a.filterToMatches, 'pm');
       expect(a.selectedCount(3), '3 sel');
       expect(a.openMenu, 'om');
       expect(a.property, 'pr');
@@ -73,7 +73,7 @@ void main() {
       expect(a.collapsed, 'cl');
       expect(a.object, 'ob');
       expect(a.array, 'ar');
-      expect(a.closingBracketLabel, 'c');
+      expect(a.closingBracket, 'c');
       expect(a.circularReference, '[cr]');
       expect(a.noMatches, 'nm');
       expect(a.loading, 'ld');
@@ -85,7 +85,7 @@ void main() {
       expect(a.previousMatch, 'pv');
       expect(a.nextMatch, 'nx');
       expect(a.caseSensitive, 'case');
-      expect(a.regexLabel, 're');
+      expect(a.regex, 're');
       expect(a.wholeWord, 'ww');
       expect(a.searchError, 'se');
       expect(a.hashCode, isA<int>());
@@ -128,7 +128,7 @@ void main() {
     test('search options value semantics', () {
       const a = JsonTreeSearchOptions(
         caseSensitive: true,
-        useRegex: true,
+        regex: true,
         wholeWord: true,
       );
       expect(a.copyWith(caseSensitive: false).caseSensitive, isFalse);
@@ -137,7 +137,7 @@ void main() {
         a,
         const JsonTreeSearchOptions(
           caseSensitive: true,
-          useRegex: true,
+          regex: true,
           wholeWord: true,
         ),
       );
@@ -167,7 +167,7 @@ void main() {
       expect(empty.isEmpty, isTrue);
       expect(empty.isNotEmpty, isFalse);
       expect(empty.root, isNull);
-      expect(empty.nodeAt(const JsonNodeId(0)), isNull);
+      expect(empty.nodeById(const JsonNodeId(0)), isNull);
       expect(
         empty.childrenOf(
           const JsonNode(
@@ -216,7 +216,7 @@ void main() {
         path: r'$',
         value: DateTime(2020),
       );
-      expect(JsonDocument([node]).encode(node), isA<String>());
+      expect(JsonDocument([node]).encodeNode(node), isA<String>());
     });
   });
 

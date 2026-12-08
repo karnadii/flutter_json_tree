@@ -258,8 +258,8 @@ String _unquote(String content) {
 Iterable<JsonNode> _children(List<JsonNode> nodes, JsonNode node) sync* {
   if (!node.isCollection) return;
   final end = node.subtreeEndIndex;
-  if (end <= node.flatIndex || end >= nodes.length) return;
-  var index = node.flatIndex + 1;
+  if (end <= node.id.index || end >= nodes.length) return;
+  var index = node.id.index + 1;
   while (index < end && index < nodes.length) {
     final child = nodes[index];
     if (child.isClosingBracket) break;
@@ -301,7 +301,7 @@ List<JsonNode> _indexSelect(
   for (final node in current) {
     if (!node.isArray) continue;
     final effective = arrayIndex < 0
-        ? node.childrenCount + arrayIndex
+        ? node.childCount + arrayIndex
         : arrayIndex;
     if (effective < 0) continue;
     for (final child in _children(nodes, node)) {
@@ -355,7 +355,7 @@ List<JsonNode> _recursiveIndex(
       if (parentId == null) continue;
       final parentIndex = parentId.index;
       if (parentIndex < 0 || parentIndex >= nodes.length) continue;
-      final count = nodes[parentIndex].childrenCount;
+      final count = nodes[parentIndex].childCount;
       final effective = arrayIndex < 0 ? count + arrayIndex : arrayIndex;
       if (effective < 0) continue;
       if (descendant.arrayIndex == effective) result.add(descendant);
@@ -381,7 +381,7 @@ List<JsonNode> _recursiveWildcard(
 Iterable<JsonNode> _descendants(List<JsonNode> nodes, JsonNode root) sync* {
   if (!root.isCollection) return;
   final end = root.subtreeEndIndex;
-  for (var i = root.flatIndex + 1; i < end && i < nodes.length; i++) {
+  for (var i = root.id.index + 1; i < end && i < nodes.length; i++) {
     final node = nodes[i];
     if (!node.isClosingBracket) yield node;
   }

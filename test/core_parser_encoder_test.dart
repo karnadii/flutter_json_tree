@@ -15,9 +15,9 @@ void main() {
       }
 
       final document = JsonDocument.parse(deep, maxDepth: 20000);
-      expect(document.maxDepth, 15000);
+      expect(document.depth, 15000);
 
-      final encoded = document.encode(document.root!);
+      final encoded = document.encodeNode(document.root!);
       expect(encoded, contains('DEPTH_15000'));
 
       // dart:convert's decoder handles the flat output without recursion
@@ -40,7 +40,7 @@ void main() {
         deep = i.isEven ? [deep] : {'n': deep};
       }
       final document = JsonDocument.parse(deep, maxDepth: 400);
-      final encoded = document.encode(document.root!);
+      final encoded = document.encodeNode(document.root!);
       final decoded = jsonDecode(encoded);
 
       var value = decoded;
@@ -64,8 +64,8 @@ void main() {
     test('non-finite numbers encode as JSON null', () {
       final infinity = JsonDocument.parse('1e999');
       expect(infinity.root!.value, double.infinity);
-      expect(infinity.encode(infinity.root!), 'null');
-      expect(jsonDecode(infinity.encode(infinity.root!)), isNull);
+      expect(infinity.encodeNode(infinity.root!), 'null');
+      expect(jsonDecode(infinity.encodeNode(infinity.root!)), isNull);
 
       for (final value in <num>[
         double.nan,
@@ -73,7 +73,7 @@ void main() {
         double.negativeInfinity,
       ]) {
         final document = JsonDocument.parse({'x': value});
-        final encoded = document.encode(document.root!);
+        final encoded = document.encodeNode(document.root!);
         expect(encoded, '{"x":null}', reason: 'value: $value');
         expect(jsonDecode(encoded), {'x': null});
       }
@@ -81,7 +81,7 @@ void main() {
 
     test('finite numbers are still encoded normally', () {
       final document = JsonDocument.parse({'x': 1.5});
-      expect(document.encode(document.root!), '{"x":1.5}');
+      expect(document.encodeNode(document.root!), '{"x":1.5}');
     });
   });
 
@@ -115,7 +115,7 @@ void main() {
       final document = JsonDocument.parse({'a': shared, 'b': shared});
       // root, a, v, "}", b, v, "}", "}"
       expect(document.length, 8);
-      expect(document.encode(document.root!), '{"a":{"v":1},"b":{"v":1}}');
+      expect(document.encodeNode(document.root!), '{"a":{"v":1},"b":{"v":1}}');
     });
   });
 
@@ -128,7 +128,7 @@ void main() {
           kind: JsonNodeKind.object,
           depth: 0,
           path: r'$',
-          childrenCount: 0,
+          childCount: 0,
           subtreeEndIndex: -1,
         );
         final document = JsonDocument([malformed]);
@@ -136,7 +136,7 @@ void main() {
         expect(document.childrenOf(malformed).toList(), isEmpty);
         expect(document.subtreeOf(malformed).toList(), [malformed]);
         expect(document.isWithinSubtree(malformed, malformed), isFalse);
-        expect(document.encode(malformed), '{}');
+        expect(document.encodeNode(malformed), '{}');
       },
     );
 
@@ -148,7 +148,7 @@ void main() {
           kind: JsonNodeKind.object,
           depth: 0,
           path: r'$',
-          childrenCount: 2,
+          childCount: 2,
           subtreeEndIndex: 3,
         );
         final badChild = JsonNode(
@@ -183,30 +183,30 @@ void main() {
           1,
           2,
         ]);
-        expect(document.encode(parent), '{"arr":[],"x":7}');
+        expect(document.encodeNode(parent), '{"arr":[],"x":7}');
       },
     );
   });
 
-  group('maxDepth', () {
-    test('maxDepth is zero for empty documents and roots', () {
-      expect(JsonDocument(const <JsonNode>[]).maxDepth, 0);
-      expect(JsonDocument.parse(null).maxDepth, 0);
-      expect(JsonDocument.parse(1).maxDepth, 0);
+  group('depth', () {
+    test('depth is zero for empty documents and roots', () {
+      expect(JsonDocument(const <JsonNode>[]).depth, 0);
+      expect(JsonDocument.parse(null).depth, 0);
+      expect(JsonDocument.parse(1).depth, 0);
     });
 
-    test('maxDepth matches the deepest node', () {
+    test('depth matches the deepest node', () {
       final document = JsonDocument.parse({
         'a': {
           'b': [1],
         },
       });
-      expect(document.maxDepth, 3);
+      expect(document.depth, 3);
       expect(
         document.nodes
             .map((node) => node.depth)
             .reduce((a, b) => a > b ? a : b),
-        document.maxDepth,
+        document.depth,
       );
     });
   });
@@ -261,7 +261,7 @@ void main() {
       map['self'] = map;
       final document = JsonDocument.parse(map);
       expect(
-        document.encode(document.root!),
+        document.encodeNode(document.root!),
         '{"self":"[Circular Reference]"}',
       );
     });
@@ -270,7 +270,10 @@ void main() {
       final document = JsonDocument.parse({
         'a': [1],
       });
-      expect(() => document.encode(document.nodes.last), throwsArgumentError);
+      expect(
+        () => document.encodeNode(document.nodes.last),
+        throwsArgumentError,
+      );
       expect(
         () => document.encodeSelection([document.nodes.last]),
         throwsArgumentError,
