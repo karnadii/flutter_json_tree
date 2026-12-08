@@ -1062,8 +1062,8 @@ void main() {
       await tester.tap(find.byTooltip('Copy JSON Path'));
       await tester.pumpAndSettle();
 
-      expect(writes, [r"$['a']"]);
-      expect(paths, [r"$['a']"]);
+      expect(writes, [r'$.a']);
+      expect(paths, [r'$.a']);
       expect(values, isEmpty);
     });
 
@@ -1137,8 +1137,8 @@ void main() {
         findsNothing,
       );
 
-      expect(writes, [r"$['a']['b']"]);
-      expect(paths, [r"$['a']['b']"]);
+      expect(writes, [r'$.a.b']);
+      expect(paths, [r'$.a.b']);
       expect(values, isEmpty);
     });
   });

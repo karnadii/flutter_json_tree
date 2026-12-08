@@ -10,8 +10,14 @@ void main() {
         copyValue: 'v',
         copyJson: 'j',
         copyPath: 'p',
+        copyPathAsJsonPath: 'pj',
+        copyPathAsJavaScript: 'pjs',
+        copyPathAsJq: 'pjsq',
         expandSubtree: 'es',
         collapseSubtree: 'cs',
+        expandAll: 'ea',
+        collapseAll: 'ca',
+        collapseToThisDepth: 'ctd',
         expandPath: 'ep',
         select: 's',
         deselect: 'd',
@@ -51,8 +57,14 @@ void main() {
       expect(a.copyValue, 'v');
       expect(a.copyJson, 'j');
       expect(a.copyPath, 'p');
+      expect(a.copyPathAsJsonPath, 'pj');
+      expect(a.copyPathAsJavaScript, 'pjs');
+      expect(a.copyPathAsJq, 'pjsq');
       expect(a.expandSubtree, 'es');
       expect(a.collapseSubtree, 'cs');
+      expect(a.expandAll, 'ea');
+      expect(a.collapseAll, 'ca');
+      expect(a.collapseToThisDepth, 'ctd');
       expect(a.expandPath, 'ep');
       expect(a.select, 's');
       expect(a.deselect, 'd');

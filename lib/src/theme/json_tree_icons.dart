@@ -15,6 +15,9 @@ class JsonTreeIcons {
     this.selectAll = Icons.select_all_rounded,
     this.expandSubtree = Icons.unfold_more_rounded,
     this.collapseSubtree = Icons.unfold_less_rounded,
+    this.expandAll = Icons.unfold_more,
+    this.collapseAll = Icons.unfold_less,
+    this.collapseToDepth = Icons.vertical_align_center,
     this.expandPath = Icons.subdirectory_arrow_right_rounded,
     this.checkboxChecked = Icons.check_box,
     this.checkboxUnchecked = Icons.check_box_outline_blank,
@@ -55,6 +58,15 @@ class JsonTreeIcons {
 
   /// Icon for collapsing a collection subtree.
   final IconData collapseSubtree;
+
+  /// Icon for expanding every collection.
+  final IconData expandAll;
+
+  /// Icon for collapsing every collection.
+  final IconData collapseAll;
+
+  /// Icon for collapsing collections to the focused depth.
+  final IconData collapseToDepth;
 
   /// Icon for revealing and expanding the path to a node.
   final IconData expandPath;
@@ -106,6 +118,9 @@ class JsonTreeIcons {
     IconData? selectAll,
     IconData? expandSubtree,
     IconData? collapseSubtree,
+    IconData? expandAll,
+    IconData? collapseAll,
+    IconData? collapseToDepth,
     IconData? expandPath,
     IconData? checkboxChecked,
     IconData? checkboxUnchecked,
@@ -129,6 +144,9 @@ class JsonTreeIcons {
       selectAll: selectAll ?? this.selectAll,
       expandSubtree: expandSubtree ?? this.expandSubtree,
       collapseSubtree: collapseSubtree ?? this.collapseSubtree,
+      expandAll: expandAll ?? this.expandAll,
+      collapseAll: collapseAll ?? this.collapseAll,
+      collapseToDepth: collapseToDepth ?? this.collapseToDepth,
       expandPath: expandPath ?? this.expandPath,
       checkboxChecked: checkboxChecked ?? this.checkboxChecked,
       checkboxUnchecked: checkboxUnchecked ?? this.checkboxUnchecked,
@@ -158,6 +176,9 @@ class JsonTreeIcons {
           selectAll == other.selectAll &&
           expandSubtree == other.expandSubtree &&
           collapseSubtree == other.collapseSubtree &&
+          expandAll == other.expandAll &&
+          collapseAll == other.collapseAll &&
+          collapseToDepth == other.collapseToDepth &&
           expandPath == other.expandPath &&
           checkboxChecked == other.checkboxChecked &&
           checkboxUnchecked == other.checkboxUnchecked &&
@@ -182,6 +203,9 @@ class JsonTreeIcons {
     selectAll,
     expandSubtree,
     collapseSubtree,
+    expandAll,
+    collapseAll,
+    collapseToDepth,
     expandPath,
     checkboxChecked,
     checkboxUnchecked,

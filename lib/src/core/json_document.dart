@@ -4,6 +4,7 @@ import 'json_encoder.dart';
 import 'json_node.dart';
 import 'json_parser.dart';
 import 'json_path.dart';
+import 'json_tree_path_format.dart';
 
 /// An immutable parsed JSON document.
 ///
@@ -138,4 +139,149 @@ class JsonDocument {
   /// Throws a [FormatException] for malformed or unsupported expressions.
   List<JsonNode> queryJsonPath(String expression) =>
       evaluateJsonPath(_nodes, expression);
+
+  /// Formats [node]'s location in the requested [format].
+  ///
+  /// Segments are collected by walking [parentOf] from [node] up to the root,
+  /// so the cost is O(depth) and deeply nested documents cannot overflow the
+  /// stack. Closing-bracket rows format like the collection they close,
+  /// matching [JsonNode.path].
+  ///
+  /// - [JsonTreePathFormat.jsonPath] (the default) produces
+  ///   `$.users[0].name`, bracketing keys that are not identifiers:
+  ///   `$['first name']`. The root is `$`.
+  /// - [JsonTreePathFormat.javaScript] produces `data.users[0].name` with
+  ///   double-quoted brackets for non-identifiers: `data["first name"]`. The
+  ///   root is [javaScriptRoot] (default `data`).
+  /// - [JsonTreePathFormat.jq] produces `.users[0].name` and `."first name"`.
+  ///   The root is `.`.
+  String formatPath(
+    JsonNode node, {
+    JsonTreePathFormat format = JsonTreePathFormat.jsonPath,
+    String javaScriptRoot = 'data',
+  }) {
+    final segments = <JsonNode>[];
+    var current = node;
+    // Bound the walk by the document length so a malformed parent chain in a
+    // hand-built document can never loop forever.
+    var remaining = _nodes.length;
+    while (current.depth > 0 && remaining-- > 0) {
+      final parent = parentOf(current);
+      if (parent == null) break;
+      if (current.key != null || current.arrayIndex != null) {
+        segments.add(current);
+      }
+      current = parent;
+    }
+
+    final buffer = StringBuffer();
+    switch (format) {
+      case JsonTreePathFormat.jsonPath:
+        buffer.write(r'$');
+        for (var i = segments.length - 1; i >= 0; i--) {
+          _writeJsonPathSegment(buffer, segments[i]);
+        }
+      case JsonTreePathFormat.javaScript:
+        buffer.write(javaScriptRoot);
+        for (var i = segments.length - 1; i >= 0; i--) {
+          _writeJavaScriptSegment(buffer, segments[i]);
+        }
+      case JsonTreePathFormat.jq:
+        for (var i = segments.length - 1; i >= 0; i--) {
+          _writeJqSegment(buffer, segments[i]);
+        }
+        if (buffer.isEmpty) buffer.write('.');
+    }
+    return buffer.toString();
+  }
+}
+
+final RegExp _identifierPattern = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
+final RegExp _jqIdentifierPattern = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+void _writeJsonPathSegment(StringBuffer buffer, JsonNode node) {
+  final index = node.arrayIndex;
+  if (index != null) {
+    buffer.write('[$index]');
+    return;
+  }
+  final key = node.key;
+  if (key == null) return;
+  if (_identifierPattern.hasMatch(key)) {
+    buffer.write('.$key');
+  } else {
+    final escaped = key.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+    buffer.write("['$escaped']");
+  }
+}
+
+void _writeJavaScriptSegment(StringBuffer buffer, JsonNode node) {
+  final index = node.arrayIndex;
+  if (index != null) {
+    buffer.write('[$index]');
+    return;
+  }
+  final key = node.key;
+  if (key == null) return;
+  if (_identifierPattern.hasMatch(key)) {
+    buffer.write('.$key');
+  } else {
+    buffer.write('["${_escapeQuoted(key, escapeLineSeparators: true)}"]');
+  }
+}
+
+void _writeJqSegment(StringBuffer buffer, JsonNode node) {
+  final index = node.arrayIndex;
+  if (index != null) {
+    // A leading index needs the identity filter: `.[0]`.
+    if (buffer.isEmpty) buffer.write('.');
+    buffer.write('[$index]');
+    return;
+  }
+  final key = node.key;
+  if (key == null) return;
+  if (_jqIdentifierPattern.hasMatch(key)) {
+    buffer.write('.$key');
+  } else {
+    buffer.write('."${_escapeQuoted(key, escapeLineSeparators: false)}"');
+  }
+}
+
+/// Escapes [value] for a double-quoted string literal.
+///
+/// Backslashes, double quotes, and control characters are always escaped.
+/// JavaScript additionally requires U+2028 and U+2029 to be escaped.
+String _escapeQuoted(String value, {required bool escapeLineSeparators}) {
+  final buffer = StringBuffer();
+  for (final rune in value.runes) {
+    switch (rune) {
+      case 0x08:
+        buffer.write(r'\b');
+      case 0x09:
+        buffer.write(r'\t');
+      case 0x0A:
+        buffer.write(r'\n');
+      case 0x0C:
+        buffer.write(r'\f');
+      case 0x0D:
+        buffer.write(r'\r');
+      case 0x22:
+        buffer.write(r'\"');
+      case 0x5C:
+        buffer.write(r'\\');
+      case 0x2028 when escapeLineSeparators:
+        buffer.write(r'\u2028');
+      case 0x2029 when escapeLineSeparators:
+        buffer.write(r'\u2029');
+      default:
+        if (rune < 0x20) {
+          buffer
+            ..write(r'\u')
+            ..write(rune.toRadixString(16).padLeft(4, '0'));
+        } else {
+          buffer.writeCharCode(rune);
+        }
+    }
+  }
+  return buffer.toString();
 }

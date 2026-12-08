@@ -335,9 +335,18 @@ void main() {
 
   test('icons defaults, copyWith, equality and hashCode', () {
     const a = JsonTreeIcons.defaults;
-    final b = a.copyWith(expanded: Icons.add, collapsed: Icons.remove);
+    final b = a.copyWith(
+      expanded: Icons.add,
+      collapsed: Icons.remove,
+      expandAll: Icons.unfold_more,
+      collapseAll: Icons.unfold_less,
+      collapseToDepth: Icons.vertical_align_center,
+    );
     expect(b.expanded, Icons.add);
     expect(b.collapsed, Icons.remove);
+    expect(b.expandAll, Icons.unfold_more);
+    expect(b.collapseAll, Icons.unfold_less);
+    expect(b.collapseToDepth, Icons.vertical_align_center);
     expect(b == a, isFalse);
     expect(b.hashCode, isNot(a.hashCode));
     expect(a.copyWith(), a);
