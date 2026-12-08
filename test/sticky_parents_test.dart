@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
+import 'package:flutter_json_tree/src/widgets/row_actions.dart';
 import 'package:material_ui/material_ui.dart';
 
 Widget _wrap(Widget child, {TextDirection direction = TextDirection.ltr}) {
@@ -48,6 +49,10 @@ Future<_Harness> _pump(
   bool enableSelection = false,
   TextDirection direction = TextDirection.ltr,
   Object? data,
+  JsonTreeValueOverflow valueOverflow = JsonTreeValueOverflow.ellipsis,
+  JsonTreeRowActionsVisibility rowActionsVisibility =
+      JsonTreeRowActionsVisibility.hoverOrFocus,
+  EdgeInsetsGeometry? padding,
 }) async {
   tester.view.physicalSize = const Size(500, 400);
   tester.view.devicePixelRatio = 1;
@@ -66,6 +71,9 @@ Future<_Harness> _pump(
         maxStickyParents: maxStickyParents,
         enableSelection: enableSelection,
         scrollController: vertical,
+        valueOverflow: valueOverflow,
+        rowActionsVisibility: rowActionsVisibility,
+        padding: padding,
       ),
       direction: direction,
     ),
@@ -151,9 +159,9 @@ void main() {
     );
     expect(sticky.top, closeTo(slot * rowHeight, 0.5));
 
-    // Half a row before the closing bracket reaches the top, the pinned row
-    // has slid up by half a row.
-    harness.vertical.jumpTo((closeIndex - 0.5) * rowHeight);
+    // A couple of rows before the closing bracket reaches the top, the pinned
+    // row has started sliding up by half a row.
+    harness.vertical.jumpTo((closeIndex - 2.5) * rowHeight);
     await tester.pumpAndSettle();
     sticky = tester.getRect(
       find.byWidgetPredicate(
@@ -162,13 +170,19 @@ void main() {
     );
     expect(sticky.top, lessThan(slot * rowHeight));
     expect(sticky.top, greaterThanOrEqualTo((slot - 1) * rowHeight - 0.5));
+
+    // Once its push reaches a full row the inner sticky exits instead of
+    // sitting dead on top of the row above it.
+    harness.vertical.jumpTo((closeIndex - 0.5) * rowHeight);
+    await tester.pumpAndSettle();
+    expect(_stickyKeys(tester), isNot(contains('items')));
   });
 
   testWidgets('tapping a sticky row scrolls below the remaining stickies and '
       'focuses the real row', (tester) async {
     final harness = await _pump(tester, showStickyParents: true);
     final rowHeight = _rowHeight(tester);
-    harness.vertical.jumpTo(120 * rowHeight);
+    harness.vertical.jumpTo(30 * rowHeight);
     await tester.pumpAndSettle();
 
     final sticky = _stickyRows().evaluate().last.widget as JsonTreeRow;
@@ -325,4 +339,85 @@ void main() {
     expect(updated.isRowSelected, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a pushed sticky row never paints over the row above it', (
+    tester,
+  ) async {
+    final harness = await _pump(
+      tester,
+      showStickyParents: true,
+      data: {
+        'outer': {
+          'inner': [1, 2, 3],
+          'tail': true,
+        },
+        // Tall enough that the viewport can actually scroll to the exit
+        // window of `inner`.
+        'filler': List.generate(30, (i) => i),
+      },
+    );
+    final rowHeight = _rowHeight(tester);
+    // Half a row into the inner collection's exit window: it is sliding up
+    // under `outer`.
+    harness.vertical.jumpTo(4.5 * rowHeight);
+    await tester.pumpAndSettle();
+
+    final rows = tester.widgetList<JsonTreeRow>(_stickyRows()).toList();
+    expect(rows.length, greaterThanOrEqualTo(3));
+    final clips = <Rect>[];
+    for (final row in rows) {
+      final clip = find
+          .ancestor(of: find.byWidget(row), matching: find.byType(ClipRect))
+          .first;
+      clips.add(tester.getRect(clip));
+    }
+    final inner = clips.last;
+    expect(inner.height, lessThan(rowHeight));
+    for (var i = 1; i < clips.length; i++) {
+      expect(
+        clips[i].top,
+        greaterThanOrEqualTo(clips[i - 1].bottom - 0.01),
+        reason: 'sticky slot $i must start at or below slot ${i - 1}',
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final direction in TextDirection.values) {
+    testWidgets(
+      'sticky row actions stay inside the viewport in ${direction.name} '
+      'scroll mode',
+      (tester) async {
+        Object deep = 'a very long leaf value that overflows the viewport';
+        for (var i = 0; i < 16; i++) {
+          deep = {'level$i': deep};
+        }
+        final harness = await _pump(
+          tester,
+          showStickyParents: true,
+          maxStickyParents: 3,
+          direction: direction,
+          data: deep,
+          valueOverflow: JsonTreeValueOverflow.scroll,
+          rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+        );
+        final rowHeight = _rowHeight(tester);
+        harness.vertical.jumpTo(5 * rowHeight);
+        await tester.pumpAndSettle();
+
+        expect(_stickyRows(), findsWidgets);
+        final actions = find.descendant(
+          of: _stickyRows(),
+          matching: find.byType(JsonTreeRowActions),
+        );
+        expect(actions, findsWidgets);
+        for (final element in actions.evaluate()) {
+          final rect = tester.getRect(find.byWidget(element.widget));
+          expect(rect.left, greaterThanOrEqualTo(-0.5));
+          expect(rect.right, lessThanOrEqualTo(500.5));
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

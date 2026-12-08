@@ -9,9 +9,10 @@ API is frozen at 1.0.0.
 
 Status: ✅ done · 🚧 in progress · ⬜ planned
 
-## 0.1.0 — Customization
+## 0.1.0 — Customization (shipped in 0.2.0)
 
-Make every part of the viewer customizable before the API settles.
+Make every part of the viewer customizable before the API settles. These items
+were never released separately; they shipped together with 0.2.0.
 
 - ✅ Inline checkbox selection indicator (`JsonTreeSelectionIndicator.checkbox`)
 - ✅ Size presets (`JsonTreeSize`: `adaptive`, `xs`, `sm`, `md`, `lg`) and
@@ -27,7 +28,7 @@ Make every part of the viewer customizable before the API settles.
   checkboxes, units) and collapsed-summary overrides (`{…} 12 keys`)
 - ✅ Per-token `TextStyle` overrides (bold keys, italic strings)
 
-## 0.2.0 — Navigation and reading
+## 0.2.0 — Navigation and reading (shipped)
 
 - ✅ See full long values without variable row heights: hover tooltip, and a
   "Show full value" dialog with Copy / Close and `fullValueBuilder` customization

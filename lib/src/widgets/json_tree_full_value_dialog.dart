@@ -130,7 +130,7 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
           explicitChildNodes: true,
           label: widget.strings.showFullValue,
           child: Focus(
-            autofocus: true,
+            autofocus: custom != null,
             child: custom ?? _buildContent(context),
           ),
         ),

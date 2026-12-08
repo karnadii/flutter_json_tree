@@ -51,6 +51,9 @@ int stickyAncestorCount({
 
 /// Computes the sticky ancestor chain for [scrollOffset].
 ///
+/// [topPadding] is the tree's top content inset; the offset is measured from
+/// the first row, not from the viewport edge.
+///
 /// Entries are outermost-first. Cost is O(depth log visible) per call:
 /// ancestry walks `parentOf`, and each pinned row resolves its visible index
 /// and last visible descendant with binary searches. No full traversal runs
@@ -61,10 +64,13 @@ List<JsonTreeStickyParent> computeStickyParents({
   required double scrollOffset,
   required double rowHeight,
   required int maxParents,
+  double topPadding = 0.0,
 }) {
   final nodes = controller.visibleNodes;
   if (nodes.isEmpty || maxParents <= 0 || rowHeight <= 0) return const [];
-  final firstVisible = (scrollOffset / rowHeight).floor().clamp(
+  final effectiveOffset = scrollOffset - topPadding;
+  if (effectiveOffset <= 0) return const [];
+  final firstVisible = (effectiveOffset / rowHeight).floor().clamp(
     0,
     nodes.length - 1,
   );
@@ -99,10 +105,13 @@ List<JsonTreeStickyParent> computeStickyParents({
     final lastVisible = controller.lastVisibleIndexOfSubtree(node);
     // The pinned row starts sliding up once the collection's last visible row
     // approaches the pinned slot, and is fully gone one row later.
-    final push = (scrollOffset - (lastVisible - slot) * rowHeight).clamp(
-      0.0,
-      rowHeight,
-    );
+    final rawPush = effectiveOffset - (lastVisible - slot) * rowHeight;
+    // An inner collection whose subtree has fully scrolled behind the outer
+    // pinned rows must not leave a dead row stuck at its slot. Deeper slots
+    // push at least as far (a parent's last visible row is never above its
+    // child's), so everything after this one is gone too.
+    if (rawPush >= rowHeight) break;
+    final push = rawPush.clamp(0.0, rowHeight);
     entries.add(
       JsonTreeStickyParent(
         node: node,

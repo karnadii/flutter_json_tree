@@ -24,7 +24,7 @@ flutter pub get
 dart format --output=none --set-exit-if-changed .
 flutter analyze --fatal-infos
 flutter test
-flutter build web --release --base-href /flutter_json_tree/
+flutter build web --release --wasm --base-href /flutter_json_tree/
 ```
 
 ## Architecture

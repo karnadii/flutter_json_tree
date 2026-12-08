@@ -22,6 +22,7 @@ class _RowSegment {
     this.recognizer,
     this.isValue = false,
     this.valueDisplay,
+    this.isolateBidi = false,
   });
 
   final String text;
@@ -29,7 +30,23 @@ class _RowSegment {
   final TapGestureRecognizer? recognizer;
   final bool isValue;
   final JsonTreeValueDisplay? valueDisplay;
+
+  /// Whether this segment is wrapped in BiDi isolate controls in RTL text.
+  ///
+  /// Syntactic tokens (quoted keys, separators' neighbours, primitive values)
+  /// must not let the surrounding right-to-left paragraph reorder their
+  /// neutrals. Bare brackets stay unisolated so they mirror naturally.
+  final bool isolateBidi;
 }
+
+final RegExp _plainAsciiLetters = RegExp(r'^[A-Za-z]+$');
+
+/// Whether [s] contains only ASCII letters, and at least one character.
+///
+/// Such unquoted keys carry no boundary neutrals, so BiDi resolution keeps
+/// them contiguous with the separator without an explicit isolate.
+bool _isPlainAsciiLetters(String s) =>
+    s.isNotEmpty && _plainAsciiLetters.hasMatch(s);
 
 /// Builds the rich text spans for a single row, including search highlighting
 /// and validated URL link recognizers.
@@ -44,6 +61,13 @@ class _RowSegment {
 /// of primitive nodes and collapsed collections. Search highlighting still
 /// applies to its replacement text, and a link recognizer still applies to a
 /// displayed URL.
+///
+/// [textDirection] controls BiDi isolation. In right-to-left text, quoted
+/// keys, array indices, root labels, primitive values, circular references,
+/// and collapsed collection summaries are wrapped in isolate controls so the
+/// paragraph direction cannot reorder their quotes, punctuation, or the
+/// key/value tokens around them. Left-to-right text gets no control
+/// characters.
 List<InlineSpan> buildRowSpans({
   required JsonNode node,
   required JsonTreeStyle style,
@@ -56,6 +80,7 @@ List<InlineSpan> buildRowSpans({
   TapGestureRecognizer? linkRecognizer,
   InlineSpan? leadingValueSpan,
   JsonTreeValueDisplay? valueDisplay,
+  TextDirection textDirection = TextDirection.ltr,
 }) {
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
@@ -79,28 +104,40 @@ List<InlineSpan> buildRowSpans({
     effectiveRootLabel = null;
   }
 
-  final String keyPrefix;
+  final String keyText;
+  String? separatorText;
   if (node.key != null) {
-    final formatted = style.format.quoteKeys ? '"${node.key}"' : node.key!;
-    keyPrefix = '$formatted${style.format.keyValueSeparator}';
+    keyText = style.format.quoteKeys ? '"${node.key}"' : node.key!;
+    separatorText = style.format.keyValueSeparator;
   } else if (node.arrayIndex != null && style.format.showArrayIndices) {
-    keyPrefix = '[${node.arrayIndex}]${style.format.keyValueSeparator}';
+    keyText = '[${node.arrayIndex}]';
+    separatorText = style.format.keyValueSeparator;
   } else if (effectiveRootLabel != null) {
     final omitSeparator =
         node.isCollection && isExpanded && !style.format.showBrackets;
-    keyPrefix = omitSeparator
-        ? effectiveRootLabel
-        : '$effectiveRootLabel${style.format.keyValueSeparator}';
+    keyText = effectiveRootLabel;
+    separatorText = omitSeparator ? null : style.format.keyValueSeparator;
   } else {
-    keyPrefix = '';
+    keyText = '';
+    separatorText = null;
   }
+  final keyStyle = node.key != null ? style.keyTextStyle : bracket;
 
-  if (keyPrefix.isNotEmpty) {
+  if (keyText.isNotEmpty) {
+    // Plain unquoted ASCII-letter keys have no boundary neutrals, so N2
+    // resolves the separator and isolated value to RTL while keeping the key
+    // contiguous with its separator in plain text.
     segments.add(
       _RowSegment(
-        text: keyPrefix,
-        style: node.key != null ? style.keyTextStyle : bracket,
+        text: keyText,
+        style: keyStyle,
+        isolateBidi: !_isPlainAsciiLetters(keyText),
       ),
+    );
+  }
+  if (separatorText != null && separatorText.isNotEmpty) {
+    segments.add(
+      _RowSegment(text: separatorText, style: keyStyle, isolateBidi: false),
     );
   }
 
@@ -111,6 +148,7 @@ List<InlineSpan> buildRowSpans({
           text: strings.circularReference,
           style: style.circularReferenceTextStyle,
           isValue: true,
+          isolateBidi: true,
         ),
       );
     case JsonNodeKind.string:
@@ -133,6 +171,8 @@ List<InlineSpan> buildRowSpans({
       final showBrackets = style.format.showBrackets;
       if (isExpanded) {
         if (showBrackets) {
+          // Bare opening brackets mirror naturally in RTL to face their
+          // indented children.
           segments.add(
             _RowSegment(text: node.openBracket, style: bracket, isValue: true),
           );
@@ -148,6 +188,7 @@ List<InlineSpan> buildRowSpans({
               ),
               style: bracket,
               isValue: true,
+              isolateBidi: true,
             ),
             valueDisplay,
           ),
@@ -159,12 +200,15 @@ List<InlineSpan> buildRowSpans({
       }
   }
 
+  // Search offsets are computed against the marker-free text so queries that
+  // span segment boundaries keep matching at exact character offsets.
   final fullText = segments.map((segment) => segment.text).join();
   final scanLength = math.min(fullText.length, kMaxHighlightChars);
   final matches = searchRegExp == null
       ? const <RegExpMatch>[]
       : searchRegExp.allMatches(fullText.substring(0, scanLength)).toList();
 
+  final isolate = textDirection == TextDirection.rtl;
   final spans = <InlineSpan>[];
   var segmentStart = 0;
   var insertedLeadingValue = false;
@@ -181,6 +225,8 @@ List<InlineSpan> buildRowSpans({
       insertedLeadingValue = true;
     }
     if (leading != null) spans.add(leading);
+    final wrapsBidi = isolate && segment.isolateBidi;
+    if (wrapsBidi) spans.add(TextSpan(text: '\u2068', style: segment.style));
     final segmentEnd = segmentStart + segment.text.length;
     final ranges = <({int start, int end})>[];
     for (final match in matches) {
@@ -213,6 +259,7 @@ List<InlineSpan> buildRowSpans({
     if (cursor < segment.text.length) {
       spans.add(_span(segment, segment.text.substring(cursor)));
     }
+    if (wrapsBidi) spans.add(TextSpan(text: '\u2069', style: segment.style));
     if (trailing != null) spans.add(trailing);
     segmentStart = segmentEnd;
   }
@@ -278,6 +325,7 @@ _RowSegment _withValueDisplay(
     recognizer: segment.recognizer,
     isValue: segment.isValue,
     valueDisplay: display,
+    isolateBidi: segment.isolateBidi,
   );
 }
 
@@ -305,6 +353,7 @@ _RowSegment _valueSegment(
           ),
           recognizer: linkRecognizer,
           isValue: true,
+          isolateBidi: true,
         );
       }
     case num():
@@ -317,7 +366,12 @@ _RowSegment _valueSegment(
       text = value?.toString() ?? 'null';
       textStyle = style.nullTextStyle;
   }
-  return _RowSegment(text: text, style: textStyle, isValue: true);
+  return _RowSegment(
+    text: text,
+    style: textStyle,
+    isValue: true,
+    isolateBidi: true,
+  );
 }
 
 /// Splits [text] into styled spans, highlighting every match of

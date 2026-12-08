@@ -522,6 +522,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                 : null,
             copyPathFormats: _config.copyPathFormats,
             showStickyParents: _config.showStickyParents,
+            valueOverflow: _config.scrollValues
+                ? JsonTreeValueOverflow.scroll
+                : JsonTreeValueOverflow.ellipsis,
             onLinkTap: (url) => _showSnack('Link tapped: $url'),
           ),
         );

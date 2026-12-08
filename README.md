@@ -40,7 +40,7 @@ Or add `flutter_json_tree` to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_json_tree: ^0.0.1
+  flutter_json_tree: ^0.2.0
 ```
 
 ### Requirements
@@ -470,7 +470,7 @@ Provide translations through `JsonTree.strings` or register `JsonTreeStringsDele
 
 ## Pure-Dart Core
 
-Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encode`, `encodeSelection`, `queryJsonPath`, `formatPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`:
+Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encodeNode`, `encodeSelection`, `queryJsonPath`, `formatPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, and `JsonTreeStrings`:
 
 ```dart
 import 'package:flutter_json_tree/flutter_json_tree_core.dart';
