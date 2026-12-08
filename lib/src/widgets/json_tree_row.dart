@@ -493,7 +493,9 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
   ///
   /// The monospace advance is measured once for the base text style, then
   /// multiplied by the row's character count, mirroring the widest-row
-  /// estimate used for horizontal scrolling.
+  /// estimate used for horizontal scrolling. Large primitive values are
+  /// short-circuited in O(1) so hovering never lays out a multi-megabyte span
+  /// list just to decide whether a tooltip is needed.
   bool _isRowTruncated(double available) {
     final painter = TextPainter(
       text: TextSpan(text: 'M', style: widget.style.measurementTextStyle),
@@ -503,13 +505,26 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
     final advance = painter.width;
     painter.dispose();
     if (advance <= 0) return false;
+    final node = widget.node;
+    final expanded = widget.controller.isExpanded(node);
+    final valueDisplay = _resolveValueDisplay(context, node, expanded);
+    final displayText = valueDisplay?.text;
+    if (displayText != null && displayText.length * advance > available + 1) {
+      return true;
+    }
+    if (displayText == null &&
+        node.kind == JsonNodeKind.string &&
+        ((node.value as String).length + 2) * advance > available + 1) {
+      return true;
+    }
     final spans = buildRowSpans(
-      node: widget.node,
+      node: node,
       style: widget.style,
       strings: widget.strings,
-      isExpanded: widget.controller.isExpanded(widget.node),
+      isExpanded: expanded,
       searchRegExp: null,
       matchColor: const Color(0x00000000),
+      valueDisplay: valueDisplay,
     );
     final length = TextSpan(children: spans).toPlainText().length;
     return length * advance > available + 1;
@@ -813,6 +828,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               linkUrl: _currentLinkUrl,
               linkRecognizer: _linkRecognizer,
               valueDisplay: valueDisplay,
+              textDirection: Directionality.of(context),
             ),
           ),
           maxLines: 1,

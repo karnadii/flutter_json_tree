@@ -1494,23 +1494,72 @@ class _JsonTreeState extends State<JsonTree> {
     required double rowHeight,
     required double scaledFontSize,
     required int currentVisibleMatch,
+    required double viewportWidth,
+    required double rowWidth,
   }) {
     return ExcludeSemantics(
       child: ValueListenableBuilder<double>(
         valueListenable: _stickyOffset,
         builder: (context, offset, _) {
+          final topPadding =
+              widget.padding?.resolve(Directionality.of(context)).top ?? 0.0;
           final entries = computeStickyParents(
             controller: controller,
             scrollOffset: offset,
             rowHeight: rowHeight,
             maxParents: widget.maxStickyParents,
+            topPadding: topPadding,
           );
           if (entries.isEmpty) return const SizedBox.shrink();
           final scheme = Theme.of(context).colorScheme;
           final background = _style.palette.background ?? scheme.surface;
           final foreground =
               _style.palette.foreground ?? _style.palette.bracket;
-          final height = math.max(rowHeight, entries.last.top + rowHeight);
+          final height = math.max(0.0, entries.last.top + rowHeight);
+          if (height <= 0) return const SizedBox.shrink();
+          final slots = <Widget>[];
+          for (var i = 0; i < entries.length; i++) {
+            final entry = entries[i];
+            // A pushed row tucks underneath the row above it: clip it at that
+            // row's bottom edge so transparent rows never paint over each
+            // other's text.
+            final clipTop = i == 0
+                ? 0.0
+                : math.max(0.0, entries[i - 1].top + rowHeight);
+            final slotBottom = entry.top + rowHeight;
+            final visibleHeight = slotBottom - clipTop;
+            if (visibleHeight <= 0) continue;
+            slots.add(
+              PositionedDirectional(
+                top: clipTop,
+                start: 0,
+                end: 0,
+                height: visibleHeight,
+                child: ClipRect(
+                  child: Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      PositionedDirectional(
+                        top: entry.top - clipTop,
+                        start: 0,
+                        end: 0,
+                        height: rowHeight,
+                        child: _buildStickyRow(
+                          context,
+                          entry,
+                          rowHeight: rowHeight,
+                          scaledFontSize: scaledFontSize,
+                          currentVisibleMatch: currentVisibleMatch,
+                          viewportWidth: viewportWidth,
+                          rowWidth: rowWidth,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
           return SizedBox(
             key: const ValueKey('jsonTreeStickyParents'),
             height: height,
@@ -1518,20 +1567,7 @@ class _JsonTreeState extends State<JsonTree> {
               child: Stack(
                 children: [
                   Positioned.fill(child: ColoredBox(color: background)),
-                  for (final entry in entries)
-                    PositionedDirectional(
-                      top: entry.top,
-                      start: 0,
-                      end: 0,
-                      height: rowHeight,
-                      child: _buildStickyRow(
-                        context,
-                        entry,
-                        rowHeight: rowHeight,
-                        scaledFontSize: scaledFontSize,
-                        currentVisibleMatch: currentVisibleMatch,
-                      ),
-                    ),
+                  for (final slot in slots) slot,
                   PositionedDirectional(
                     start: 0,
                     end: 0,
@@ -1556,6 +1592,8 @@ class _JsonTreeState extends State<JsonTree> {
     required double rowHeight,
     required double scaledFontSize,
     required int currentVisibleMatch,
+    required double viewportWidth,
+    required double rowWidth,
   }) {
     final node = entry.node;
     final index = entry.visibleIndex;
@@ -1608,6 +1646,9 @@ class _JsonTreeState extends State<JsonTree> {
       rowActionsVisibility: widget.rowActionsVisibility,
       selectOnRowTap: widget.selectOnRowTap,
       allowValueTooltip: false,
+      horizontalController: _horizontalController,
+      viewportWidth: viewportWidth,
+      rowWidth: rowWidth,
     );
   }
 
@@ -1837,6 +1878,8 @@ class _JsonTreeState extends State<JsonTree> {
                               rowHeight: rowHeight,
                               scaledFontSize: scaledFontSize,
                               currentVisibleMatch: currentVisible,
+                              viewportWidth: boundedWidth,
+                              rowWidth: rowWidth,
                             ),
                           ),
                       ],

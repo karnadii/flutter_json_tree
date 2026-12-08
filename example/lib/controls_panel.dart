@@ -34,6 +34,7 @@ class ExampleConfig {
     this.copyPathJavaScript = false,
     this.copyPathJq = false,
     this.showStickyParents = false,
+    this.scrollValues = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -118,6 +119,9 @@ class ExampleConfig {
   /// Whether ancestor collection rows stay pinned while scrolling.
   final bool showStickyParents;
 
+  /// Whether long values scroll horizontally instead of ellipsizing.
+  final bool scrollValues;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -156,6 +160,7 @@ class ExampleConfig {
     bool? copyPathJavaScript,
     bool? copyPathJq,
     bool? showStickyParents,
+    bool? scrollValues,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -185,6 +190,7 @@ class ExampleConfig {
       copyPathJavaScript: copyPathJavaScript ?? this.copyPathJavaScript,
       copyPathJq: copyPathJq ?? this.copyPathJq,
       showStickyParents: showStickyParents ?? this.showStickyParents,
+      scrollValues: scrollValues ?? this.scrollValues,
     );
   }
 }
@@ -685,6 +691,11 @@ class ControlsPanel extends StatelessWidget {
               'Sticky Parents',
               config.showStickyParents,
               (v) => onConfigChanged(config.copyWith(showStickyParents: v)),
+            ),
+            _toggleChip(
+              'Scroll Values',
+              config.scrollValues,
+              (v) => onConfigChanged(config.copyWith(scrollValues: v)),
             ),
           ],
         ),

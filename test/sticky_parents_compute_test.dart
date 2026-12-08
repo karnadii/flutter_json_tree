@@ -44,4 +44,72 @@ void main() {
       isEmpty,
     );
   });
+
+  test('topPadding shifts the effective scroll offset', () {
+    final controller = JsonTreeController()
+      ..load({
+        'a': {
+          'b': {for (var i = 0; i < 10; i++) 'k$i': i},
+        },
+      });
+    addTearDown(controller.dispose);
+    const rowHeight = 20.0;
+    const topPadding = 40.0;
+
+    List<String?> keysAt(double offset, {double padding = 0}) =>
+        computeStickyParents(
+          controller: controller,
+          scrollOffset: offset,
+          rowHeight: rowHeight,
+          maxParents: 5,
+          topPadding: padding,
+        ).map((entry) => entry.node.key).toList();
+
+    expect(keysAt(topPadding, padding: topPadding), isEmpty);
+    expect(keysAt(topPadding * 0.5, padding: topPadding), isEmpty);
+    expect(
+      keysAt(topPadding + 3 * rowHeight, padding: topPadding),
+      keysAt(3 * rowHeight),
+    );
+    expect(
+      keysAt(topPadding + 5.5 * rowHeight, padding: topPadding),
+      keysAt(5.5 * rowHeight),
+    );
+  });
+
+  test('an inner collection exits once fully pushed behind outer rows', () {
+    // Rows: 0 `{`, 1 `outer: {`, 2 `inner: [`, 3 `[0]: 1`, 4 `[1]: 2`,
+    // 5 `]`, 6 `tail: true`, 7 `}`, 8 `}`.
+    final controller = JsonTreeController()
+      ..load({
+        'outer': {
+          'inner': [1, 2],
+          'tail': true,
+        },
+      });
+    addTearDown(controller.dispose);
+    const rowHeight = 20.0;
+
+    List<JsonTreeStickyParent> entriesAt(double rows) => computeStickyParents(
+      controller: controller,
+      scrollOffset: rows * rowHeight,
+      rowHeight: rowHeight,
+      maxParents: 5,
+    );
+
+    final before = entriesAt(3.5);
+    final innerSlot = before.indexWhere((entry) => entry.node.key == 'inner');
+    expect(innerSlot, greaterThanOrEqualTo(0));
+    final inner = before[innerSlot];
+    final lastVisible = controller.lastVisibleIndexOfSubtree(inner.node);
+    // The row is still partially visible while push is below one row.
+    expect(inner.top, lessThan(innerSlot * rowHeight));
+    expect(inner.top, greaterThan((innerSlot - 1) * rowHeight));
+
+    // Once push reaches a full row (even with primitive siblings after the
+    // collection) the inner sticky is dropped instead of sticking dead.
+    final after = entriesAt(lastVisible - innerSlot + 1);
+    expect(after.map((entry) => entry.node.key), isNot(contains('inner')));
+    expect(after, isNotEmpty);
+  });
 }

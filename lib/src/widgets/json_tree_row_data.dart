@@ -89,7 +89,14 @@ class JsonTreeRowData {
   /// When [leadingValueSpan] is supplied, it is inserted immediately before the
   /// value segment (for example, an inline badge or color swatch). A
   /// [valueDisplay] resolved by `JsonTree.valueBuilder` is applied as well.
-  List<InlineSpan> buildSpans({InlineSpan? leadingValueSpan}) {
+  ///
+  /// [textDirection] controls BiDi isolation: right-to-left text wraps
+  /// syntactic tokens in isolate controls so quotes and punctuation keep their
+  /// logical order.
+  List<InlineSpan> buildSpans({
+    InlineSpan? leadingValueSpan,
+    TextDirection textDirection = TextDirection.ltr,
+  }) {
     return buildRowSpans(
       node: node,
       style: style,
@@ -100,6 +107,7 @@ class JsonTreeRowData {
       matchTextColor: matchTextColor,
       leadingValueSpan: leadingValueSpan,
       valueDisplay: valueDisplay,
+      textDirection: textDirection,
     );
   }
 }
