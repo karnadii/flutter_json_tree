@@ -26,7 +26,8 @@ class ExampleConfig {
     this.showFooter = true,
     this.showMarkers = true,
     this.prettyPrintCopy = true,
-    this.enableColorSwatches = true,
+    this.enableValueDisplay = true,
+    this.boldKeys = false,
     this.parseInIsolate = false,
     this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
     this.selectOnRowTap = false,
@@ -89,8 +90,12 @@ class ExampleConfig {
   /// Whether copied JSON uses two-space indentation.
   final bool prettyPrintCopy;
 
-  /// Whether `#RRGGBB` string values display a color swatch via `rowBuilder`.
-  final bool enableColorSwatches;
+  /// Whether `#RRGGBB` strings and booleans render decorated values via
+  /// `valueBuilder`.
+  final bool enableValueDisplay;
+
+  /// Whether object keys render in bold via `JsonTreeTokenStyles`.
+  final bool boldKeys;
 
   /// Whether dataset loads run in a background isolate.
   final bool parseInIsolate;
@@ -122,7 +127,8 @@ class ExampleConfig {
     bool? showFooter,
     bool? showMarkers,
     bool? prettyPrintCopy,
-    bool? enableColorSwatches,
+    bool? enableValueDisplay,
+    bool? boldKeys,
     bool? parseInIsolate,
     JsonTreeRowActionsVisibility? rowActionsVisibility,
     bool? selectOnRowTap,
@@ -147,7 +153,8 @@ class ExampleConfig {
       showFooter: showFooter ?? this.showFooter,
       showMarkers: showMarkers ?? this.showMarkers,
       prettyPrintCopy: prettyPrintCopy ?? this.prettyPrintCopy,
-      enableColorSwatches: enableColorSwatches ?? this.enableColorSwatches,
+      enableValueDisplay: enableValueDisplay ?? this.enableValueDisplay,
+      boldKeys: boldKeys ?? this.boldKeys,
       parseInIsolate: parseInIsolate ?? this.parseInIsolate,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       selectOnRowTap: selectOnRowTap ?? this.selectOnRowTap,
@@ -606,9 +613,14 @@ class ControlsPanel extends StatelessWidget {
               (v) => onConfigChanged(config.copyWith(prettyPrintCopy: v)),
             ),
             _toggleChip(
-              'Color Swatches',
-              config.enableColorSwatches,
-              (v) => onConfigChanged(config.copyWith(enableColorSwatches: v)),
+              'Value Display',
+              config.enableValueDisplay,
+              (v) => onConfigChanged(config.copyWith(enableValueDisplay: v)),
+            ),
+            _toggleChip(
+              'Bold Keys',
+              config.boldKeys,
+              (v) => onConfigChanged(config.copyWith(boldKeys: v)),
             ),
             _toggleChip(
               'Isolate Parse',

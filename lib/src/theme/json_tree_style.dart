@@ -1,12 +1,14 @@
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
 import '../core/json_tree_format.dart';
 import 'json_tree_guide_style.dart';
 import 'json_tree_icons.dart';
 import 'json_tree_metrics.dart';
 import 'json_tree_palette.dart';
+import 'json_tree_token_styles.dart';
 
 /// Visual indicator used to show selected rows when multi-selection is enabled.
 enum JsonTreeSelectionIndicator {
@@ -23,7 +25,8 @@ enum JsonTreeSelectionIndicator {
 /// Composed styling configuration for a `JsonTree`.
 ///
 /// Colors live in [palette], sizing in [metrics], formatting options in
-/// [format], indentation guides in [guides], and icons in [icons].
+/// [format], indentation guides in [guides], icons in [icons], and optional
+/// per-token text overrides in [tokenStyles].
 @immutable
 class JsonTreeStyle {
   /// Creates a style from its composable parts.
@@ -33,6 +36,7 @@ class JsonTreeStyle {
     this.format = JsonTreeFormat.defaults,
     this.guides = JsonTreeGuideStyle.defaults,
     this.icons = JsonTreeIcons.defaults,
+    this.tokenStyles = JsonTreeTokenStyles.defaults,
     this.selectionIndicator = JsonTreeSelectionIndicator.highlight,
     this.expandAnimationDuration = const Duration(milliseconds: 150),
   });
@@ -45,6 +49,7 @@ class JsonTreeStyle {
     JsonTreeFormat format = JsonTreeFormat.defaults,
     JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
     JsonTreeIcons icons = JsonTreeIcons.defaults,
+    JsonTreeTokenStyles tokenStyles = JsonTreeTokenStyles.defaults,
     JsonTreeSelectionIndicator selectionIndicator =
         JsonTreeSelectionIndicator.highlight,
     Duration expandAnimationDuration = const Duration(milliseconds: 150),
@@ -55,6 +60,7 @@ class JsonTreeStyle {
       format: format,
       guides: guides,
       icons: icons,
+      tokenStyles: tokenStyles,
       selectionIndicator: selectionIndicator,
       expandAnimationDuration: expandAnimationDuration,
     );
@@ -68,6 +74,7 @@ class JsonTreeStyle {
     JsonTreeFormat format = JsonTreeFormat.defaults,
     JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
     JsonTreeIcons icons = JsonTreeIcons.defaults,
+    JsonTreeTokenStyles tokenStyles = JsonTreeTokenStyles.defaults,
     JsonTreeSelectionIndicator selectionIndicator =
         JsonTreeSelectionIndicator.highlight,
     Duration expandAnimationDuration = const Duration(milliseconds: 150),
@@ -78,6 +85,7 @@ class JsonTreeStyle {
       format: format,
       guides: guides,
       icons: icons,
+      tokenStyles: tokenStyles,
       selectionIndicator: selectionIndicator,
       expandAnimationDuration: expandAnimationDuration,
     );
@@ -92,6 +100,7 @@ class JsonTreeStyle {
     JsonTreeFormat format = JsonTreeFormat.defaults,
     JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
     JsonTreeIcons icons = JsonTreeIcons.defaults,
+    JsonTreeTokenStyles tokenStyles = JsonTreeTokenStyles.defaults,
     JsonTreeSelectionIndicator selectionIndicator =
         JsonTreeSelectionIndicator.highlight,
     Duration expandAnimationDuration = const Duration(milliseconds: 150),
@@ -104,6 +113,7 @@ class JsonTreeStyle {
       format: format,
       guides: guides,
       icons: icons,
+      tokenStyles: tokenStyles,
       selectionIndicator: selectionIndicator,
       expandAnimationDuration: expandAnimationDuration,
     );
@@ -127,6 +137,12 @@ class JsonTreeStyle {
   /// Customizable icon set.
   final JsonTreeIcons icons;
 
+  /// Optional per-token text style overrides.
+  ///
+  /// Each override is merged over the palette-derived style for its token, so
+  /// it wins for every property it sets.
+  final JsonTreeTokenStyles tokenStyles;
+
   /// Visual indicator mode used for selected rows.
   final JsonTreeSelectionIndicator selectionIndicator;
 
@@ -141,30 +157,41 @@ class JsonTreeStyle {
   );
 
   /// [TextStyle] for object keys.
-  TextStyle get keyTextStyle => _textStyle(palette.key);
+  TextStyle get keyTextStyle => _textStyle(palette.key).merge(tokenStyles.key);
 
   /// [TextStyle] for string values.
-  TextStyle get stringTextStyle => _textStyle(palette.string);
+  TextStyle get stringTextStyle =>
+      _textStyle(palette.string).merge(tokenStyles.string);
 
   /// [TextStyle] for clickable URL string values.
-  TextStyle get linkTextStyle => _textStyle(palette.link ?? palette.string);
+  TextStyle get linkTextStyle =>
+      _textStyle(palette.link ?? palette.string).merge(tokenStyles.link);
 
   /// [TextStyle] for circular reference values.
   TextStyle get circularReferenceTextStyle =>
       _textStyle(palette.circularReference ?? palette.nullValue)
-          .copyWith(fontStyle: FontStyle.italic);
+          .copyWith(fontStyle: FontStyle.italic)
+          .merge(tokenStyles.circularReference);
 
   /// [TextStyle] for number values.
-  TextStyle get numberTextStyle => _textStyle(palette.number);
+  TextStyle get numberTextStyle =>
+      _textStyle(palette.number).merge(tokenStyles.number);
 
   /// [TextStyle] for boolean values.
-  TextStyle get booleanTextStyle => _textStyle(palette.boolean);
+  TextStyle get booleanTextStyle =>
+      _textStyle(palette.boolean).merge(tokenStyles.boolean);
 
   /// [TextStyle] for `null` values.
-  TextStyle get nullTextStyle => _textStyle(palette.nullValue);
+  TextStyle get nullTextStyle =>
+      _textStyle(palette.nullValue).merge(tokenStyles.nullValue);
 
   /// [TextStyle] for brackets and punctuation.
-  TextStyle get bracketTextStyle => _textStyle(palette.bracket);
+  TextStyle get bracketTextStyle =>
+      _textStyle(palette.bracket).merge(tokenStyles.bracket);
+
+  /// Base row text style before token overrides, used to measure row extent.
+  @internal
+  TextStyle get measurementTextStyle => _textStyle(null);
 
   /// Returns a copy with selected sub-configurations replaced.
   JsonTreeStyle copyWith({
@@ -173,6 +200,7 @@ class JsonTreeStyle {
     JsonTreeFormat? format,
     JsonTreeGuideStyle? guides,
     JsonTreeIcons? icons,
+    JsonTreeTokenStyles? tokenStyles,
     JsonTreeSelectionIndicator? selectionIndicator,
     Duration? expandAnimationDuration,
   }) {
@@ -182,6 +210,7 @@ class JsonTreeStyle {
       format: format ?? this.format,
       guides: guides ?? this.guides,
       icons: icons ?? this.icons,
+      tokenStyles: tokenStyles ?? this.tokenStyles,
       selectionIndicator: selectionIndicator ?? this.selectionIndicator,
       expandAnimationDuration:
           expandAnimationDuration ?? this.expandAnimationDuration,
@@ -200,6 +229,7 @@ class JsonTreeStyle {
       format: JsonTreeFormat.lerp(a.format, b.format, t)!,
       guides: JsonTreeGuideStyle.lerp(a.guides, b.guides, t)!,
       icons: t < 0.5 ? a.icons : b.icons,
+      tokenStyles: JsonTreeTokenStyles.lerp(a.tokenStyles, b.tokenStyles, t)!,
       selectionIndicator: t < 0.5 ? a.selectionIndicator : b.selectionIndicator,
       expandAnimationDuration: Duration(
         milliseconds: lerpDouble(
@@ -220,6 +250,7 @@ class JsonTreeStyle {
           format == other.format &&
           guides == other.guides &&
           icons == other.icons &&
+          tokenStyles == other.tokenStyles &&
           selectionIndicator == other.selectionIndicator &&
           expandAnimationDuration == other.expandAnimationDuration;
 
@@ -230,6 +261,7 @@ class JsonTreeStyle {
     format,
     guides,
     icons,
+    tokenStyles,
     selectionIndicator,
     expandAnimationDuration,
   );

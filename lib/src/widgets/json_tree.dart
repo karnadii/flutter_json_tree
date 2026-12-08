@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
 import '../controller/json_tree_controller.dart';
 import '../core/json_document.dart';
@@ -22,7 +23,9 @@ import 'json_tree_row_data.dart';
 import 'json_tree_search_bar.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
+import 'json_tree_value_display.dart';
 import 'row_actions.dart';
+import 'row_text_builder.dart';
 
 /// Builds custom trailing action widgets for a row.
 typedef JsonTreeRowActionsBuilder = List<Widget> Function(
@@ -37,6 +40,23 @@ typedef JsonTreeErrorBuilder = Widget Function(
   Object error,
   StackTrace? stackTrace,
 );
+
+/// How a row handles content wider than the viewport.
+enum JsonTreeValueOverflow {
+  /// Clips long content with an ellipsis at the viewport edge.
+  ///
+  /// This is the default and matches the behavior of earlier releases.
+  ellipsis,
+
+  /// Widens rows to the widest row in the whole document and scrolls
+  /// horizontally.
+  ///
+  /// The widest row is measured once per document and style rather than per
+  /// visible row, so the horizontal extent does not jump while expanding or
+  /// collapsing collections. Width is capped by [JsonTree.maxRowWidth]; text
+  /// beyond the cap still ellipsizes.
+  scroll,
+}
 
 /// A Flutter widget for displaying JSON in an expandable, searchable tree.
 ///
@@ -57,6 +77,7 @@ class JsonTree extends StatefulWidget {
     this.showDefaultRowActions = true,
     this.rowActionsBuilder,
     this.rowBuilder,
+    this.valueBuilder,
     this.enableContextMenu = true,
     this.contextMenuBuilder,
     this.enableSelection = false,
@@ -85,6 +106,8 @@ class JsonTree extends StatefulWidget {
     this.enableTextSelection = false,
     this.scrollController,
     this.horizontalScrollController,
+    this.valueOverflow = JsonTreeValueOverflow.ellipsis,
+    this.maxRowWidth = 20000,
     this.scrollPhysics,
     this.padding,
     this.copyIndent,
@@ -105,6 +128,7 @@ class JsonTree extends StatefulWidget {
     this.showDefaultRowActions = true,
     this.rowActionsBuilder,
     this.rowBuilder,
+    this.valueBuilder,
     this.enableContextMenu = true,
     this.contextMenuBuilder,
     this.enableSelection = false,
@@ -130,6 +154,8 @@ class JsonTree extends StatefulWidget {
     this.enableTextSelection = false,
     this.scrollController,
     this.horizontalScrollController,
+    this.valueOverflow = JsonTreeValueOverflow.ellipsis,
+    this.maxRowWidth = 20000,
     this.scrollPhysics,
     this.padding,
     this.copyIndent,
@@ -174,6 +200,14 @@ class JsonTree extends StatefulWidget {
 
   /// Custom row content.
   final JsonTreeRowBuilder? rowBuilder;
+
+  /// Custom value display for primitive values and collapsed collections.
+  ///
+  /// Return `null` from the builder to keep the default rendering. Expanded
+  /// collections, closing brackets, and circular references are never passed
+  /// to it. See [JsonTreeValueDisplay] for the supported text, style, leading,
+  /// and trailing overrides.
+  final JsonTreeValueBuilder? valueBuilder;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -316,6 +350,18 @@ class JsonTree extends StatefulWidget {
   /// Optional external horizontal scroll controller.
   final ScrollController? horizontalScrollController;
 
+  /// How rows handle content wider than the viewport.
+  ///
+  /// Defaults to [JsonTreeValueOverflow.ellipsis]. In
+  /// [JsonTreeValueOverflow.scroll] mode, rows widen to the widest row in the
+  /// document (capped by [maxRowWidth]) and scroll horizontally.
+  final JsonTreeValueOverflow valueOverflow;
+
+  /// Maximum row width in [JsonTreeValueOverflow.scroll] mode.
+  ///
+  /// Text wider than this cap still ellipsizes at the row edge.
+  final double maxRowWidth;
+
   /// Custom scroll physics for the vertical tree list.
   final ScrollPhysics? scrollPhysics;
 
@@ -369,6 +415,13 @@ class _JsonTreeState extends State<JsonTree> {
   double? _measuredFontSize;
   double? _measuredActionExtent;
   double? _measuredVerticalPadding;
+  double? _measuredWidestRowWidth;
+  JsonDocument? _widestDocument;
+  JsonTreeStyle? _widestStyle;
+  JsonTreeStrings? _widestStrings;
+  TextScaler? _widestTextScaler;
+  TextDirection? _widestTextDirection;
+  bool? _widestEnableSelection;
 
   JsonTreeController get controller => _controller;
   JsonTreeStyle get _style => _resolvedStyle ?? JsonTreeStyle.defaults;
@@ -558,6 +611,7 @@ class _JsonTreeState extends State<JsonTree> {
     _resolvedStyle = resolved;
     _measuredRowHeight = null;
     _measuredTextStyle = null;
+    _measuredWidestRowWidth = null;
     _syncPresentationSoon();
   }
 
@@ -831,7 +885,9 @@ class _JsonTreeState extends State<JsonTree> {
     final fontSize = _style.metrics.fontSize;
     final actionExtent = _style.metrics.actionExtent;
     final verticalPadding = _style.metrics.verticalPadding;
-    final textStyle = _style.bracketTextStyle;
+    // Token styles may change weight or decoration but must not influence the
+    // fixed row extent, so measure with the base style.
+    final textStyle = _style.measurementTextStyle;
     if (_measuredRowHeight != null &&
         _measuredTextScaler == scaler &&
         _measuredTextDirection == direction &&
@@ -888,6 +944,49 @@ class _JsonTreeState extends State<JsonTree> {
     _measuredActionExtent = actionExtent;
     _measuredVerticalPadding = verticalPadding;
     return height;
+  }
+
+  /// Estimated width of the widest row in the whole document.
+  ///
+  /// Computed once per document and presentation inputs, then cached, so
+  /// expanding or collapsing collections never changes the horizontal extent.
+  /// Only the widest row is measured exactly with a [TextPainter]; every other
+  /// node contributes its monospace character count.
+  double _widestRowWidth(BuildContext context) {
+    final document = controller.document;
+    final style = _style;
+    final strings = _strings;
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final enableSelection = widget.enableSelection;
+    if (_measuredWidestRowWidth != null &&
+        identical(_widestDocument, document) &&
+        _widestStyle == style &&
+        _widestStrings == strings &&
+        _widestTextScaler == scaler &&
+        _widestTextDirection == direction &&
+        _widestEnableSelection == enableSelection) {
+      return _measuredWidestRowWidth!;
+    }
+
+    final width = estimateWidestRowWidth(
+      document: document,
+      style: style,
+      strings: strings,
+      textScaler: scaler,
+      textDirection: direction,
+      enableSelection: enableSelection,
+      showRowActions:
+          widget.showDefaultRowActions || widget.rowActionsBuilder != null,
+    );
+    _measuredWidestRowWidth = width;
+    _widestDocument = document;
+    _widestStyle = style;
+    _widestStrings = strings;
+    _widestTextScaler = scaler;
+    _widestTextDirection = direction;
+    _widestEnableSelection = enableSelection;
+    return width;
   }
 
   void _copyValue(JsonNode node) {
@@ -1280,11 +1379,21 @@ class _JsonTreeState extends State<JsonTree> {
                     ? JsonTreeChromeMetrics.selectionExtentFor(_style.metrics) +
                           8
                     : 0.0;
-                final minWidth =
-                    controller.document.depth * _style.metrics.indentWidth +
-                    240 +
-                    checkboxSpace;
-                final rowWidth = math.max(boundedWidth, minWidth);
+                final double rowWidth;
+                if (widget.valueOverflow == JsonTreeValueOverflow.scroll) {
+                  // Fit the widest row in the whole document, capped so a
+                  // pathological value cannot create an unbounded surface.
+                  rowWidth = math.max(
+                    boundedWidth,
+                    math.min(_widestRowWidth(context), widget.maxRowWidth),
+                  );
+                } else {
+                  final minWidth =
+                      controller.document.depth * _style.metrics.indentWidth +
+                      240 +
+                      checkboxSpace;
+                  rowWidth = math.max(boundedWidth, minWidth);
+                }
 
                 final list = ListView.builder(
                   controller: _scrollController,
@@ -1356,6 +1465,7 @@ class _JsonTreeState extends State<JsonTree> {
                       showDefaultRowActions: widget.showDefaultRowActions,
                       rowActionsBuilder: widget.rowActionsBuilder,
                       rowBuilder: widget.rowBuilder,
+                      valueBuilder: widget.valueBuilder,
                       enableContextMenu: widget.enableContextMenu,
                       enableSelection: widget.enableSelection,
                       expandOnRowTap: widget.expandOnRowTap,
@@ -1547,4 +1657,133 @@ class _JsonTreeState extends State<JsonTree> {
       child: body,
     );
   }
+}
+
+/// Estimates the width needed to display the widest row in [document].
+///
+/// Every node contributes its monospace character count in O(n); only the
+/// widest row is measured exactly with a [TextPainter]. Collections are
+/// measured in their expanded form because collapsed summaries are short.
+///
+/// Internal: `JsonTree` caches this per document and presentation inputs.
+@internal
+double estimateWidestRowWidth({
+  required JsonDocument document,
+  required JsonTreeStyle style,
+  required JsonTreeStrings strings,
+  required TextScaler textScaler,
+  required TextDirection textDirection,
+  required bool enableSelection,
+  required bool showRowActions,
+}) {
+  final metrics = style.metrics;
+  final scaledFontSize = textScaler.scale(metrics.fontSize);
+  final iconSize = scaledFontSize * 1.4;
+  final contentGap = metrics.verticalPadding <= 0 ? 2.0 : 4.0;
+  final hasCheckbox =
+      enableSelection &&
+      style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
+  final checkboxExtent = hasCheckbox
+      ? JsonTreeChromeMetrics.selectionExtentFor(metrics)
+      : 0.0;
+
+  var maxChars = 0;
+  JsonNode? widestNode;
+  var widestLeading = 0.0;
+  for (final node in document.nodes) {
+    var leading =
+        node.depth * metrics.indentWidth +
+        metrics.horizontalPadding +
+        iconSize +
+        contentGap;
+    if (hasCheckbox && !node.isClosingBracket) {
+      leading += checkboxExtent + contentGap;
+    }
+    final chars = _rowTextLength(node, style, strings);
+    if (chars > maxChars) {
+      maxChars = chars;
+      widestNode = node;
+      widestLeading = leading;
+    }
+  }
+
+  final baseStyle = style.measurementTextStyle;
+  final charPainter = TextPainter(
+    text: TextSpan(text: 'M', style: baseStyle),
+    textDirection: textDirection,
+    textScaler: textScaler,
+  )..layout();
+  final charAdvance = charPainter.width;
+  charPainter.dispose();
+
+  var textWidth = maxChars * charAdvance;
+  if (widestNode != null) {
+    // Reuse the span builder for the single widest row so the measured text
+    // stays in sync with what actually renders (quoted keys, separators,
+    // bracket summaries, and root labels).
+    final spans = buildRowSpans(
+      node: widestNode,
+      style: style,
+      strings: strings,
+      isExpanded: widestNode.isCollection,
+      searchRegExp: null,
+      matchColor: const Color(0x00000000),
+    );
+    final text = TextSpan(children: spans).toPlainText();
+    if (text.isNotEmpty) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: baseStyle),
+        textDirection: textDirection,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      textWidth = math.max(textWidth, painter.width);
+      painter.dispose();
+    }
+  }
+
+  final actionsRoom = showRowActions ? metrics.actionExtent : 0.0;
+  return widestLeading + textWidth + metrics.horizontalPadding + actionsRoom;
+}
+
+/// Display length of [node]'s row text, mirroring `buildRowSpans`.
+int _rowTextLength(
+  JsonNode node,
+  JsonTreeStyle style,
+  JsonTreeStrings strings,
+) {
+  final format = style.format;
+  var length = 0;
+  if (node.key != null) {
+    length += node.key!.length + (format.quoteKeys ? 2 : 0);
+    length += format.keyValueSeparator.length;
+  } else if (node.arrayIndex != null && format.showArrayIndices) {
+    length += '[${node.arrayIndex}]'.length;
+    length += format.keyValueSeparator.length;
+  } else if (node.depth == 0 && !node.isClosingBracket) {
+    final configured = format.rootLabel;
+    if (configured != null && configured.isNotEmpty) {
+      length += configured.length;
+      final omitSeparator = node.isCollection && !format.showBrackets;
+      if (!omitSeparator) length += format.keyValueSeparator.length;
+    } else if (!format.showBrackets && node.isCollection) {
+      length += r'$'.length;
+    }
+  }
+  switch (node.kind) {
+    case JsonNodeKind.circularReference:
+      length += strings.circularReference.length;
+    case JsonNodeKind.string:
+      length += (node.value as String).length + 2;
+    case JsonNodeKind.number:
+    case JsonNodeKind.boolean:
+    case JsonNodeKind.nullValue:
+      length += '${node.value}'.length;
+    case JsonNodeKind.object:
+    case JsonNodeKind.array:
+      length += node.openBracket.length;
+    case JsonNodeKind.closingBracket:
+      if (format.showBrackets) length += node.closeBracket.length;
+  }
+  return length;
 }

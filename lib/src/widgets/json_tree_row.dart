@@ -17,6 +17,7 @@ import '../theme/color_contrast.dart';
 import '../theme/json_tree_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import 'json_tree_row_data.dart';
+import 'json_tree_value_display.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
 
@@ -58,6 +59,7 @@ class JsonTreeRow extends StatefulWidget {
     this.showDefaultRowActions = true,
     this.rowActionsBuilder,
     this.rowBuilder,
+    this.valueBuilder,
     this.enableContextMenu = true,
     this.enableSelection = false,
     this.expandOnRowTap = true,
@@ -168,6 +170,9 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Custom row content.
   final JsonTreeRowBuilder? rowBuilder;
+
+  /// Custom value display for primitives and collapsed collections.
+  final JsonTreeValueBuilder? valueBuilder;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -412,6 +417,39 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
     return parts.join(', ');
   }
 
+  /// Resolves the custom value display for this row.
+  ///
+  /// Only primitive values and collapsed collections qualify; expanded
+  /// collections, closing brackets, and circular references keep the default
+  /// rendering.
+  JsonTreeValueDisplay? _resolveValueDisplay(
+    BuildContext context,
+    JsonNode node,
+    bool expanded,
+  ) {
+    final builder = widget.valueBuilder;
+    if (builder == null) return null;
+    if (node.isCircularReference || node.isClosingBracket) return null;
+    if (node.isCollection && expanded) return null;
+    return builder(
+      context,
+      JsonTreeValueDetails(
+        node: node,
+        isExpanded: expanded,
+        defaultText: defaultRowValueText(
+          node: node,
+          style: widget.style,
+          strings: widget.strings,
+          isExpanded: expanded,
+        ),
+        style: widget.style,
+        strings: widget.strings,
+        fontSize: widget.fontSize,
+        rowHeight: widget.rowHeight,
+      ),
+    );
+  }
+
   List<bool> _guideFlags() {
     final node = widget.node;
     if (node.depth == 0) return const [];
@@ -519,6 +557,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         _hasKeyboardFocus ||
         widget.rowActionsVisibility == JsonTreeRowActionsVisibility.always;
     final expanded = widget.controller.isExpanded(node);
+    final valueDisplay = _resolveValueDisplay(context, node, expanded);
     final leadingOffset = widget.style.metrics.horizontalPadding;
     final checkboxInactiveColor =
         widget.style.palette.actionIcon ??
@@ -542,6 +581,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
         matchTextColor: matchTextColor,
         style: widget.style,
         strings: widget.strings,
+        valueDisplay: valueDisplay,
       ),
     );
     final Widget rowContent =
@@ -558,6 +598,7 @@ class _JsonTreeRowState extends State<JsonTreeRow> {
               matchTextColor: matchTextColor,
               linkUrl: _currentLinkUrl,
               linkRecognizer: _linkRecognizer,
+              valueDisplay: valueDisplay,
             ),
           ),
           maxLines: 1,
