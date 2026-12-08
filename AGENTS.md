@@ -33,9 +33,9 @@ flutter build web --release --base-href /flutter_json_tree/
 - `lib/flutter_json_tree_core.dart` — pure-Dart core barrel (`JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreeSearchOptions`, `JsonTreeStrings`, `kMaxJsonDepth`, `kMaxJsonNodes`) with zero Flutter widget imports.
 - `lib/src/core/` — immutable `JsonNode` / `JsonDocument`, iterative parser (`parseJson`) and encoder (`encodeJsonNode`, `encodeJsonSelection`), JSONPath evaluator (`evaluateJsonPath`), internal `SearchMatcher`, `JsonTreeFormat`, and `JsonTreeSearchOptions`.
 - `lib/src/controller/` — `JsonTreeController` and decomposed expansion, selection, and search state.
-- `lib/src/theme/` — `color_contrast.dart`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonTreeIcons`, `JsonTreeStyle` (`JsonTreeSelectionIndicator`), and `JsonTreeTheme`.
+- `lib/src/theme/` — `color_contrast.dart`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonTreeIcons`, `JsonTreeStyle` (`JsonTreeSelectionIndicator`), `JsonTreeTokenStyles`, and `JsonTreeTheme`.
 - `lib/src/l10n/` — `JsonTreeStrings` and `JsonTreeStringsDelegate`.
-- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context-menu entry, text builders, and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, and footer customization).
+- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context-menu entry, text builders, `json_tree_value_display.dart` (value display builder typedef plus immutable details and display objects), and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, and footer customization).
 - `lib/src/painters/` — `IndentGuidePainter`, `SelectionHighlightPainter`, and `ScrollbarMatchPainter`.
 - `example/` — interactive responsive showcase app.
 - `benchmark/` — manual performance benchmark harness.

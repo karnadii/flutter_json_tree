@@ -21,11 +21,11 @@ Make every part of the viewer customizable before the API settles.
   configurable narrow breakpoints
 - 🚧 Touch ergonomics: `rowActionsVisibility`, `selectOnRowTap`
 - 🚧 `JsonTreeIcons.clearSelection`
-- ⬜ Long values: `JsonTreeValueOverflow { ellipsis, scroll }`, with scroll
+- ✅ Long values: `JsonTreeValueOverflow { ellipsis, scroll }`, with scroll
   width computed once per document from the monospace advance
-- ⬜ Custom value display: `valueBuilder` (dates, color swatches, boolean
-  checkboxes, units) and a collapsed-summary builder (`{…} 12 keys`)
-- ⬜ Per-token `TextStyle` overrides (bold keys, italic strings)
+- ✅ Custom value display: `valueBuilder` (dates, color swatches, boolean
+  checkboxes, units) and collapsed-summary overrides (`{…} 12 keys`)
+- ✅ Per-token `TextStyle` overrides (bold keys, italic strings)
 
 ## 0.2.0 — Navigation and reading
 

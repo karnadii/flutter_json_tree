@@ -202,6 +202,94 @@ import 'package:re_highlight/styles/atom-one-dark.dart';
 final style = JsonTreeStyle.fromHighlightTheme(atomOneDarkTheme);
 ```
 
+### Long values and horizontal scrolling
+
+Rows are single-line and ellipsize by default. Switch to
+`JsonTreeValueOverflow.scroll` to widen rows to the widest row in the whole
+document, so long values stay readable and the width does not jump while
+expanding or collapsing collections:
+
+```dart
+JsonTree(
+  data: data,
+  valueOverflow: JsonTreeValueOverflow.scroll, // default: ellipsis
+  maxRowWidth: 20000, // cap for scroll mode; text beyond it ellipsizes
+)
+```
+
+The width is estimated once per document from the monospace character advance
+(plus one exact `TextPainter` measurement of the widest row) and cached until
+the document, format, metrics, strings, or text scaler changes.
+
+### Custom value display
+
+`valueBuilder` runs for primitive values (string, number, boolean, and `null`)
+and for collapsed collections. It is not called for expanded collections,
+closing brackets, or circular references. Return `null` to keep the default
+rendering:
+
+```dart
+JsonTree(
+  data: data,
+  valueBuilder: (context, details) {
+    final value = details.node.value;
+    if (value is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
+      return JsonTreeValueDisplay(
+        leading: WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(width: 12, height: 12, color: Color(...)),
+        ),
+      );
+    }
+    if (value is bool) {
+      return JsonTreeValueDisplay(
+        leading: WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Icon(value ? Icons.check_box : Icons.check_box_outline_blank),
+        ),
+      );
+    }
+    if (value is num) {
+      return const JsonTreeValueDisplay(trailing: TextSpan(text: ' ms'));
+    }
+    return null;
+  },
+)
+```
+
+`JsonTreeValueDisplay.text` replaces the displayed value text; search
+highlighting still applies to it, and a validated URL keeps its link
+recognizer. `style` merges over the token style, while `leading` and `trailing`
+spans render immediately before and after the value. Widgets in those spans
+must fit within `details.rowHeight`, because rows have a fixed extent. In
+`scroll` overflow mode the width estimate uses the default text, so a much
+longer custom `text` may still ellipsize.
+
+`JsonTreeRowData.buildSpans` also honors the resolved value display, so custom
+`rowBuilder` content stays consistent.
+
+### Per-token text styles
+
+`JsonTreeTokenStyles` overrides individual syntax tokens on top of the palette:
+
+```dart
+JsonTree(
+  data: data,
+  style: JsonTreeStyle(
+    tokenStyles: const JsonTreeTokenStyles(
+      key: TextStyle(fontWeight: FontWeight.bold),
+      string: TextStyle(fontStyle: FontStyle.italic),
+      number: TextStyle(letterSpacing: 0.2),
+    ),
+  ),
+)
+```
+
+Each override is merged over the palette-derived style, so a token style wins
+for every property it sets. Do not change `fontSize` or `height` there: row
+extents come from `JsonTreeMetrics`. Weight, style, decoration, color, and
+letter spacing are safe to override.
+
 ## Controller, Search & JSONPath
 
 ```dart
