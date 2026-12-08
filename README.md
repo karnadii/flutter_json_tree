@@ -40,7 +40,7 @@ Or add `flutter_json_tree` to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_json_tree: ^0.0.1
+  flutter_json_tree: ^0.2.0
 ```
 
 ### Requirements

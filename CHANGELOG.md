@@ -1,4 +1,6 @@
-## Unreleased
+## 0.2.0
+
+Customization, navigation, and reading release. It includes every breaking API cleanup planned before editing support lands, so expect fewer breaking changes in later 0.x releases.
 
 ### Breaking changes
 
@@ -39,6 +41,7 @@
 
 ### Additions
 
+- `JsonTreeSize` (`adaptive`, `xs`, `sm`, `md`, `lg`), `JsonTreeMetrics.xs` / `sm` / `md` / `lg`, and `JsonTreeMetrics.fromSize`. The search bar, selection bar, footer, context menu, checkboxes, and row action buttons all scale with the metrics.
 - `searchBarBuilder`, `noMatchesBuilder`, `JsonTreeSearchBarDetails`, `JsonTreeSelectionBarDetails`, `JsonTreeFooterDetails`, and `JsonTreeNoMatchesBuilder`.
 - `JsonTree.rowActionsVisibility` with `JsonTreeRowActionsVisibility.hoverOrFocus` / `JsonTreeRowActionsVisibility.always`, and `JsonTree.selectOnRowTap`.
 - `trailing` on `JsonTreeSearchBar`, `JsonTreeSelectionBar`, and `JsonTreeFooter`; `narrowLayoutBreakpoint` on the two bars.
