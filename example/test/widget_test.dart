@@ -101,4 +101,27 @@ void main() {
     expect(highlightedInRowContaining('#4F46E5'), ['#4F46E5']);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('tight density and inline checkbox options work in showcase', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const JsonTreeExampleApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Tight'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Inline'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Select'), findsWidgets);
+    expect(
+      tester.widget<ListView>(find.byType(ListView).first).itemExtent,
+      lessThanOrEqualTo(20),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

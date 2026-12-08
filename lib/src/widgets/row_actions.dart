@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 
 /// Overlay hover/focus action bar for a row.
@@ -61,9 +62,16 @@ class JsonTreeRowActions extends StatelessWidget {
     final iconColor =
         style.palette.actionIcon ??
         style.palette.bracket.withValues(alpha: 0.8);
-    final extent = style.metrics.actionExtent;
+    final extent = JsonTreeChromeMetrics.selectionExtentFor(style.metrics);
     final buttonHeight = math.min(extent, height);
-    final iconSize = math.min(18.0, math.max(15.0, extent * 0.55));
+    final iconSize = math.min(
+      JsonTreeChromeMetrics.rowActionIconSizeFor(extent),
+      buttonHeight * 0.78,
+    );
+    final gap = style.metrics.verticalPadding <= 0 ? 1.0 : 2.0;
+    final endPadding = style.metrics.horizontalPadding
+        .clamp(2.0, 8.0)
+        .toDouble();
     final actions = <Widget>[];
 
     if (showDefaultActions) {
@@ -85,7 +93,7 @@ class JsonTreeRowActions extends StatelessWidget {
           ),
           onPressed: onCopyValue,
         ),
-        const SizedBox(width: 2),
+        SizedBox(width: gap),
         IconButton(
           style: const ButtonStyle(
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -108,7 +116,7 @@ class JsonTreeRowActions extends StatelessWidget {
 
     final custom = actionsBuilder?.call(context, node, iconColor) ?? [];
     if (custom.isNotEmpty && actions.isNotEmpty) {
-      actions.add(const SizedBox(width: 2));
+      actions.add(SizedBox(width: gap));
     }
     actions.addAll(custom);
 
@@ -124,7 +132,7 @@ class JsonTreeRowActions extends StatelessWidget {
       child: Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Padding(
-          padding: const EdgeInsetsDirectional.only(end: 4),
+          padding: EdgeInsetsDirectional.only(end: endPadding),
           child: bar,
         ),
       ),

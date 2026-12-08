@@ -17,6 +17,11 @@ enum JsonTreeSelectionIndicator {
   /// Displays a leading checkbox column on selectable rows in addition to the
   /// selected-row fill and border.
   checkbox,
+
+  /// Displays a checkbox inline at the row's indentation level (right after
+  /// the expand/collapse chevron) in addition to the selected-row fill and
+  /// border.
+  inlineCheckbox,
 }
 
 /// Composed styling configuration for a `JsonTree`.
@@ -110,6 +115,11 @@ class JsonTreeStyle {
 
   /// Default standalone style.
   static const JsonTreeStyle defaults = JsonTreeStyle();
+
+  /// Ultra-dense code-editor preset with zero vertical line padding.
+  static const JsonTreeStyle tight = JsonTreeStyle(
+    metrics: JsonTreeMetrics.tight,
+  );
 
   /// Touch-friendly preset.
   static const JsonTreeStyle comfortable = JsonTreeStyle(

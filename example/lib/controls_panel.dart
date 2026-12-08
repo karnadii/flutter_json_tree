@@ -3,25 +3,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'sample_datasets.dart';
 
-/// Density selection options in the example inspector.
-enum ExampleDensity {
-  /// Adapts automatically to platform (touch vs pointer) and screen width.
-  auto,
-
-  /// Dense pointer layout.
-  compact,
-
-  /// Roomy touch layout.
-  comfortable,
-}
-
 /// Immutable configuration state for the example app.
 class ExampleConfig {
   /// Creates a configuration snapshot.
   const ExampleConfig({
     this.datasetIndex = 0,
     this.themeName = 'System (Adaptive)',
-    this.density = ExampleDensity.auto,
+    this.density = JsonTreeDensity.adaptive,
     this.fontSize = 14,
     this.guidePattern = JsonTreeGuidePattern.dashed,
     this.guideLayout = JsonTreeGuideLayout.code,
@@ -49,7 +37,7 @@ class ExampleConfig {
   final String themeName;
 
   /// Row density preset.
-  final ExampleDensity density;
+  final JsonTreeDensity density;
 
   /// Base tree font size.
   final double fontSize;
@@ -109,7 +97,7 @@ class ExampleConfig {
   ExampleConfig copyWith({
     int? datasetIndex,
     String? themeName,
-    ExampleDensity? density,
+    JsonTreeDensity? density,
     double? fontSize,
     JsonTreeGuidePattern? guidePattern,
     JsonTreeGuideLayout? guideLayout,
@@ -370,39 +358,28 @@ class ControlsPanel extends StatelessWidget {
           },
         ),
         const SizedBox(height: 10),
-        SegmentedButton<ExampleDensity>(
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-          segments: const [
-            ButtonSegment(
-              value: ExampleDensity.auto,
-              label: Text('Auto', maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            ButtonSegment(
-              value: ExampleDensity.compact,
-              label: Text(
-                'Dense',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final option in const <(JsonTreeDensity, String)>[
+              (JsonTreeDensity.adaptive, 'Auto'),
+              (JsonTreeDensity.tight, 'Tight'),
+              (JsonTreeDensity.compact, 'Compact'),
+              (JsonTreeDensity.standard, 'Default'),
+              (JsonTreeDensity.comfortable, 'Touch'),
+            ])
+              ChoiceChip(
+                label: Text(option.$2),
+                selected: config.density == option.$1,
+                visualDensity: VisualDensity.compact,
+                onSelected: (selected) {
+                  if (selected) {
+                    onConfigChanged(config.copyWith(density: option.$1));
+                  }
+                },
               ),
-            ),
-            ButtonSegment(
-              value: ExampleDensity.comfortable,
-              label: Text(
-                'Touch',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
           ],
-          selected: {config.density},
-          onSelectionChanged: (value) =>
-              onConfigChanged(config.copyWith(density: value.first)),
         ),
         const SizedBox(height: 10),
         Row(
@@ -504,6 +481,14 @@ class ControlsPanel extends StatelessWidget {
                 value: JsonTreeSelectionIndicator.checkbox,
                 label: Text(
                   'Checkbox',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeSelectionIndicator.inlineCheckbox,
+                label: Text(
+                  'Inline',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

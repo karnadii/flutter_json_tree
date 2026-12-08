@@ -1,6 +1,24 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Preset density modes for [JsonTreeMetrics] and surrounding tree chrome.
+enum JsonTreeDensity {
+  /// Adapts automatically to platform (touch vs pointer) and viewport width.
+  adaptive,
+
+  /// Ultra-dense code-editor preset with zero vertical line gap between rows.
+  tight,
+
+  /// Compact pointer-oriented preset.
+  compact,
+
+  /// Balanced standalone default preset.
+  standard,
+
+  /// Roomy touch-oriented preset with 48px menu targets.
+  comfortable,
+}
+
 /// Sizing, typography, and spacing measurements for JSON tree rows, actions,
 /// and menus.
 ///
@@ -39,6 +57,20 @@ class JsonTreeMetrics {
     );
   }
 
+  /// Resolves a [JsonTreeDensity] preset for the current [context].
+  factory JsonTreeMetrics.fromDensity(
+    BuildContext context,
+    JsonTreeDensity density,
+  ) {
+    return switch (density) {
+      JsonTreeDensity.adaptive => JsonTreeMetrics.adaptive(context),
+      JsonTreeDensity.tight => tight,
+      JsonTreeDensity.compact => compact,
+      JsonTreeDensity.standard => defaults,
+      JsonTreeDensity.comfortable => comfortable,
+    };
+  }
+
   /// Platform-adaptive monospace fallback font stack used when [fontFamily]
   /// is `null` or missing glyphs.
   static const List<String> defaultFontFamilyFallback = <String>[
@@ -56,6 +88,17 @@ class JsonTreeMetrics {
 
   /// Default standalone measurements.
   static const JsonTreeMetrics defaults = JsonTreeMetrics();
+
+  /// Ultra-dense code-editor preset with zero vertical line gap.
+  static const JsonTreeMetrics tight = JsonTreeMetrics(
+    fontSize: 13,
+    verticalPadding: 0,
+    horizontalPadding: 2,
+    actionExtent: 18,
+    menuItemHeight: 32,
+    indentSize: 14,
+    borderRadius: 8,
+  );
 
   /// Dense pointer-oriented preset.
   static const JsonTreeMetrics compact = JsonTreeMetrics(

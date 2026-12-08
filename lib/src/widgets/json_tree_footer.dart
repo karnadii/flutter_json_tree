@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/json_tree_controller.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 
@@ -23,6 +25,7 @@ class JsonTreeFooter extends StatefulWidget {
     this.enableSelection = false,
     this.onCopySelection,
     this.onClearSelection,
+    this.padding,
   });
 
   /// Controller used to resolve ancestors, reveal nodes, and read selection
@@ -51,6 +54,9 @@ class JsonTreeFooter extends StatefulWidget {
 
   /// Optional callback to clear the current selection.
   final VoidCallback? onClearSelection;
+
+  /// Optional padding around the footer strip; defaults from `style.metrics`.
+  final EdgeInsetsGeometry? padding;
 
   @override
   State<JsonTreeFooter> createState() => _JsonTreeFooterState();
@@ -100,6 +106,11 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
   @override
   Widget build(BuildContext context) {
     final style = JsonTreeTheme.resolve(context, style: widget.style);
+    final chrome = JsonTreeChromeMetrics.from(style.metrics);
+    final actionExtent = math.max(style.metrics.actionExtent, 18.0);
+    final actionIconSize = JsonTreeChromeMetrics.rowActionIconSizeFor(
+      actionExtent,
+    ).clamp(13.0, 20.0).toDouble();
     final strings =
         widget.strings ??
         Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
@@ -127,7 +138,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
     Widget separator = ExcludeSemantics(
       child: Icon(
         style.icons.breadcrumbSeparator,
-        size: 14,
+        size: chrome.separatorIconSize,
         color: baseColor.withValues(alpha: 0.5),
       ),
     );
@@ -137,7 +148,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: widget.padding ?? chrome.barPadding,
       decoration: BoxDecoration(
         color: style.palette.background,
         border: Border(
@@ -164,10 +175,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                         borderRadius: BorderRadius.circular(6),
                         onTap: () => widget.controller.revealNode(ancestors[i]),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
+                          padding: chrome.breadcrumbItemPadding,
                           child: Text(
                             ancestors[i].key ??
                                 (ancestors[i].arrayIndex != null
@@ -176,7 +184,10 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                                               style.format.rootLabel!.isNotEmpty
                                           ? style.format.rootLabel!
                                           : r'$')),
-                            style: TextStyle(color: textColor),
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: chrome.fontSize,
+                            ),
                           ),
                         ),
                       ),
@@ -199,10 +210,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                   children: [
                     Container(
                       margin: const EdgeInsetsDirectional.only(end: 4),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
+                      padding: chrome.pillPadding,
                       decoration: BoxDecoration(
                         color: style.palette.selectionFill,
                         borderRadius: BorderRadius.circular(999),
@@ -210,7 +218,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                       child: Text(
                         strings.selectedCount(count),
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: chrome.secondaryFontSize,
                           color: baseColor,
                           fontWeight: FontWeight.w500,
                         ),
@@ -218,31 +226,37 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                     ),
                     if (widget.onCopySelection != null)
                       IconButton(
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         icon: Icon(
                           style.icons.copySelected,
-                          size: 16,
+                          size: actionIconSize,
                           color: textColor,
                         ),
                         tooltip: strings.copySelected,
                         padding: EdgeInsets.zero,
                         constraints: BoxConstraints.tightFor(
-                          width: style.metrics.actionExtent,
-                          height: style.metrics.actionExtent,
+                          width: actionExtent,
+                          height: actionExtent,
                         ),
                         onPressed: widget.onCopySelection,
                       ),
                     if (widget.onClearSelection != null)
                       IconButton(
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         icon: Icon(
                           style.icons.clearSearch,
-                          size: 16,
+                          size: actionIconSize,
                           color: textColor,
                         ),
                         tooltip: strings.clearSelection,
                         padding: EdgeInsets.zero,
                         constraints: BoxConstraints.tightFor(
-                          width: style.metrics.actionExtent,
-                          height: style.metrics.actionExtent,
+                          width: actionExtent,
+                          height: actionExtent,
                         ),
                         onPressed: widget.onClearSelection,
                       ),
@@ -252,16 +266,19 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
             ),
           if (node != null)
             IconButton(
+              style: const ButtonStyle(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               icon: Icon(
                 _copied ? style.icons.copied : style.icons.copyPath,
-                size: 16,
+                size: actionIconSize,
                 color: textColor,
               ),
               tooltip: strings.copyPath,
               padding: EdgeInsets.zero,
               constraints: BoxConstraints.tightFor(
-                width: style.metrics.actionExtent,
-                height: style.metrics.actionExtent,
+                width: actionExtent,
+                height: actionExtent,
               ),
               onPressed: () {
                 unawaited(_copyPath());

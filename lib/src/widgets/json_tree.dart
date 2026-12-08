@@ -12,6 +12,7 @@ import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
 import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_tree_context_menu.dart';
@@ -828,8 +829,12 @@ class _JsonTreeState extends State<JsonTree> {
     final iconSize = scaled * 1.4;
     final showCheckbox =
         widget.enableSelection &&
-        _style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
-    final selectionExtent = showCheckbox ? math.max(actionExtent, 24.0) : 0.0;
+        (_style.selectionIndicator == JsonTreeSelectionIndicator.checkbox ||
+            _style.selectionIndicator ==
+                JsonTreeSelectionIndicator.inlineCheckbox);
+    final selectionExtent = showCheckbox
+        ? JsonTreeChromeMetrics.selectionExtentFor(_style.metrics)
+        : 0.0;
     final content = math.max(
       math.max(textHeight, iconSize),
       math.max(
@@ -841,7 +846,8 @@ class _JsonTreeState extends State<JsonTree> {
     );
     // Round up to an integer pixel height so adjacent rows share flush seams
     // with continuous indent guides.
-    final height = (content + verticalPadding * 2 + scaled * 0.2)
+    final leadingExtra = verticalPadding > 0 ? scaled * 0.2 : 0.0;
+    final height = (content + verticalPadding * 2 + leadingExtra)
         .ceilToDouble();
     _measuredRowHeight = height;
     _measuredTextStyle = textStyle;
@@ -956,6 +962,7 @@ class _JsonTreeState extends State<JsonTree> {
     final overlay = Overlay.of(context).context.findRenderObject();
     if (overlay is! RenderBox) return;
     final local = overlay.globalToLocal(offset);
+    final chromeMetrics = JsonTreeChromeMetrics.from(_style.metrics);
     final selected = await showMenu<JsonTreeContextMenuItem>(
       context: context,
       color: _style.palette.background ?? Theme.of(context).colorScheme.surface,
@@ -982,6 +989,8 @@ class _JsonTreeState extends State<JsonTree> {
                     .withValues(alpha: 0.3),
             iconColor: chrome,
             labelColor: chrome,
+            fontSize: chromeMetrics.fontSize,
+            horizontalPadding: chromeMetrics.menuHorizontalPadding,
             enabled: item.enabled,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minWidth: 180, maxWidth: 320),
@@ -989,8 +998,12 @@ class _JsonTreeState extends State<JsonTree> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (item.icon != null) ...[
-                    Icon(item.icon, size: 18, color: chrome),
-                    const SizedBox(width: 12),
+                    Icon(
+                      item.icon,
+                      size: chromeMetrics.menuIconSize,
+                      color: chrome,
+                    ),
+                    SizedBox(width: chromeMetrics.menuHorizontalPadding),
                   ],
                   Flexible(
                     child: Text(item.label, overflow: TextOverflow.ellipsis),
@@ -1237,9 +1250,20 @@ class _JsonTreeState extends State<JsonTree> {
                 final boundedWidth = constraints.hasBoundedWidth
                     ? constraints.maxWidth
                     : MediaQuery.sizeOf(context).width;
+                final hasCheckbox =
+                    widget.enableSelection &&
+                    (_style.selectionIndicator ==
+                            JsonTreeSelectionIndicator.checkbox ||
+                        _style.selectionIndicator ==
+                            JsonTreeSelectionIndicator.inlineCheckbox);
+                final checkboxSpace = hasCheckbox
+                    ? JsonTreeChromeMetrics.selectionExtentFor(_style.metrics) +
+                          8
+                    : 0.0;
                 final minWidth =
                     controller.document.maxDepth * _style.metrics.indentSize +
-                    240;
+                    240 +
+                    checkboxSpace;
                 final rowWidth = math.max(boundedWidth, minWidth);
 
                 final list = ListView.builder(

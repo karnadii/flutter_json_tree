@@ -602,4 +602,58 @@ void main() {
     );
     expect(JsonTreeStyle(format: rootFormat).format.rootLabel, 'root');
   });
+
+  test(
+    'tight preset, inlineCheckbox indicator, and JsonTreeDensity resolution',
+    () {
+      expect(JsonTreeMetrics.tight.verticalPadding, 0);
+      expect(JsonTreeMetrics.tight.actionExtent, 18);
+      expect(JsonTreeMetrics.tight.menuItemHeight, 32);
+      expect(JsonTreeStyle.tight.metrics, JsonTreeMetrics.tight);
+
+      const inlineStyle = JsonTreeStyle(
+        selectionIndicator: JsonTreeSelectionIndicator.inlineCheckbox,
+      );
+      expect(
+        inlineStyle.selectionIndicator,
+        JsonTreeSelectionIndicator.inlineCheckbox,
+      );
+      expect(
+        JsonTreeStyle.lerp(
+          JsonTreeStyle.defaults,
+          inlineStyle,
+          0.75,
+        )!.selectionIndicator,
+        JsonTreeSelectionIndicator.inlineCheckbox,
+      );
+    },
+  );
+
+  testWidgets('JsonTreeMetrics.fromDensity resolves every JsonTreeDensity', (
+    tester,
+  ) async {
+    late Map<JsonTreeDensity, JsonTreeMetrics> resolved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(1024, 768)),
+          child: Builder(
+            builder: (context) {
+              resolved = {
+                for (final density in JsonTreeDensity.values)
+                  density: JsonTreeMetrics.fromDensity(context, density),
+              };
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(resolved[JsonTreeDensity.tight], JsonTreeMetrics.tight);
+    expect(resolved[JsonTreeDensity.compact], JsonTreeMetrics.compact);
+    expect(resolved[JsonTreeDensity.standard], JsonTreeMetrics.defaults);
+    expect(resolved[JsonTreeDensity.comfortable], JsonTreeMetrics.comfortable);
+    expect(resolved[JsonTreeDensity.adaptive], isNotNull);
+  });
 }
