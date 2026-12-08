@@ -106,4 +106,30 @@ void main() {
     history.clear();
     expect(history.canUndo, isFalse);
   });
+
+  test('core barrel exposes document change notifications', () {
+    final previous = JsonDocument.parse({'a': 1});
+    final edit = JsonSetValueEdit(targetId: previous.root!.id, value: 2);
+    final result = previous.applyEdit(edit);
+    final change = JsonDocumentChange(
+      previousDocument: previous,
+      document: result.document,
+      edit: edit,
+      source: JsonChangeSource.edit,
+      affectedNodeId: result.affectedNodeId,
+    );
+
+    expect(change.previousDocument, same(previous));
+    expect(change.document, same(result.document));
+    expect(change.edit, edit);
+    expect(change.source, JsonChangeSource.edit);
+    expect(change.affectedNodeId, previous.root!.id);
+    expect(change.toString(), contains('JsonChangeSource.edit'));
+    expect(change.toString(), contains('affectedNodeId'));
+    expect(JsonChangeSource.values, [
+      JsonChangeSource.edit,
+      JsonChangeSource.undo,
+      JsonChangeSource.redo,
+    ]);
+  });
 }

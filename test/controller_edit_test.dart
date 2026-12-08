@@ -1,0 +1,682 @@
+// ignore_for_file: prefer_const_constructors
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:material_ui/material_ui.dart';
+
+JsonNode nodeWithKey(JsonTreeController controller, String key) =>
+    controller.document.nodes.firstWhere((node) => node.key == key);
+
+Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
+
+void main() {
+  group('edit API', () {
+    test('every convenience method funnels through applyEdit', () {
+      final controller = JsonTreeController()
+        ..load({
+          'group': {'x': 1},
+          'b': 2,
+        });
+      addTearDown(controller.dispose);
+
+      final x = nodeWithKey(controller, 'x');
+      final set = controller.setValue(x.id, 10);
+      expect(set.applied, isTrue);
+      expect(set.affectedNodeId, x.id);
+      expect(controller.document.nodeById(x.id)!.value, 10);
+      expect(controller.toJson(), {
+        'group': {'x': 10},
+        'b': 2,
+      });
+      expect(controller.encode(), '{"group":{"x":10},"b":2}');
+      expect(controller.allNodes, isNotEmpty);
+      expect(controller.visibleNodes, isNotEmpty);
+
+      final group = nodeWithKey(controller, 'group');
+      expect(controller.renameKey(group.id, 'renamed').applied, isTrue);
+      expect(controller.toJson(), {
+        'renamed': {'x': 10},
+        'b': 2,
+      });
+
+      final inserted = controller.insert(
+        controller.document.root!.id,
+        3,
+        key: 'c',
+      );
+      expect(inserted.applied, isTrue);
+      expect(inserted.affectedNodeId, isNotNull);
+      expect(controller.document.nodeById(inserted.affectedNodeId!)!.value, 3);
+      expect(controller.toJson(), {
+        'renamed': {'x': 10},
+        'b': 2,
+        'c': 3,
+      });
+
+      final b = nodeWithKey(controller, 'b');
+      final moved = controller.move(
+        b.id,
+        nodeWithKey(controller, 'renamed').id,
+        newKey: 'y',
+      );
+      expect(moved.applied, isTrue);
+      expect(controller.document.nodeById(b.id), isNotNull);
+      expect(controller.toJson(), {
+        'renamed': {'x': 10, 'y': 2},
+        'c': 3,
+      });
+
+      final duplicated = controller.duplicate(
+        nodeWithKey(controller, 'c').id,
+        newKey: 'd',
+      );
+      expect(duplicated.applied, isTrue);
+      expect(controller.toJson(), {
+        'renamed': {'x': 10, 'y': 2},
+        'c': 3,
+        'd': 3,
+      });
+
+      final c = nodeWithKey(controller, 'c');
+      final changed = controller.changeType(
+        c.id,
+        JsonNodeKind.array,
+        initialValue: [1, 2],
+      );
+      expect(changed.applied, isTrue);
+      expect(controller.document.nodeById(c.id)!.isArray, isTrue);
+      expect(controller.toJson(), {
+        'renamed': {'x': 10, 'y': 2},
+        'c': [1, 2],
+        'd': 3,
+      });
+
+      final d = nodeWithKey(controller, 'd');
+      final removed = controller.remove(d.id);
+      expect(removed.applied, isTrue);
+      expect(removed.affectedNodeId, d.id);
+      expect(controller.toJson(), {
+        'renamed': {'x': 10, 'y': 2},
+        'c': [1, 2],
+      });
+
+      final direct = controller.applyEdit(
+        JsonSetValueEdit(targetId: nodeWithKey(controller, 'y').id, value: 7),
+      );
+      expect(direct.applied, isTrue);
+      expect(controller.toJson(), {
+        'renamed': {'x': 10, 'y': 7},
+        'c': [1, 2],
+      });
+      expect(controller.undoCount, 8);
+    });
+
+    test('toJson and encode reflect the edited document', () {
+      final controller = JsonTreeController()
+        ..load({
+          'a': [1],
+        });
+      addTearDown(controller.dispose);
+
+      controller.insert(nodeWithKey(controller, 'a').id, 2);
+      expect(controller.toJson(), {
+        'a': [1, 2],
+      });
+      expect(controller.encode(), '{"a":[1,2]}');
+      expect(
+        controller.encode(indent: '  '),
+        '{\n'
+        '  "a": [\n'
+        '    1,\n'
+        '    2\n'
+        '  ]\n'
+        '}',
+      );
+    });
+
+    test('rejected edits leave the controller untouched', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      var documentNotifications = 0;
+      var changes = 0;
+      controller.documentListenable.addListener(() => documentNotifications++);
+      controller.onChanged = (_) => changes++;
+
+      final before = controller.document;
+      final rejected = controller.setValue(const JsonNodeId(999), 1);
+
+      expect(rejected.applied, isFalse);
+      expect(rejected.validation.code, JsonEditErrorCode.nodeNotFound);
+      expect(rejected.document, same(before));
+      expect(controller.document, same(before));
+      expect(controller.canUndo, isFalse);
+      expect(controller.undoCount, 0);
+      expect(documentNotifications, 0);
+      expect(changes, 0);
+    });
+
+    test('load remembers parse limits as edit defaults', () {
+      final depthBound = JsonTreeController()..load(1, maxDepth: 0);
+      addTearDown(depthBound.dispose);
+      final depthRejected = depthBound.setValue(depthBound.document.root!.id, {
+        'a': 1,
+      });
+      expect(depthRejected.applied, isFalse);
+      expect(depthRejected.validation.code, JsonEditErrorCode.maxDepthExceeded);
+      final depthOverride = depthBound.applyEdit(
+        JsonSetValueEdit(
+          targetId: depthBound.document.root!.id,
+          value: {'a': 1},
+        ),
+        maxDepth: 10,
+      );
+      expect(depthOverride.applied, isTrue);
+
+      final nodeBound = JsonTreeController()..load({'a': 1}, maxNodes: 3);
+      addTearDown(nodeBound.dispose);
+      final nodeRejected = nodeBound.insert(nodeBound.document.root!.id, [
+        1,
+        2,
+        3,
+      ], key: 'b');
+      expect(nodeRejected.applied, isFalse);
+      expect(nodeRejected.validation.code, JsonEditErrorCode.maxNodesExceeded);
+      final nodeOverride = nodeBound.applyEdit(
+        JsonInsertEdit(
+          parentId: nodeBound.document.root!.id,
+          value: [1, 2, 3],
+          key: 'b',
+        ),
+        maxNodes: 100,
+      );
+      expect(nodeOverride.applied, isTrue);
+    });
+  });
+
+  group('history', () {
+    test('undo, redo, counts, dirty state, and bounded history', () {
+      final controller = JsonTreeController(maxHistoryEntries: 2)
+        ..load({'a': 1});
+      addTearDown(controller.dispose);
+
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+      expect(controller.isDirty, isFalse);
+
+      for (final value in [2, 3, 4]) {
+        controller.setValue(nodeWithKey(controller, 'a').id, value);
+      }
+      expect(controller.undoCount, 2);
+      expect(controller.canUndo, isTrue);
+      expect(controller.isDirty, isTrue);
+      expect(controller.toJson(), {'a': 4});
+
+      expect(controller.undo(), isTrue);
+      expect(controller.toJson(), {'a': 3});
+      expect(controller.redoCount, 1);
+      expect(controller.canRedo, isTrue);
+
+      expect(controller.redo(), isTrue);
+      expect(controller.toJson(), {'a': 4});
+      expect(controller.undo(), isTrue);
+
+      // A new edit discards the redo branch.
+      controller.setValue(nodeWithKey(controller, 'a').id, 9);
+      expect(controller.redoCount, 0);
+      expect(controller.redo(), isFalse);
+
+      controller.markClean();
+      expect(controller.isDirty, isFalse);
+      controller.setValue(nodeWithKey(controller, 'a').id, 10);
+      expect(controller.isDirty, isTrue);
+
+      controller.clearHistory();
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+      expect(controller.isDirty, isFalse);
+      expect(controller.undo(), isFalse);
+      expect(controller.redo(), isFalse);
+    });
+
+    test('maxHistoryEntries zero keeps no undo steps but tracks dirtiness', () {
+      final controller = JsonTreeController(maxHistoryEntries: 0)
+        ..load({'a': 1});
+      addTearDown(controller.dispose);
+      controller.setValue(nodeWithKey(controller, 'a').id, 2);
+      expect(controller.canUndo, isFalse);
+      expect(controller.undoCount, 0);
+      expect(controller.isDirty, isTrue);
+      expect(controller.undo(), isFalse);
+    });
+
+    test('negative maxHistoryEntries is rejected', () {
+      expect(
+        () => JsonTreeController(maxHistoryEntries: -1),
+        throwsAssertionError,
+      );
+    });
+
+    test('setDocument and load reset history', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+
+      controller.setValue(nodeWithKey(controller, 'a').id, 2);
+      expect(controller.canUndo, isTrue);
+
+      controller.load({'b': 2});
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+      expect(controller.isDirty, isFalse);
+
+      controller.setValue(nodeWithKey(controller, 'b').id, 3);
+      expect(controller.canUndo, isTrue);
+      controller.setDocument(JsonDocument.parse({'c': 3}));
+      expect(controller.canUndo, isFalse);
+      expect(controller.isDirty, isFalse);
+    });
+
+    test('clearHistory is a no-op without history to discard', () {
+      final controller = JsonTreeController();
+      addTearDown(controller.dispose);
+      var notifications = 0;
+      controller.documentListenable.addListener(() => notifications++);
+      controller.clearHistory();
+      expect(notifications, 0);
+    });
+  });
+
+  group('change notifications', () {
+    test('onChanged reports edits, undo, and redo accurately', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final changes = <JsonDocumentChange>[];
+      controller.onChanged = changes.add;
+
+      final before = controller.document;
+      final edit = JsonSetValueEdit(
+        targetId: nodeWithKey(controller, 'a').id,
+        value: 2,
+      );
+      final result = controller.applyEdit(edit);
+      expect(changes, hasLength(1));
+      var change = changes.single;
+      expect(change.previousDocument, same(before));
+      expect(change.document, same(result.document));
+      expect(change.document, same(controller.document));
+      expect(change.edit, edit);
+      expect(change.source, JsonChangeSource.edit);
+      expect(change.affectedNodeId, result.affectedNodeId);
+
+      final edited = controller.document;
+      expect(controller.undo(), isTrue);
+      expect(changes, hasLength(2));
+      change = changes.last;
+      expect(change.previousDocument, same(edited));
+      expect(change.document, same(before));
+      expect(change.edit, edit);
+      expect(change.source, JsonChangeSource.undo);
+      expect(change.affectedNodeId, isNull);
+
+      expect(controller.redo(), isTrue);
+      expect(changes, hasLength(3));
+      expect(changes.last.previousDocument, same(before));
+      expect(changes.last.document, same(edited));
+      expect(changes.last.source, JsonChangeSource.redo);
+      expect(changes.last.affectedNodeId, isNull);
+
+      final rejected = controller.setValue(const JsonNodeId(999), 1);
+      expect(rejected.applied, isFalse);
+      expect(changes, hasLength(3));
+    });
+
+    test('documentListenable fires for every document transition', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      var notifications = 0;
+      controller.documentListenable.addListener(() => notifications++);
+
+      controller.setValue(nodeWithKey(controller, 'a').id, 2);
+      expect(notifications, 1);
+      controller.undo();
+      expect(notifications, 2);
+      controller.redo();
+      expect(notifications, 3);
+
+      controller.setDocument(JsonDocument.parse({'b': 2}));
+      expect(notifications, 4);
+
+      controller.setValue(nodeWithKey(controller, 'b').id, 3);
+      expect(notifications, 5);
+      controller.clearHistory();
+      expect(notifications, 6);
+
+      controller.setValue(const JsonNodeId(999), 1);
+      expect(notifications, 6);
+    });
+  });
+
+  group('validators', () {
+    test('controller and per-call validators both gate edits in order', () {
+      final calls = <String>[];
+      final controller = JsonTreeController(
+        validator: (document, edit) {
+          calls.add('controller');
+          return JsonEditValidationResult.valid();
+        },
+      )..load({'a': 1});
+      addTearDown(controller.dispose);
+
+      final rejected = controller.setValue(
+        nodeWithKey(controller, 'a').id,
+        2,
+        validator: (document, edit) {
+          calls.add('call');
+          return const JsonEditValidationResult.invalid('nope');
+        },
+      );
+      expect(rejected.applied, isFalse);
+      expect(rejected.validation.code, JsonEditErrorCode.rejectedByValidator);
+      expect(calls, ['controller', 'call']);
+      expect(controller.toJson(), {'a': 1});
+      expect(controller.canUndo, isFalse);
+
+      calls.clear();
+      controller.validator = (document, edit) {
+        calls.add('second');
+        return const JsonEditValidationResult.invalid('blocked');
+      };
+      final blocked = controller.setValue(
+        nodeWithKey(controller, 'a').id,
+        3,
+        validator: (document, edit) {
+          calls.add('never');
+          return JsonEditValidationResult.valid();
+        },
+      );
+      expect(blocked.applied, isFalse);
+      expect(calls, ['second']);
+
+      controller.validator = null;
+      final applied = controller.setValue(nodeWithKey(controller, 'a').id, 4);
+      expect(applied.applied, isTrue);
+      expect(controller.toJson(), {'a': 4});
+    });
+
+    test('validators inspect the pre-edit document', () {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final current = controller.document;
+      JsonDocument? seen;
+      final result = controller.setValue(
+        nodeWithKey(controller, 'a').id,
+        2,
+        validator: (document, edit) {
+          seen = document;
+          return JsonEditValidationResult.valid();
+        },
+      );
+      expect(result.applied, isTrue);
+      expect(seen, same(current));
+    });
+  });
+
+  group('state preservation across edits', () {
+    test('collapsed collections survive edits and are pruned when retyped', () {
+      final controller = JsonTreeController()
+        ..load({
+          'a': {'b': 1},
+          'c': {'d': 2},
+        });
+      addTearDown(controller.dispose);
+
+      controller.setExpanded(nodeWithKey(controller, 'a'), false);
+      expect(controller.isExpanded(nodeWithKey(controller, 'a')), isFalse);
+
+      controller.setValue(nodeWithKey(controller, 'd').id, 5);
+      expect(controller.isExpanded(nodeWithKey(controller, 'a')), isFalse);
+
+      controller.insert(controller.document.root!.id, 3, key: 'e');
+      expect(controller.isExpanded(nodeWithKey(controller, 'a')), isFalse);
+
+      controller.renameKey(nodeWithKey(controller, 'c').id, 'renamed');
+      expect(controller.isExpanded(nodeWithKey(controller, 'a')), isFalse);
+
+      controller.changeType(
+        nodeWithKey(controller, 'a').id,
+        JsonNodeKind.string,
+      );
+      // The collapsed id now points at a primitive, so it was pruned.
+      expect(controller.areAllExpanded, isTrue);
+    });
+
+    test('removing a collapsed collection prunes it from expansion state', () {
+      final controller = JsonTreeController()
+        ..load({
+          'a': {'b': 1},
+          'c': {'d': 2},
+        });
+      addTearDown(controller.dispose);
+
+      final c = nodeWithKey(controller, 'c');
+      controller.setExpanded(c, false);
+      expect(controller.areAllExpanded, isFalse);
+
+      controller.remove(c.id);
+      expect(controller.areAllExpanded, isTrue);
+    });
+
+    test('selection survives edits and re-canonicalizes after moves', () {
+      final controller = JsonTreeController()
+        ..load({
+          'a': {'x': 1},
+          'b': {'y': 2},
+        });
+      addTearDown(controller.dispose);
+
+      controller.setSelected(nodeWithKey(controller, 'a'), true);
+      controller.setSelected(nodeWithKey(controller, 'b'), true);
+      expect(controller.selectionCount, 2);
+
+      controller.setValue(nodeWithKey(controller, 'x').id, 10);
+      expect(controller.selectionCount, 2);
+      expect(controller.isSelected(nodeWithKey(controller, 'a')), isTrue);
+      expect(controller.isSelected(nodeWithKey(controller, 'b')), isTrue);
+
+      final moved = controller.move(
+        nodeWithKey(controller, 'b').id,
+        nodeWithKey(controller, 'a').id,
+        newKey: 'b',
+      );
+      expect(moved.applied, isTrue);
+      // b now lives inside selected a, so its own id is absorbed.
+      expect(controller.selectionCount, 1);
+      expect(controller.selectedNodes.single.key, 'a');
+      expect(controller.isSelected(nodeWithKey(controller, 'b')), isTrue);
+    });
+
+    test('removing a selected node prunes it and clears its anchor', () {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+
+      final b = nodeWithKey(controller, 'b');
+      controller.setSelected(b, true);
+      controller.setSelectionAnchor(b);
+      expect(controller.selectionCount, 1);
+      expect(controller.selectionAnchor, b.id);
+
+      controller.remove(b.id);
+      expect(controller.hasSelection, isFalse);
+      expect(controller.selectionCount, 0);
+      expect(controller.selectionAnchor, isNull);
+    });
+
+    test('active search re-evaluates matches after edit, undo, and redo', () {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+
+      controller.search('1');
+      expect(controller.hasSearchQuery, isTrue);
+      final matchesBefore = controller.visibleMatchCount;
+      expect(matchesBefore, greaterThan(0));
+
+      controller.setValue(nodeWithKey(controller, 'a').id, 3);
+      expect(controller.searchQuery, '1');
+      expect(controller.visibleMatchCount, 0);
+
+      controller.undo();
+      expect(controller.visibleMatchCount, matchesBefore);
+
+      controller.redo();
+      expect(controller.visibleMatchCount, 0);
+    });
+
+    test('filter-to-matches search keeps working across edits', () {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+      controller.filterToMatches = true;
+      controller.search('2');
+      expect(controller.visibleMatchCount, 1);
+
+      controller.setValue(nodeWithKey(controller, 'b').id, 5);
+      expect(controller.visibleMatchCount, 0);
+
+      controller.undo();
+      expect(controller.visibleMatchCount, 1);
+    });
+  });
+
+  group('live widget integration', () {
+    testWidgets('edits, undo, and redo rebuild a sticky scrolling tree', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1000, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = JsonTreeController()
+        ..load({
+          'users': [
+            {'name': 'a', 'active': true},
+            {'name': 'b', 'active': false},
+          ],
+          'meta': {'count': 2},
+        });
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            showStickyParents: true,
+            valueOverflow: JsonTreeValueOverflow.scroll,
+            enableSelection: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      controller.setValue(nodeWithKey(controller, 'count').id, 99);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('99'), findsWidgets);
+
+      controller.renameKey(nodeWithKey(controller, 'meta').id, 'summary');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('summary'), findsWidgets);
+
+      controller.insert(controller.document.root!.id, 'extra', key: 'extra');
+      await tester.pumpAndSettle();
+
+      controller.duplicate(
+        nodeWithKey(controller, 'users').id,
+        newKey: 'copied',
+      );
+      await tester.pumpAndSettle();
+
+      controller.changeType(
+        nodeWithKey(controller, 'extra').id,
+        JsonNodeKind.object,
+        initialValue: {'n': 1},
+      );
+      await tester.pumpAndSettle();
+
+      controller.move(
+        nodeWithKey(controller, 'copied').id,
+        controller.document.root!.id,
+        newKey: 'moved',
+      );
+      await tester.pumpAndSettle();
+
+      controller.remove(nodeWithKey(controller, 'moved').id);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(controller.undo(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('moved'), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      expect(controller.redo(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('moved'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('removing the focused node falls back cleanly', (tester) async {
+      final controller = JsonTreeController()
+        ..load({'first': 1, 'target': 2, 'last': 3});
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(controller: controller, showStickyParents: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('target :'));
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        contains('JsonTreeRow'),
+      );
+
+      controller.remove(nodeWithKey(controller, 'target').id);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('target :'), findsNothing);
+      expect(find.textContaining('first :'), findsOneWidget);
+
+      // The tree remains interactive after the focused row disappears.
+      await tester.tap(find.textContaining('last :'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('editing while a search is active keeps rows consistent', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'alpha': 1, 'beta': 2});
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      controller.search('alpha');
+      await tester.pumpAndSettle();
+      expect(controller.visibleMatchCount, 1);
+
+      controller.renameKey(nodeWithKey(controller, 'alpha').id, 'gamma');
+      await tester.pumpAndSettle();
+      expect(controller.visibleMatchCount, 0);
+      expect(tester.takeException(), isNull);
+
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.visibleMatchCount, 1);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

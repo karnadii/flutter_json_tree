@@ -35,6 +35,49 @@ class SelectionState {
     clear();
   }
 
+  /// Swaps in an edited [document] while preserving the selection by id.
+  ///
+  /// Removed nodes and closing brackets are pruned, the non-overlapping
+  /// invariant is restored (a moved node may now sit inside a selected
+  /// ancestor), and the shift anchor is dropped when its row is gone.
+  void updateDocument(JsonDocument document) {
+    _document = document;
+    _selected.removeWhere((id) {
+      final node = document.nodeById(id);
+      return node == null || node.isClosingBracket;
+    });
+    _removeDescendantsOfSelected();
+    final anchor = _anchor;
+    if (anchor != null) {
+      final node = document.nodeById(anchor);
+      if (node == null || node.isClosingBracket) _anchor = null;
+    }
+    _partialAncestors = null;
+  }
+
+  /// Drops selected ids that lie inside another selected node.
+  ///
+  /// Multiple selected ids can only overlap after a structural edit moved one
+  /// of them under the other, so this keeps the canonical roots invariant
+  /// maintained by [set].
+  void _removeDescendantsOfSelected() {
+    if (_selected.length < 2) return;
+    final redundant = <JsonNodeId>[];
+    for (final id in _selected) {
+      final node = _document.nodeById(id);
+      if (node == null) continue;
+      var parent = _document.parentOf(node);
+      while (parent != null) {
+        if (_selected.contains(parent.id)) {
+          redundant.add(id);
+          break;
+        }
+        parent = _document.parentOf(parent);
+      }
+    }
+    if (redundant.isNotEmpty) _selected.removeAll(redundant);
+  }
+
   /// Whether [node] is selected (either directly or via a selected ancestor).
   bool isSelected(JsonNode node) {
     if (node.isClosingBracket || _selected.isEmpty) return false;

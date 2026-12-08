@@ -23,6 +23,20 @@ class ExpansionState {
     _collectionCount = document.nodes.where((node) => node.isCollection).length;
   }
 
+  /// Swaps in an edited [document] while preserving collapse state by id.
+  ///
+  /// Ids that no longer exist, or whose node is no longer a collection (for
+  /// example after a type change), are dropped so the collapsed set never
+  /// references stale rows.
+  void updateDocument(JsonDocument document) {
+    _document = document;
+    _collapsed.removeWhere((id) {
+      final node = document.nodeById(id);
+      return node == null || !node.isCollection;
+    });
+    _collectionCount = document.nodes.where((node) => node.isCollection).length;
+  }
+
   /// Whether every collection is expanded.
   bool get areAllExpanded => _collapsed.isEmpty;
 

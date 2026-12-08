@@ -4,6 +4,10 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../core/json_document.dart';
+import '../core/json_document_change.dart';
+import '../core/json_edit.dart';
+import '../core/json_edit_history.dart';
+import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
 import '../core/json_tree_format.dart';
@@ -19,18 +23,33 @@ import 'selection_state.dart';
 ///
 /// The controller owns all mutable view state. It exposes a top-level
 /// [ChangeNotifier] for whole-tree rebuilds plus granular listenables
-/// ([expansionListenable], [selectionListenable], [searchListenable]) so
-/// individual widgets can rebuild only when their slice changes.
+/// ([documentListenable], [expansionListenable], [selectionListenable],
+/// [searchListenable]) so individual widgets can rebuild only when their slice
+/// changes.
 ///
 /// A controller must not be shared by multiple trees at once; its owner
 /// disposes it.
 class JsonTreeController extends ChangeNotifier {
   /// Creates a controller with an empty document.
+  ///
+  /// [validator] runs after built-in structural validation for every edit
+  /// applied through this controller; [onChanged] is notified after each
+  /// applied edit, undo, or redo; and [maxHistoryEntries] bounds the undo
+  /// history (zero disables undo while keeping change notifications).
   JsonTreeController({
     JsonTreeStrings? strings,
     JsonTreeFormat format = JsonTreeFormat.defaults,
-  }) : _strings = strings ?? JsonTreeStrings.defaults,
+    JsonEditValidator? validator,
+    ValueChanged<JsonDocumentChange>? onChanged,
+    int maxHistoryEntries = 100,
+  }) : assert(maxHistoryEntries >= 0, 'maxHistoryEntries must not be negative'),
+       _strings = strings ?? JsonTreeStrings.defaults,
        _format = format,
+       // ignore: prefer_initializing_formals
+       _validator = validator,
+       // ignore: prefer_initializing_formals
+       _onChanged = onChanged,
+       _maxHistoryEntries = maxHistoryEntries,
        _expansion = ExpansionState(JsonDocument(const [])),
        _selection = SelectionState(),
        _search = SearchState(
@@ -60,11 +79,22 @@ class JsonTreeController extends ChangeNotifier {
   int _loadGeneration = 0;
   Timer? _searchDebounce;
 
+  JsonEditValidator? _validator;
+  ValueChanged<JsonDocumentChange>? _onChanged;
+  final int _maxHistoryEntries;
+  JsonEditHistory? _history;
+  int _maxDepth = kMaxJsonDepth;
+  int _maxNodes = kMaxJsonNodes;
+
+  final ValueNotifier<int> _documentVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _expansionVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _selectionVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _searchVersion = ValueNotifier<int>(0);
   final ValueNotifier<JsonNodeId?> _reveal = ValueNotifier<JsonNodeId?>(null);
   final ValueNotifier<int> _revealVersion = ValueNotifier<int>(0);
+
+  /// Rebuilds when the document is replaced, edited, undone, or redone.
+  Listenable get documentListenable => _documentVersion;
 
   /// Rebuilds when expansion or visibility changes.
   Listenable get expansionListenable => _expansionVersion;
@@ -154,11 +184,14 @@ class JsonTreeController extends ChangeNotifier {
   /// Installs a pre-parsed document.
   ///
   /// [initialExpandDepth] collapses collections at or below the given depth;
-  /// level 0 shows only the root row.
+  /// level 0 shows only the root row. Installing a document resets the edit
+  /// history and notifies [documentListenable].
   void setDocument(JsonDocument document, {int? initialExpandDepth}) {
     _loadGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;
+    _history?.clear();
+    _history = null;
     _document = document;
     _allNodesView = null;
     _visibleNodesView = null;
@@ -178,6 +211,7 @@ class JsonTreeController extends ChangeNotifier {
       _expansion.collapseToDepth(initialExpandDepth);
     }
     _recompute();
+    _documentVersion.value++;
     notifyListeners();
   }
 
@@ -185,24 +219,30 @@ class JsonTreeController extends ChangeNotifier {
   ///
   /// [maxDepth] bounds nesting and [maxNodes] bounds the emitted node count;
   /// both are forwarded to [JsonDocument.parse] (defaulting to
-  /// [kMaxJsonDepth] and [kMaxJsonNodes]).
+  /// [kMaxJsonDepth] and [kMaxJsonNodes]) and remembered as the defaults for
+  /// later edits.
   void load(
     Object? data, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     int? initialExpandDepth,
   }) {
-    setDocument(
-      JsonDocument.parse(data, maxDepth: maxDepth, maxNodes: maxNodes),
-      initialExpandDepth: initialExpandDepth,
+    final document = JsonDocument.parse(
+      data,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
     );
+    _maxDepth = maxDepth;
+    _maxNodes = maxNodes;
+    setDocument(document, initialExpandDepth: initialExpandDepth);
   }
 
   /// Parses [data] on a background isolate (main thread on the web).
   ///
   /// A generation counter discards stale results when a newer load starts
   /// before the isolate finishes. [maxDepth] and [maxNodes] are forwarded to
-  /// [JsonDocument.parse] in the same way as [load].
+  /// [JsonDocument.parse] in the same way as [load] and remembered as the
+  /// defaults for later edits.
   Future<void> loadAsync(
     Object? data, {
     int maxDepth = kMaxJsonDepth,
@@ -224,6 +264,8 @@ class JsonTreeController extends ChangeNotifier {
       );
     }
     if (generation != _loadGeneration) return;
+    _maxDepth = maxDepth;
+    _maxNodes = maxNodes;
     setDocument(document, initialExpandDepth: initialExpandDepth);
   }
 
@@ -811,6 +853,280 @@ class JsonTreeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------------
+  // Editing
+  // ---------------------------------------------------------------------
+
+  /// Validator run after built-in structural validation for every edit.
+  ///
+  /// A per-call validator passed to [applyEdit] runs after this one, so both
+  /// must accept the edit for it to apply.
+  // ignore: unnecessary_getters_setters
+  JsonEditValidator? get validator => _validator;
+
+  set validator(JsonEditValidator? value) => _validator = value;
+
+  /// Called after an edit is applied, undone, or redone.
+  ///
+  /// The callback runs once the controller's document, expansion, selection,
+  /// and search state are fully updated, so it can read them directly.
+  // ignore: unnecessary_getters_setters
+  ValueChanged<JsonDocumentChange>? get onChanged => _onChanged;
+
+  set onChanged(ValueChanged<JsonDocumentChange>? value) => _onChanged = value;
+
+  /// Whether there is an edit to undo. Always `false` for read-only trees.
+  bool get canUndo => _history?.canUndo ?? false;
+
+  /// Whether there is an undone edit to redo.
+  bool get canRedo => _history?.canRedo ?? false;
+
+  /// Number of undoable edits.
+  int get undoCount => _history?.undoCount ?? 0;
+
+  /// Number of redoable edits.
+  int get redoCount => _history?.redoCount ?? 0;
+
+  /// Whether edits were made since the last [markClean] (or document load).
+  bool get isDirty => _history?.isDirty ?? false;
+
+  /// Marks the current document as the clean baseline for [isDirty].
+  void markClean() => _history?.markClean();
+
+  /// Discards the undo/redo history and notifies when anything was discarded.
+  ///
+  /// A history that is already empty and clean is left untouched, and a
+  /// controller that never applied an edit has nothing to clear.
+  void clearHistory() {
+    final history = _history;
+    if (history == null) return;
+    if (!history.canUndo && !history.canRedo && !history.isDirty) return;
+    history.clear();
+    _history = null;
+    _documentVersion.value++;
+    notifyListeners();
+  }
+
+  /// Applies [edit] and returns the outcome.
+  ///
+  /// Built-in structural validation runs first, then [validator] (this
+  /// controller's) and finally the per-call [validator], if any. [maxDepth] and
+  /// [maxNodes] override the limits remembered from [load] / [loadAsync].
+  ///
+  /// Rejected edits change nothing: no history entry, no notification, and no
+  /// [onChanged] call. Applied edits preserve expansion, selection, and search
+  /// state by stable node id, record undo history, and notify listeners.
+  JsonEditResult applyEdit(
+    JsonEdit edit, {
+    JsonEditValidator? validator,
+    int? maxDepth,
+    int? maxNodes,
+  }) {
+    final previous = _document;
+    final result = previous.applyEdit(
+      edit,
+      validator: _combinedValidator(validator),
+      maxDepth: maxDepth ?? _maxDepth,
+      maxNodes: maxNodes ?? _maxNodes,
+    );
+    if (!result.applied) return result;
+    (_history ??= JsonEditHistory(
+      maxEntries: _maxHistoryEntries,
+    )).record(previous: previous, edit: edit);
+    _applyEditedDocument(
+      previous: previous,
+      next: result.document,
+      edit: edit,
+      source: JsonChangeSource.edit,
+      affectedNodeId: result.affectedNodeId,
+    );
+    return result;
+  }
+
+  /// Replaces [id]'s value with [value].
+  JsonEditResult setValue(
+    JsonNodeId id,
+    Object? value, {
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonSetValueEdit(targetId: id, value: value),
+    validator: validator,
+  );
+
+  /// Renames the object property [id] to [newKey].
+  JsonEditResult renameKey(
+    JsonNodeId id,
+    String newKey, {
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonRenameKeyEdit(targetId: id, newKey: newKey),
+    validator: validator,
+  );
+
+  /// Inserts [value] under [parentId].
+  ///
+  /// Object parents require [key]; array parents use [index] and append when
+  /// it is `null`.
+  JsonEditResult insert(
+    JsonNodeId parentId,
+    Object? value, {
+    String? key,
+    int? index,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonInsertEdit(parentId: parentId, value: value, key: key, index: index),
+    validator: validator,
+  );
+
+  /// Removes [id] and, for collections, its whole subtree.
+  JsonEditResult remove(JsonNodeId id, {JsonEditValidator? validator}) =>
+      applyEdit(JsonRemoveEdit(targetId: id), validator: validator);
+
+  /// Moves [id] under [newParentId].
+  ///
+  /// [index] selects the destination position in array parents and [newKey]
+  /// renames an object property.
+  JsonEditResult move(
+    JsonNodeId id,
+    JsonNodeId newParentId, {
+    int? index,
+    String? newKey,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonMoveEdit(
+      targetId: id,
+      newParentId: newParentId,
+      index: index,
+      newKey: newKey,
+    ),
+    validator: validator,
+  );
+
+  /// Duplicates [id]'s subtree immediately after it with fresh node ids.
+  JsonEditResult duplicate(
+    JsonNodeId id, {
+    String? newKey,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonDuplicateEdit(targetId: id, newKey: newKey),
+    validator: validator,
+  );
+
+  /// Changes [id]'s kind, preserving its id.
+  JsonEditResult changeType(
+    JsonNodeId id,
+    JsonNodeKind newKind, {
+    Object? initialValue,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonChangeTypeEdit(
+      targetId: id,
+      newKind: newKind,
+      initialValue: initialValue,
+    ),
+    validator: validator,
+  );
+
+  /// Undoes the last edit. Returns `false` when there is nothing to undo.
+  bool undo() {
+    final history = _history;
+    if (history == null) return false;
+    final previous = _document;
+    final entry = history.undo(previous);
+    if (entry == null) return false;
+    _applyEditedDocument(
+      previous: previous,
+      next: entry.document,
+      edit: entry.edit,
+      source: JsonChangeSource.undo,
+      affectedNodeId: null,
+    );
+    return true;
+  }
+
+  /// Redoes the last undone edit. Returns `false` when there is nothing to redo.
+  bool redo() {
+    final history = _history;
+    if (history == null) return false;
+    final previous = _document;
+    final entry = history.redo(previous);
+    if (entry == null) return false;
+    _applyEditedDocument(
+      previous: previous,
+      next: entry.document,
+      edit: entry.edit,
+      source: JsonChangeSource.redo,
+      affectedNodeId: null,
+    );
+    return true;
+  }
+
+  /// Converts the current document back to Dart JSON values.
+  Object? toJson() => _document.toJson();
+
+  /// Encodes the current document as JSON, optionally pretty-printed.
+  String encode({String? indent}) => _document.encode(indent: indent);
+
+  /// Runs this controller's validator before the per-call [override].
+  JsonEditValidator? _combinedValidator(JsonEditValidator? override) {
+    final primary = _validator;
+    if (primary == null) return override;
+    if (override == null) return primary;
+    return (document, edit) {
+      final first = primary(document, edit);
+      if (!first.isValid) return first;
+      return override(document, edit);
+    };
+  }
+
+  /// Installs an edited document and synchronizes every derived state.
+  ///
+  /// The document and cached views are replaced first, then the state
+  /// containers preserve what still exists by id and recompute visibility.
+  /// Granular listenables fire once the state is consistent, and [onChanged]
+  /// runs last so callbacks observe the fully updated controller.
+  void _applyEditedDocument({
+    required JsonDocument previous,
+    required JsonDocument next,
+    required JsonEdit edit,
+    required JsonChangeSource source,
+    required JsonNodeId? affectedNodeId,
+  }) {
+    final selectionCountBefore = _selection.count;
+    final anchorBefore = _selection.anchor;
+
+    _document = next;
+    _allNodesView = null;
+    _visibleNodesView = null;
+    _selectedNodesView = null;
+    _matchIndicesView = null;
+    _treeGuideSource = null;
+    _treeGuideFlags = null;
+
+    _expansion.updateDocument(next);
+    _selection.updateDocument(next);
+    _search.updateDocument(next);
+    _recompute();
+
+    _documentVersion.value++;
+    _expansionVersion.value++;
+    if (_selection.count != selectionCountBefore ||
+        _selection.anchor != anchorBefore) {
+      _selectionVersion.value++;
+    }
+    if (_search.isFiltered) _searchVersion.value++;
+    notifyListeners();
+    _onChanged?.call(
+      JsonDocumentChange(
+        previousDocument: previous,
+        document: next,
+        edit: edit,
+        source: source,
+        affectedNodeId: affectedNodeId,
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _loadGeneration++;
@@ -818,6 +1134,7 @@ class JsonTreeController extends ChangeNotifier {
     _searchDebounce = null;
     _reveal.dispose();
     _revealVersion.dispose();
+    _documentVersion.dispose();
     _expansionVersion.dispose();
     _selectionVersion.dispose();
     _searchVersion.dispose();

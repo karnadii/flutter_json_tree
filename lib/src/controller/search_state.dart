@@ -65,6 +65,22 @@ class SearchState {
     _textCache = List<String?>.filled(document.length, null);
   }
 
+  /// Swaps in an edited [document] while preserving query configuration.
+  ///
+  /// The query, compiled pattern, error, options, filter mode, and saved
+  /// pre-search expansion are kept; only the text cache is rebuilt and saved
+  /// expansion ids that no longer exist (or are no longer collections) are
+  /// pruned. Match indices are left for `JsonTreeController._recompute` to
+  /// recompute against the new document.
+  void updateDocument(JsonDocument document) {
+    _document = document;
+    _textCache = List<String?>.filled(document.length, null);
+    _savedExpandStates?.removeWhere((id, _) {
+      final node = document.nodeById(id);
+      return node == null || !node.isCollection;
+    });
+  }
+
   /// Replaces the text matcher (e.g. after strings or formatting changes).
   void setMatcher(SearchMatcher matcher) {
     if (_matcher == matcher) return;

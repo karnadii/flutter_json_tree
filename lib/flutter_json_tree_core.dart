@@ -2,11 +2,12 @@
 ///
 /// Provides `JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreePathFormat`,
 /// `JsonTreeSearchOptions`, `JsonTreeStrings`, and the editing models
-/// (`JsonEdit`, `JsonEditResult`, `JsonEditHistory`) with no Flutter widget
-/// imports.
+/// (`JsonEdit`, `JsonEditResult`, `JsonEditHistory`, `JsonDocumentChange`) with
+/// no Flutter widget imports.
 library;
 
 export 'src/core/json_document.dart';
+export 'src/core/json_document_change.dart';
 export 'src/core/json_edit.dart';
 export 'src/core/json_edit_history.dart';
 export 'src/core/json_edit_validation.dart';
