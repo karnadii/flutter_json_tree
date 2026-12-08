@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/widgets/json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,6 +67,8 @@ void _expectSortedVisible(JsonTreeController controller) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('json_tree benchmark', () {
     for (final items in [1_000, 10_000]) {
       final data = _buildData(items);
@@ -73,6 +76,18 @@ void main() {
       final parseWatch = Stopwatch()..start();
       final document = JsonDocument.parse(data);
       parseWatch.stop();
+
+      final widthWatch = Stopwatch()..start();
+      final widestRowWidth = estimateWidestRowWidth(
+        document: document,
+        style: JsonTreeStyle.defaults,
+        strings: JsonTreeStrings.defaults,
+        textScaler: const TextScaler.linear(1),
+        textDirection: TextDirection.ltr,
+        enableSelection: true,
+        showRowActions: true,
+      );
+      widthWatch.stop();
 
       final controller = JsonTreeController();
       final loadWatch = Stopwatch()..start();
@@ -139,8 +154,11 @@ void main() {
         'pruneGuides=${_ms(pruneWatch)} '
         'clearSearch=${_ms(clearWatch)} '
         'jsonPath=${_ms(jsonPathWatch)} '
-        'prettyEncode=${_ms(encodeWatch)}',
+        'prettyEncode=${_ms(encodeWatch)} '
+        'widestRow=${widestRowWidth.toStringAsFixed(0)} '
+        'widestEstimate=${_ms(widthWatch)}',
       );
+      expect(widestRowWidth, greaterThan(0));
 
       expect(document.length, greaterThan(items * 8));
       expect(pathMatches.length, items);
