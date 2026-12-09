@@ -67,14 +67,53 @@ never released separately; they shipped together with 0.4.0.
 - ✅ Bulk edit actions (`Duplicate`, `Cut`, `Remove`) and `docked` / `floating`
   placement in `JsonTreeSelectionBar`
 
-## Later
+## 0.4.1 — Editing polish & convenience APIs
+
+Non-breaking quality-of-life additions on top of 0.4.0.
 
 - ⬜ Color picker for hex color values (interactive swatch popover/dialog for
   editing `#RGB` / `#RRGGBB` / `#RRGGBBAA` strings, plus `valueEditorBuilder`
   integration)
-- ⬜ Sort and transform (filter/map via JSONPath)
-- ⬜ Extract a subtree as the new document
-- ⬜ JSON Schema validation with inline errors
-- ⬜ Text (code) mode alongside tree mode
-- ⬜ Diff view between two documents
-- ⬜ Table mode for arrays of objects
+- ⬜ Simple path-segment lookup & reveal API (`JsonDocument.nodeAtPath` and
+  `JsonTreeController.revealPath(['items', 50, 'id'])`) as an escape-free
+  convenience over JSONPath
+- ⬜ Composable `contextMenuBuilder` (expose default menu items so hosts can
+  append/prepend custom entries without rebuilding the built-in menu)
+
+## 0.5.0 — Large-document navigation & data operations
+
+- ⬜ Chunked range rows (`[0 … 99]`, `{entries 100 … 199}`) as view-level
+  synthetic rows for huge collections, paired with opt-in auto-collapse
+  guardrails
+- ⬜ Opt-in nested JSON-string parsing (`parseNestedJsonStrings` with size cap,
+  expandable inspection, badge, and raw fallback for invalid JSON)
+- ⬜ Sort keys and arrays (ascending/descending, by key or value, single-step
+  undo)
+- ⬜ Transform and filter/map subtrees via JSONPath
+- ⬜ Extract a subtree as the new document (reversible via undo)
+
+## 0.6.0 — JSON Schema validation
+
+- ⬜ Pure-Dart JSON Schema validator in `flutter_json_tree_core.dart`
+- ⬜ Inline row error/warning badges, hover diagnostic tooltips, and
+  next/previous error navigation
+- ⬜ Schema-assisted editing (enum suggestions and required-property hints in
+  inline and modal editors)
+
+## 0.7.0 — Multi-mode views (Tree, Code, Table)
+
+- ⬜ Text (code) mode alongside tree mode with shared controller/undo history,
+  syntax highlighting, and format/minify
+- ⬜ Table mode for arrays of objects (sortable columns, inline cell editing,
+  toggle back to tree mode)
+
+## 0.8.0 — Structural Diff view
+
+- ⬜ Pure-Dart structural JSON diff engine (added, removed, changed, moved)
+- ⬜ Side-by-side and unified diff viewer widgets with jump-to-next-change
+  navigation
+
+## 1.0.0 — Stable API freeze
+
+- ⬜ Public API audit, pre-1.0 deprecation cleanup, migration guide, and
+  performance/accessibility sign-off
