@@ -388,6 +388,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   Offset? _lastTapPosition;
   Offset? _currentTapPosition;
   PointerDeviceKind? _lastPointerKind;
+  JsonTreeEditField? _hoveredField;
   int _keyPrefixEndOffset = 0;
 
   @override
@@ -1021,6 +1022,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         widget.style.palette.bracket;
 
     final TextDirection rowTextDirection = Directionality.of(context);
+    final foreground =
+        widget.style.palette.foreground ?? widget.style.palette.bracket;
+    final tokenHoverFill = foreground.withValues(alpha: 0.10);
     final RowSpanDetails? spanDetails = widget.readOnly
         ? null
         : buildRowSpansDetailed(
@@ -1035,6 +1039,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             linkRecognizer: _linkRecognizer,
             valueDisplay: valueDisplay,
             textDirection: rowTextDirection,
+            hoveredField: widget.isEditingRow ? null : _hoveredField,
+            hoverFill: tokenHoverFill,
           );
     _keyPrefixEndOffset = spanDetails?.keyPrefixEndOffset ?? 0;
     final List<InlineSpan> rowSpans =
@@ -1169,7 +1175,46 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                           ),
                         ],
                         SizedBox(width: contentGap),
-                        Expanded(child: content),
+                        Expanded(
+                          child:
+                              !widget.readOnly &&
+                                  !widget.isEditingRow &&
+                                  !node.isClosingBracket &&
+                                  widget.onEdit != null
+                              ? MouseRegion(
+                                  cursor:
+                                      _hoveredField ==
+                                              JsonTreeEditField.value &&
+                                          node.kind == JsonNodeKind.boolean
+                                      ? SystemMouseCursors.click
+                                      : (_hoveredField != null
+                                            ? SystemMouseCursors.text
+                                            : MouseCursor.defer),
+                                  onHover: (event) {
+                                    final hit = _hitTestField(event.position);
+                                    final JsonTreeEditField? next;
+                                    if (hit == JsonTreeEditField.key) {
+                                      next = node.key != null
+                                          ? JsonTreeEditField.key
+                                          : null;
+                                    } else {
+                                      next = !node.isCollection
+                                          ? JsonTreeEditField.value
+                                          : null;
+                                    }
+                                    if (next != _hoveredField) {
+                                      setState(() => _hoveredField = next);
+                                    }
+                                  },
+                                  onExit: (_) {
+                                    if (_hoveredField != null) {
+                                      setState(() => _hoveredField = null);
+                                    }
+                                  },
+                                  child: content,
+                                )
+                              : content,
+                        ),
                       ],
                     ),
                   ),
@@ -1430,16 +1475,13 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       }
       return;
     }
-    if (node.kind == JsonNodeKind.boolean) {
+    if (node.isClosingBracket) return;
+    final field = _hitTestField(globalPosition);
+    if (node.kind == JsonNodeKind.boolean && field == JsonTreeEditField.value) {
       widget.onToggleBoolean?.call(node);
       return;
     }
-    if (node.isClosingBracket) return;
-    widget.onBeginInlineEdit?.call(
-      node,
-      _hitTestField(globalPosition),
-      kind: _lastPointerKind,
-    );
+    widget.onBeginInlineEdit?.call(node, field, kind: _lastPointerKind);
   }
 
   /// Single-tap handler that also recognizes the second tap of a manual

@@ -3268,7 +3268,7 @@ class _JsonTreeState extends State<JsonTree> {
     for (final item in _menuItems) _menuWidgetFor(item),
   ];
 
-  MenuStyle _contextMenuStyle(BuildContext context) {
+  MenuStyle _contextMenuStyle(BuildContext context, {bool isSubmenu = false}) {
     final scheme = Theme.of(context).colorScheme;
     final foreground = _style.palette.foreground ?? _style.palette.bracket;
     return MenuStyle(
@@ -3277,7 +3277,7 @@ class _JsonTreeState extends State<JsonTree> {
       ),
       elevation: const WidgetStatePropertyAll(2),
       padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 4)),
-      minimumSize: const WidgetStatePropertyAll(Size(180, 0)),
+      minimumSize: const WidgetStatePropertyAll(Size.zero),
       maximumSize: WidgetStatePropertyAll(
         Size(360, math.max(0, MediaQuery.sizeOf(context).height - 32)),
       ),
@@ -3287,7 +3287,7 @@ class _JsonTreeState extends State<JsonTree> {
           side: BorderSide(color: foreground.withValues(alpha: 0.16)),
         ),
       ),
-      alignment: AlignmentDirectional.topStart,
+      alignment: isSubmenu ? null : AlignmentDirectional.topStart,
     );
   }
 
@@ -3331,7 +3331,8 @@ class _JsonTreeState extends State<JsonTree> {
     );
     if (item.children.isNotEmpty) {
       return SubmenuButton(
-        menuStyle: _contextMenuStyle(context),
+        menuStyle: _contextMenuStyle(context, isSubmenu: true),
+        alignmentOffset: const Offset(2, 0),
         style: buttonStyle,
         leadingIcon: leading,
         menuChildren: [
@@ -4426,12 +4427,28 @@ class _JsonTreeState extends State<JsonTree> {
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: _onTreeKey,
-      child: MenuAnchor(
-        controller: _menuController,
-        style: _contextMenuStyle(context),
-        onClose: _onMenuClosed,
-        menuChildren: _menuItems.isEmpty ? const <Widget>[] : _menuChildren(),
-        child: body,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          body,
+          // Keep MenuAnchor as a zero-sized sibling at (0, 0) rather than
+          // wrapping `body`, so tapping anywhere inside the tree counts as an
+          // outside tap and dismisses the context menu immediately.
+          Positioned(
+            left: 0,
+            top: 0,
+            child: MenuAnchor(
+              controller: _menuController,
+              style: _contextMenuStyle(context),
+              consumeOutsideTap: true,
+              onClose: _onMenuClosed,
+              menuChildren: _menuItems.isEmpty
+                  ? const <Widget>[]
+                  : _menuChildren(),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ],
       ),
     );
   }

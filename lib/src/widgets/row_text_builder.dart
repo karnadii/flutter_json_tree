@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../core/json_edit.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
@@ -159,6 +160,8 @@ RowSpanDetails buildRowSpansDetailed({
   InlineSpan? leadingValueSpan,
   JsonTreeValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
+  JsonTreeEditField? hoveredField,
+  Color? hoverFill,
 }) {
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
@@ -200,6 +203,12 @@ RowSpanDetails buildRowSpansDetailed({
     separatorText = null;
   }
   final keyStyle = node.key != null ? style.keyTextStyle : bracket;
+  final effectiveKeyStyle =
+      node.key != null &&
+          hoveredField == JsonTreeEditField.key &&
+          hoverFill != null
+      ? keyStyle.copyWith(backgroundColor: hoverFill)
+      : keyStyle;
 
   if (keyText.isNotEmpty) {
     // Plain unquoted ASCII-letter keys have no boundary neutrals, so N2
@@ -208,7 +217,7 @@ RowSpanDetails buildRowSpansDetailed({
     segments.add(
       _RowSegment(
         text: keyText,
-        style: keyStyle,
+        style: effectiveKeyStyle,
         isolateBidi: !_isPlainAsciiLetters(keyText),
       ),
     );
@@ -224,12 +233,18 @@ RowSpanDetails buildRowSpansDetailed({
     );
   }
 
+  final highlightValue =
+      hoveredField == JsonTreeEditField.value && hoverFill != null;
   switch (node.kind) {
     case JsonNodeKind.circularReference:
       segments.add(
         _RowSegment(
           text: strings.circularReference,
-          style: style.circularReferenceTextStyle,
+          style: highlightValue
+              ? style.circularReferenceTextStyle.copyWith(
+                  backgroundColor: hoverFill,
+                )
+              : style.circularReferenceTextStyle,
           isValue: true,
           isolateBidi: true,
         ),
@@ -238,16 +253,26 @@ RowSpanDetails buildRowSpansDetailed({
     case JsonNodeKind.number:
     case JsonNodeKind.boolean:
     case JsonNodeKind.nullValue:
-      segments.add(
-        _withValueDisplay(
-          _valueSegment(
-            node,
-            style,
-            linkUrl: linkUrl,
-            linkRecognizer: linkRecognizer,
-          ),
-          valueDisplay,
+      final baseValue = _withValueDisplay(
+        _valueSegment(
+          node,
+          style,
+          linkUrl: linkUrl,
+          linkRecognizer: linkRecognizer,
         ),
+        valueDisplay,
+      );
+      segments.add(
+        highlightValue
+            ? _RowSegment(
+                text: baseValue.text,
+                style: baseValue.style.copyWith(backgroundColor: hoverFill),
+                recognizer: baseValue.recognizer,
+                isValue: baseValue.isValue,
+                valueDisplay: baseValue.valueDisplay,
+                isolateBidi: baseValue.isolateBidi,
+              )
+            : baseValue,
       );
     case JsonNodeKind.object:
     case JsonNodeKind.array:

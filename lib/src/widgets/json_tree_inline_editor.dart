@@ -140,19 +140,61 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
     _ => widget.style.bracketTextStyle,
   };
 
-  /// Width of the key field: content-sized, at least four characters, and at
-  /// most half of the row.
-  double _keyFieldWidth(BuildContext context, double maxWidth) {
+  /// Resolves the exact [TextStyle] used by both [TextField] and [TextPainter]
+  /// so the inline input renders with the exact same monospace font and spacing
+  /// as the displayed row text (preventing Material 3's `bodyLarge` sans-serif
+  /// font and `0.5` letterSpacing from leaking into the field).
+  TextStyle _resolvedFieldStyle(BuildContext context, TextStyle base) {
+    final fallback = base.fontFamilyFallback;
+    final family =
+        base.fontFamily ??
+        (fallback != null && fallback.isNotEmpty ? fallback.first : null);
+    return DefaultTextStyle.of(context).style
+        .merge(base)
+        .copyWith(fontFamily: family, letterSpacing: base.letterSpacing ?? 0);
+  }
+
+  /// Measures the width needed to display [text] (or [hint] when empty) inside
+  /// the inline field, clamped to `[minWidth, maxWidth]`.
+  double _measureFieldWidth(
+    BuildContext context, {
+    required String text,
+    required TextStyle textStyle,
+    required double maxWidth,
+    String? hint,
+  }) {
+    final sample = text.isNotEmpty ? text : (hint ?? 'MM');
     final painter = TextPainter(
-      text: TextSpan(text: 'M', style: widget.style.keyTextStyle),
+      text: TextSpan(text: sample, style: textStyle),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
+      strutStyle: StrutStyle.fromTextStyle(
+        widget.style.measurementTextStyle,
+        forceStrutHeight: true,
+      ),
+      maxLines: 1,
     )..layout();
-    final advance = painter.width;
+    // Account for horizontal padding (8px), 1px border on each side (2px),
+    // caret width (1.5px), and a small subpixel buffer so long strings never
+    // scroll horizontally before hitting [maxWidth].
+    final measured = painter.width.ceilToDouble() + 16;
     painter.dispose();
-    if (advance <= 0) return math.min(80, maxWidth * 0.5);
-    final chars = math.max(4, widget.controller.text.length + 1);
-    return math.min(chars * advance + 8, maxWidth * 0.5);
+    final minWidth = math.min(28.0, maxWidth);
+    return measured.clamp(minWidth, math.max(minWidth, maxWidth));
+  }
+
+  /// Measures the rendered width of [spans] on a single line.
+  double _measureSpansWidth(BuildContext context, List<InlineSpan> spans) {
+    if (spans.isEmpty) return 0;
+    final painter = TextPainter(
+      text: TextSpan(children: spans),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   Widget _buildTextField({required TextStyle textStyle, String? hint}) {
@@ -171,8 +213,8 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
         focusNode: widget.focusNode,
         maxLines: 1,
         style: textStyle,
-        // Match the base row metrics so the field can never be taller than the
-        // fixed item extent, whatever token style the value uses.
+        // Match the base row metrics so the field never shifts vertically or
+        // exceeds the fixed item extent.
         strutStyle: StrutStyle.fromTextStyle(
           widget.style.measurementTextStyle,
           forceStrutHeight: true,
@@ -187,7 +229,6 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
         ),
         onChanged: widget.onChanged,
         onSubmitted: (_) => widget.onSubmitted(),
-        textAlignVertical: TextAlignVertical.center,
         enableSuggestions: false,
         autocorrect: false,
         keyboardType: TextInputType.text,
@@ -196,27 +237,28 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
     );
   }
 
-  Widget _decorate(BuildContext context, Widget child) {
+  /// Wraps only the active [TextField] in a subtle filled surface and border
+  /// so the user can immediately see which token is being edited without
+  /// shifting the surrounding row text vertically.
+  Widget _decorateField(BuildContext context, Widget field) {
     final scheme = Theme.of(context).colorScheme;
     final palette = widget.style.palette;
     final hasError = widget.error != null;
     final borderColor = hasError
         ? (palette.error ?? scheme.error)
-        : palette.focusRing.withValues(alpha: 0.55);
-    return SizedBox(
-      height: math.max(0, widget.rowHeight - 4),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border.all(color: borderColor),
-          borderRadius: BorderRadius.circular(3),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: child,
-          ),
-        ),
+        : palette.focusRing.withValues(alpha: 0.75);
+    final fillColor = hasError
+        ? scheme.errorContainer.withValues(alpha: 0.45)
+        : palette.focusRing.withValues(alpha: 0.14);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fillColor,
+        border: Border.all(color: borderColor),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: field,
       ),
     );
   }
@@ -224,7 +266,8 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
   Widget _buildContent(BuildContext context) {
     final node = widget.node;
     final isKey = widget.field == JsonTreeEditField.key;
-    final textStyle = isKey ? widget.style.keyTextStyle : _valueStyle(node);
+    final baseTextStyle = isKey ? widget.style.keyTextStyle : _valueStyle(node);
+    final textStyle = _resolvedFieldStyle(context, baseTextStyle);
     final hint =
         !isKey && (widget.isProvisional || node.kind == JsonNodeKind.nullValue)
         ? widget.strings.edit.valuePlaceholderHint
@@ -237,50 +280,84 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final field = _buildTextField(textStyle: textStyle, hint: hint);
-        final Widget content;
-        if (isKey) {
-          content = Row(
-            children: [
-              SizedBox(
-                width: _keyFieldWidth(context, constraints.maxWidth),
-                child: field,
-              ),
-              Flexible(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      ...widget.spans.separatorSpans,
-                      ...widget.spans.valueSpans,
-                    ],
+        final field = _decorateField(
+          context,
+          _buildTextField(textStyle: textStyle, hint: hint),
+        );
+        return ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) {
+            if (isKey) {
+              final maxKeyWidth = math.max(28.0, constraints.maxWidth * 0.65);
+              final fieldWidth = _measureFieldWidth(
+                context,
+                text: widget.controller.text,
+                textStyle: textStyle,
+                maxWidth: maxKeyWidth,
+              );
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(width: fieldWidth, child: field),
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          ...widget.spans.separatorSpans,
+                          ...widget.spans.valueSpans,
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          );
-        } else {
-          content = Row(
-            children: [
-              if (widget.spans.keySpans.isNotEmpty)
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: constraints.maxWidth * 0.5,
+                ],
+              );
+            }
+
+            final keyWidth = widget.spans.keySpans.isEmpty
+                ? 0.0
+                : math.min(
+                    _measureSpansWidth(context, widget.spans.keySpans),
+                    constraints.maxWidth * 0.5,
+                  );
+            final quotesWidth = quotes
+                ? _measureSpansWidth(context, [
+                    TextSpan(text: '""', style: textStyle),
+                  ])
+                : 0.0;
+            final availableForValue = math.max(
+              28.0,
+              constraints.maxWidth - keyWidth - quotesWidth - 4,
+            );
+            final fieldWidth = _measureFieldWidth(
+              context,
+              text: widget.controller.text,
+              textStyle: textStyle,
+              maxWidth: availableForValue,
+              hint: hint,
+            );
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (widget.spans.keySpans.isNotEmpty)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 0.5,
+                    ),
+                    child: Text.rich(
+                      TextSpan(children: widget.spans.keySpans),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  child: Text.rich(
-                    TextSpan(children: widget.spans.keySpans),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              if (quotes) Text('"', style: textStyle),
-              Expanded(child: field),
-              if (quotes) Text('"', style: textStyle),
-            ],
-          );
-        }
-        return _decorate(context, content);
+                if (quotes) Text('"', style: textStyle),
+                SizedBox(width: fieldWidth, child: field),
+                if (quotes) Text('"', style: textStyle),
+              ],
+            );
+          },
+        );
       },
     );
   }

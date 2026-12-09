@@ -244,20 +244,49 @@ void main() {
       expect(controller.editingTarget, isNull);
     });
 
-    testWidgets('double click toggles booleans', (tester) async {
-      final controller = _controller({'flag': true});
-      await _pumpTree(tester, controller);
-      final flag = _node(controller, 'flag');
-      final paragraph = _rowParagraph(tester, flag);
+    testWidgets(
+      'double click on boolean key edits key; double click on value toggles',
+      (tester) async {
+        final controller = _controller({'flag': true});
+        await _pumpTree(tester, controller);
+        final flag = _node(controller, 'flag');
+        final paragraph = _rowParagraph(tester, flag);
 
-      await _doubleTapAt(
-        tester,
-        paragraph.localToGlobal(Offset.zero) +
-            Offset(4, paragraph.size.height / 2),
-      );
-      expect(_node(controller, 'flag').value, false);
-      expect(controller.undoCount, 1);
-    });
+        // Double-clicking the key starts inline key rename without toggling.
+        await _doubleTapAt(
+          tester,
+          paragraph.localToGlobal(Offset.zero) +
+              Offset(4, paragraph.size.height / 2),
+        );
+        expect(
+          controller.editingTarget,
+          JsonTreeEditingTarget(nodeId: flag.id, field: JsonTreeEditField.key),
+        );
+        expect(_node(controller, 'flag').value, true);
+
+        controller.cancelEdit();
+        await tester.pumpAndSettle();
+
+        // Double-clicking the boolean value toggles it immediately.
+        final valueParagraph = _rowParagraph(tester, flag);
+        final valueOffset = valueParagraph.text.toPlainText().indexOf('true');
+        final valueBox = valueParagraph
+            .getBoxesForSelection(
+              TextSelection(
+                baseOffset: valueOffset,
+                extentOffset: valueOffset + 4,
+              ),
+            )
+            .first
+            .toRect();
+        await _doubleTapAt(
+          tester,
+          valueParagraph.localToGlobal(valueBox.center),
+        );
+        expect(_node(controller, 'flag').value, false);
+        expect(controller.undoCount, 1);
+      },
+    );
 
     testWidgets('double click on a collection restores expansion and edits '
         'the key', (tester) async {
