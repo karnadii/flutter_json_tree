@@ -79,6 +79,9 @@ Non-breaking quality-of-life additions on top of 0.4.0.
   convenience over JSONPath
 - ⬜ Composable `contextMenuBuilder` (expose default menu items so hosts can
   append/prepend custom entries without rebuilding the built-in menu)
+- ⬜ Web right-click polish: hover-scoped, ref-counted
+  `BrowserContextMenu.disableContextMenu()` suppression so right-clicking inside
+  `JsonTree` on web does not open the native browser menu alongside ours
 
 ## 0.5.0 — Large-document navigation & data operations
 
