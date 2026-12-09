@@ -163,36 +163,47 @@ class JsonTreeEditBar extends StatelessWidget {
                               ? (onRedo ?? controller.redo)
                               : null,
                         ),
-                        if (isDirty) ...[
-                          const SizedBox(width: 6),
-                          if (isNarrow)
-                            Tooltip(
-                              message: strings.edit.unsavedChanges,
-                              child: dirtyDot,
-                            )
-                          else ...[
-                            dirtyDot,
-                            const SizedBox(width: 6),
-                            Flexible(child: dirtyLabel),
-                          ],
-                        ],
-                        const SizedBox(width: 8),
                         Expanded(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              statusMessage ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: chrome.secondaryFontSize,
-                                color: foreground.withValues(alpha: 0.75),
-                              ),
-                            ),
+                          child: Row(
+                            children: [
+                              if (isDirty) ...[
+                                const SizedBox(width: 6),
+                                if (isNarrow)
+                                  Tooltip(
+                                    message: strings.edit.unsavedChanges,
+                                    child: dirtyDot,
+                                  )
+                                else ...[
+                                  dirtyDot,
+                                  const SizedBox(width: 6),
+                                  Flexible(child: dirtyLabel),
+                                ],
+                              ],
+                              if (statusMessage != null &&
+                                  statusMessage!.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      statusMessage!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: chrome.secondaryFontSize,
+                                        color: foreground.withValues(
+                                          alpha: 0.75,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                         if (trailing.isNotEmpty) ...[
-                          const SizedBox(width: 2),
+                          const SizedBox(width: 4),
                           ...trailing,
                         ],
                       ],

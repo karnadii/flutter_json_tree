@@ -29,6 +29,8 @@ class JsonTreeIcons {
     this.filter = Icons.filter_alt_outlined,
     this.previousMatch = Icons.keyboard_arrow_up,
     this.nextMatch = Icons.keyboard_arrow_down,
+    this.replace = Icons.find_replace_rounded,
+    this.replaceAll = Icons.published_with_changes_rounded,
     this.breadcrumbSeparator = Icons.chevron_right_rounded,
     this.showFullValue = Icons.open_in_full,
     this.edit = Icons.edit_outlined,
@@ -121,6 +123,12 @@ class JsonTreeIcons {
   /// Next-match button icon in the built-in search bar.
   final IconData nextMatch;
 
+  /// Replace-current-match icon in the built-in search bar.
+  final IconData replace;
+
+  /// Replace-all-matches icon in the built-in search bar.
+  final IconData replaceAll;
+
   /// Separator icon between breadcrumb segments in the footer.
   final IconData breadcrumbSeparator;
 
@@ -212,6 +220,8 @@ class JsonTreeIcons {
     IconData? filter,
     IconData? previousMatch,
     IconData? nextMatch,
+    IconData? replace,
+    IconData? replaceAll,
     IconData? breadcrumbSeparator,
     IconData? showFullValue,
     IconData? edit,
@@ -259,6 +269,8 @@ class JsonTreeIcons {
       filter: filter ?? this.filter,
       previousMatch: previousMatch ?? this.previousMatch,
       nextMatch: nextMatch ?? this.nextMatch,
+      replace: replace ?? this.replace,
+      replaceAll: replaceAll ?? this.replaceAll,
       breadcrumbSeparator: breadcrumbSeparator ?? this.breadcrumbSeparator,
       showFullValue: showFullValue ?? this.showFullValue,
       edit: edit ?? this.edit,
@@ -310,6 +322,8 @@ class JsonTreeIcons {
           filter == other.filter &&
           previousMatch == other.previousMatch &&
           nextMatch == other.nextMatch &&
+          replace == other.replace &&
+          replaceAll == other.replaceAll &&
           breadcrumbSeparator == other.breadcrumbSeparator &&
           showFullValue == other.showFullValue &&
           edit == other.edit &&
@@ -357,6 +371,8 @@ class JsonTreeIcons {
     filter,
     previousMatch,
     nextMatch,
+    replace,
+    replaceAll,
     breadcrumbSeparator,
     showFullValue,
     edit,

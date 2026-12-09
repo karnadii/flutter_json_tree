@@ -4,6 +4,7 @@ import '../controller/json_tree_controller.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import 'json_tree_selection_bar.dart';
 
 /// An editing action whose availability can be gated per node.
 ///
@@ -382,6 +383,9 @@ class JsonTreeSearchBarDetails {
     required this.close,
     required this.style,
     required this.strings,
+    this.enableReplace = false,
+    this.isReplaceExpanded = false,
+    this.setReplaceExpanded,
   });
 
   /// Controller whose search state the bar edits.
@@ -402,6 +406,22 @@ class JsonTreeSearchBarDetails {
 
   /// Resolved localized strings.
   final JsonTreeStrings strings;
+
+  /// Whether the tree allows find-and-replace in this build.
+  ///
+  /// This mirrors `!JsonTree.readOnly`, so a custom bar can show or hide its
+  /// replace controls the same way the default bar does.
+  final bool enableReplace;
+
+  /// Whether the default bar's replace row is expanded right now.
+  final bool isReplaceExpanded;
+
+  /// Shows or hides the replace row.
+  ///
+  /// `null` when the host does not allow replace, so callers must check
+  /// [enableReplace] first. Calling it updates the tree's own state, so a
+  /// custom bar that wraps `defaultSearchBar` stays in sync.
+  final ValueChanged<bool>? setReplaceExpanded;
 }
 
 /// Context passed to a [JsonTreeSelectionBarBuilder].
@@ -414,6 +434,10 @@ class JsonTreeSelectionBarDetails {
     required this.copySelection,
     required this.selectAll,
     required this.clearSelection,
+    this.duplicateSelection,
+    this.cutSelection,
+    this.removeSelection,
+    this.placement = JsonTreeSelectionBarPlacement.docked,
     required this.style,
     required this.strings,
   });
@@ -432,6 +456,18 @@ class JsonTreeSelectionBarDetails {
 
   /// Clears the active selection.
   final VoidCallback clearSelection;
+
+  /// Bulk-duplicates the selected nodes, or `null` when unavailable.
+  final VoidCallback? duplicateSelection;
+
+  /// Bulk-cuts the selected nodes, or `null` when unavailable.
+  final VoidCallback? cutSelection;
+
+  /// Bulk-removes the selected nodes, or `null` when unavailable.
+  final VoidCallback? removeSelection;
+
+  /// Placement configured for the selection bar.
+  final JsonTreeSelectionBarPlacement placement;
 
   /// Resolved style for the surrounding tree.
   final JsonTreeStyle style;

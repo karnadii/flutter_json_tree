@@ -1,3 +1,27 @@
+## 0.4.0
+
+Full JSON editing release — includes both the pure-Dart editing foundations (`0.3.0`, never released separately) and the complete Editing UI with Find & Replace (`0.4.0`). Editing is strictly opt-in (`readOnly: true` by default) so read-only trees pay zero overhead.
+
+### Additions — Editing core (`flutter_json_tree_core.dart`)
+
+- Immutable edit operations (`JsonEdit`: `JsonSetValueEdit`, `JsonRenameKeyEdit`, `JsonInsertEdit`, `JsonRemoveEdit`, `JsonMoveEdit`, `JsonDuplicateEdit`, `JsonChangeTypeEdit`, `JsonBatchEdit`) with structural sharing, stable `JsonNodeId` preservation, and incremental re-flattening.
+- `JsonEditHistory` with undo/redo stacks, dirty tracking (`isDirty`, `markClean`), and `JsonDocumentChange` notifications (`onChanged`, `documentListenable`).
+- Validation hooks (`JsonEditValidator`, `JsonEditValidationResult`, `JsonEditResult`, `JsonEditError`) with depth/node limits, duplicate-key rejection, and cycle/DAG-safe payload validation.
+- Pure-Dart JSON-aware Find & Replace (`JsonTreeReplaceScope { all, keys, valuesOnly }`, `JsonTreeReplaceResult`) with case-sensitive, Unicode whole-word, and regex capture-group (`$&`, `$0`, `$1`–`$9`, `$$`) support, sibling key-collision tracking, and type-safe primitive coercion.
+- `JsonTreeController` editing API: `setValue`, `renameKey`, `insert`, `remove`, `move`, `duplicate`, `changeType`, `applyEdit`, `applyEdits`, `undo`, `redo`, `markClean`, `replaceCurrent`, `replaceAll`, `canReplaceCurrent`, `hasReplaceableMatches`, `editingTarget`, `beginEdit`, and `cancelEdit`.
+
+### Additions — Editing UI, Find & Replace, and UX (`flutter_json_tree.dart`)
+
+- Opt-in editing on `JsonTree` (`readOnly: false`), per-node permission gating (`canEdit` / `JsonTreeEditAction`), `validator`, `onChanged`, `onEditRejected`, `valueTyping` (`preserve` / `infer`), and `editorPresentation` (`auto` / `inline` / `modal`).
+- Inline row editing for keys and primitive values (`Enter`, `F2`, double-click, dynamic width matching text, boolean double-click toggle, `←`/`→` leaf key/value sub-focus, and `Insert` provisional rows).
+- Adaptive modal node editor (dialog on desktop, bottom sheet on narrow/touch viewports) with `valueEditorBuilder`, `JsonTreeValueEditorDetails`, `JsonTreeEditDraft`, and a touch-friendly mobile action sheet.
+- Built-in `JsonTreeEditBar` (`showEditBar`, `editBarBuilder`, `JsonTreeEditBarDetails`) with Undo, Redo, dirty indicator, status live region, and `trailing` slot.
+- Built-in Find & Replace in `JsonTreeSearchBar` (`Ctrl+H` / `Cmd+Option+F`, collapsible Replace row, `All / Keys / Values` scope toggle, Zed-inspired `R⤵` / `R*` Replace & Replace All glyphs, single-step undo, and live-region announcements).
+- Upgraded `JsonTreeSelectionBar` with bulk **Duplicate**, **Cut**, and **Remove** actions when editable, plus `JsonTreeSelectionBarPlacement` (`docked` / `floating` bottom pill with zero layout shift).
+- Context menu editing section with cascading submenus (`Change type`, `Insert`), clipboard Cut/Copy/Paste, keyboard shortcuts (`Delete`, `Ctrl/Cmd+D`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+X/C/V`), persistent target-row highlight while open, and focus restoration on dismiss.
+- Visual polish: `:focus-visible` keyboard-only focus rings (no double borders with selection), borderless soft fill in checkbox mode, and smooth direction-aware gradient fade behind row action overlays so long values never collide with buttons.
+- Localization (`JsonTreeEditStrings` on `JsonTreeStrings.edit`) and new `JsonTreeIcons` for editing, types, and replace.
+
 ## 0.2.0
 
 Customization, navigation, and reading release. It includes every breaking API cleanup planned before editing support lands, so expect fewer breaking changes in later 0.x releases.

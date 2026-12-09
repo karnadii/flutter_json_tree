@@ -95,6 +95,7 @@ class JsonTree extends StatefulWidget {
     this.contextMenuBuilder,
     this.enableSelection = false,
     this.showSelectionBar = true,
+    this.selectionBarPlacement = JsonTreeSelectionBarPlacement.docked,
     this.selectionBarBuilder,
     this.showFooter = false,
     this.showSearchMarkers = true,
@@ -162,6 +163,7 @@ class JsonTree extends StatefulWidget {
     this.contextMenuBuilder,
     this.enableSelection = false,
     this.showSelectionBar = true,
+    this.selectionBarPlacement = JsonTreeSelectionBarPlacement.docked,
     this.selectionBarBuilder,
     this.showFooter = false,
     this.showSearchMarkers = true,
@@ -270,6 +272,13 @@ class JsonTree extends StatefulWidget {
   /// selection is not empty. Set to `false` to move selection controls into
   /// the footer instead.
   final bool showSelectionBar;
+
+  /// Where the built-in [JsonTreeSelectionBar] is placed when shown.
+  ///
+  /// Defaults to [JsonTreeSelectionBarPlacement.docked]. Set to
+  /// [JsonTreeSelectionBarPlacement.floating] to render it as an elevated pill
+  /// near the bottom of the tree viewport with zero vertical layout shift.
+  final JsonTreeSelectionBarPlacement selectionBarPlacement;
 
   /// Builds custom content for the selection bar slot.
   ///
@@ -547,7 +556,12 @@ class _JsonTreeState extends State<JsonTree> {
     debugLabel: 'JsonTreeSearch',
     onKeyEvent: _onSearchFocusKey,
   );
+  late final FocusNode _replaceFocus = FocusNode(
+    debugLabel: 'JsonTreeReplace',
+    onKeyEvent: _onSearchFocusKey,
+  );
   bool _isSearchVisible = false;
+  bool _isReplaceExpanded = false;
   JsonNodeId? _pendingFocusId;
   JsonNodeId? _lastScrolledMatchId;
   double? _measuredRowHeight;
@@ -575,8 +589,14 @@ class _JsonTreeState extends State<JsonTree> {
   JsonNode? _menuNode;
   List<JsonTreeContextMenuItem> _menuItems = const [];
   Offset? _menuPosition;
+  bool _keyboardNavigationActive = false;
   String? _editStatusMessage;
   Timer? _editStatusTimer;
+
+  void _setKeyboardNavigation(bool active) {
+    if (_keyboardNavigationActive == active) return;
+    setState(() => _keyboardNavigationActive = active);
+  }
 
   // Single inline edit session. The draft lives here, not in the row, so
   // scrolling (or a kept-alive row being rebuilt) never loses typed text.
@@ -711,6 +731,7 @@ class _JsonTreeState extends State<JsonTree> {
   void didUpdateWidget(covariant JsonTree old) {
     super.didUpdateWidget(old);
     if (!old.readOnly && widget.readOnly) {
+      _isReplaceExpanded = false;
       // Switching to read-only unmounts the inline field. End the session
       // first so its blur cannot commit into a tree that no longer edits.
       if (_inlineNodeId != null) {
@@ -777,6 +798,7 @@ class _JsonTreeState extends State<JsonTree> {
     final wasSearchVisible = _isSearchVisible;
     if (widget.showSearchBar != old.showSearchBar) {
       _isSearchVisible = widget.showSearchBar;
+      if (!_isSearchVisible) _isReplaceExpanded = false;
     }
     if (!wasSearchVisible && _isSearchVisible) {
       _focusSearchSoon();
@@ -824,6 +846,7 @@ class _JsonTreeState extends State<JsonTree> {
     _footerId.dispose();
     _stickyOffset.dispose();
     _searchFocus.dispose();
+    _replaceFocus.dispose();
     _inlineText.dispose();
     _inlineFocus.dispose();
     for (final node in _focusNodes.values) {
@@ -1162,8 +1185,13 @@ class _JsonTreeState extends State<JsonTree> {
     if (index < 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        // An active inline editor owns focus; revealing only scrolls.
-        _focusVisibleIndex(index, requestFocus: !controller.isEditing);
+        // An active inline editor or search field owns focus; revealing only
+        // scrolls in that case.
+        final keepFocus =
+            controller.isEditing ||
+            _searchFocus.hasFocus ||
+            _replaceFocus.hasFocus;
+        _focusVisibleIndex(index, requestFocus: !keepFocus);
       }
     });
   }
@@ -1544,7 +1572,7 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   /// Opens the touch-friendly action sheet for [node].
-  Future<void> _showActionSheet(JsonNode node) {
+  Future<void> _showActionSheet(JsonNode node) async {
     final edit = _strings.edit;
     final icons = _style.icons;
     final multi = _isMultiSelection(node);
@@ -1724,39 +1752,58 @@ class _JsonTreeState extends State<JsonTree> {
         ),
     ];
 
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor:
-          _style.palette.background ?? Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) => JsonTreeActionSheet(
-        title: node.key ?? path,
-        subtitle: node.key == null ? null : path,
-        style: _style,
-        strings: _strings,
-        actions: actions,
-        clipboardActions: clipboard,
-        removeAction: canRemove
-            ? JsonTreeActionSheetAction(
-                label: multi ? edit.removeMultiple(count) : edit.remove,
-                icon: icons.remove,
-                onSelected: () => _removeNode(node),
-              )
-            : null,
-        viewerActions: viewer,
-      ),
-    );
+    setState(() => _menuNode = node);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor:
+            _style.palette.background ?? Theme.of(context).colorScheme.surface,
+        builder: (sheetContext) => JsonTreeActionSheet(
+          title: node.key ?? path,
+          subtitle: node.key == null ? null : path,
+          style: _style,
+          strings: _strings,
+          actions: actions,
+          clipboardActions: clipboard,
+          removeAction: canRemove
+              ? JsonTreeActionSheetAction(
+                  label: multi ? edit.removeMultiple(count) : edit.remove,
+                  icon: icons.remove,
+                  onSelected: () => _removeNode(node),
+                )
+              : null,
+          viewerActions: viewer,
+        ),
+      );
+    } finally {
+      if (mounted && _menuNode?.id == node.id) {
+        setState(() => _menuNode = null);
+      }
+    }
   }
 
   void _onMenuClosed() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _menuController.isOpen) return;
       if (_menuNode == null && _menuItems.isEmpty) return;
+      final closedNode = _menuNode;
       setState(() {
         _menuNode = null;
         _menuItems = const [];
       });
+      if (closedNode == null || _inlineNodeId != null) return;
+      final activeFocus = FocusManager.instance.primaryFocus;
+      final focusLostToRoot =
+          activeFocus == null || activeFocus is FocusScopeNode;
+      if (!focusLostToRoot) return;
+      final visibleIdx = controller.visibleNodes.indexWhere(
+        (n) => n.id == closedNode.id,
+      );
+      if (visibleIdx >= 0) {
+        _focusVisibleIndex(visibleIdx, requestFocus: true);
+      }
     });
   }
 
@@ -3670,6 +3717,12 @@ class _JsonTreeState extends State<JsonTree> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
     if (widget.enableSearchShortcut &&
+        !widget.readOnly &&
+        _isReplaceShortcut(event)) {
+      _showReplace();
+      return KeyEventResult.handled;
+    }
+    if (widget.enableSearchShortcut &&
         (keyboard.isControlPressed || keyboard.isMetaPressed) &&
         event.logicalKey == LogicalKeyboardKey.keyF) {
       _toggleSearchBar();
@@ -3683,7 +3736,10 @@ class _JsonTreeState extends State<JsonTree> {
     if (!visible && controller.hasSearchQuery) {
       controller.clearSearch();
     }
-    setState(() => _isSearchVisible = visible);
+    setState(() {
+      _isSearchVisible = visible;
+      if (!visible) _isReplaceExpanded = false;
+    });
     widget.onSearchVisibilityChanged?.call(visible);
     if (visible) {
       _focusSearchSoon();
@@ -3693,6 +3749,36 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   void _toggleSearchBar() => _setSearchVisible(!_isSearchVisible);
+
+  /// Whether [event] is the platform's find-and-replace shortcut.
+  ///
+  /// `Ctrl`+`H` on Windows and Linux, `Cmd`+`Option`+`F` on macOS.
+  bool _isReplaceShortcut(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    if (_isApplePlatform) {
+      return key == LogicalKeyboardKey.keyF &&
+          keyboard.isMetaPressed &&
+          keyboard.isAltPressed;
+    }
+    return key == LogicalKeyboardKey.keyH && keyboard.isControlPressed;
+  }
+
+  /// Opens the search bar with the replace row expanded and focuses it.
+  void _showReplace() {
+    if (widget.readOnly || !widget.enableSearchShortcut) return;
+    final wasVisible = _isSearchVisible;
+    setState(() {
+      _isSearchVisible = true;
+      _isReplaceExpanded = true;
+    });
+    if (!wasVisible) widget.onSearchVisibilityChanged?.call(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isSearchVisible && _isReplaceExpanded) {
+        _replaceFocus.requestFocus();
+      }
+    });
+  }
 
   void _focusSearchSoon() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3723,6 +3809,12 @@ class _JsonTreeState extends State<JsonTree> {
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
+    if (widget.enableSearchShortcut &&
+        !widget.readOnly &&
+        _isReplaceShortcut(event)) {
+      _showReplace();
+      return KeyEventResult.handled;
+    }
     if (widget.enableSearchShortcut &&
         (keyboard.isControlPressed || keyboard.isMetaPressed) &&
         event.logicalKey == LogicalKeyboardKey.keyF) {
@@ -3886,6 +3978,7 @@ class _JsonTreeState extends State<JsonTree> {
       visibleIndex: index,
       isActive: false,
       isCurrentMatch: index == currentVisibleMatch,
+      isContextMenuTarget: _menuNode?.id == node.id,
       isRowSelected: isRowSelected,
       mergeSelectionTop: mergeTop,
       mergeSelectionBottom: mergeBottom,
@@ -4074,6 +4167,9 @@ class _JsonTreeState extends State<JsonTree> {
                       visibleIndex: index,
                       isActive: _activeId.value == node.id,
                       isCurrentMatch: index == currentVisible,
+                      isContextMenuTarget: _menuNode?.id == node.id,
+                      showFocusRing: _keyboardNavigationActive,
+                      onKeyboardActivity: () => _setKeyboardNavigation(true),
                       isRowSelected: isRowSelected,
                       mergeSelectionTop: mergeSelectionTop,
                       mergeSelectionBottom: mergeSelectionBottom,
@@ -4283,6 +4379,16 @@ class _JsonTreeState extends State<JsonTree> {
         style: _style,
         strings: _strings,
         focusNode: _searchFocus,
+        replaceFocusNode: _replaceFocus,
+        enableReplace: !widget.readOnly,
+        replaceExpanded: _isReplaceExpanded,
+        onReplaceExpandedChanged: (expanded) {
+          if (mounted && _isReplaceExpanded != expanded) {
+            setState(() => _isReplaceExpanded = expanded);
+          }
+        },
+        canEdit: widget.canEdit,
+        editValidator: widget.validator,
         onClose: close,
       );
       final details = JsonTreeSearchBarDetails(
@@ -4291,6 +4397,15 @@ class _JsonTreeState extends State<JsonTree> {
         close: close,
         style: _style,
         strings: _strings,
+        enableReplace: !widget.readOnly,
+        isReplaceExpanded: _isReplaceExpanded,
+        setReplaceExpanded: !widget.readOnly
+            ? (expanded) {
+                if (mounted && _isReplaceExpanded != expanded) {
+                  setState(() => _isReplaceExpanded = expanded);
+                }
+              }
+            : null,
       );
       searchBar =
           widget.searchBarBuilder?.call(context, details, defaultSearchBar) ??
@@ -4339,6 +4454,20 @@ class _JsonTreeState extends State<JsonTree> {
         listenable: controller.selectionListenable,
         builder: (context, _) {
           if (!controller.hasSelection) return const SizedBox.shrink();
+          final anchor = controller.selectedNodes.first;
+          final duplicateSelection =
+              !widget.readOnly &&
+                  _canEditSelection(JsonTreeEditAction.duplicate)
+              ? () => _duplicateNode(anchor)
+              : null;
+          final cutSelection =
+              !widget.readOnly && _canEditSelection(JsonTreeEditAction.cut)
+              ? () => unawaited(_cutNode(anchor))
+              : null;
+          final removeSelection =
+              !widget.readOnly && _canEditSelection(JsonTreeEditAction.remove)
+              ? () => _removeNode(anchor)
+              : null;
           final defaultSelectionBar = JsonTreeSelectionBar(
             controller: controller,
             style: _style,
@@ -4346,6 +4475,10 @@ class _JsonTreeState extends State<JsonTree> {
             onCopySelection: _copySelection,
             onSelectAll: controller.selectAll,
             onClearSelection: controller.clearSelection,
+            onDuplicateSelection: duplicateSelection,
+            onCutSelection: cutSelection,
+            onRemoveSelection: removeSelection,
+            placement: widget.selectionBarPlacement,
           );
           final builder = widget.selectionBarBuilder;
           if (builder == null) return defaultSelectionBar;
@@ -4357,6 +4490,10 @@ class _JsonTreeState extends State<JsonTree> {
               copySelection: _copySelection,
               selectAll: controller.selectAll,
               clearSelection: controller.clearSelection,
+              duplicateSelection: duplicateSelection,
+              cutSelection: cutSelection,
+              removeSelection: removeSelection,
+              placement: widget.selectionBarPlacement,
               style: _style,
               strings: _strings,
             ),
@@ -4366,10 +4503,29 @@ class _JsonTreeState extends State<JsonTree> {
       );
     }
 
-    final Widget content = ColoredBox(
+    final isFloatingSelectionBar =
+        selectionBar != null &&
+        widget.selectionBarPlacement == JsonTreeSelectionBarPlacement.floating;
+    final Widget viewportContent = ColoredBox(
       color: background,
       child: Material(type: MaterialType.transparency, child: tree),
     );
+    final Widget content = isFloatingSelectionBar
+        ? Stack(
+            children: [
+              Positioned.fill(child: viewportContent),
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 12,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: selectionBar,
+                ),
+              ),
+            ],
+          )
+        : viewportContent;
 
     final showSelectionControls =
         widget.enableSelection && !widget.showSelectionBar;
@@ -4416,39 +4572,43 @@ class _JsonTreeState extends State<JsonTree> {
         children: [
           ?searchBar,
           ?editBar,
-          ?selectionBar,
+          if (!isFloatingSelectionBar) ?selectionBar,
           Expanded(key: const ValueKey('jsonTreeViewport'), child: content),
           ?footer,
         ],
       ),
     );
 
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: _onTreeKey,
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          body,
-          // Keep MenuAnchor as a zero-sized sibling at (0, 0) rather than
-          // wrapping `body`, so tapping anywhere inside the tree counts as an
-          // outside tap and dismisses the context menu immediately.
-          Positioned(
-            left: 0,
-            top: 0,
-            child: MenuAnchor(
-              controller: _menuController,
-              style: _contextMenuStyle(context),
-              consumeOutsideTap: true,
-              onClose: _onMenuClosed,
-              menuChildren: _menuItems.isEmpty
-                  ? const <Widget>[]
-                  : _menuChildren(),
-              child: const SizedBox.shrink(),
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _setKeyboardNavigation(false),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onTreeKey,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            body,
+            // Keep MenuAnchor as a zero-sized sibling at (0, 0) rather than
+            // wrapping `body`, so tapping anywhere inside the tree counts as an
+            // outside tap and dismisses the context menu immediately.
+            Positioned(
+              left: 0,
+              top: 0,
+              child: MenuAnchor(
+                controller: _menuController,
+                style: _contextMenuStyle(context),
+                consumeOutsideTap: true,
+                onClose: _onMenuClosed,
+                menuChildren: _menuItems.isEmpty
+                    ? const <Widget>[]
+                    : _menuChildren(),
+                child: const SizedBox.shrink(),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

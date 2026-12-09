@@ -2,6 +2,7 @@ import '../core/json_document.dart';
 import '../core/json_node.dart';
 import '../core/json_tree_search_options.dart';
 import '../core/search_matcher.dart';
+import '../core/search_pattern.dart';
 
 /// Owns query, options, caching, and match tracking.
 ///
@@ -315,6 +316,15 @@ class SearchState {
         : _currentMatchIndex - 1;
   }
 
+  /// Makes the visible match at [index] current, clamped to the match range.
+  void selectMatch(int index) {
+    if (_visibleMatchIndices.isEmpty) {
+      _currentMatchIndex = -1;
+      return;
+    }
+    _currentMatchIndex = index.clamp(0, _visibleMatchIndices.length - 1);
+  }
+
   /// Invalidates cache entries affected by bracket/string presentation.
   void _invalidatePresentationCache() => _clearCache();
 
@@ -332,120 +342,9 @@ class SearchState {
   }
 
   void _buildRegExp(String query) {
-    if (_options.regex && query.length > _options.maxPatternLength) {
-      _regExp = null;
-      _error =
-          'Regex pattern exceeds the maximum length of '
-          '${_options.maxPatternLength} characters.';
-      return;
-    }
-    var pattern = _options.regex ? query : RegExp.escape(query);
-    // Validate the raw pattern first. Wrapping an invalid pattern such as `[`
-    // in a non-capturing group can turn it into a syntactically valid pattern,
-    // which would hide the user's error.
-    try {
-      RegExp(pattern, caseSensitive: _options.caseSensitive, unicode: true);
-    } on FormatException catch (error) {
-      _regExp = null;
-      _error = error.message;
-      return;
-    }
-    if (_options.wholeWord && pattern.isNotEmpty) {
-      // Unicode-aware boundaries: letters, digits, and underscore are word
-      // characters regardless of script. Applied to every pattern (including
-      // regex patterns such as \d+) so "a123b" is not a whole-word match.
-      pattern = '(?<![\\p{L}\\p{N}_])(?:$pattern)(?![\\p{L}\\p{N}_])';
-    }
-    if (_hasNestedQuantifiedGroup(pattern)) {
-      _regExp = null;
-      _error =
-          'Regex pattern contains a quantified group with a nested '
-          'quantifier and was rejected.';
-      return;
-    }
-    try {
-      _regExp = RegExp(
-        pattern,
-        caseSensitive: _options.caseSensitive,
-        unicode: true,
-      );
-      _error = null;
-    } on FormatException catch (error) {
-      _regExp = null;
-      _error = error.message;
-    }
-  }
-
-  /// Conservative guard against shapes like `(a+)+`, `(a*)*`, or `(a+)*`,
-  /// where a quantified group's body already contains a quantifier.
-  ///
-  /// This is deliberately a text scan, not a full regex parser: escaped
-  /// characters and character classes are skipped so literal searches and
-  /// patterns such as `[+]` never trigger a false positive.
-  static bool _hasNestedQuantifiedGroup(String pattern) {
-    final groupHasQuantifier = <bool>[];
-    var inClass = false;
-    var escaped = false;
-    for (var i = 0; i < pattern.length; i++) {
-      final char = pattern[i];
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char == r'\') {
-        escaped = true;
-        continue;
-      }
-      if (inClass) {
-        if (char == ']') inClass = false;
-        continue;
-      }
-      if (char == '[') {
-        inClass = true;
-        continue;
-      }
-      if (char == '(') {
-        groupHasQuantifier.add(false);
-        continue;
-      }
-      if (char == ')') {
-        final hadQuantifier = groupHasQuantifier.isEmpty
-            ? false
-            : groupHasQuantifier.removeLast();
-        if (hadQuantifier && _isQuantifierAt(pattern, i + 1)) return true;
-        if (hadQuantifier && groupHasQuantifier.isNotEmpty) {
-          groupHasQuantifier[groupHasQuantifier.length - 1] = true;
-        }
-        continue;
-      }
-      // `?` directly after `(` is a group modifier (?:, ?=, ?!, ?<=, ?<!),
-      // not a quantifier.
-      if (char == '?' && i > 0 && pattern[i - 1] == '(') continue;
-      if (_isQuantifierAt(pattern, i)) {
-        if (groupHasQuantifier.isNotEmpty) {
-          groupHasQuantifier[groupHasQuantifier.length - 1] = true;
-        }
-        final close = char == '{' ? pattern.indexOf('}', i + 1) : -1;
-        if (close != -1) i = close;
-      }
-    }
-    return false;
-  }
-
-  /// Whether a quantifier starts at [index] in [pattern].
-  static bool _isQuantifierAt(String pattern, int index) {
-    if (index >= pattern.length) return false;
-    final char = pattern[index];
-    if (char == '+' || char == '*' || char == '?') return true;
-    if (char != '{') return false;
-    final close = pattern.indexOf('}', index + 1);
-    if (close <= index + 1) return false;
-    for (var i = index + 1; i < close; i++) {
-      final digit = pattern.codeUnitAt(i);
-      final isDigit = digit >= 0x30 && digit <= 0x39;
-      if (!isDigit && digit != 0x2C) return false;
-    }
-    return true;
+    final compiled = compileSearchPattern(query, _options);
+    _regExp = compiled.regExp;
+    _error = compiled.error;
   }
 
   /// Releases cached state.

@@ -189,4 +189,37 @@ void main() {
     expect(strings.errorMessage(JsonEditErrorCode.nodeNotFound), isNotEmpty);
     expect(strings.valuePlaceholderHint, 'value, {} or []');
   });
+
+  test('core barrel exposes replace models and labels', () {
+    expect(JsonTreeReplaceScope.values, [
+      JsonTreeReplaceScope.all,
+      JsonTreeReplaceScope.keys,
+      JsonTreeReplaceScope.valuesOnly,
+    ]);
+    const result = JsonTreeReplaceResult(
+      replacedCount: 2,
+      affectedNodeCount: 1,
+      skippedCount: 1,
+    );
+    expect(result.hasReplacements, isTrue);
+    expect(result.isEmpty, isFalse);
+    expect(
+      result,
+      const JsonTreeReplaceResult(
+        replacedCount: 2,
+        affectedNodeCount: 1,
+        skippedCount: 1,
+      ),
+    );
+    expect(result.toString(), contains('skippedCount: 1'));
+    expect(const JsonTreeReplaceResult().isEmpty, isTrue);
+
+    final strings = JsonTreeStrings.defaults.edit;
+    expect(strings.replacedAnnouncement(3), 'Replaced 3');
+    expect(
+      strings.replacedWithSkippedAnnouncement(replaced: 3, skipped: 1),
+      'Replaced 3, skipped 1',
+    );
+    expect(strings.replaceScopeKeys, 'Keys');
+  });
 }

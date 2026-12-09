@@ -821,6 +821,35 @@ void main() {
       expect(controller.isDirty, isFalse);
       expect(controller.editingTarget, isNull);
     });
+
+    testWidgets(
+      'arrowRight and arrowLeft sub-focus leaf key/value and Enter edits key',
+      (tester) async {
+        final controller = _controller({'a': 'hello'});
+        await _pumpTree(tester, controller);
+        final a = _node(controller, 'a');
+
+        await _tapRow(tester, a);
+        // Pointer tap keeps focus ring hidden until keyboard navigation.
+        expect(tester.widget<JsonTreeRow>(_row(a)).showFocusRing, isFalse);
+
+        // First arrowRight enables keyboard focus ring and focuses key.
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+        expect(tester.widget<JsonTreeRow>(_row(a)).showFocusRing, isTrue);
+
+        // Enter while key is sub-focused edits the key, not the value.
+        await _press(tester, LogicalKeyboardKey.enter);
+        expect(controller.editingTarget?.field, JsonTreeEditField.key);
+        await _press(tester, LogicalKeyboardKey.escape);
+        expect(controller.editingTarget, isNull);
+
+        // arrowRight twice moves from key to value; Enter edits value.
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+        await _press(tester, LogicalKeyboardKey.enter);
+        expect(controller.editingTarget?.field, JsonTreeEditField.value);
+      },
+    );
   });
 
   test('valueTyping defaults to preserve and is configurable', () {

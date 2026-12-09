@@ -870,4 +870,80 @@ void main() {
     expect(controller.editingTarget, isNotNull);
     semantics.dispose();
   });
+
+  testWidgets(
+    'context menu highlights triggering row and restores focus on dismiss',
+    (tester) async {
+      _useTallSurface(tester);
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      final a = _node(controller, 'a');
+      final b = _node(controller, 'b');
+
+      expect(tester.widget<JsonTreeRow>(_row(a)).isContextMenuTarget, isFalse);
+      expect(tester.widget<JsonTreeRow>(_row(b)).isContextMenuTarget, isFalse);
+
+      await _openMenu(tester, find.textContaining('b :'));
+      expect(tester.widget<JsonTreeRow>(_row(a)).isContextMenuTarget, isFalse);
+      expect(tester.widget<JsonTreeRow>(_row(b)).isContextMenuTarget, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<JsonTreeRow>(_row(b)).isContextMenuTarget, isFalse);
+      final bFocusNode = tester.widget<JsonTreeRow>(_row(b)).focusNode;
+      expect(bFocusNode?.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'selection bar exposes bulk duplicate, cut, remove and floating placement',
+    (tester) async {
+      _useTallSurface(tester);
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            enableSelection: true,
+            selectionBarPlacement: JsonTreeSelectionBarPlacement.floating,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      controller
+        ..toggleSelected(_node(controller, 'a'))
+        ..toggleSelected(_node(controller, 'b'));
+      await tester.pumpAndSettle();
+
+      final bar = tester.widget<JsonTreeSelectionBar>(
+        find.byType(JsonTreeSelectionBar),
+      );
+      expect(bar.placement, JsonTreeSelectionBarPlacement.floating);
+      expect(bar.onDuplicateSelection, isNotNull);
+      expect(bar.onCutSelection, isNotNull);
+      expect(bar.onRemoveSelection, isNotNull);
+
+      await tester.tap(find.byTooltip('Duplicate'));
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 5);
+      expect(controller.undoCount, 1);
+
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.selectionCount, 2);
+
+      await tester.tap(find.byTooltip('Remove'));
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 1);
+    },
+  );
 }

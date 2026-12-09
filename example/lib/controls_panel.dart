@@ -14,6 +14,7 @@ class ExampleConfig {
     this.guidePattern = JsonTreeGuidePattern.dashed,
     this.guideLayout = JsonTreeGuideLayout.code,
     this.selectionIndicator = JsonTreeSelectionIndicator.highlight,
+    this.selectionBarPlacement = JsonTreeSelectionBarPlacement.docked,
     this.showGuides = true,
     this.showBrackets = true,
     this.showArrayIndices = true,
@@ -60,6 +61,9 @@ class ExampleConfig {
 
   /// Visual indicator style used for selected rows.
   final JsonTreeSelectionIndicator selectionIndicator;
+
+  /// Placement of the built-in selection action bar.
+  final JsonTreeSelectionBarPlacement selectionBarPlacement;
 
   /// Whether indent guides are painted.
   final bool showGuides;
@@ -152,6 +156,7 @@ class ExampleConfig {
     JsonTreeGuidePattern? guidePattern,
     JsonTreeGuideLayout? guideLayout,
     JsonTreeSelectionIndicator? selectionIndicator,
+    JsonTreeSelectionBarPlacement? selectionBarPlacement,
     bool? showGuides,
     bool? showBrackets,
     bool? showArrayIndices,
@@ -185,6 +190,8 @@ class ExampleConfig {
       guidePattern: guidePattern ?? this.guidePattern,
       guideLayout: guideLayout ?? this.guideLayout,
       selectionIndicator: selectionIndicator ?? this.selectionIndicator,
+      selectionBarPlacement:
+          selectionBarPlacement ?? this.selectionBarPlacement,
       showGuides: showGuides ?? this.showGuides,
       showBrackets: showBrackets ?? this.showBrackets,
       showArrayIndices: showArrayIndices ?? this.showArrayIndices,
@@ -561,6 +568,32 @@ class ControlsPanel extends StatelessWidget {
               config.copyWith(selectionIndicator: value.first),
             ),
           ),
+          const SizedBox(height: 10),
+          SegmentedButton<JsonTreeSelectionBarPlacement>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: JsonTreeSelectionBarPlacement.docked,
+                label: Text(
+                  'Docked Bar',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeSelectionBarPlacement.floating,
+                label: Text(
+                  'Floating Bar',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            selected: {config.selectionBarPlacement},
+            onSelectionChanged: (value) => onConfigChanged(
+              config.copyWith(selectionBarPlacement: value.first),
+            ),
+          ),
         ],
         const Divider(height: 24),
         _SectionTitle(
@@ -723,6 +756,24 @@ class ControlsPanel extends StatelessWidget {
           ],
         ),
         if (config.editable) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                Icons.find_replace_rounded,
+                size: 16,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Find & Replace is available in the search bar '
+                  '(Ctrl+H / Cmd+Option+F).',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           SegmentedButton<JsonTreeValueTyping>(
             showSelectedIcon: false,

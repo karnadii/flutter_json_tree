@@ -12,6 +12,7 @@ import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
 import '../core/json_tree_format.dart';
+import '../core/json_tree_replace.dart';
 import '../core/json_tree_search_options.dart';
 import '../core/search_matcher.dart';
 import '../l10n/json_tree_strings.dart';
@@ -872,6 +873,182 @@ class JsonTreeController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------
+  // Find & replace
+  // ---------------------------------------------------------------------
+
+  /// Replaces the active search match and advances to the next one.
+  ///
+  /// [replacement] is matched against raw keys and primitive values with the
+  /// active search query and [searchOptions]; regex mode expands capture
+  /// references. [scope] limits the work to keys, values, or both. Both a key
+  /// and a value on the same node are applied as one [JsonBatchEdit], so a call
+  /// is always a single undo step.
+  ///
+  /// [canReplace] receives each candidate node and whether the candidate is a
+  /// key (`true`) or a value (`false`); returning `false` skips it. [validator]
+  /// runs in addition to the controller's own validator through [applyEdit].
+  ///
+  /// Returns an empty result when there is no active match or nothing on it is
+  /// replaceable.
+  JsonTreeReplaceResult replaceCurrent(
+    String replacement, {
+    JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+    JsonEditValidator? validator,
+  }) {
+    final matches = _search.visibleMatchIndices;
+    final matchIndex = _search.currentMatchIndex;
+    if (matchIndex < 0 || matchIndex >= matches.length) {
+      return const JsonTreeReplaceResult();
+    }
+    final visibleIndex = matches[matchIndex];
+    if (visibleIndex < 0 || visibleIndex >= _visibleNodes.length) {
+      return const JsonTreeReplaceResult();
+    }
+    final node = _visibleNodes[visibleIndex];
+    final plan = buildReplacementEdits(
+      document: _document,
+      query: _search.query,
+      replacement: replacement,
+      options: _search.options,
+      scope: scope,
+      nodes: <JsonNode>[node],
+      canReplace: canReplace,
+    );
+    if (plan.isEmpty) {
+      return JsonTreeReplaceResult(skippedCount: plan.skippedCount);
+    }
+    final JsonEditResult editResult;
+    if (plan.edits.length == 1) {
+      editResult = applyEdit(plan.edits.single, validator: validator);
+    } else {
+      editResult = applyEdits(plan.edits, validator: validator);
+    }
+    if (!editResult.applied) {
+      return JsonTreeReplaceResult(
+        skippedCount: plan.skippedCount + plan.edits.length,
+      );
+    }
+    _advanceAfterReplace(node.id);
+    return JsonTreeReplaceResult(
+      replacedCount: plan.replacedCount,
+      affectedNodeCount: plan.affectedNodeCount,
+      skippedCount: plan.skippedCount,
+      editResult: editResult,
+    );
+  }
+
+  /// Replaces every eligible match in the document as one undo step.
+  ///
+  /// All collected edits are applied in a single [JsonBatchEdit], so undo
+  /// restores the whole operation at once. The active search query, options,
+  /// and filter mode are kept, and matches are recomputed against the edited
+  /// document.
+  ///
+  /// See [replaceCurrent] for the meaning of [scope], [canReplace], and
+  /// [validator].
+  JsonTreeReplaceResult replaceAll(
+    String replacement, {
+    JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+    JsonEditValidator? validator,
+  }) {
+    final plan = buildReplacementEdits(
+      document: _document,
+      query: _search.query,
+      replacement: replacement,
+      options: _search.options,
+      scope: scope,
+      canReplace: canReplace,
+    );
+    if (plan.isEmpty) {
+      return JsonTreeReplaceResult(skippedCount: plan.skippedCount);
+    }
+    final result = applyEdits(plan.edits, validator: validator);
+    if (!result.applied) {
+      return JsonTreeReplaceResult(
+        skippedCount: plan.skippedCount + plan.edits.length,
+      );
+    }
+    _searchVersion.value++;
+    return JsonTreeReplaceResult(
+      replacedCount: plan.replacedCount,
+      affectedNodeCount: plan.affectedNodeCount,
+      skippedCount: plan.skippedCount,
+      editResult: result,
+    );
+  }
+
+  /// Whether the active match has at least one replaceable key or value.
+  ///
+  /// [replacement] is the text the replace action would insert, so an empty
+  /// replacement that would invalidate a key is reported as not replaceable.
+  bool canReplaceCurrent({
+    String replacement = '',
+    JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+  }) {
+    final matches = _search.visibleMatchIndices;
+    final matchIndex = _search.currentMatchIndex;
+    if (matchIndex < 0 || matchIndex >= matches.length) return false;
+    final visibleIndex = matches[matchIndex];
+    if (visibleIndex < 0 || visibleIndex >= _visibleNodes.length) {
+      return false;
+    }
+    return !buildReplacementEdits(
+      document: _document,
+      query: _search.query,
+      replacement: replacement,
+      options: _search.options,
+      scope: scope,
+      nodes: <JsonNode>[_visibleNodes[visibleIndex]],
+      canReplace: canReplace,
+      firstOnly: true,
+    ).isEmpty;
+  }
+
+  /// Whether any match in the document is replaceable.
+  ///
+  /// [replacement] is the text the replace action would insert.
+  bool hasReplaceableMatches({
+    String replacement = '',
+    JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+  }) => !buildReplacementEdits(
+    document: _document,
+    query: _search.query,
+    replacement: replacement,
+    options: _search.options,
+    scope: scope,
+    canReplace: canReplace,
+    firstOnly: true,
+  ).isEmpty;
+
+  /// Moves the active match to the first match after [id], wrapping around.
+  void _advanceAfterReplace(JsonNodeId id) {
+    final matches = _search.visibleMatchIndices;
+    if (matches.isEmpty) return;
+    final position = _document.nodeById(id)?.flatIndex;
+    var target = 0;
+    if (position != null) {
+      for (var i = 0; i < matches.length; i++) {
+        final index = matches[i];
+        if (index < 0 || index >= _visibleNodes.length) continue;
+        if (_visibleNodes[index].flatIndex > position) {
+          target = i;
+          break;
+        }
+      }
+    }
+    _search.selectMatch(target);
+    final index = matches[target];
+    if (index < 0 || index >= _visibleNodes.length) return;
+    _reveal.value = _visibleNodes[index].id;
+    _revealVersion.value++;
+    _searchVersion.value++;
+  }
+
+  // ---------------------------------------------------------------------
   // Editing
   // ---------------------------------------------------------------------
 
@@ -1320,7 +1497,7 @@ class JsonTreeController extends ChangeNotifier {
   JsonEditValidator? _combinedValidator(JsonEditValidator? override) {
     final primary = _validator;
     if (primary == null) return override;
-    if (override == null) return primary;
+    if (override == null || identical(override, primary)) return primary;
     return (document, edit) {
       final first = primary(document, edit);
       if (!first.isValid) return first;

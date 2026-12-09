@@ -38,30 +38,40 @@ were never released separately; they shipped together with 0.2.0.
 - ✅ Expand/collapse to a depth from the UI (`collapseToDepth` on the
   controller, exposed in the context menu and the `*` shortcut)
 
-## 0.3.0 — Editing foundations (core, no UI)
+## 0.3.0 — Editing foundations (shipped in 0.4.0)
 
-Editing stays opt-in; read-only trees must not pay for it.
+Editing stays opt-in; read-only trees must not pay for it. These items were
+never released separately; they shipped together with 0.4.0.
 
-- ⬜ Edit operations in the pure-Dart core: set value, rename key, insert,
+- ✅ Edit operations in the pure-Dart core: set value, rename key, insert,
   remove, move, duplicate, change type
-- ⬜ Stable node ids across edits and incremental re-flattening (no full
+- ✅ Stable node ids across edits and incremental re-flattening (no full
   re-parse per edit)
-- ⬜ Undo/redo history
-- ⬜ `JsonTreeController` edit API and change notifications (`onChanged`)
-- ⬜ Validation hooks (reject or flag invalid edits)
+- ✅ Undo/redo history
+- ✅ `JsonTreeController` edit API and change notifications (`onChanged`)
+- ✅ Validation hooks (reject or flag invalid edits)
 
-## 0.4.0 — Editing UI
+## 0.4.0 — Editing UI (shipped)
 
-- ⬜ `readOnly` flag (default `true`)
-- ⬜ Inline edit for values and keys (Enter/F2 to edit, Escape to cancel)
-- ⬜ Change value type
-- ⬜ Insert before/after, insert object/array/value, duplicate, remove
-- ⬜ Cut/copy/paste of nodes
-- ⬜ Editing section in the context menu and keyboard shortcuts
+- ✅ `readOnly` flag (default `true`)
+- ✅ Inline edit for values and keys (Enter/F2 to edit, Escape to cancel)
+- ✅ Modal node editor (dialog on desktop, bottom sheet on mobile) and
+  `valueEditorBuilder` customization
+- ✅ Change value type
+- ✅ Insert before/after, insert object/array/value, duplicate, remove
+- ✅ Cut/copy/paste of nodes
+- ✅ Editing section in the context menu and keyboard shortcuts
   (Delete, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z)
+- ✅ Find & Replace in core, controller, and built-in `JsonTreeSearchBar`
+  (keys/values/all scope, regex capture groups, single-step undo)
+- ✅ Bulk edit actions (`Duplicate`, `Cut`, `Remove`) and `docked` / `floating`
+  placement in `JsonTreeSelectionBar`
 
 ## Later
 
+- ⬜ Color picker for hex color values (interactive swatch popover/dialog for
+  editing `#RGB` / `#RRGGBB` / `#RRGGBBAA` strings, plus `valueEditorBuilder`
+  integration)
 - ⬜ Sort and transform (filter/map via JSONPath)
 - ⬜ Extract a subtree as the new document
 - ⬜ JSON Schema validation with inline errors

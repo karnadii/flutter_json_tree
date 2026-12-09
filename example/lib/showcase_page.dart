@@ -487,6 +487,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
             valueTyping: _config.valueTyping,
             editorPresentation: _config.editorPresentation,
             enableSelection: _config.enableSelection,
+            selectionBarPlacement: _config.selectionBarPlacement,
             enableTextSelection: _config.enableTextSelection,
             showFooter: _config.showFooter,
             showSearchMarkers: _config.showMarkers,
@@ -495,22 +496,28 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                 ? null
                 : (context, details, defaultSearchBar) =>
                       _buildCustomSearchBar(details),
-            selectionBarBuilder: (context, details, defaultSelectionBar) =>
-                JsonTreeSelectionBar(
+            editBarBuilder: (context, details, defaultEditBar) =>
+                JsonTreeEditBar(
                   controller: details.controller,
                   style: details.style,
                   strings: details.strings,
-                  onCopySelection: details.copySelection,
-                  onSelectAll: details.selectAll,
-                  onClearSelection: details.clearSelection,
+                  onUndo: details.undo,
+                  onRedo: details.redo,
                   trailing: [
-                    IconButton(
-                      icon: const Icon(Icons.info_outline_rounded, size: 18),
-                      tooltip: 'Selection details',
-                      onPressed: () => _showSnack(
-                        '${details.selectionCount} row(s) selected',
+                    if (details.isDirty)
+                      TextButton.icon(
+                        onPressed: () {
+                          details.markClean();
+                          _showSnack('Changes saved');
+                        },
+                        icon: const Icon(Icons.check_rounded, size: 16),
+                        label: const Text('Save'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(0, 28),
+                        ),
                       ),
-                    ),
                   ],
                 ),
             rowActionsVisibility: _config.rowActionsVisibility,

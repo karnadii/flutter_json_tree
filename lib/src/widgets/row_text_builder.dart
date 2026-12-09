@@ -162,6 +162,9 @@ RowSpanDetails buildRowSpansDetailed({
   TextDirection textDirection = TextDirection.ltr,
   JsonTreeEditField? hoveredField,
   Color? hoverFill,
+  JsonTreeEditField? focusedField,
+  Color? focusFill,
+  Color? focusUnderlineColor,
 }) {
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
@@ -202,12 +205,24 @@ RowSpanDetails buildRowSpansDetailed({
     keyText = '';
     separatorText = null;
   }
+  TextStyle decorateToken(TextStyle base, JsonTreeEditField field) {
+    if (focusedField == field && focusFill != null) {
+      return base.copyWith(
+        backgroundColor: focusFill,
+        decoration: TextDecoration.underline,
+        decorationColor: focusUnderlineColor,
+        decorationThickness: 1.5,
+      );
+    }
+    if (hoveredField == field && hoverFill != null) {
+      return base.copyWith(backgroundColor: hoverFill);
+    }
+    return base;
+  }
+
   final keyStyle = node.key != null ? style.keyTextStyle : bracket;
-  final effectiveKeyStyle =
-      node.key != null &&
-          hoveredField == JsonTreeEditField.key &&
-          hoverFill != null
-      ? keyStyle.copyWith(backgroundColor: hoverFill)
+  final effectiveKeyStyle = node.key != null
+      ? decorateToken(keyStyle, JsonTreeEditField.key)
       : keyStyle;
 
   if (keyText.isNotEmpty) {
@@ -234,15 +249,17 @@ RowSpanDetails buildRowSpansDetailed({
   }
 
   final highlightValue =
-      hoveredField == JsonTreeEditField.value && hoverFill != null;
+      (focusedField == JsonTreeEditField.value && focusFill != null) ||
+      (hoveredField == JsonTreeEditField.value && hoverFill != null);
   switch (node.kind) {
     case JsonNodeKind.circularReference:
       segments.add(
         _RowSegment(
           text: strings.circularReference,
           style: highlightValue
-              ? style.circularReferenceTextStyle.copyWith(
-                  backgroundColor: hoverFill,
+              ? decorateToken(
+                  style.circularReferenceTextStyle,
+                  JsonTreeEditField.value,
                 )
               : style.circularReferenceTextStyle,
           isValue: true,
@@ -266,7 +283,7 @@ RowSpanDetails buildRowSpansDetailed({
         highlightValue
             ? _RowSegment(
                 text: baseValue.text,
-                style: baseValue.style.copyWith(backgroundColor: hoverFill),
+                style: decorateToken(baseValue.style, JsonTreeEditField.value),
                 recognizer: baseValue.recognizer,
                 isValue: baseValue.isValue,
                 valueDisplay: baseValue.valueDisplay,

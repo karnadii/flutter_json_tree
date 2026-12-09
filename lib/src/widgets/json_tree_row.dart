@@ -45,6 +45,9 @@ class JsonTreeRow extends StatefulWidget {
     required this.visibleIndex,
     required this.isActive,
     required this.isCurrentMatch,
+    this.isContextMenuTarget = false,
+    this.showFocusRing = true,
+    this.onKeyboardActivity,
     this.isRowSelected = false,
     this.mergeSelectionTop = false,
     this.mergeSelectionBottom = false,
@@ -123,6 +126,16 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Whether this is the active search match.
   final bool isCurrentMatch;
+
+  /// Whether a context menu or action sheet is currently open for this row.
+  final bool isContextMenuTarget;
+
+  /// Whether keyboard focus rings should be drawn when this row has focus.
+  final bool showFocusRing;
+
+  /// Called when a keyboard interaction occurs on this row so the tree can
+  /// enable keyboard focus visuals.
+  final VoidCallback? onKeyboardActivity;
 
   /// Whether this row should appear highlighted as selected (including a
   /// closing bracket row of a selected collection).
@@ -389,6 +402,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   Offset? _currentTapPosition;
   PointerDeviceKind? _lastPointerKind;
   JsonTreeEditField? _hoveredField;
+  JsonTreeEditField? _focusedField;
   int _keyPrefixEndOffset = 0;
 
   @override
@@ -403,9 +417,13 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   @override
   void didUpdateWidget(covariant JsonTreeRow old) {
     super.didUpdateWidget(old);
-    if (old.node.id != widget.node.id) _hideValueTooltip();
+    if (old.node.id != widget.node.id) {
+      _hideValueTooltip();
+      _focusedField = null;
+    }
     if (old.isEditingRow != widget.isEditingRow) {
       _lastTapNodeId = null;
+      if (widget.isEditingRow) _focusedField = null;
       updateKeepAlive();
     }
     _syncLink();
@@ -493,6 +511,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         HardwareKeyboard.instance.isMetaPressed;
 
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      widget.onKeyboardActivity?.call();
       final navigation =
           key == LogicalKeyboardKey.arrowDown ||
           key == LogicalKeyboardKey.arrowUp ||
@@ -533,6 +552,13 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         return KeyEventResult.ignored;
       }
       if (key == LogicalKeyboardKey.enter && !widget.node.isCollection) {
+        if (_focusedField == JsonTreeEditField.key &&
+            widget.canEditKey &&
+            widget.node.key != null &&
+            widget.onBeginInlineEdit != null) {
+          widget.onBeginInlineEdit!(widget.node, JsonTreeEditField.key);
+          return KeyEventResult.handled;
+        }
         if (widget.node.kind == JsonNodeKind.boolean) {
           if (widget.onToggleBoolean == null) return KeyEventResult.ignored;
           widget.onToggleBoolean!(widget.node);
@@ -574,6 +600,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
+      if (_focusedField != null) {
+        setState(() => _focusedField = null);
+        return KeyEventResult.handled;
+      }
       if (widget.onDismissContextMenu?.call() ?? false) {
         return KeyEventResult.handled;
       }
@@ -586,15 +616,47 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         return KeyEventResult.handled;
       }
     }
-    if (key == LogicalKeyboardKey.arrowRight && widget.node.isCollection) {
-      if (!widget.controller.isExpanded(widget.node)) {
-        widget.controller.setExpanded(widget.node, true);
-      } else {
-        widget.onNavigate(widget.node, LogicalKeyboardKey.arrowRight);
+    if (key == LogicalKeyboardKey.arrowRight) {
+      if (widget.node.isCollection) {
+        if (!widget.controller.isExpanded(widget.node)) {
+          widget.controller.setExpanded(widget.node, true);
+        } else {
+          widget.onNavigate(widget.node, LogicalKeyboardKey.arrowRight);
+        }
+        return KeyEventResult.handled;
       }
-      return KeyEventResult.handled;
+      if (!widget.readOnly && !widget.node.isClosingBracket) {
+        final nextField = switch (_focusedField) {
+          null =>
+            widget.canEditKey && widget.node.key != null
+                ? JsonTreeEditField.key
+                : (widget.canEditValue ? JsonTreeEditField.value : null),
+          JsonTreeEditField.key =>
+            widget.canEditValue
+                ? JsonTreeEditField.value
+                : JsonTreeEditField.key,
+          JsonTreeEditField.value => JsonTreeEditField.value,
+        };
+        if (nextField != null) {
+          if (_focusedField != nextField) {
+            setState(() => _focusedField = nextField);
+          }
+          return KeyEventResult.handled;
+        }
+      }
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
+      if (!widget.node.isCollection && _focusedField != null) {
+        final prevField = switch (_focusedField!) {
+          JsonTreeEditField.value =>
+            widget.canEditKey && widget.node.key != null
+                ? JsonTreeEditField.key
+                : null,
+          JsonTreeEditField.key => null,
+        };
+        setState(() => _focusedField = prevField);
+        return KeyEventResult.handled;
+      }
       if (widget.node.isCollection &&
           widget.controller.isExpanded(widget.node)) {
         widget.controller.setExpanded(widget.node, false);
@@ -920,11 +982,34 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     return base.withValues(alpha: dark ? 0.35 : 0.5);
   }
 
-  Widget _buildRowActions(ColorScheme scheme) {
+  Widget _buildRowActions(
+    ColorScheme scheme, {
+    required bool visuallySelected,
+    required Color hoverColor,
+  }) {
     final paletteBg = widget.style.palette.background;
     final baseBg = paletteBg != null && paletteBg.a > 0
         ? paletteBg
         : scheme.surface;
+    final Color effectiveBg;
+    if (visuallySelected) {
+      final selectedBg = Color.alphaBlend(
+        widget.style.palette.selectionFill,
+        baseBg,
+      );
+      effectiveBg = _isHovered || widget.isContextMenuTarget
+          ? Color.alphaBlend(hoverColor, selectedBg)
+          : selectedBg;
+    } else if (widget.isContextMenuTarget) {
+      effectiveBg = Color.alphaBlend(
+        widget.style.palette.focusRing.withValues(alpha: 0.12),
+        baseBg,
+      );
+    } else if (_isHovered) {
+      effectiveBg = Color.alphaBlend(hoverColor, baseBg);
+    } else {
+      effectiveBg = baseBg;
+    }
     final isNarrow =
         (widget.viewportWidth ?? MediaQuery.sizeOf(context).width) <
         widget.narrowLayoutBreakpoint;
@@ -933,7 +1018,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         node: widget.node,
         style: widget.style,
         strings: widget.strings,
-        backgroundColor: baseBg,
+        backgroundColor: effectiveBg,
         height: widget.rowHeight,
         onCopyValue: _copyValue,
         onCopyPath: _copyPath,
@@ -1024,6 +1109,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final TextDirection rowTextDirection = Directionality.of(context);
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
+    final hoverColor =
+        widget.style.palette.hoverFill ?? foreground.withValues(alpha: 0.05);
     final tokenHoverFill = foreground.withValues(alpha: 0.10);
     final RowSpanDetails? spanDetails = widget.readOnly
         ? null
@@ -1041,6 +1128,14 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             textDirection: rowTextDirection,
             hoveredField: widget.isEditingRow ? null : _hoveredField,
             hoverFill: tokenHoverFill,
+            focusedField:
+                !widget.isEditingRow &&
+                    _hasKeyboardFocus &&
+                    widget.showFocusRing
+                ? _focusedField
+                : null,
+            focusFill: widget.style.palette.focusRing.withValues(alpha: 0.22),
+            focusUnderlineColor: widget.style.palette.focusRing,
           );
     _keyPrefixEndOffset = spanDetails?.keyPrefixEndOffset ?? 0;
     final List<InlineSpan> rowSpans =
@@ -1225,21 +1320,22 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           if (showRowActions &&
               (!node.isClosingBracket ||
                   (!widget.readOnly && widget.onInsert != null)))
-            _buildRowActions(scheme),
+            _buildRowActions(
+              scheme,
+              visuallySelected: visuallySelected,
+              hoverColor: hoverColor,
+            ),
         ],
       ),
     );
 
-    final hoverColor =
-        widget.style.palette.hoverFill ??
-        (widget.style.palette.foreground ?? widget.style.palette.bracket)
-            .withValues(alpha: 0.05);
+    final showRowFocusRing = _hasKeyboardFocus && widget.showFocusRing;
     final decorated = <Widget>[
       if (visuallySelected)
         Positioned.fill(
           child: CustomPaint(
             painter: SelectionHighlightPainter(
-              fillColor: _isHovered
+              fillColor: _isHovered || widget.isContextMenuTarget
                   ? Color.alphaBlend(
                       hoverColor,
                       widget.style.palette.selectionFill,
@@ -1252,19 +1348,22 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                   widget.style.palette.selectionBorder ??
                   widget.style.palette.focusRing,
               showAccentStripe: !hasCheckbox,
+              showBorder: !hasCheckbox && !showRowFocusRing,
               mergeTop: widget.mergeSelectionTop,
               mergeBottom: widget.mergeSelectionBottom,
               textDirection: Directionality.of(context),
             ),
           ),
         )
-      else if (_isHovered)
+      else if (_isHovered || widget.isContextMenuTarget)
         Positioned.fill(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 0.5),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: hoverColor,
+                color: widget.isContextMenuTarget
+                    ? widget.style.palette.focusRing.withValues(alpha: 0.12)
+                    : hoverColor,
                 borderRadius: BorderRadius.circular(4),
               ),
             ),
@@ -1273,9 +1372,17 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       body,
     ];
 
-    final ring = _hasKeyboardFocus
+    final ring = showRowFocusRing
         ? BoxDecoration(
             border: Border.all(color: widget.style.palette.focusRing, width: 2),
+            borderRadius: BorderRadius.circular(4),
+          )
+        : widget.isContextMenuTarget
+        ? BoxDecoration(
+            border: Border.all(
+              color: widget.style.palette.focusRing.withValues(alpha: 0.75),
+              width: 1.5,
+            ),
             borderRadius: BorderRadius.circular(4),
           )
         : null;
@@ -1308,7 +1415,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         canRequestFocus: widget.isActive,
         onKeyEvent: _onKey,
         onFocusChange: (hasFocus) {
-          setState(() => _hasKeyboardFocus = hasFocus);
+          setState(() {
+            _hasKeyboardFocus = hasFocus;
+            if (!hasFocus) _focusedField = null;
+          });
           widget.onFocused(hasFocus ? node.id : null);
         },
         child: Semantics(

@@ -237,20 +237,46 @@ class JsonTreeRowActions extends StatelessWidget {
 
     if (actions.isEmpty) return const SizedBox.shrink();
 
+    final fill = style.palette.actionBackground ?? backgroundColor;
     Widget bar = Row(mainAxisSize: MainAxisSize.min, children: actions);
-    if (style.palette.actionBackground != null) {
-      bar = ColoredBox(color: style.palette.actionBackground!, child: bar);
+    if (fill.a > 0) {
+      bar = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IgnorePointer(
+            child: SizedBox(
+              width: 24,
+              height: height,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: AlignmentDirectional.centerStart,
+                    end: AlignmentDirectional.centerEnd,
+                    colors: [fill.withValues(alpha: 0), fill],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ColoredBox(
+            color: fill,
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(end: endPadding),
+              child: SizedBox(height: height, child: bar),
+            ),
+          ),
+        ],
+      );
+    } else {
+      bar = Padding(
+        padding: EdgeInsetsDirectional.only(end: endPadding),
+        child: bar,
+      );
     }
 
     return SizedBox(
       height: height,
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(end: endPadding),
-          child: bar,
-        ),
-      ),
+      child: Align(alignment: AlignmentDirectional.centerEnd, child: bar),
     );
   }
 }

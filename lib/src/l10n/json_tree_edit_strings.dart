@@ -73,6 +73,16 @@ class JsonTreeEditStrings {
     this.errorMaxNodesExceeded =
         'The edit would exceed the maximum node count.',
     this.errorRejectedByValidator = 'The edit was rejected.',
+    this.replaceHint = 'Replace',
+    this.replace = 'Replace',
+    this.replaceAll = 'Replace all',
+    this.toggleReplace = 'Toggle replace',
+    this.replaceScopeAll = 'All',
+    this.replaceScopeKeys = 'Keys',
+    this.replaceScopeValues = 'Values',
+    this.replacedAnnouncementTemplate = 'Replaced {count}',
+    this.replacedWithSkippedAnnouncementTemplate =
+        'Replaced {replaced}, skipped {skipped}',
   });
 
   /// Menu label for editing a node.
@@ -249,6 +259,34 @@ class JsonTreeEditStrings {
   /// Message for [JsonEditErrorCode.rejectedByValidator].
   final String errorRejectedByValidator;
 
+  /// Hint text of the replace input.
+  final String replaceHint;
+
+  /// Tooltip and label of the replace-current-match action.
+  final String replace;
+
+  /// Tooltip and label of the replace-all-matches action.
+  final String replaceAll;
+
+  /// Tooltip of the chevron that shows or hides the replace row.
+  final String toggleReplace;
+
+  /// Scope label matching both keys and values.
+  final String replaceScopeAll;
+
+  /// Scope label matching object keys only.
+  final String replaceScopeKeys;
+
+  /// Scope label matching primitive values only.
+  final String replaceScopeValues;
+
+  /// Template for [replacedAnnouncement], using the `{count}` placeholder.
+  final String replacedAnnouncementTemplate;
+
+  /// Template for [replacedWithSkippedAnnouncement], using the `{replaced}`
+  /// and `{skipped}` placeholders.
+  final String replacedWithSkippedAnnouncementTemplate;
+
   /// The default English editing labels.
   static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
 
@@ -263,6 +301,19 @@ class JsonTreeEditStrings {
   /// Label for cutting [count] selected nodes.
   String cutMultiple(int count) =>
       cutMultipleTemplate.replaceAll('{count}', '$count');
+
+  /// Announcement for [count] replaced occurrences.
+  String replacedAnnouncement(int count) =>
+      replacedAnnouncementTemplate.replaceAll('{count}', '$count');
+
+  /// Announcement for [replaced] occurrences with [skipped] candidates left
+  /// untouched.
+  String replacedWithSkippedAnnouncement({
+    required int replaced,
+    required int skipped,
+  }) => replacedWithSkippedAnnouncementTemplate
+      .replaceAll('{replaced}', '$replaced')
+      .replaceAll('{skipped}', '$skipped');
 
   /// Localized type name for [kind].
   ///
@@ -366,6 +417,15 @@ class JsonTreeEditStrings {
     String? errorMaxDepthExceeded,
     String? errorMaxNodesExceeded,
     String? errorRejectedByValidator,
+    String? replaceHint,
+    String? replace,
+    String? replaceAll,
+    String? toggleReplace,
+    String? replaceScopeAll,
+    String? replaceScopeKeys,
+    String? replaceScopeValues,
+    String? replacedAnnouncementTemplate,
+    String? replacedWithSkippedAnnouncementTemplate,
   }) {
     return JsonTreeEditStrings(
       edit: edit ?? this.edit,
@@ -435,6 +495,18 @@ class JsonTreeEditStrings {
           errorMaxNodesExceeded ?? this.errorMaxNodesExceeded,
       errorRejectedByValidator:
           errorRejectedByValidator ?? this.errorRejectedByValidator,
+      replaceHint: replaceHint ?? this.replaceHint,
+      replace: replace ?? this.replace,
+      replaceAll: replaceAll ?? this.replaceAll,
+      toggleReplace: toggleReplace ?? this.toggleReplace,
+      replaceScopeAll: replaceScopeAll ?? this.replaceScopeAll,
+      replaceScopeKeys: replaceScopeKeys ?? this.replaceScopeKeys,
+      replaceScopeValues: replaceScopeValues ?? this.replaceScopeValues,
+      replacedAnnouncementTemplate:
+          replacedAnnouncementTemplate ?? this.replacedAnnouncementTemplate,
+      replacedWithSkippedAnnouncementTemplate:
+          replacedWithSkippedAnnouncementTemplate ??
+          this.replacedWithSkippedAnnouncementTemplate,
     );
   }
 
@@ -499,7 +571,17 @@ class JsonTreeEditStrings {
           errorInvalidValue == other.errorInvalidValue &&
           errorMaxDepthExceeded == other.errorMaxDepthExceeded &&
           errorMaxNodesExceeded == other.errorMaxNodesExceeded &&
-          errorRejectedByValidator == other.errorRejectedByValidator;
+          errorRejectedByValidator == other.errorRejectedByValidator &&
+          replaceHint == other.replaceHint &&
+          replace == other.replace &&
+          replaceAll == other.replaceAll &&
+          toggleReplace == other.toggleReplace &&
+          replaceScopeAll == other.replaceScopeAll &&
+          replaceScopeKeys == other.replaceScopeKeys &&
+          replaceScopeValues == other.replaceScopeValues &&
+          replacedAnnouncementTemplate == other.replacedAnnouncementTemplate &&
+          replacedWithSkippedAnnouncementTemplate ==
+              other.replacedWithSkippedAnnouncementTemplate;
 
   @override
   int get hashCode => Object.hashAll([
@@ -561,5 +643,14 @@ class JsonTreeEditStrings {
     errorMaxDepthExceeded,
     errorMaxNodesExceeded,
     errorRejectedByValidator,
+    replaceHint,
+    replace,
+    replaceAll,
+    toggleReplace,
+    replaceScopeAll,
+    replaceScopeKeys,
+    replaceScopeValues,
+    replacedAnnouncementTemplate,
+    replacedWithSkippedAnnouncementTemplate,
   ]);
 }
