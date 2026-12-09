@@ -86,6 +86,8 @@ class JsonTreeRow extends StatefulWidget {
     this.readOnly = true,
     this.enableEditShortcuts = true,
     this.isEditable = false,
+    this.canEditKey = false,
+    this.canEditValue = false,
     this.narrowLayoutBreakpoint = 520,
     this.onEdit,
     this.onInsert,
@@ -258,6 +260,12 @@ class JsonTreeRow extends StatefulWidget {
   /// Whether this row exposes an edit affordance.
   final bool isEditable;
 
+  /// Whether the row's object property key may be edited.
+  final bool canEditKey;
+
+  /// Whether the row's value may be edited.
+  final bool canEditValue;
+
   /// Width below which row actions collapse to the more-actions button.
   final double narrowLayoutBreakpoint;
 
@@ -370,7 +378,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   // Manual double-tap detection: InkWell.onDoubleTap would delay every single
   // tap by the double-tap timeout, so taps stay immediate and the second tap is
   // recognized here instead.
-  final GlobalKey _rowTextKey = GlobalKey();
+  // Allocated lazily and only in editable rows: read-only rows never need it
+  // for double-tap hit testing or the empty-string affordance.
+  GlobalKey? _rowTextKey;
+  GlobalKey? get _textKey =>
+      widget.readOnly ? null : (_rowTextKey ??= GlobalKey());
   JsonNodeId? _lastTapNodeId;
   int _lastTapMicros = 0;
   Offset? _lastTapPosition;
@@ -470,7 +482,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     // Its own focus node handles Enter, Escape, Tab, and Shift+Tab first; the
     // remaining keys (Delete, Ctrl+Z, Space, arrows, ...) must reach the field
     // untouched instead of triggering tree shortcuts.
-    if (widget.controller.isEditing) return KeyEventResult.ignored;
+    if (!widget.readOnly && widget.controller.isEditing) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final ctrl =
@@ -502,24 +516,30 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
     if (!widget.readOnly && widget.enableEditShortcuts && !ctrl) {
       if (key == LogicalKeyboardKey.f2) {
-        if (widget.node.key != null && widget.onBeginInlineEdit != null) {
+        if (widget.canEditKey &&
+            widget.node.key != null &&
+            widget.onBeginInlineEdit != null) {
           widget.onBeginInlineEdit!(widget.node, JsonTreeEditField.key);
           return KeyEventResult.handled;
         }
-        if (!widget.node.isCollection &&
+        if (widget.canEditValue &&
+            !widget.node.isCollection &&
             !widget.node.isClosingBracket &&
             widget.onBeginInlineEdit != null) {
           widget.onBeginInlineEdit!(widget.node, JsonTreeEditField.value);
           return KeyEventResult.handled;
         }
+        return KeyEventResult.ignored;
       }
       if (key == LogicalKeyboardKey.enter && !widget.node.isCollection) {
-        if (widget.node.kind == JsonNodeKind.boolean &&
-            widget.onToggleBoolean != null) {
+        if (widget.node.kind == JsonNodeKind.boolean) {
+          if (widget.onToggleBoolean == null) return KeyEventResult.ignored;
           widget.onToggleBoolean!(widget.node);
           return KeyEventResult.handled;
         }
-        if (!widget.node.isClosingBracket && widget.onBeginInlineEdit != null) {
+        if (widget.canEditValue &&
+            !widget.node.isClosingBracket &&
+            widget.onBeginInlineEdit != null) {
           widget.onBeginInlineEdit!(widget.node, JsonTreeEditField.value);
           return KeyEventResult.handled;
         }
@@ -1081,7 +1101,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     } else {
       rowContent = Text.rich(
         TextSpan(children: rowSpans),
-        key: _rowTextKey,
+        key: _textKey,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       );
@@ -1365,7 +1385,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           ),
         ],
       ),
-      key: _rowTextKey,
+      key: _textKey,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
@@ -1380,7 +1400,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     if (widget.rowBuilder != null || _keyPrefixEndOffset <= 0) {
       return JsonTreeEditField.value;
     }
-    final renderObject = _rowTextKey.currentContext?.findRenderObject();
+    final renderObject = _rowTextKey?.currentContext?.findRenderObject();
     if (renderObject is! RenderParagraph) return JsonTreeEditField.value;
     final position = renderObject.getPositionForOffset(
       renderObject.globalToLocal(globalPosition),

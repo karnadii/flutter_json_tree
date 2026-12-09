@@ -507,4 +507,68 @@ void main() {
       expect(controller.document.childrenOf(collection).last.value, 99);
     });
   });
+
+  group('clipboard limits', () {
+    testWidgets('pasting JSON beyond maxNodes reports instead of pasting a '
+        'string', (tester) async {
+      _useTallSurface(tester);
+      final clipboard = <String>['[1,2,3]'];
+      _mockClipboard(clipboard);
+      final rejected = <JsonEditResult>[];
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree(
+            data: {'target': 1},
+            readOnly: false,
+            maxParseNodes: 3,
+            onEditRejected: rejected.add,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('target :'));
+      await tester.pumpAndSettle();
+      await _sendCtrl(tester, LogicalKeyboardKey.keyV);
+
+      expect(rejected, hasLength(1));
+      expect(
+        rejected.single.validation.code,
+        JsonEditErrorCode.maxNodesExceeded,
+      );
+      expect(
+        find.text('The edit would exceed the maximum node count.'),
+        findsOneWidget,
+      );
+      // Nothing was inserted, in particular not the raw text as one string.
+      expect(find.textContaining('[1,2,3]'), findsNothing);
+    });
+
+    testWidgets('whitespace-only clipboard does not resurrect the memo', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final clipboard = <String>[];
+      _mockClipboard(clipboard);
+      final controller = _controller({
+        'a': {'x': 1},
+        'target': <String, Object?>{},
+      });
+      await _pumpTree(tester, controller);
+
+      await _tapRow(tester, _node(controller, 'a'));
+      await _sendCtrl(tester, LogicalKeyboardKey.keyC);
+      expect(clipboard, ['{"x":1}']);
+
+      clipboard.add('   ');
+      await _tapRow(tester, _closing(controller, _node(controller, 'target')));
+      await _sendCtrl(tester, LogicalKeyboardKey.keyV);
+
+      expect(
+        controller.document.childrenOf(_node(controller, 'target')),
+        isEmpty,
+      );
+      expect(controller.undoCount, 0);
+    });
+  });
 }

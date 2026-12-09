@@ -4,11 +4,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../core/json_document.dart';
-import '../core/json_node.dart';
+import '../core/json_edit_validation.dart';
 
 /// One item on the internal clipboard: an optional object property key and the
 /// JSON value copied from a node.
 typedef JsonTreeClipboardEntry = ({String? key, Object? value});
+
+/// One memo item before it is decoded: the property key and the node's JSON
+/// text.
+///
+/// Storing JSON text keeps a copy cheap: the text is already encoded for the
+/// system clipboard, and only a paste decodes it.
+typedef JsonTreeEncodedClipboardEntry = ({String? key, String encodedJson});
 
 /// Clipboard text longer than this many code units is parsed in a background
 /// isolate on non-web platforms so a huge paste never janks the UI.
@@ -26,8 +33,14 @@ class _ClipboardMemo {
   /// The exact text written to the system clipboard alongside [entries].
   final String text;
 
-  /// Key-preserving entries, in insertion order.
-  final List<JsonTreeClipboardEntry> entries;
+  /// Key-preserving entries, still JSON-encoded, in insertion order.
+  final List<JsonTreeEncodedClipboardEntry> entries;
+
+  /// Decodes the entries, at paste time rather than at copy time.
+  List<JsonTreeClipboardEntry> decodeEntries() => [
+    for (final entry in entries)
+      (key: entry.key, value: jsonDecode(entry.encodedJson)),
+  ];
 }
 
 _ClipboardMemo? _memo;
@@ -36,18 +49,20 @@ _ClipboardMemo? _memo;
 ///
 /// Called whenever the user copies or cuts one or more nodes. The memo is
 /// process-wide, so it survives rebuilding or replacing the tree widget.
+/// [entries] stay JSON-encoded until [readJsonTreeClipboard] decodes them.
 void rememberClipboardPayload(
   String text,
-  List<JsonTreeClipboardEntry> entries,
+  List<JsonTreeEncodedClipboardEntry> entries,
 ) {
   _memo = _ClipboardMemo(text: text, entries: List.unmodifiable(entries));
 }
 
-/// The text and entries last recorded by [rememberClipboardPayload], or `null`.
+/// The text and decoded entries last recorded by [rememberClipboardPayload],
+/// or `null`.
 ({String text, List<JsonTreeClipboardEntry> entries})? get clipboardMemo {
   final memo = _memo;
   if (memo == null) return null;
-  return (text: memo.text, entries: memo.entries);
+  return (text: memo.text, entries: memo.decodeEntries());
 }
 
 /// Clears the process-wide clipboard memo.
@@ -66,6 +81,7 @@ class JsonTreeClipboardPayload {
     required this.text,
     required this.entries,
     required this.fromMemo,
+    this.errorCode,
   });
 
   /// The system clipboard text the payload was resolved from.
@@ -77,6 +93,12 @@ class JsonTreeClipboardPayload {
   /// Whether [entries] came from the process-wide memo rather than parsing
   /// [text] as external JSON.
   final bool fromMemo;
+
+  /// Why the clipboard text was rejected, or `null` when it is pasteable.
+  ///
+  /// Set when the text is valid JSON but exceeds the document limits. In that
+  /// case [entries] is empty and nothing must be pasted.
+  final JsonEditErrorCode? errorCode;
 }
 
 /// Reads the system clipboard and resolves it into pasteable entries.
@@ -86,7 +108,11 @@ class JsonTreeClipboardPayload {
 /// preserves original property names and multi-node selections. Otherwise the
 /// text is parsed as JSON with [maxDepth] / [maxNodes] limits and returned as a
 /// single keyless entry; text that is not valid JSON is pasted as a plain
-/// string. Clipboard read errors fall back to the memo when one exists.
+/// string. Valid JSON that exceeds a limit instead returns a payload whose
+/// [JsonTreeClipboardPayload.errorCode] is set, so callers can report the
+/// rejection rather than pasting the whole blob as one string. Clipboard read
+/// errors fall back to the memo when one exists, and whitespace-only clipboard
+/// text only uses the memo when it is exactly the memo's text.
 Future<JsonTreeClipboardPayload?> readJsonTreeClipboard({
   required int maxDepth,
   required int maxNodes,
@@ -100,64 +126,95 @@ Future<JsonTreeClipboardPayload?> readJsonTreeClipboard({
     text = null;
   }
   final memo = _memo;
-  if (text == null || text.trim().isEmpty) {
+  if (text == null) {
     if (memo == null) return null;
     return JsonTreeClipboardPayload(
       text: memo.text,
-      entries: memo.entries,
+      entries: memo.decodeEntries(),
+      fromMemo: true,
+    );
+  }
+  if (text.trim().isEmpty) {
+    // A whitespace-only clipboard is either a stale copy of the memo itself or
+    // nothing pasteable; never resurrect an unrelated older payload.
+    if (memo == null || memo.text != text) return null;
+    return JsonTreeClipboardPayload(
+      text: text,
+      entries: memo.decodeEntries(),
       fromMemo: true,
     );
   }
   if (memo != null && memo.text == text) {
     return JsonTreeClipboardPayload(
       text: text,
-      entries: memo.entries,
+      entries: memo.decodeEntries(),
       fromMemo: true,
     );
   }
   final trimmed = text.trim();
   final request = (text: trimmed, maxDepth: maxDepth, maxNodes: maxNodes);
-  Object? value;
+  ({Object? value, JsonEditErrorCode? limitError}) parsed;
   try {
     if (trimmed.length > _isolateParseThreshold && !kIsWeb) {
       try {
-        value = await compute(_parseClipboardJson, request);
+        parsed = await compute(_parseClipboardJson, request);
       } catch (_) {
         // The isolate may be unavailable in some embeddings; parse locally
         // before giving up on the payload.
-        value = _parseClipboardJson(request);
+        parsed = _parseClipboardJson(request);
       }
     } else {
-      value = _parseClipboardJson(request);
+      parsed = _parseClipboardJson(request);
     }
   } catch (_) {
-    // Not valid JSON (or beyond the configured limits): paste the raw text.
-    value = text;
+    // Not valid JSON: paste the raw text.
+    return JsonTreeClipboardPayload(
+      text: text,
+      entries: [(key: null, value: text)],
+      fromMemo: false,
+    );
+  }
+  final limitError = parsed.limitError;
+  if (limitError != null) {
+    return JsonTreeClipboardPayload(
+      text: text,
+      entries: const [],
+      fromMemo: false,
+      errorCode: limitError,
+    );
   }
   return JsonTreeClipboardPayload(
     text: text,
-    entries: [(key: null, value: value)],
+    entries: [(key: null, value: parsed.value)],
     fromMemo: false,
   );
 }
 
 /// Parses clipboard JSON text with the document limits.
-Object? _parseClipboardJson(
+///
+/// A syntax error throws (the caller then pastes the raw text); exceeding the
+/// requested depth or node limits is reported in the result instead, because
+/// that text is valid JSON and must not be pasted as one opaque string.
+({Object? value, JsonEditErrorCode? limitError}) _parseClipboardJson(
   ({String text, int maxDepth, int maxNodes}) request,
 ) {
-  return JsonDocument.parse(
-    request.text,
-    maxDepth: request.maxDepth,
-    maxNodes: request.maxNodes,
-  ).toJson();
-}
-
-/// Converts [node]'s subtree in [document] to a JSON-compatible value.
-///
-/// Closing-bracket rows convert to `null`. Circular references become the
-/// `"[Circular Reference]"` sentinel and non-finite numbers become `null`,
-/// matching JSON encoding.
-Object? jsonValueOfNode(JsonDocument document, JsonNode node) {
-  if (node.isClosingBracket) return null;
-  return jsonDecode(document.encodeNode(node));
+  final decoded = jsonDecode(request.text);
+  try {
+    return (
+      value: JsonDocument.parse(
+        decoded,
+        maxDepth: request.maxDepth,
+        maxNodes: request.maxNodes,
+      ).toJson(),
+      limitError: null,
+    );
+  } on FormatException catch (error) {
+    final message = error.message;
+    return (
+      value: null,
+      limitError: message.contains('depth')
+          ? JsonEditErrorCode.maxDepthExceeded
+          : JsonEditErrorCode.maxNodesExceeded,
+    );
+  }
 }

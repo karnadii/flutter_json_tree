@@ -909,7 +909,17 @@ class JsonTreeController extends ChangeNotifier {
   bool get isDirty => _history?.isDirty ?? false;
 
   /// Marks the current document as the clean baseline for [isDirty].
-  void markClean() => _history?.markClean();
+  ///
+  /// Notifies listeners (and [documentListenable]) when this actually clears
+  /// a dirty state, so dirty indicators such as `JsonTreeEditBar` update
+  /// immediately.
+  void markClean() {
+    final history = _history;
+    if (history == null || !history.isDirty) return;
+    history.markClean();
+    _documentVersion.value++;
+    notifyListeners();
+  }
 
   /// Discards the undo/redo history and notifies when anything was discarded.
   ///

@@ -114,6 +114,15 @@ Future<void> _openEditor(WidgetTester tester, JsonNode node) async {
   await _pressEnter(tester);
 }
 
+Future<void> _openMenu(WidgetTester tester, Finder rowText) async {
+  await tester.tapAt(
+    tester.getCenter(rowText),
+    kind: PointerDeviceKind.mouse,
+    buttons: kSecondaryButton,
+  );
+  await tester.pumpAndSettle();
+}
+
 Future<void> _selectType(WidgetTester tester, String label) async {
   await tester.tap(_typeSelector);
   await tester.pumpAndSettle();
@@ -180,6 +189,40 @@ void main() {
       expect(_dialog, findsOneWidget);
     });
 
+    testWidgets('Edit value on a multiline string opens the dialog and keeps '
+        'newlines', (tester) async {
+      final controller = _controller({'s': 'line one\nline two'});
+      await _pumpTree(tester, controller);
+      await _openMenu(tester, find.textContaining('s :'));
+      await tester.tap(find.text('Edit value'));
+      await tester.pumpAndSettle();
+
+      expect(_editor, findsOneWidget);
+      expect(_dialog, findsOneWidget);
+      expect(
+        tester.widget<TextField>(_valueField).controller!.text,
+        'line one\nline two',
+      );
+
+      await tester.enterText(_valueField, 'changed\nvalue');
+      await tester.tap(_saveButton);
+      await tester.pumpAndSettle();
+      expect(_node(controller, 's').value, 'changed\nvalue');
+    });
+
+    testWidgets('a direct beginEdit on a multiline string redirects to the '
+        'modal', (tester) async {
+      final controller = _controller({'s': 'a\nb'});
+      await _pumpTree(tester, controller);
+      controller.beginEdit(_node(controller, 's').id);
+      await tester.pumpAndSettle();
+
+      expect(_editor, findsOneWidget);
+      expect(_dialog, findsOneWidget);
+      expect(_valueField, findsOneWidget);
+      expect(tester.widget<TextField>(_valueField).controller!.text, 'a\nb');
+    });
+
     testWidgets('touch long-press opens the action sheet on a wide viewport', (
       tester,
     ) async {
@@ -224,9 +267,8 @@ void main() {
       expect(_dialog, findsOneWidget);
     });
 
-    testWidgets('inline forces the row editor for long strings', (
-      tester,
-    ) async {
+    testWidgets('inline cannot force multiline strings into the single-line '
+        'row editor', (tester) async {
       final controller = _controller({'s': 'line one\nline two'});
       await _pumpTree(
         tester,
@@ -235,8 +277,14 @@ void main() {
       );
       await _openEditor(tester, _node(controller, 's'));
 
-      expect(_editor, findsNothing);
-      expect(find.byType(TextField), findsOneWidget);
+      // The single-line inline field would truncate the newline, so the modal
+      // editor opens instead, with the full text intact.
+      expect(_editor, findsOneWidget);
+      expect(_dialog, findsOneWidget);
+      expect(
+        tester.widget<TextField>(_valueField).controller!.text,
+        'line one\nline two',
+      );
     });
   });
 

@@ -276,7 +276,8 @@ class JsonDocumentEditor {
         if (parent.isObject) {
           if (key == null) return _missingKey;
           if (_hasChildKey(parent, key)) return _duplicateKey;
-        } else if (index != null && (index < 0 || index > parent.childCount)) {
+        }
+        if (index != null && (index < 0 || index > parent.childCount)) {
           return _invalidArrayIndex;
         }
         return _prepareFragment(
@@ -628,7 +629,7 @@ class JsonDocumentEditor {
 
       case JsonInsertEdit(:final parentId, :final index):
         final parent = _node(parentId)!;
-        final position = _insertPosition(parent, parent.isArray ? index : null);
+        final position = _insertPosition(parent, index);
         final fragment = _prepared!;
         _nodes.insertAll(position, fragment);
         _rebuild();
@@ -740,13 +741,13 @@ class JsonDocumentEditor {
   int _clampEnd(int end) => end + 1 > _nodes.length ? _nodes.length : end + 1;
 
   /// Position at which a new child of [parent] should be inserted.
+  ///
+  /// [index] is the child position for object and array parents; `null`
+  /// appends at the end.
   int _insertPosition(JsonNode parent, int? index) {
     final end = parent.subtreeEndIndex >= parent.flatIndex
         ? parent.subtreeEndIndex
         : parent.flatIndex + 1;
-    if (!parent.isArray) {
-      return end > _nodes.length ? _nodes.length : end;
-    }
     final target = index ?? parent.childCount;
     var position = parent.flatIndex + 1;
     var seen = 0;

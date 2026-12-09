@@ -381,8 +381,8 @@ class JsonDocument {
 
   /// Inserts [value] under [parentId].
   ///
-  /// Object parents require [key]; array parents use [index], appending when
-  /// it is `null`.
+  /// Object parents require [key]. [index] selects the child position for
+  /// object and array parents, appending when it is `null`.
   JsonEditResult insert(
     JsonNodeId parentId,
     Object? value, {

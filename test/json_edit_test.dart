@@ -278,6 +278,51 @@ void main() {
       expectStructurallyEquivalent(edited);
     });
 
+    test('object property at an explicit child index', () {
+      final document = sample();
+      final parent = nodeAt(document, r"$['user']");
+
+      List<String?> keys(JsonDocument edited) => edited
+          .childrenOf(edited.nodeById(parent.id)!)
+          .map((node) => node.key)
+          .toList();
+
+      final atStart = document.insert(
+        parent.id,
+        'first',
+        key: 'first',
+        index: 0,
+      );
+      expect(atStart.applied, isTrue);
+      expect(keys(atStart.document), ['first', 'name', 'tags', 'active']);
+      expectStructurallyEquivalent(atStart.document);
+
+      final atMiddle = document.insert(
+        parent.id,
+        'middle',
+        key: 'middle',
+        index: 2,
+      );
+      expect(atMiddle.applied, isTrue);
+      expect(keys(atMiddle.document), ['name', 'tags', 'middle', 'active']);
+      expectStructurallyEquivalent(atMiddle.document);
+
+      final atEnd = document.insert(parent.id, 'last', key: 'last', index: 3);
+      expect(atEnd.applied, isTrue);
+      expect(keys(atEnd.document), ['name', 'tags', 'active', 'last']);
+      expectStructurallyEquivalent(atEnd.document);
+    });
+
+    test('object child index out of range is rejected', () {
+      final document = sample();
+      final parent = nodeAt(document, r"$['user']");
+      for (final index in [-1, 4]) {
+        final result = document.insert(parent.id, 1, key: 'x', index: index);
+        expect(result.applied, isFalse, reason: '$index');
+        expect(result.validation.code, JsonEditErrorCode.invalidArrayIndex);
+      }
+    });
+
     test('array at start, middle, and end', () {
       final document = sample();
       final array = nodeAt(document, r"$['user']['tags']");

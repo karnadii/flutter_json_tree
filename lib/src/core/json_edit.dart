@@ -72,8 +72,8 @@ final class JsonRenameKeyEdit extends JsonEdit {
 
 /// Inserts [value] into the collection at [parentId].
 ///
-/// Object parents require [key]; array parents use [index] (appending when it
-/// is `null`).
+/// Object parents require [key]. [index] selects the child position for both
+/// object and array parents; when it is `null` the child is appended.
 @immutable
 final class JsonInsertEdit extends JsonEdit {
   /// Creates an edit inserting [value] under [parentId].
@@ -93,7 +93,7 @@ final class JsonInsertEdit extends JsonEdit {
   /// Property name for object parents.
   final String? key;
 
-  /// Array position for array parents; appended when `null`.
+  /// Child position for object and array parents; appended when `null`.
   final int? index;
 
   @override

@@ -166,6 +166,32 @@ void main() {
       expect(find.text('Redone'), findsOneWidget);
     });
 
+    testWidgets('markClean notifies listeners and hides the unsaved badge', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      final a = _node(controller, 'a');
+      expect(controller.setValue(a.id, 2).applied, isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsOneWidget);
+
+      final before = notifications;
+      controller.markClean();
+      await tester.pumpAndSettle();
+
+      expect(notifications, greaterThan(before));
+      expect(controller.isDirty, isFalse);
+      expect(find.text('Unsaved changes'), findsNothing);
+    });
+
     testWidgets('narrow layouts show a dot, builders can wrap the bar, and '
         'showEditBar hides it', (tester) async {
       final controller = JsonTreeController()..load({'a': 1});
@@ -377,11 +403,17 @@ void main() {
             .map((node) => node.key),
         ['a', 'a_2'],
       );
+      // Commit the provisional row before opening the next menu: blurring an
+      // untouched provisional row now discards it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
 
       await _openMenu(tester, find.textContaining('a :'));
       await _tapMenu(tester, 'Insert');
       await _tapMenu(tester, 'Insert before');
       expect(controller.document.root!.childCount, 3);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
 
       final root = controller.document.root!;
       await _openMenu(tester, find.byKey(ValueKey(root.id)));
@@ -392,6 +424,59 @@ void main() {
         controller.document.childrenOf(controller.document.root!).last.key,
         'key',
       );
+    });
+
+    testWidgets('insert before and after place object properties exactly', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+
+      List<String?> keys() => controller.document
+          .childrenOf(controller.document.root!)
+          .map((node) => node.key)
+          .toList();
+
+      await _openMenu(tester, find.textContaining('b :'));
+      await _tapMenu(tester, 'Insert');
+      await _tapMenu(tester, 'Insert before');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(keys(), ['a', 'b_2', 'b', 'c']);
+
+      await _openMenu(tester, find.textContaining('a :'));
+      await _tapMenu(tester, 'Insert');
+      await _tapMenu(tester, 'Insert after');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(keys(), ['a', 'a_2', 'b_2', 'b', 'c']);
+    });
+
+    testWidgets('an empty contextMenuBuilder list suppresses the whole menu', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            contextMenuBuilder: (context, node, data) => const [],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester, find.textContaining('a :'));
+      expect(find.byType(MenuItemButton), findsNothing);
+      expect(find.text('Edit value'), findsNothing);
+      expect(find.text('Copy JSON Path'), findsNothing);
     });
 
     testWidgets('duplicate and remove are single undo steps', (tester) async {
@@ -563,6 +648,89 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
       expect(_node(controller, 'flag').value, false);
+    });
+
+    testWidgets('multi-selection delete and duplicate respect canEdit on '
+        'every selected node', (tester) async {
+      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            readOnly: false,
+            enableSelection: true,
+            canEdit: (node, action) =>
+                node.key != 'b' ||
+                (action != JsonTreeEditAction.remove &&
+                    action != JsonTreeEditAction.duplicate),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final a = _node(controller, 'a');
+      final b = _node(controller, 'b');
+      controller
+        ..toggleSelected(a)
+        ..toggleSelected(b);
+      await tester.pumpAndSettle();
+      await tester.tap(_row(a));
+      await tester.pumpAndSettle();
+
+      // The focused node allows both actions, but 'b' does not.
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 3);
+
+      await _sendCtrl(tester, LogicalKeyboardKey.keyD);
+      expect(controller.document.root!.childCount, 3);
+
+      controller.toggleSelected(b);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 2);
+    });
+
+    testWidgets('disallowed edit shortcuts fall through instead of being '
+        'swallowed', (tester) async {
+      final controller = JsonTreeController()..load({'a': 1});
+      addTearDown(controller.dispose);
+      final seen = <LogicalKeyboardKey>[];
+      await tester.pumpWidget(
+        _wrap(
+          Focus(
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent) seen.add(event.logicalKey);
+              return KeyEventResult.ignored;
+            },
+            child: JsonTree.controlled(
+              controller: controller,
+              readOnly: false,
+              canEdit: (node, action) => false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('a :'));
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await _sendCtrl(tester, LogicalKeyboardKey.keyD);
+      await _sendCtrl(tester, LogicalKeyboardKey.keyZ);
+
+      expect(
+        seen,
+        containsAll([
+          LogicalKeyboardKey.delete,
+          LogicalKeyboardKey.f2,
+          LogicalKeyboardKey.keyD,
+          LogicalKeyboardKey.keyZ,
+        ]),
+      );
     });
 
     testWidgets('Delete restores focus to next, previous, then parent', (

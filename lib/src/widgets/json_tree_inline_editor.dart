@@ -158,31 +158,41 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
   Widget _buildTextField({required TextStyle textStyle, String? hint}) {
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
-    return TextField(
-      key: _fieldKey,
-      controller: widget.controller,
-      focusNode: widget.focusNode,
-      maxLines: 1,
-      style: textStyle,
-      // Match the base row metrics so the field can never be taller than the
-      // fixed item extent, whatever token style the value uses.
-      strutStyle: StrutStyle.fromTextStyle(
-        widget.style.measurementTextStyle,
-        forceStrutHeight: true,
+    final node = widget.node;
+    final targetLabel = node.key ?? node.path;
+    final semanticsLabel = widget.field == JsonTreeEditField.key
+        ? widget.strings.edit.editKeyOf(targetLabel)
+        : widget.strings.edit.editValueOf(targetLabel);
+    return Semantics(
+      label: semanticsLabel,
+      child: TextField(
+        key: _fieldKey,
+        controller: widget.controller,
+        focusNode: widget.focusNode,
+        maxLines: 1,
+        style: textStyle,
+        // Match the base row metrics so the field can never be taller than the
+        // fixed item extent, whatever token style the value uses.
+        strutStyle: StrutStyle.fromTextStyle(
+          widget.style.measurementTextStyle,
+          forceStrutHeight: true,
+        ),
+        cursorColor: widget.style.palette.focusRing,
+        cursorWidth: 1.5,
+        decoration: InputDecoration.collapsed(
+          hintText: hint,
+          hintStyle: textStyle.copyWith(
+            color: foreground.withValues(alpha: 0.4),
+          ),
+        ),
+        onChanged: widget.onChanged,
+        onSubmitted: (_) => widget.onSubmitted(),
+        textAlignVertical: TextAlignVertical.center,
+        enableSuggestions: false,
+        autocorrect: false,
+        keyboardType: TextInputType.text,
+        textInputAction: TextInputAction.done,
       ),
-      cursorColor: widget.style.palette.focusRing,
-      cursorWidth: 1.5,
-      decoration: InputDecoration.collapsed(
-        hintText: hint,
-        hintStyle: textStyle.copyWith(color: foreground.withValues(alpha: 0.4)),
-      ),
-      onChanged: widget.onChanged,
-      onSubmitted: (_) => widget.onSubmitted(),
-      textAlignVertical: TextAlignVertical.center,
-      enableSuggestions: false,
-      autocorrect: false,
-      keyboardType: TextInputType.text,
-      textInputAction: TextInputAction.done,
     );
   }
 

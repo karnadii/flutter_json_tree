@@ -662,6 +662,138 @@ void main() {
     });
   });
 
+  group('app lifecycle', () {
+    testWidgets('inactive window blur does not commit or cancel the draft', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      await _pumpTree(tester, controller);
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.enter);
+      await tester.enterText(_inlineField, '5');
+
+      // ignore: invalid_use_of_protected_member
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      addTearDown(() {
+        // ignore: invalid_use_of_protected_member
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      });
+      await tester.pump();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      expect(controller.editingTarget, isNotNull);
+      expect(_node(controller, 'a').value, 1);
+      expect(tester.widget<TextField>(_inlineField).controller!.text, '5');
+
+      // ignore: invalid_use_of_protected_member
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(controller.editingTarget, isNotNull);
+      expect(tester.widget<TextField>(_inlineField).controller!.text, '5');
+    });
+  });
+
+  group('readOnly safety', () {
+    testWidgets('beginEdit on a read-only tree does not trap keyboard '
+        'navigation', (tester) async {
+      final controller = _controller({'a': 1, 'b': 2});
+      await _pumpTree(tester, controller, readOnly: true);
+      final a = _node(controller, 'a');
+      await _tapRow(tester, a);
+
+      controller.beginEdit(a.id);
+      await tester.pumpAndSettle();
+
+      expect(controller.editingTarget, isNull);
+      expect(_inlineField, findsNothing);
+
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      final focused = tester.widget<JsonTreeRow>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is JsonTreeRow && (widget.focusNode?.hasFocus ?? false),
+        ),
+      );
+      expect(focused.node.key, 'b');
+    });
+
+    testWidgets('flipping readOnly mid-edit cancels instead of freezing', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      await _pumpTree(tester, controller);
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.enter);
+      await tester.enterText(_inlineField, '5');
+      expect(controller.editingTarget, isNotNull);
+
+      await _pumpTree(tester, controller, readOnly: true);
+      expect(controller.editingTarget, isNull);
+      expect(_inlineField, findsNothing);
+      // The draft is discarded, never committed into the read-only tree.
+      expect(_node(controller, 'a').value, 1);
+      expect(controller.undoCount, 0);
+
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('IME composition', () {
+    testWidgets('Enter while composing does not commit the edit', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      await _pumpTree(tester, controller);
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.enter);
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'か',
+          composing: TextRange(start: 0, end: 1),
+        ),
+      );
+      await tester.pump();
+      expect(tester.widget<TextField>(_inlineField).controller!.text, 'か');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(controller.editingTarget, isNotNull);
+      expect(_node(controller, 'a').value, 1);
+      expect(tester.widget<TextField>(_inlineField).controller!.text, 'か');
+    });
+  });
+
+  group('provisional blur', () {
+    testWidgets('blurring an untouched provisional insert discards it', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final controller = _controller({'a': 1});
+      await _pumpTree(tester, controller);
+      final childCount = controller.document.root!.childCount;
+
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.insert);
+      expect(_inlineField, findsOneWidget);
+      expect(controller.document.root!.childCount, childCount + 1);
+
+      // Clicking another row blurs the placeholder without any typed draft.
+      await _tapRow(tester, _node(controller, 'a'));
+      await tester.pumpAndSettle();
+
+      expect(controller.document.root!.childCount, childCount);
+      expect(controller.canUndo, isFalse);
+      expect(controller.isDirty, isFalse);
+      expect(controller.editingTarget, isNull);
+    });
+  });
+
   test('valueTyping defaults to preserve and is configurable', () {
     expect(const JsonTree(data: {}).valueTyping, JsonTreeValueTyping.preserve);
     final controller = JsonTreeController();

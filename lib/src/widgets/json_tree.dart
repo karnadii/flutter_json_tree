@@ -588,6 +588,7 @@ class _JsonTreeState extends State<JsonTree> {
   JsonNodeId? _inlineNodeId;
   JsonTreeEditField _inlineField = JsonTreeEditField.value;
   bool _inlineProvisional = false;
+  bool _inlineDirty = false;
   String _draftKey = '';
   String _draftValue = '';
   String _initialValueText = '';
@@ -659,6 +660,12 @@ class _JsonTreeState extends State<JsonTree> {
   void _scheduleAdoptEditingTarget() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _inlineNodeId != null) return;
+      if (widget.readOnly) {
+        // A controlled controller can arrive mid-edit from an editable tree;
+        // drop the stale target instead of mounting an editor here.
+        if (_controller.isEditing) _controller.cancelEdit();
+        return;
+      }
       final target = _controller.editingTarget;
       if (target != null) _startInlineSession(target);
     });
@@ -703,6 +710,18 @@ class _JsonTreeState extends State<JsonTree> {
   @override
   void didUpdateWidget(covariant JsonTree old) {
     super.didUpdateWidget(old);
+    if (!old.readOnly && widget.readOnly) {
+      // Switching to read-only unmounts the inline field. End the session
+      // first so its blur cannot commit into a tree that no longer edits.
+      if (_inlineNodeId != null) {
+        _endingInlineSession = true;
+        _controller.cancelEdit();
+        _endingInlineSession = false;
+      } else if (_controller.isEditing) {
+        _controller.cancelEdit();
+      }
+      _resetInlineSession(clearText: false);
+    }
     if (widget.scrollController != old.scrollController) {
       _scrollController.removeListener(_onScroll);
       if (_ownsScrollController) _scrollController.dispose();
@@ -1366,6 +1385,11 @@ class _JsonTreeState extends State<JsonTree> {
     return width;
   }
 
+  /// One clipboard memo entry for [node], encoded now and decoded only when
+  /// the memo is pasted.
+  JsonTreeEncodedClipboardEntry _encodedClipboardEntry(JsonNode node) =>
+      (key: node.key, encodedJson: controller.document.encodeNode(node));
+
   void _copyValue(JsonNode node) {
     if (node.isClosingBracket) return;
     final text = node.isCollection || node.isCircularReference
@@ -1374,9 +1398,7 @@ class _JsonTreeState extends State<JsonTree> {
     _copy(
       text,
       onCopied: widget.onJsonCopied,
-      entries: [
-        (key: node.key, value: jsonValueOfNode(controller.document, node)),
-      ],
+      entries: widget.readOnly ? null : [_encodedClipboardEntry(node)],
     );
   }
 
@@ -1393,10 +1415,12 @@ class _JsonTreeState extends State<JsonTree> {
       _copy(
         controller.encodeSelection(indent: widget.copyIndent),
         onCopied: widget.onJsonCopied,
-        entries: [
-          for (final node in controller.selectedNodes)
-            (key: node.key, value: jsonValueOfNode(controller.document, node)),
-        ],
+        entries: widget.readOnly
+            ? null
+            : [
+                for (final node in controller.selectedNodes)
+                  _encodedClipboardEntry(node),
+              ],
       );
     } else {
       final id = _activeId.value;
@@ -1429,7 +1453,7 @@ class _JsonTreeState extends State<JsonTree> {
   void _copy(
     String text, {
     required ValueChanged<String>? onCopied,
-    List<JsonTreeClipboardEntry>? entries,
+    List<JsonTreeEncodedClipboardEntry>? entries,
   }) {
     unawaited(_copyAsync(text, onCopied: onCopied, entries: entries));
   }
@@ -1437,7 +1461,7 @@ class _JsonTreeState extends State<JsonTree> {
   Future<void> _copyAsync(
     String text, {
     required ValueChanged<String>? onCopied,
-    List<JsonTreeClipboardEntry>? entries,
+    List<JsonTreeEncodedClipboardEntry>? entries,
   }) async {
     if (!await _writeClipboard(text, entries)) return;
     if (!mounted) return;
@@ -1456,10 +1480,14 @@ class _JsonTreeState extends State<JsonTree> {
   /// Writes [text] to the system clipboard and, when [entries] is non-null,
   /// records the key-preserving memo used by paste.
   ///
+  /// Memo entries stay JSON-encoded until a paste decodes them, so copying
+  /// never pays a decode. Read-only trees pass `null`: they never paste, so no
+  /// memo is recorded.
+  ///
   /// Returns `false` when the platform clipboard rejected the write.
   Future<bool> _writeClipboard(
     String text,
-    List<JsonTreeClipboardEntry>? entries,
+    List<JsonTreeEncodedClipboardEntry>? entries,
   ) async {
     try {
       await Clipboard.setData(ClipboardData(text: text));
@@ -1489,7 +1517,9 @@ class _JsonTreeState extends State<JsonTree> {
     PointerDeviceKind? kind,
   }) {
     if (!widget.enableContextMenu) return;
-    if (_isNarrowViewport || (!widget.readOnly && _isTouchKind(kind))) {
+    // Read-only trees keep the desktop popover on every width and pointer;
+    // only editable trees use the touch-friendly action sheet.
+    if (!widget.readOnly && (_isNarrowViewport || _isTouchKind(kind))) {
       unawaited(_showActionSheet(node));
       return;
     }
@@ -1988,7 +2018,7 @@ class _JsonTreeState extends State<JsonTree> {
         parentId: parent.id,
         value: _draftJsonValue(draft),
         key: parent.isObject ? draft.key : null,
-        index: parent.isObject ? null : index,
+        index: index,
       );
     } else {
       final edits = _draftEdits(node, draft);
@@ -2017,7 +2047,7 @@ class _JsonTreeState extends State<JsonTree> {
         parent.id,
         _draftJsonValue(draft),
         key: parent.isObject ? draft.key : null,
-        index: parent.isObject ? null : index,
+        index: index,
       );
     } else {
       final edits = _draftEdits(node, draft);
@@ -2120,6 +2150,9 @@ class _JsonTreeState extends State<JsonTree> {
 
   void _reportStatus(String message) {
     _showStatus(message);
+    // The edit bar's live region already announces the same message when it is
+    // visible; announcing again would read it twice.
+    if (!widget.readOnly && widget.showEditBar) return;
     _announce(message);
   }
 
@@ -2217,18 +2250,27 @@ class _JsonTreeState extends State<JsonTree> {
     return visible.isEmpty ? null : visible.first.id;
   }
 
+  /// The nodes an edit acts on: the whole multi-selection when [node] is part
+  /// of it, otherwise just [node].
+  List<JsonNode> _editTargetsFor(JsonNode node) =>
+      _isMultiSelection(node) ? controller.selectedNodes : <JsonNode>[node];
+
+  /// Whether every node in [targets] allows [action].
+  bool _canEditTargets(List<JsonNode> targets, JsonTreeEditAction action) =>
+      targets.every((target) => _canEditAction(target, action));
+
   void _removeNode(
     JsonNode node, {
     JsonTreeEditAction permission = JsonTreeEditAction.remove,
   }) {
-    if (!_canEditAction(node, permission)) return;
+    final targets = _editTargetsFor(node);
+    if (!_canEditTargets(targets, permission)) return;
     final previous = controller.document;
     final target = _removalFocusTarget(node, previous);
     final JsonEditResult result;
-    if (_isMultiSelection(node)) {
+    if (targets.length > 1) {
       result = controller.applyEdits([
-        for (final selected in controller.selectedNodes)
-          JsonRemoveEdit(targetId: selected.id),
+        for (final selected in targets) JsonRemoveEdit(targetId: selected.id),
       ]);
     } else {
       result = controller.remove(node.id);
@@ -2245,11 +2287,12 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   void _duplicateNode(JsonNode node) {
-    if (!_canEditAction(node, JsonTreeEditAction.duplicate)) return;
+    final targets = _editTargetsFor(node);
+    if (!_canEditTargets(targets, JsonTreeEditAction.duplicate)) return;
     final JsonEditResult result;
-    if (_isMultiSelection(node)) {
+    if (targets.length > 1) {
       result = controller.applyEdits([
-        for (final selected in controller.selectedNodes)
+        for (final selected in targets)
           JsonDuplicateEdit(targetId: selected.id),
       ]);
     } else {
@@ -2269,9 +2312,9 @@ class _JsonTreeState extends State<JsonTree> {
     final text = multi
         ? controller.encodeSelection()
         : controller.encodeNode(node);
-    final entries = <JsonTreeClipboardEntry>[
+    final entries = <JsonTreeEncodedClipboardEntry>[
       for (final cut in cutNodes)
-        (key: cut.key, value: jsonValueOfNode(document, cut)),
+        (key: cut.key, encodedJson: document.encodeNode(cut)),
     ];
     if (!await _writeClipboard(text, entries)) return;
     if (!mounted) return;
@@ -2293,7 +2336,25 @@ class _JsonTreeState extends State<JsonTree> {
       maxDepth: widget.maxParseDepth,
       maxNodes: widget.maxParseNodes,
     );
-    if (!mounted || payload == null || payload.entries.isEmpty) return;
+    if (!mounted || payload == null) return;
+    final limitError = payload.errorCode;
+    if (limitError != null) {
+      // The clipboard holds valid JSON that is too large for this tree:
+      // report the limit instead of pasting the whole blob as one string.
+      final rejected = JsonEditResult(
+        document: controller.document,
+        edit: JsonInsertEdit(parentId: node.id, value: null),
+        validation: JsonEditValidationResult.invalid(
+          _strings.edit.errorMessage(limitError),
+          code: limitError,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+      _reportStatus(_validationMessage(rejected.validation));
+      widget.onEditRejected?.call(rejected);
+      return;
+    }
+    if (payload.entries.isEmpty) return;
     final target = _insertionTarget(node, inside: inside);
     if (target == null) return;
     final collection = target.collection;
@@ -2316,6 +2377,8 @@ class _JsonTreeState extends State<JsonTree> {
           parentId: collection.id,
           value: entry.value,
           key: key,
+          // Paste keeps its established placement: arrays at the resolved
+          // index, objects appended.
           index: collection.isArray ? index : null,
         ),
       );
@@ -2341,7 +2404,10 @@ class _JsonTreeState extends State<JsonTree> {
     controller.beginEdit(pastedId, field: JsonTreeEditField.key);
   }
 
-  /// Resolves the collection and optional array position for an insert.
+  /// Resolves the collection and optional child position for an insert.
+  ///
+  /// Both object and array parents honor the resolved position: object
+  /// properties are spliced at that exact child index, and `null` appends.
   ({JsonNode collection, int? index})? _insertionTarget(
     JsonNode node, {
     bool inside = false,
@@ -2358,9 +2424,18 @@ class _JsonTreeState extends State<JsonTree> {
     }
     final parent = controller.document.parentOf(node);
     if (parent == null || !parent.isCollection) return null;
-    if (!parent.isArray) return (collection: parent, index: null);
-    final index = node.arrayIndex ?? 0;
-    return (collection: parent, index: before ? index : index + 1);
+    final childIndex = node.arrayIndex ?? _childIndexIn(parent, node);
+    return (collection: parent, index: before ? childIndex : childIndex + 1);
+  }
+
+  /// Position of [child] among [parent]'s children.
+  int _childIndexIn(JsonNode parent, JsonNode child) {
+    var index = 0;
+    for (final candidate in controller.document.childrenOf(parent)) {
+      if (candidate.id == child.id) return index;
+      index++;
+    }
+    return parent.childCount;
   }
 
   String _uniqueChildKey(JsonNode parent, String base) {
@@ -2373,6 +2448,26 @@ class _JsonTreeState extends State<JsonTree> {
       suffix++;
     }
     return '${base}_$suffix';
+  }
+
+  /// Collision-free property name for a new child of [collection].
+  ///
+  /// Inserting inside a collection always suggests `key` (never the
+  /// collection's own name), while inserting a sibling reuses the target's key
+  /// as the base.
+  String _suggestedInsertKey(
+    JsonNode collection,
+    JsonNode node, {
+    required bool inside,
+  }) {
+    if (!inside && !node.isClosingBracket) {
+      return _uniqueChildKey(collection, node.key ?? 'key');
+    }
+    final used = <String>{
+      for (final child in controller.document.childrenOf(collection))
+        if (child.key != null) child.key!,
+    };
+    return _uniqueGeneratedKey(used, 'key');
   }
 
   /// A collision-free name for a pasted object property that already had
@@ -2423,7 +2518,7 @@ class _JsonTreeState extends State<JsonTree> {
     final target = _insertionTarget(node, inside: inside, before: before);
     if (target == null) return;
     final key = target.collection.isObject
-        ? _uniqueChildKey(target.collection, node.key ?? 'key')
+        ? _suggestedInsertKey(target.collection, node, inside: inside)
         : null;
     final modal =
         forceModal ||
@@ -2550,6 +2645,7 @@ class _JsonTreeState extends State<JsonTree> {
       _inlineNodeId = null;
       _inlineError = null;
       _inlineProvisional = false;
+      _inlineDirty = false;
       _requestRebuild();
       return;
     }
@@ -2559,11 +2655,47 @@ class _JsonTreeState extends State<JsonTree> {
     _startInlineSession(target);
   }
 
+  /// Whether [field] of [node] cannot be represented by the single-line
+  /// inline field and must open the modal editor instead.
+  bool _needsModalEditor(JsonNode node, JsonTreeEditField field) {
+    if (field != JsonTreeEditField.value) return false;
+    if (node.isCollection) return true;
+    if (node.kind != JsonNodeKind.string) return false;
+    final text = node.value is String ? node.value as String : '';
+    return text.contains('\n') ||
+        text.contains('\r') ||
+        text.length > kMaxInlineEditChars;
+  }
+
   /// Initializes the session for [target] and focuses the inline field.
+  ///
+  /// Read-only trees never start a session, and targets the single-line field
+  /// cannot represent (multiline or very long strings, collection values) are
+  /// redirected to the modal editor so no text is ever truncated.
   void _startInlineSession(JsonTreeEditingTarget target) {
+    if (widget.readOnly) {
+      _controller.cancelEdit();
+      return;
+    }
     final node = _controller.document.nodeById(target.nodeId);
     if (node == null) {
       _controller.cancelEdit();
+      return;
+    }
+    if (_needsModalEditor(node, target.field)) {
+      // A collection has no inline value field; prefer its key when it has
+      // one, otherwise the modal still exposes type changes.
+      final field = node.isCollection && node.key != null
+          ? JsonTreeEditField.key
+          : target.field;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _controller.editingTarget != target) return;
+        _controller.cancelEdit();
+        _beginEdit(node, field, forceModal: true);
+      });
+      // addPostFrameCallback alone does not request a frame; make sure the
+      // redirect runs even when beginEdit came from outside a frame.
+      SchedulerBinding.instance.ensureVisualUpdate();
       return;
     }
     _inlineValidationTimer?.cancel();
@@ -2571,6 +2703,7 @@ class _JsonTreeState extends State<JsonTree> {
     _inlineNodeId = node.id;
     _inlineField = target.field;
     _inlineProvisional = _controller.provisionalNodeId == node.id;
+    _inlineDirty = false;
     _draftKey = node.key ?? '';
     _draftValue = _initialDraftValue(node);
     _initialValueText = _draftValue;
@@ -2587,17 +2720,21 @@ class _JsonTreeState extends State<JsonTree> {
   /// Clears the local session without touching the controller.
   ///
   /// Used when the tree switches to another controller or is disposed.
-  void _resetInlineSession() {
+  /// [clearText] can be disabled when the shared text controller is still
+  /// attached to a mounted field (for example mid-build), so its listeners are
+  /// not notified during a build.
+  void _resetInlineSession({bool clearText = true}) {
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
     _inlineNodeId = null;
     _inlineField = JsonTreeEditField.value;
     _inlineProvisional = false;
+    _inlineDirty = false;
     _draftKey = '';
     _draftValue = '';
     _initialValueText = '';
     _inlineError = null;
-    _inlineText.clear();
+    if (clearText) _inlineText.clear();
   }
 
   /// Initial draft text for [node].
@@ -2646,6 +2783,7 @@ class _JsonTreeState extends State<JsonTree> {
   /// validator rejections.
   void _onInlineChanged(String text) {
     if (_inlineNodeId == null) return;
+    _inlineDirty = true;
     if (_inlineField == JsonTreeEditField.key) {
       _draftKey = text;
     } else {
@@ -2845,6 +2983,7 @@ class _JsonTreeState extends State<JsonTree> {
     _inlineNodeId = null;
     _inlineError = null;
     _inlineProvisional = false;
+    _inlineDirty = false;
     _controller.cancelEdit();
     _endingInlineSession = false;
     if (mounted) setState(() {});
@@ -2859,6 +2998,12 @@ class _JsonTreeState extends State<JsonTree> {
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
+      // Enter may only confirm an IME composition here; committing now would
+      // cut a CJK candidate in half.
+      final composing = _inlineText.value.composing;
+      if (composing.isValid && !composing.isCollapsed) {
+        return KeyEventResult.ignored;
+      }
       _commitInlineSession();
       return KeyEventResult.handled;
     }
@@ -2913,23 +3058,42 @@ class _JsonTreeState extends State<JsonTree> {
     setState(() {});
   }
 
+  /// Whether the app is not in the foreground (for example while the user
+  /// Alt-Tabs away).
+  ///
+  /// Focus loss in that state must never commit or discard the inline draft;
+  /// the session resumes when the window comes back.
+  bool get _appIsInactive {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle != null && lifecycle != AppLifecycleState.resumed;
+  }
+
   /// Handles focus leaving the inline field.
   ///
   /// Deferred one frame so a field switch (which reparents the same text field)
   /// never looks like a blur. On a real blur a valid draft commits and an
   /// invalid one is discarded with an announcement, so focus is never trapped.
+  /// Blur caused by window deactivation is ignored entirely.
   void _onInlineFocusChanged() {
     if (_inlineFocus.hasFocus) return;
     if (_endingInlineSession || _inlineNodeId == null) return;
+    if (_appIsInactive) return;
     final nodeId = _inlineNodeId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _inlineNodeId != nodeId) return;
       if (_inlineFocus.hasFocus) return;
+      if (_appIsInactive) return;
       _handleInlineBlur();
     });
   }
 
   void _handleInlineBlur() {
+    if (_inlineProvisional && !_inlineDirty) {
+      // An untouched placeholder insert disappears without an undo entry or a
+      // dirty flag; only explicit Enter commits it.
+      _finishInlineSession(restoreFocus: false);
+      return;
+    }
     final node = _nodeForInlineSession();
     final error =
         _inlineError ??
@@ -2958,10 +3122,25 @@ class _JsonTreeState extends State<JsonTree> {
     return SingleActivator(key, meta: apple, control: !apple, shift: shift);
   }
 
+  /// Whether an edit session can start for [field] of [node].
+  bool _canBeginEdit(JsonNode node, JsonTreeEditField field) {
+    if (widget.readOnly) return false;
+    final canEditKey =
+        node.key != null && _canEditAction(node, JsonTreeEditAction.editKey);
+    if (field == JsonTreeEditField.key) return canEditKey;
+    if (node.isCollection) {
+      return canEditKey || _canEditAction(node, JsonTreeEditAction.changeType);
+    }
+    return _canEditAction(node, JsonTreeEditAction.editValue) ||
+        _canEditAction(node, JsonTreeEditAction.changeType) ||
+        canEditKey;
+  }
+
   /// Editing shortcuts for the focused row.
   ///
   /// Returns [KeyEventResult.ignored] while an inline editor is active so a
-  /// `TextField` keeps every key.
+  /// `TextField` keeps every key, and for every shortcut whose action is not
+  /// allowed so a key that does nothing is never swallowed.
   KeyEventResult _onEditKey(JsonNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (controller.isEditing) return KeyEventResult.ignored;
@@ -2971,29 +3150,45 @@ class _JsonTreeState extends State<JsonTree> {
     final shift = keyboard.isShiftPressed;
 
     if (key == LogicalKeyboardKey.enter && keyboard.isAltPressed) {
-      _beginEdit(node, _defaultEditField(node), forceModal: true);
+      final field = _defaultEditField(node);
+      if (!_canBeginEdit(node, field)) return KeyEventResult.ignored;
+      _beginEdit(node, field, forceModal: true);
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.keyZ) {
+      if (shift ? !controller.canRedo : !controller.canUndo) {
+        return KeyEventResult.ignored;
+      }
       shift ? _redo() : _undo();
       return KeyEventResult.handled;
     }
     if (!_isApplePlatform &&
         keyboard.isControlPressed &&
         key == LogicalKeyboardKey.keyY) {
+      if (!controller.canRedo) return KeyEventResult.ignored;
       _redo();
       return KeyEventResult.handled;
     }
+    final targets = _editTargetsFor(node);
     if (key == LogicalKeyboardKey.delete ||
         (_isApplePlatform && !ctrl && key == LogicalKeyboardKey.backspace)) {
+      if (!_canEditTargets(targets, JsonTreeEditAction.remove)) {
+        return KeyEventResult.ignored;
+      }
       _removeNode(node);
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.keyD) {
+      if (!_canEditTargets(targets, JsonTreeEditAction.duplicate)) {
+        return KeyEventResult.ignored;
+      }
       _duplicateNode(node);
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.keyX) {
+      if (!_canEditTargets(targets, JsonTreeEditAction.cut)) {
+        return KeyEventResult.ignored;
+      }
       unawaited(_cutNode(node));
       return KeyEventResult.handled;
     }
@@ -3005,10 +3200,17 @@ class _JsonTreeState extends State<JsonTree> {
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.enter) {
+      final action = shift
+          ? JsonTreeEditAction.insertBefore
+          : JsonTreeEditAction.insertAfter;
+      if (!_canEditAction(node, action)) return KeyEventResult.ignored;
       shift ? _insertNode(node, before: true) : _insertNode(node);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.insert) {
+      if (!_canEditAction(node, JsonTreeEditAction.insertAfter)) {
+        return KeyEventResult.ignored;
+      }
       _insertNode(node);
       return KeyEventResult.handled;
     }
@@ -3016,6 +3218,9 @@ class _JsonTreeState extends State<JsonTree> {
         !shift &&
         key == LogicalKeyboardKey.space &&
         node.kind == JsonNodeKind.boolean) {
+      if (!_canEditAction(node, JsonTreeEditAction.editValue)) {
+        return KeyEventResult.ignored;
+      }
       _toggleBoolean(node);
       return KeyEventResult.handled;
     }
@@ -3048,14 +3253,15 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   List<JsonTreeContextMenuItem> _menuItemsFor(JsonNode node) {
-    final custom = widget.contextMenuBuilder?.call(
-      context,
-      node,
-      _rowDataFor(node),
-    );
-    final viewer = custom ?? _viewerMenuItems(node);
-    if (widget.readOnly) return viewer;
-    return [..._editMenuItems(node), ...viewer];
+    // The default menu already includes the edit entries when editable, so a
+    // host builder returning `const []` suppresses the whole menu and `null`
+    // falls back to everything.
+    final defaults = <JsonTreeContextMenuItem>[
+      if (!widget.readOnly) ..._editMenuItems(node),
+      ..._viewerMenuItems(node),
+    ];
+    return widget.contextMenuBuilder?.call(context, node, _rowDataFor(node)) ??
+        defaults;
   }
 
   List<Widget> _menuChildren() => [
@@ -3164,8 +3370,7 @@ class _JsonTreeState extends State<JsonTree> {
             label: edit.editKey,
             icon: icons.edit,
             shortcut: const SingleActivator(LogicalKeyboardKey.f2),
-            onSelected: () =>
-                controller.beginEdit(node.id, field: JsonTreeEditField.key),
+            onSelected: () => _beginEdit(node, JsonTreeEditField.key),
           ),
         );
       }
@@ -3176,7 +3381,7 @@ class _JsonTreeState extends State<JsonTree> {
             label: edit.editValue,
             icon: icons.edit,
             shortcut: const SingleActivator(LogicalKeyboardKey.enter),
-            onSelected: () => controller.beginEdit(node.id),
+            onSelected: () => _beginEdit(node, JsonTreeEditField.value),
           ),
         );
       }
@@ -3510,8 +3715,12 @@ class _JsonTreeState extends State<JsonTree> {
 
   KeyEventResult _onTreeKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    // The inline editor owns every key while it is active.
-    if (controller.isEditing) return KeyEventResult.ignored;
+    // The inline editor owns every key while it is active. A read-only tree
+    // never has one, even if a stale editing target survived on the
+    // controller, so navigation keeps working there.
+    if (!widget.readOnly && controller.isEditing) {
+      return KeyEventResult.ignored;
+    }
     final keyboard = HardwareKeyboard.instance;
     if (widget.enableSearchShortcut &&
         (keyboard.isControlPressed || keyboard.isMetaPressed) &&
@@ -3932,6 +4141,14 @@ class _JsonTreeState extends State<JsonTree> {
                       readOnly: widget.readOnly,
                       enableEditShortcuts: widget.enableEditShortcuts,
                       isEditable: _isRowEditable(node),
+                      canEditKey: _canEditAction(
+                        node,
+                        JsonTreeEditAction.editKey,
+                      ),
+                      canEditValue: _canEditAction(
+                        node,
+                        JsonTreeEditAction.editValue,
+                      ),
                       narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
                       onEdit: _rowEditAction(node),
                       onInsert: _rowInsertAction(node),
