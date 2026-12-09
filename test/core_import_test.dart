@@ -132,4 +132,94 @@ void main() {
       JsonChangeSource.redo,
     ]);
   });
+
+  test('core barrel exposes batch editing, validation sources, and edit UI '
+      'models', () {
+    const target = JsonTreeEditingTarget(
+      nodeId: JsonNodeId(0),
+      field: JsonTreeEditField.key,
+    );
+    expect(target.field, JsonTreeEditField.key);
+    expect(
+      target,
+      const JsonTreeEditingTarget(
+        nodeId: JsonNodeId(0),
+        field: JsonTreeEditField.key,
+      ),
+    );
+    expect(JsonTreeEditField.values, [
+      JsonTreeEditField.key,
+      JsonTreeEditField.value,
+    ]);
+
+    final document = JsonDocument.parse({'a': 1});
+    final root = document.root!;
+    final batch = JsonBatchEdit([
+      JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
+      const JsonSetValueEdit(targetId: JsonNodeId(3), value: 3),
+    ]);
+
+    final validation = document.validateEdit(batch);
+    expect(validation.isValid, isTrue);
+    expect(validation.source, isNull);
+
+    final result = document.applyEdits(batch.edits);
+    expect(result.applied, isTrue);
+    expect(result.document.encode(), '{"a":1,"b":3}');
+    expect(result.edit, isA<JsonBatchEdit>());
+
+    expect(JsonEditValidationSource.values, [
+      JsonEditValidationSource.builtIn,
+      JsonEditValidationSource.validator,
+    ]);
+    expect(
+      const JsonEditValidationResult.invalid('x').source,
+      JsonEditValidationSource.validator,
+    );
+    expect(
+      const JsonEditValidationResult.invalid(
+        'x',
+        source: JsonEditValidationSource.builtIn,
+      ).source,
+      JsonEditValidationSource.builtIn,
+    );
+
+    final strings = JsonTreeStrings.defaults.edit;
+    expect(strings.typeName(JsonNodeKind.object), strings.typeObject);
+    expect(strings.errorMessage(JsonEditErrorCode.nodeNotFound), isNotEmpty);
+    expect(strings.valuePlaceholderHint, 'value, {} or []');
+  });
+
+  test('core barrel exposes replace models and labels', () {
+    expect(JsonTreeReplaceScope.values, [
+      JsonTreeReplaceScope.all,
+      JsonTreeReplaceScope.keys,
+      JsonTreeReplaceScope.valuesOnly,
+    ]);
+    const result = JsonTreeReplaceResult(
+      replacedCount: 2,
+      affectedNodeCount: 1,
+      skippedCount: 1,
+    );
+    expect(result.hasReplacements, isTrue);
+    expect(result.isEmpty, isFalse);
+    expect(
+      result,
+      const JsonTreeReplaceResult(
+        replacedCount: 2,
+        affectedNodeCount: 1,
+        skippedCount: 1,
+      ),
+    );
+    expect(result.toString(), contains('skippedCount: 1'));
+    expect(const JsonTreeReplaceResult().isEmpty, isTrue);
+
+    final strings = JsonTreeStrings.defaults.edit;
+    expect(strings.replacedAnnouncement(3), 'Replaced 3');
+    expect(
+      strings.replacedWithSkippedAnnouncement(replaced: 3, skipped: 1),
+      'Replaced 3, skipped 1',
+    );
+    expect(strings.replaceScopeKeys, 'Keys');
+  });
 }

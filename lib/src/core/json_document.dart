@@ -281,6 +281,44 @@ class JsonDocument {
     maxNodes: maxNodes,
   );
 
+  /// Applies [edits] in order as one atomic [JsonBatchEdit].
+  ///
+  /// Every sub-edit is validated against the document produced by the
+  /// previous one and shares one monotonic node-id counter. If any sub-edit is
+  /// rejected, the whole batch is rolled back and the result carries this
+  /// document unchanged plus the failing validation. An empty list is an
+  /// applied no-op.
+  JsonEditResult applyEdits(
+    List<JsonEdit> edits, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => applyEdit(
+    JsonBatchEdit(edits),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
+  /// Validates [edit] without keeping an edited document.
+  ///
+  /// Runs the same built-in checks and [validator] as [applyEdit] and returns
+  /// their outcome. This document is never mutated and no edited document is
+  /// retained.
+  JsonEditValidationResult validateEdit(
+    JsonEdit edit, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) {
+    final editor = JsonDocumentEditor(
+      this,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+    );
+    return editor.validate(edit, validator);
+  }
+
   /// Like [applyEdit], but node ids created by the edit start at [minNextId].
   ///
   /// Used by `JsonTreeController` to keep ids monotonic across undo/redo:
@@ -343,8 +381,8 @@ class JsonDocument {
 
   /// Inserts [value] under [parentId].
   ///
-  /// Object parents require [key]; array parents use [index], appending when
-  /// it is `null`.
+  /// Object parents require [key]. [index] selects the child position for
+  /// object and array parents, appending when it is `null`.
   JsonEditResult insert(
     JsonNodeId parentId,
     Object? value, {

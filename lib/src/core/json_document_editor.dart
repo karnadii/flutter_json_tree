@@ -70,6 +70,7 @@ class JsonDocumentEditor {
   /// Built-in structural validation runs first; [validator] runs only for
   /// structurally valid edits.
   JsonEditResult run(JsonEdit edit, JsonEditValidator? validator) {
+    if (edit is JsonBatchEdit) return _runBatch(edit, validator);
     final validation = _validate(edit);
     if (!validation.isValid) {
       return JsonEditResult(
@@ -79,7 +80,7 @@ class JsonDocumentEditor {
       );
     }
     if (validator != null) {
-      final custom = validator(_document, edit);
+      final custom = _normalizedValidatorResult(validator(_document, edit));
       if (!custom.isValid) {
         return JsonEditResult(
           document: _document,
@@ -95,6 +96,104 @@ class JsonDocumentEditor {
       validation: _valid,
       affectedNodeId: affected,
     );
+  }
+
+  /// Validates [edit] without keeping an edited document.
+  ///
+  /// Built-in structural validation runs first; [validator] runs only for
+  /// structurally valid edits. Batch edits are validated step by step against
+  /// evolving intermediate documents, which are discarded afterwards.
+  JsonEditValidationResult validate(
+    JsonEdit edit,
+    JsonEditValidator? validator,
+  ) {
+    if (edit is JsonBatchEdit) return _validateBatch(edit, validator);
+    final validation = _validate(edit);
+    if (!validation.isValid) return validation;
+    if (validator != null) {
+      final custom = _normalizedValidatorResult(validator(_document, edit));
+      if (!custom.isValid) return custom;
+    }
+    return _valid;
+  }
+
+  /// Normalizes a custom validator rejection to
+  /// [JsonEditValidationSource.validator].
+  static JsonEditValidationResult _normalizedValidatorResult(
+    JsonEditValidationResult result,
+  ) {
+    if (result.isValid || result.source == JsonEditValidationSource.validator) {
+      return result;
+    }
+    return JsonEditValidationResult.invalid(
+      result.message ?? 'The edit was rejected.',
+      code: result.code ?? JsonEditErrorCode.rejectedByValidator,
+      source: JsonEditValidationSource.validator,
+    );
+  }
+
+  /// Applies every sub-edit in order, rolling the whole batch back on the
+  /// first rejection.
+  JsonEditResult _runBatch(JsonBatchEdit batch, JsonEditValidator? validator) {
+    if (batch.edits.isEmpty) {
+      return JsonEditResult(
+        document: _document,
+        edit: batch,
+        validation: _valid,
+        affectedNodeId: null,
+      );
+    }
+    var current = _document;
+    var nextId = _nextId;
+    JsonNodeId? affected;
+    for (final sub in batch.edits) {
+      final result = current.applyEditWithMinNextId(
+        sub,
+        minNextId: nextId,
+        validator: validator,
+        maxDepth: _maxDepth,
+        maxNodes: _maxNodes,
+      );
+      if (!result.applied) {
+        return JsonEditResult(
+          document: _document,
+          edit: batch,
+          validation: result.validation,
+        );
+      }
+      current = result.document;
+      if (current.nextId > nextId) nextId = current.nextId;
+      if (result.affectedNodeId != null) affected = result.affectedNodeId;
+    }
+    return JsonEditResult(
+      document: current,
+      edit: batch,
+      validation: _valid,
+      affectedNodeId: affected,
+    );
+  }
+
+  /// Validates every sub-edit in order against evolving intermediate
+  /// documents.
+  JsonEditValidationResult _validateBatch(
+    JsonBatchEdit batch,
+    JsonEditValidator? validator,
+  ) {
+    var current = _document;
+    var nextId = _nextId;
+    for (final sub in batch.edits) {
+      final result = current.applyEditWithMinNextId(
+        sub,
+        minNextId: nextId,
+        validator: validator,
+        maxDepth: _maxDepth,
+        maxNodes: _maxNodes,
+      );
+      if (!result.applied) return result.validation;
+      current = result.document;
+      if (current.nextId > nextId) nextId = current.nextId;
+    }
+    return _valid;
   }
 
   // ---------------------------------------------------------------------
@@ -177,7 +276,8 @@ class JsonDocumentEditor {
         if (parent.isObject) {
           if (key == null) return _missingKey;
           if (_hasChildKey(parent, key)) return _duplicateKey;
-        } else if (index != null && (index < 0 || index > parent.childCount)) {
+        }
+        if (index != null && (index < 0 || index > parent.childCount)) {
           return _invalidArrayIndex;
         }
         return _prepareFragment(
@@ -276,6 +376,13 @@ class JsonDocumentEditor {
           baseDepth: target.depth,
           replacing: _subtreeSize(target),
         );
+
+      case JsonBatchEdit():
+        // Batches are expanded by [run] and [validate] before they reach a
+        // single-edit validation.
+        throw StateError(
+          'JsonBatchEdit must be dispatched before single-edit validation.',
+        );
     }
   }
 
@@ -283,71 +390,85 @@ class JsonDocumentEditor {
       JsonEditValidationResult.invalid(
         'The target node does not exist.',
         code: JsonEditErrorCode.nodeNotFound,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _invalidTarget =
       JsonEditValidationResult.invalid(
         'The target node cannot be edited.',
         code: JsonEditErrorCode.invalidTarget,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _invalidParent =
       JsonEditValidationResult.invalid(
         'The destination is not an object or array.',
         code: JsonEditErrorCode.invalidParent,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _missingKey =
       JsonEditValidationResult.invalid(
         'An object property needs a key.',
         code: JsonEditErrorCode.missingKey,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _duplicateKey =
       JsonEditValidationResult.invalid(
         'A sibling already uses that key.',
         code: JsonEditErrorCode.duplicateKey,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _invalidArrayIndex =
       JsonEditValidationResult.invalid(
         'The array index is out of range.',
         code: JsonEditErrorCode.invalidArrayIndex,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _invalidKind =
       JsonEditValidationResult.invalid(
         'The requested kind cannot be created by an edit.',
         code: JsonEditErrorCode.invalidKind,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _invalidValue =
       JsonEditValidationResult.invalid(
         'The value is not JSON-compatible with the requested kind.',
         code: JsonEditErrorCode.invalidValue,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _maxDepthExceeded =
       JsonEditValidationResult.invalid(
         'The edit would exceed the maximum depth.',
         code: JsonEditErrorCode.maxDepthExceeded,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _maxNodesExceeded =
       JsonEditValidationResult.invalid(
         'The edit would exceed the maximum node count.',
         code: JsonEditErrorCode.maxNodesExceeded,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _cannotRemoveRoot =
       JsonEditValidationResult.invalid(
         'The root node cannot be removed.',
         code: JsonEditErrorCode.cannotRemoveRoot,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _cannotMoveRoot =
       JsonEditValidationResult.invalid(
         'The root node cannot be moved.',
         code: JsonEditErrorCode.cannotMoveRoot,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _cannotDuplicateRoot =
       JsonEditValidationResult.invalid(
         'The root node cannot be duplicated.',
         code: JsonEditErrorCode.cannotDuplicateRoot,
+        source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _cannotMoveIntoSelf =
       JsonEditValidationResult.invalid(
         'A node cannot be moved into itself or its own descendants.',
         code: JsonEditErrorCode.cannotMoveIntoSelf,
+        source: JsonEditValidationSource.builtIn,
       );
 
   /// Generates a collision-free `${key}_copy`, `${key}_copy2`, ... name.
@@ -508,7 +629,7 @@ class JsonDocumentEditor {
 
       case JsonInsertEdit(:final parentId, :final index):
         final parent = _node(parentId)!;
-        final position = _insertPosition(parent, parent.isArray ? index : null);
+        final position = _insertPosition(parent, index);
         final fragment = _prepared!;
         _nodes.insertAll(position, fragment);
         _rebuild();
@@ -545,6 +666,13 @@ class JsonDocumentEditor {
 
       case JsonChangeTypeEdit(:final targetId):
         return _applyValue(_node(targetId)!);
+
+      case JsonBatchEdit():
+        // Batches are expanded by [run] before they reach a single-edit
+        // application.
+        throw StateError(
+          'JsonBatchEdit must be dispatched before single-edit application.',
+        );
     }
   }
 
@@ -613,13 +741,13 @@ class JsonDocumentEditor {
   int _clampEnd(int end) => end + 1 > _nodes.length ? _nodes.length : end + 1;
 
   /// Position at which a new child of [parent] should be inserted.
+  ///
+  /// [index] is the child position for object and array parents; `null`
+  /// appends at the end.
   int _insertPosition(JsonNode parent, int? index) {
     final end = parent.subtreeEndIndex >= parent.flatIndex
         ? parent.subtreeEndIndex
         : parent.flatIndex + 1;
-    if (!parent.isArray) {
-      return end > _nodes.length ? _nodes.length : end;
-    }
     final target = index ?? parent.childCount;
     var position = parent.flatIndex + 1;
     var seen = 0;

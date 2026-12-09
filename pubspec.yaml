@@ -1,6 +1,6 @@
 name: flutter_json_tree
-version: 0.2.0
-description: A Flutter JSON tree viewer widget with search, JSONPath queries, multi-row selection, theming, and keyboard navigation.
+version: 0.4.0
+description: A Flutter JSON tree viewer and editor with inline/modal editing, find & replace, undo/redo, JSONPath, multi-row selection, and theming.
 repository: https://github.com/karnadii/flutter_json_tree
 issue_tracker: https://github.com/karnadii/flutter_json_tree/issues
 topics:

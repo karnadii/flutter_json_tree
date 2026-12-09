@@ -657,4 +657,114 @@ void main() {
     expect(resolved[JsonTreeSize.lg], JsonTreeMetrics.lg);
     expect(resolved[JsonTreeSize.adaptive], isNotNull);
   });
+
+  test('edit strings defaults, helpers, copyWith and equality', () {
+    const defaults = JsonTreeEditStrings.defaults;
+    const another = JsonTreeEditStrings();
+    expect(defaults, another);
+    expect(defaults.hashCode, another.hashCode);
+
+    for (final code in JsonEditErrorCode.values) {
+      expect(defaults.errorMessage(code), isNotEmpty, reason: '$code');
+    }
+    expect(
+      defaults.errorMessage(JsonEditErrorCode.nodeNotFound),
+      defaults.errorNodeNotFound,
+    );
+    expect(
+      defaults.errorMessage(JsonEditErrorCode.rejectedByValidator),
+      defaults.errorRejectedByValidator,
+    );
+
+    for (final kind in JsonNodeKind.values) {
+      expect(() => defaults.typeName(kind), returnsNormally, reason: '$kind');
+    }
+    expect(defaults.typeName(JsonNodeKind.string), defaults.typeString);
+    expect(defaults.typeName(JsonNodeKind.number), defaults.typeNumber);
+    expect(defaults.typeName(JsonNodeKind.boolean), defaults.typeBoolean);
+    expect(defaults.typeName(JsonNodeKind.nullValue), defaults.typeNull);
+    expect(defaults.typeName(JsonNodeKind.object), defaults.typeObject);
+    expect(defaults.typeName(JsonNodeKind.array), defaults.typeArray);
+
+    expect(defaults.removeMultiple(3), 'Remove 3');
+    expect(defaults.duplicateMultiple(2), 'Duplicate 2');
+    expect(defaults.cutMultiple(4), 'Cut 4');
+    expect(defaults.editValueOf('name'), 'Edit value of name');
+    expect(defaults.editKeyOf('name'), 'Edit key of name');
+
+    final custom = defaults.copyWith(
+      edit: 'Modify',
+      typeString: 'Text',
+      errorDuplicateKey: 'That key is taken.',
+      removeMultipleTemplate: 'Delete {count}',
+    );
+    expect(custom.edit, 'Modify');
+    expect(custom.typeName(JsonNodeKind.string), 'Text');
+    expect(
+      custom.errorMessage(JsonEditErrorCode.duplicateKey),
+      'That key is taken.',
+    );
+    expect(custom.removeMultiple(5), 'Delete 5');
+    expect(custom == defaults, isFalse);
+    expect(custom.hashCode, isNot(defaults.hashCode));
+    expect(custom.copyWith(), custom);
+
+    expect(JsonTreeStrings.defaults.edit, defaults);
+    expect(JsonTreeStrings.defaults.copyWith(edit: custom).edit, custom);
+    expect(
+      JsonTreeStrings.defaults ==
+          JsonTreeStrings.defaults.copyWith(edit: custom),
+      isFalse,
+    );
+  });
+
+  test('editing icons have defaults, copyWith, and value equality', () {
+    const icons = JsonTreeIcons.defaults;
+    expect(icons.edit, Icons.edit_outlined);
+    expect(icons.insert, Icons.add_rounded);
+    expect(icons.insertBefore, Icons.vertical_align_top_rounded);
+    expect(icons.insertAfter, Icons.vertical_align_bottom_rounded);
+    expect(icons.insertInside, Icons.subdirectory_arrow_right_rounded);
+    expect(icons.changeType, Icons.swap_horiz_rounded);
+    expect(icons.cut, Icons.content_cut_rounded);
+    expect(icons.paste, Icons.content_paste_rounded);
+    expect(icons.duplicate, Icons.copy_all_rounded);
+    expect(icons.remove, Icons.delete_outline_rounded);
+    expect(icons.undo, Icons.undo_rounded);
+    expect(icons.redo, Icons.redo_rounded);
+    expect(icons.more, Icons.more_vert_rounded);
+    expect(icons.typeString, Icons.abc_rounded);
+    expect(icons.typeNumber, Icons.tag_rounded);
+    expect(icons.typeBoolean, Icons.toggle_on_outlined);
+    expect(icons.typeNull, Icons.block_rounded);
+    expect(icons.typeObject, Icons.data_object_rounded);
+    expect(icons.typeArray, Icons.data_array_rounded);
+
+    final custom = icons.copyWith(
+      edit: Icons.edit,
+      insert: Icons.add,
+      insertBefore: Icons.arrow_upward,
+      insertAfter: Icons.arrow_downward,
+      insertInside: Icons.subdirectory_arrow_left,
+      changeType: Icons.swap_vert,
+      cut: Icons.cut,
+      paste: Icons.paste,
+      duplicate: Icons.copy,
+      remove: Icons.delete,
+      undo: Icons.history,
+      redo: Icons.refresh,
+      more: Icons.more_horiz,
+      typeString: Icons.text_fields,
+      typeNumber: Icons.numbers,
+      typeBoolean: Icons.toggle_on,
+      typeNull: Icons.not_interested,
+      typeObject: Icons.code,
+      typeArray: Icons.list,
+    );
+    expect(custom.edit, Icons.edit);
+    expect(custom.typeArray, Icons.list);
+    expect(custom == icons, isFalse);
+    expect(custom.hashCode, isNot(icons.hashCode));
+    expect(custom.copyWith(), custom);
+  });
 }

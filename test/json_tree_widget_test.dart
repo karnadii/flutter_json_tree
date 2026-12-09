@@ -1835,7 +1835,7 @@ void main() {
   });
 
   testWidgets(
-    'row actions render as plain icon buttons without a pill or gradient',
+    'row actions render with a borderless surface-matched fade gradient',
     (tester) async {
       final controller = JsonTreeController()..load({'a': 1});
       addTearDown(controller.dispose);
@@ -1856,15 +1856,17 @@ void main() {
         find.descendant(of: bar, matching: find.byType(IconButton)),
         findsNWidgets(2),
       );
+      var foundFade = false;
       for (final box in tester.widgetList<DecoratedBox>(
         find.descendant(of: bar, matching: find.byType(DecoratedBox)),
       )) {
         final dec = box.decoration;
         if (dec is BoxDecoration) {
-          expect(dec.gradient, isNull);
+          if (dec.gradient is LinearGradient) foundFade = true;
           expect(dec.border, isNull);
         }
       }
+      expect(foundFade, isTrue);
 
       // Explicit actionBackground still wraps the plain buttons when set.
       await tester.pumpWidget(

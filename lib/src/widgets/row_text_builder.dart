@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
+import '../core/json_edit.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
@@ -21,6 +23,7 @@ class _RowSegment {
     required this.style,
     this.recognizer,
     this.isValue = false,
+    this.isSeparator = false,
     this.valueDisplay,
     this.isolateBidi = false,
   });
@@ -29,6 +32,7 @@ class _RowSegment {
   final TextStyle style;
   final TapGestureRecognizer? recognizer;
   final bool isValue;
+  final bool isSeparator;
   final JsonTreeValueDisplay? valueDisplay;
 
   /// Whether this segment is wrapped in BiDi isolate controls in RTL text.
@@ -37,6 +41,47 @@ class _RowSegment {
   /// must not let the surrounding right-to-left paragraph reorder their
   /// neutrals. Bare brackets stay unisolated so they mirror naturally.
   final bool isolateBidi;
+}
+
+/// Span output for one row, split at the key/value boundary.
+///
+/// Built alongside the visual spans so an inline editor can reuse the exact
+/// key, separator, and value runs, and pointer hit-testing can compare a
+/// logical text offset against [keyPrefixEndOffset].
+@internal
+class RowSpanDetails {
+  const RowSpanDetails({
+    required this.spans,
+    required this.keySpans,
+    required this.separatorSpans,
+    required this.valueSpans,
+    required this.keyPrefixEndOffset,
+  });
+
+  /// Every span of the row in visual order.
+  final List<InlineSpan> spans;
+
+  /// Key and separator spans, before the first value span.
+  final List<InlineSpan> keySpans;
+
+  /// Separator spans only.
+  final List<InlineSpan> separatorSpans;
+
+  /// Value spans, starting at the first value segment.
+  final List<InlineSpan> valueSpans;
+
+  /// Logical text offset where the value starts.
+  ///
+  /// Counts BiDi isolate controls exactly like the rendered paragraph, so it
+  /// can be compared with `RenderParagraph.getPositionForOffset` in both
+  /// directions.
+  final int keyPrefixEndOffset;
+}
+
+void _appendRange(List<InlineSpan> target, List<InlineSpan> source, int from) {
+  for (var i = from; i < source.length; i++) {
+    target.add(source[i]);
+  }
 }
 
 final RegExp _plainAsciiLetters = RegExp(r'^[A-Za-z]+$');
@@ -81,6 +126,45 @@ List<InlineSpan> buildRowSpans({
   InlineSpan? leadingValueSpan,
   JsonTreeValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
+}) => buildRowSpansDetailed(
+  node: node,
+  style: style,
+  strings: strings,
+  isExpanded: isExpanded,
+  searchRegExp: searchRegExp,
+  matchColor: matchColor,
+  matchTextColor: matchTextColor,
+  linkUrl: linkUrl,
+  linkRecognizer: linkRecognizer,
+  leadingValueSpan: leadingValueSpan,
+  valueDisplay: valueDisplay,
+  textDirection: textDirection,
+).spans;
+
+/// Builds the row spans together with their key/separator/value splits.
+///
+/// Internal: inline editing reuses the exact key and value runs, and pointer
+/// hit-testing compares a logical text offset against
+/// [RowSpanDetails.keyPrefixEndOffset].
+@internal
+RowSpanDetails buildRowSpansDetailed({
+  required JsonNode node,
+  required JsonTreeStyle style,
+  required JsonTreeStrings strings,
+  required bool isExpanded,
+  required RegExp? searchRegExp,
+  required Color matchColor,
+  Color? matchTextColor,
+  String? linkUrl,
+  TapGestureRecognizer? linkRecognizer,
+  InlineSpan? leadingValueSpan,
+  JsonTreeValueDisplay? valueDisplay,
+  TextDirection textDirection = TextDirection.ltr,
+  JsonTreeEditField? hoveredField,
+  Color? hoverFill,
+  JsonTreeEditField? focusedField,
+  Color? focusFill,
+  Color? focusUnderlineColor,
 }) {
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
@@ -121,7 +205,25 @@ List<InlineSpan> buildRowSpans({
     keyText = '';
     separatorText = null;
   }
+  TextStyle decorateToken(TextStyle base, JsonTreeEditField field) {
+    if (focusedField == field && focusFill != null) {
+      return base.copyWith(
+        backgroundColor: focusFill,
+        decoration: TextDecoration.underline,
+        decorationColor: focusUnderlineColor,
+        decorationThickness: 1.5,
+      );
+    }
+    if (hoveredField == field && hoverFill != null) {
+      return base.copyWith(backgroundColor: hoverFill);
+    }
+    return base;
+  }
+
   final keyStyle = node.key != null ? style.keyTextStyle : bracket;
+  final effectiveKeyStyle = node.key != null
+      ? decorateToken(keyStyle, JsonTreeEditField.key)
+      : keyStyle;
 
   if (keyText.isNotEmpty) {
     // Plain unquoted ASCII-letter keys have no boundary neutrals, so N2
@@ -130,23 +232,36 @@ List<InlineSpan> buildRowSpans({
     segments.add(
       _RowSegment(
         text: keyText,
-        style: keyStyle,
+        style: effectiveKeyStyle,
         isolateBidi: !_isPlainAsciiLetters(keyText),
       ),
     );
   }
   if (separatorText != null && separatorText.isNotEmpty) {
     segments.add(
-      _RowSegment(text: separatorText, style: keyStyle, isolateBidi: false),
+      _RowSegment(
+        text: separatorText,
+        style: keyStyle,
+        isolateBidi: false,
+        isSeparator: true,
+      ),
     );
   }
 
+  final highlightValue =
+      (focusedField == JsonTreeEditField.value && focusFill != null) ||
+      (hoveredField == JsonTreeEditField.value && hoverFill != null);
   switch (node.kind) {
     case JsonNodeKind.circularReference:
       segments.add(
         _RowSegment(
           text: strings.circularReference,
-          style: style.circularReferenceTextStyle,
+          style: highlightValue
+              ? decorateToken(
+                  style.circularReferenceTextStyle,
+                  JsonTreeEditField.value,
+                )
+              : style.circularReferenceTextStyle,
           isValue: true,
           isolateBidi: true,
         ),
@@ -155,16 +270,26 @@ List<InlineSpan> buildRowSpans({
     case JsonNodeKind.number:
     case JsonNodeKind.boolean:
     case JsonNodeKind.nullValue:
-      segments.add(
-        _withValueDisplay(
-          _valueSegment(
-            node,
-            style,
-            linkUrl: linkUrl,
-            linkRecognizer: linkRecognizer,
-          ),
-          valueDisplay,
+      final baseValue = _withValueDisplay(
+        _valueSegment(
+          node,
+          style,
+          linkUrl: linkUrl,
+          linkRecognizer: linkRecognizer,
         ),
+        valueDisplay,
+      );
+      segments.add(
+        highlightValue
+            ? _RowSegment(
+                text: baseValue.text,
+                style: decorateToken(baseValue.style, JsonTreeEditField.value),
+                recognizer: baseValue.recognizer,
+                isValue: baseValue.isValue,
+                valueDisplay: baseValue.valueDisplay,
+                isolateBidi: baseValue.isolateBidi,
+              )
+            : baseValue,
       );
     case JsonNodeKind.object:
     case JsonNodeKind.array:
@@ -210,60 +335,91 @@ List<InlineSpan> buildRowSpans({
 
   final isolate = textDirection == TextDirection.rtl;
   final spans = <InlineSpan>[];
+  final keySpans = <InlineSpan>[];
+  final separatorSpans = <InlineSpan>[];
+  final valueSpans = <InlineSpan>[];
+  var keyPrefixEndOffset = 0;
+  var valueStarted = false;
   var segmentStart = 0;
   var insertedLeadingValue = false;
   for (final segment in segments) {
     final leading = segment.valueDisplay?.leading;
     final trailing = segment.valueDisplay?.trailing;
+    final firstSpan = spans.length;
+    final segmentOffset = segmentStart;
     if (segment.text.isEmpty) {
       if (leading != null) spans.add(leading);
       if (trailing != null) spans.add(trailing);
-      continue;
-    }
-    if (!insertedLeadingValue && segment.isValue && leadingValueSpan != null) {
-      spans.add(leadingValueSpan);
-      insertedLeadingValue = true;
-    }
-    if (leading != null) spans.add(leading);
-    final wrapsBidi = isolate && segment.isolateBidi;
-    if (wrapsBidi) spans.add(TextSpan(text: '\u2068', style: segment.style));
-    final segmentEnd = segmentStart + segment.text.length;
-    final ranges = <({int start, int end})>[];
-    for (final match in matches) {
-      if (match.start == match.end) continue;
-      final from = math.max(segmentStart, match.start);
-      final to = math.min(segmentEnd, match.end);
-      if (to > from) {
-        ranges.add((start: from - segmentStart, end: to - segmentStart));
+    } else {
+      if (!insertedLeadingValue &&
+          segment.isValue &&
+          leadingValueSpan != null) {
+        spans.add(leadingValueSpan);
+        insertedLeadingValue = true;
       }
-    }
-    ranges.sort((a, b) => a.start.compareTo(b.start));
+      if (leading != null) spans.add(leading);
+      final wrapsBidi = isolate && segment.isolateBidi;
+      if (wrapsBidi) spans.add(TextSpan(text: '\u2068', style: segment.style));
+      final segmentEnd = segmentStart + segment.text.length;
+      final ranges = <({int start, int end})>[];
+      for (final match in matches) {
+        if (match.start == match.end) continue;
+        final from = math.max(segmentStart, match.start);
+        final to = math.min(segmentEnd, match.end);
+        if (to > from) {
+          ranges.add((start: from - segmentStart, end: to - segmentStart));
+        }
+      }
+      ranges.sort((a, b) => a.start.compareTo(b.start));
 
-    var cursor = 0;
-    for (final range in ranges) {
-      if (range.start < cursor || range.start > segment.text.length) continue;
-      if (range.start > cursor) {
-        spans.add(_span(segment, segment.text.substring(cursor, range.start)));
+      var cursor = 0;
+      for (final range in ranges) {
+        if (range.start < cursor || range.start > segment.text.length) {
+          continue;
+        }
+        if (range.start > cursor) {
+          spans.add(
+            _span(segment, segment.text.substring(cursor, range.start)),
+          );
+        }
+        spans.add(
+          _span(
+            segment,
+            segment.text.substring(range.start, range.end),
+            highlight: true,
+            matchColor: matchColor,
+            matchTextColor: matchTextColor,
+          ),
+        );
+        cursor = range.end;
       }
-      spans.add(
-        _span(
-          segment,
-          segment.text.substring(range.start, range.end),
-          highlight: true,
-          matchColor: matchColor,
-          matchTextColor: matchTextColor,
-        ),
-      );
-      cursor = range.end;
+      if (cursor < segment.text.length) {
+        spans.add(_span(segment, segment.text.substring(cursor)));
+      }
+      if (wrapsBidi) spans.add(TextSpan(text: '\u2069', style: segment.style));
+      if (trailing != null) spans.add(trailing);
+      segmentStart = segmentEnd;
     }
-    if (cursor < segment.text.length) {
-      spans.add(_span(segment, segment.text.substring(cursor)));
+    if (segment.isValue) {
+      if (!valueStarted) {
+        valueStarted = true;
+        keyPrefixEndOffset = segmentOffset;
+      }
+      _appendRange(valueSpans, spans, firstSpan);
+    } else if (segment.isSeparator) {
+      _appendRange(separatorSpans, spans, firstSpan);
+      _appendRange(keySpans, spans, firstSpan);
+    } else {
+      _appendRange(keySpans, spans, firstSpan);
     }
-    if (wrapsBidi) spans.add(TextSpan(text: '\u2069', style: segment.style));
-    if (trailing != null) spans.add(trailing);
-    segmentStart = segmentEnd;
   }
-  return spans;
+  return RowSpanDetails(
+    spans: spans,
+    keySpans: keySpans,
+    separatorSpans: separatorSpans,
+    valueSpans: valueSpans,
+    keyPrefixEndOffset: keyPrefixEndOffset,
+  );
 }
 
 /// Returns the default value text rendered for [node] without a custom value

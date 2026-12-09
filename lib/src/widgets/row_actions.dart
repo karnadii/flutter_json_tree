@@ -25,6 +25,11 @@ enum JsonTreeRowActionsVisibility {
 ///
 /// Renders plain action buttons at the trailing edge of the row so showing
 /// them never shifts or re-ellipsizes text.
+///
+/// With no editing callbacks the bar shows the built-in copy actions exactly
+/// as before. When [onEdit], [onInsert], or [onMore] is provided (editable
+/// trees), it switches to a fixed three-slot edit layout so icons never jump
+/// horizontally between rows.
 class JsonTreeRowActions extends StatelessWidget {
   /// Creates a row action bar.
   const JsonTreeRowActions({
@@ -39,6 +44,11 @@ class JsonTreeRowActions extends StatelessWidget {
     this.showDefaultRowActions = true,
     this.rowActionsBuilder,
     this.copiedKind,
+    this.isEditable = false,
+    this.isNarrow = false,
+    this.onEdit,
+    this.onInsert,
+    this.onMore,
   });
 
   /// The row's node.
@@ -71,6 +81,24 @@ class JsonTreeRowActions extends StatelessWidget {
   /// Which copy button shows confirmation (`'value'` or `'path'`).
   final String? copiedKind;
 
+  /// Whether this row exposes an edit affordance in the first edit slot.
+  final bool isEditable;
+
+  /// Whether the bar is laid out for a narrow viewport.
+  ///
+  /// Narrow layouts show only the more-actions button so rows stay clean on
+  /// mobile.
+  final bool isNarrow;
+
+  /// Opens the inline editor for this row.
+  final VoidCallback? onEdit;
+
+  /// Inserts a child or sibling for this row.
+  final VoidCallback? onInsert;
+
+  /// Opens the context menu for this row.
+  final VoidCallback? onMore;
+
   @override
   Widget build(BuildContext context) {
     final iconColor =
@@ -88,44 +116,117 @@ class JsonTreeRowActions extends StatelessWidget {
         .toDouble();
     final actions = <Widget>[];
 
+    Widget actionButton({
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback onPressed,
+    }) => IconButton(
+      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      icon: Icon(icon, size: iconSize, color: iconColor),
+      tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: extent, height: buttonHeight),
+      onPressed: onPressed,
+    );
+
+    Widget spacer() => SizedBox(width: extent, height: buttonHeight);
+
+    final editMode = onEdit != null || onInsert != null || onMore != null;
+
     if (showDefaultRowActions) {
-      actions.addAll([
-        IconButton(
-          style: const ButtonStyle(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      if (editMode) {
+        if (isNarrow) {
+          if (onMore != null) {
+            actions.add(
+              actionButton(
+                icon: style.icons.more,
+                tooltip: strings.edit.moreActions,
+                onPressed: onMore!,
+              ),
+            );
+          }
+        } else if (node.isClosingBracket) {
+          // Closing rows only append a child at the end of their collection.
+          if (onInsert != null) {
+            actions.add(
+              actionButton(
+                icon: style.icons.insert,
+                tooltip: strings.edit.insert,
+                onPressed: onInsert!,
+              ),
+            );
+          }
+        } else {
+          actions.addAll([
+            if (isEditable && onEdit != null)
+              actionButton(
+                icon: style.icons.edit,
+                tooltip: strings.edit.edit,
+                onPressed: onEdit!,
+              )
+            else
+              spacer(),
+            SizedBox(width: gap),
+            if (onInsert != null)
+              actionButton(
+                icon: style.icons.insert,
+                tooltip: strings.edit.insert,
+                onPressed: onInsert!,
+              )
+            else
+              spacer(),
+            SizedBox(width: gap),
+            if (onMore != null)
+              actionButton(
+                icon: style.icons.more,
+                tooltip: strings.edit.moreActions,
+                onPressed: onMore!,
+              )
+            else
+              spacer(),
+          ]);
+        }
+      } else {
+        actions.addAll([
+          IconButton(
+            style: const ButtonStyle(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: Icon(
+              copiedKind == 'value'
+                  ? style.icons.copied
+                  : style.icons.copyValue,
+              size: iconSize,
+              color: iconColor,
+            ),
+            tooltip: node.isCollection ? strings.copyJson : strings.copyValue,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(
+              width: extent,
+              height: buttonHeight,
+            ),
+            onPressed: onCopyValue,
           ),
-          icon: Icon(
-            copiedKind == 'value' ? style.icons.copied : style.icons.copyValue,
-            size: iconSize,
-            color: iconColor,
+          SizedBox(width: gap),
+          IconButton(
+            style: const ButtonStyle(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: Icon(
+              copiedKind == 'path' ? style.icons.copied : style.icons.copyPath,
+              size: iconSize,
+              color: iconColor,
+            ),
+            tooltip: strings.copyPath,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(
+              width: extent,
+              height: buttonHeight,
+            ),
+            onPressed: onCopyPath,
           ),
-          tooltip: node.isCollection ? strings.copyJson : strings.copyValue,
-          padding: EdgeInsets.zero,
-          constraints: BoxConstraints.tightFor(
-            width: extent,
-            height: buttonHeight,
-          ),
-          onPressed: onCopyValue,
-        ),
-        SizedBox(width: gap),
-        IconButton(
-          style: const ButtonStyle(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          icon: Icon(
-            copiedKind == 'path' ? style.icons.copied : style.icons.copyPath,
-            size: iconSize,
-            color: iconColor,
-          ),
-          tooltip: strings.copyPath,
-          padding: EdgeInsets.zero,
-          constraints: BoxConstraints.tightFor(
-            width: extent,
-            height: buttonHeight,
-          ),
-          onPressed: onCopyPath,
-        ),
-      ]);
+        ]);
+      }
     }
 
     final custom = rowActionsBuilder?.call(context, node, iconColor) ?? [];
@@ -136,20 +237,46 @@ class JsonTreeRowActions extends StatelessWidget {
 
     if (actions.isEmpty) return const SizedBox.shrink();
 
+    final fill = style.palette.actionBackground ?? backgroundColor;
     Widget bar = Row(mainAxisSize: MainAxisSize.min, children: actions);
-    if (style.palette.actionBackground != null) {
-      bar = ColoredBox(color: style.palette.actionBackground!, child: bar);
+    if (fill.a > 0) {
+      bar = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IgnorePointer(
+            child: SizedBox(
+              width: 24,
+              height: height,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: AlignmentDirectional.centerStart,
+                    end: AlignmentDirectional.centerEnd,
+                    colors: [fill.withValues(alpha: 0), fill],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ColoredBox(
+            color: fill,
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(end: endPadding),
+              child: SizedBox(height: height, child: bar),
+            ),
+          ),
+        ],
+      );
+    } else {
+      bar = Padding(
+        padding: EdgeInsetsDirectional.only(end: endPadding),
+        child: bar,
+      );
     }
 
     return SizedBox(
       height: height,
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(end: endPadding),
-          child: bar,
-        ),
-      ),
+      child: Align(alignment: AlignmentDirectional.centerEnd, child: bar),
     );
   }
 }

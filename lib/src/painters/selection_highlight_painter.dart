@@ -12,6 +12,7 @@ class SelectionHighlightPainter extends CustomPainter {
     required this.borderColor,
     required this.accentColor,
     required this.showAccentStripe,
+    this.showBorder = true,
     required this.mergeTop,
     required this.mergeBottom,
     required this.textDirection,
@@ -30,6 +31,9 @@ class SelectionHighlightPainter extends CustomPainter {
 
   /// Whether to paint the leading vertical accent stripe.
   final bool showAccentStripe;
+
+  /// Whether to paint the outer perimeter border.
+  final bool showBorder;
 
   /// Whether the row immediately above is also selected.
   final bool mergeTop;
@@ -80,6 +84,8 @@ class SelectionHighlightPainter extends CustomPainter {
       canvas.drawRect(stripeRect, Paint()..color = accentColor);
       canvas.restore();
     }
+
+    if (!showBorder) return;
 
     final borderPaint = Paint()
       ..color = borderColor
@@ -135,6 +141,7 @@ class SelectionHighlightPainter extends CustomPainter {
       borderColor != old.borderColor ||
       accentColor != old.accentColor ||
       showAccentStripe != old.showAccentStripe ||
+      showBorder != old.showBorder ||
       mergeTop != old.mergeTop ||
       mergeBottom != old.mergeBottom ||
       textDirection != old.textDirection ||

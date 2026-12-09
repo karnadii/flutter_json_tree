@@ -1,0 +1,656 @@
+import 'package:meta/meta.dart';
+
+import '../core/json_edit_validation.dart';
+import '../core/json_node.dart';
+
+/// Localizable labels for the editing UI.
+///
+/// Pure Dart so the editing core can expose it from
+/// `flutter_json_tree_core.dart` without pulling in Flutter. Nested on
+/// `JsonTreeStrings` as its `edit` field.
+@immutable
+class JsonTreeEditStrings {
+  /// Creates editing labels with English defaults.
+  const JsonTreeEditStrings({
+    this.edit = 'Edit',
+    this.editKey = 'Edit key',
+    this.editValue = 'Edit value',
+    this.changeType = 'Change type',
+    this.insert = 'Insert',
+    this.insertBefore = 'Insert before',
+    this.insertAfter = 'Insert after',
+    this.insertInside = 'Insert inside',
+    this.duplicate = 'Duplicate',
+    this.remove = 'Remove',
+    this.cut = 'Cut',
+    this.copy = 'Copy',
+    this.paste = 'Paste',
+    this.pasteInside = 'Paste inside',
+    this.undo = 'Undo',
+    this.redo = 'Redo',
+    this.moreActions = 'More actions',
+    this.removeMultipleTemplate = 'Remove {count}',
+    this.duplicateMultipleTemplate = 'Duplicate {count}',
+    this.cutMultipleTemplate = 'Cut {count}',
+    this.typeString = 'String',
+    this.typeNumber = 'Number',
+    this.typeBoolean = 'Boolean',
+    this.typeNull = 'Null',
+    this.typeObject = 'Object',
+    this.typeArray = 'Array',
+    this.editNodeTitle = 'Edit node',
+    this.newNodeTitle = 'New node',
+    this.keyLabel = 'Key',
+    this.typeLabel = 'Type',
+    this.valueLabel = 'Value',
+    this.valuePlaceholderHint = 'value, {} or []',
+    this.save = 'Save',
+    this.cancel = 'Cancel',
+    this.unsavedChanges = 'Unsaved changes',
+    this.invalidNumber = 'Enter a valid number',
+    this.updatedAnnouncement = 'Updated',
+    this.removedAnnouncement = 'Removed',
+    this.pastedAnnouncement = 'Pasted',
+    this.undoneAnnouncement = 'Undone',
+    this.redoneAnnouncement = 'Redone',
+    this.editValueOfTemplate = 'Edit value of {key}',
+    this.editKeyOfTemplate = 'Edit key of {key}',
+    this.errorNodeNotFound = 'The target node does not exist.',
+    this.errorCannotRemoveRoot = 'The root node cannot be removed.',
+    this.errorCannotMoveRoot = 'The root node cannot be moved.',
+    this.errorCannotDuplicateRoot = 'The root node cannot be duplicated.',
+    this.errorCannotMoveIntoSelf =
+        'A node cannot be moved into itself or its own descendants.',
+    this.errorInvalidParent = 'The destination is not an object or array.',
+    this.errorInvalidTarget = 'The target node cannot be edited.',
+    this.errorMissingKey = 'An object property needs a key.',
+    this.errorDuplicateKey = 'A sibling already uses that key.',
+    this.errorInvalidArrayIndex = 'The array index is out of range.',
+    this.errorInvalidKind = 'The requested kind cannot be created by an edit.',
+    this.errorInvalidValue =
+        'The value is not JSON-compatible with the requested kind.',
+    this.errorMaxDepthExceeded = 'The edit would exceed the maximum depth.',
+    this.errorMaxNodesExceeded =
+        'The edit would exceed the maximum node count.',
+    this.errorRejectedByValidator = 'The edit was rejected.',
+    this.replaceHint = 'Replace',
+    this.replace = 'Replace',
+    this.replaceAll = 'Replace all',
+    this.toggleReplace = 'Toggle replace',
+    this.replaceScopeAll = 'All',
+    this.replaceScopeKeys = 'Keys',
+    this.replaceScopeValues = 'Values',
+    this.replacedAnnouncementTemplate = 'Replaced {count}',
+    this.replacedWithSkippedAnnouncementTemplate =
+        'Replaced {replaced}, skipped {skipped}',
+  });
+
+  /// Menu label for editing a node.
+  final String edit;
+
+  /// Menu label for editing an object property key.
+  final String editKey;
+
+  /// Menu label for editing a node value.
+  final String editValue;
+
+  /// Menu label for changing a node's type.
+  final String changeType;
+
+  /// Menu label for inserting a sibling or child.
+  final String insert;
+
+  /// Menu label for inserting a sibling before a node.
+  final String insertBefore;
+
+  /// Menu label for inserting a sibling after a node.
+  final String insertAfter;
+
+  /// Menu label for inserting a child into a collection.
+  final String insertInside;
+
+  /// Menu label for duplicating a node.
+  final String duplicate;
+
+  /// Menu label for removing a node.
+  final String remove;
+
+  /// Menu label for cutting a node.
+  final String cut;
+
+  /// Menu label for copying a node.
+  final String copy;
+
+  /// Menu label for pasting a sibling.
+  final String paste;
+
+  /// Menu label for pasting into a collection.
+  final String pasteInside;
+
+  /// Menu label for undoing an edit.
+  final String undo;
+
+  /// Menu label for redoing an edit.
+  final String redo;
+
+  /// Menu label opening the remaining actions.
+  final String moreActions;
+
+  /// Template for [removeMultiple], using the `{count}` placeholder.
+  final String removeMultipleTemplate;
+
+  /// Template for [duplicateMultiple], using the `{count}` placeholder.
+  final String duplicateMultipleTemplate;
+
+  /// Template for [cutMultiple], using the `{count}` placeholder.
+  final String cutMultipleTemplate;
+
+  /// Type name for a JSON string.
+  final String typeString;
+
+  /// Type name for a JSON number.
+  final String typeNumber;
+
+  /// Type name for a JSON boolean.
+  final String typeBoolean;
+
+  /// Type name for JSON `null`.
+  final String typeNull;
+
+  /// Type name for a JSON object.
+  final String typeObject;
+
+  /// Type name for a JSON array.
+  final String typeArray;
+
+  /// Title of the inline or modal editor for an existing node.
+  final String editNodeTitle;
+
+  /// Title of the inline or modal editor for a new node.
+  final String newNodeTitle;
+
+  /// Label of the key input.
+  final String keyLabel;
+
+  /// Label of the type selector.
+  final String typeLabel;
+
+  /// Label of the value input.
+  final String valueLabel;
+
+  /// Hint shown in the value input.
+  final String valuePlaceholderHint;
+
+  /// Label of the save action.
+  final String save;
+
+  /// Label of the cancel action.
+  final String cancel;
+
+  /// Warning shown while an editor holds uncommitted changes.
+  final String unsavedChanges;
+
+  /// Validation message for a malformed number input.
+  final String invalidNumber;
+
+  /// Announcement made after a node is updated.
+  final String updatedAnnouncement;
+
+  /// Announcement made after a node is removed.
+  final String removedAnnouncement;
+
+  /// Announcement made after a node is pasted.
+  final String pastedAnnouncement;
+
+  /// Announcement made after an edit is undone.
+  final String undoneAnnouncement;
+
+  /// Announcement made after an edit is redone.
+  final String redoneAnnouncement;
+
+  /// Template for [editValueOf], using the `{key}` placeholder.
+  final String editValueOfTemplate;
+
+  /// Template for [editKeyOf], using the `{key}` placeholder.
+  final String editKeyOfTemplate;
+
+  /// Message for [JsonEditErrorCode.nodeNotFound].
+  final String errorNodeNotFound;
+
+  /// Message for [JsonEditErrorCode.cannotRemoveRoot].
+  final String errorCannotRemoveRoot;
+
+  /// Message for [JsonEditErrorCode.cannotMoveRoot].
+  final String errorCannotMoveRoot;
+
+  /// Message for [JsonEditErrorCode.cannotDuplicateRoot].
+  final String errorCannotDuplicateRoot;
+
+  /// Message for [JsonEditErrorCode.cannotMoveIntoSelf].
+  final String errorCannotMoveIntoSelf;
+
+  /// Message for [JsonEditErrorCode.invalidParent].
+  final String errorInvalidParent;
+
+  /// Message for [JsonEditErrorCode.invalidTarget].
+  final String errorInvalidTarget;
+
+  /// Message for [JsonEditErrorCode.missingKey].
+  final String errorMissingKey;
+
+  /// Message for [JsonEditErrorCode.duplicateKey].
+  final String errorDuplicateKey;
+
+  /// Message for [JsonEditErrorCode.invalidArrayIndex].
+  final String errorInvalidArrayIndex;
+
+  /// Message for [JsonEditErrorCode.invalidKind].
+  final String errorInvalidKind;
+
+  /// Message for [JsonEditErrorCode.invalidValue].
+  final String errorInvalidValue;
+
+  /// Message for [JsonEditErrorCode.maxDepthExceeded].
+  final String errorMaxDepthExceeded;
+
+  /// Message for [JsonEditErrorCode.maxNodesExceeded].
+  final String errorMaxNodesExceeded;
+
+  /// Message for [JsonEditErrorCode.rejectedByValidator].
+  final String errorRejectedByValidator;
+
+  /// Hint text of the replace input.
+  final String replaceHint;
+
+  /// Tooltip and label of the replace-current-match action.
+  final String replace;
+
+  /// Tooltip and label of the replace-all-matches action.
+  final String replaceAll;
+
+  /// Tooltip of the chevron that shows or hides the replace row.
+  final String toggleReplace;
+
+  /// Scope label matching both keys and values.
+  final String replaceScopeAll;
+
+  /// Scope label matching object keys only.
+  final String replaceScopeKeys;
+
+  /// Scope label matching primitive values only.
+  final String replaceScopeValues;
+
+  /// Template for [replacedAnnouncement], using the `{count}` placeholder.
+  final String replacedAnnouncementTemplate;
+
+  /// Template for [replacedWithSkippedAnnouncement], using the `{replaced}`
+  /// and `{skipped}` placeholders.
+  final String replacedWithSkippedAnnouncementTemplate;
+
+  /// The default English editing labels.
+  static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
+
+  /// Label for removing [count] selected nodes.
+  String removeMultiple(int count) =>
+      removeMultipleTemplate.replaceAll('{count}', '$count');
+
+  /// Label for duplicating [count] selected nodes.
+  String duplicateMultiple(int count) =>
+      duplicateMultipleTemplate.replaceAll('{count}', '$count');
+
+  /// Label for cutting [count] selected nodes.
+  String cutMultiple(int count) =>
+      cutMultipleTemplate.replaceAll('{count}', '$count');
+
+  /// Announcement for [count] replaced occurrences.
+  String replacedAnnouncement(int count) =>
+      replacedAnnouncementTemplate.replaceAll('{count}', '$count');
+
+  /// Announcement for [replaced] occurrences with [skipped] candidates left
+  /// untouched.
+  String replacedWithSkippedAnnouncement({
+    required int replaced,
+    required int skipped,
+  }) => replacedWithSkippedAnnouncementTemplate
+      .replaceAll('{replaced}', '$replaced')
+      .replaceAll('{skipped}', '$skipped');
+
+  /// Localized type name for [kind].
+  ///
+  /// Circular references point at a collection, so they display as
+  /// [typeObject]; synthetic closing-bracket rows have no editable type and
+  /// return an empty string.
+  String typeName(JsonNodeKind kind) => switch (kind) {
+    JsonNodeKind.string => typeString,
+    JsonNodeKind.number => typeNumber,
+    JsonNodeKind.boolean => typeBoolean,
+    JsonNodeKind.nullValue => typeNull,
+    JsonNodeKind.object => typeObject,
+    JsonNodeKind.array => typeArray,
+    JsonNodeKind.circularReference => typeObject,
+    JsonNodeKind.closingBracket => '',
+  };
+
+  /// Localized message for [code].
+  String errorMessage(JsonEditErrorCode code) => switch (code) {
+    JsonEditErrorCode.nodeNotFound => errorNodeNotFound,
+    JsonEditErrorCode.cannotRemoveRoot => errorCannotRemoveRoot,
+    JsonEditErrorCode.cannotMoveRoot => errorCannotMoveRoot,
+    JsonEditErrorCode.cannotDuplicateRoot => errorCannotDuplicateRoot,
+    JsonEditErrorCode.cannotMoveIntoSelf => errorCannotMoveIntoSelf,
+    JsonEditErrorCode.invalidParent => errorInvalidParent,
+    JsonEditErrorCode.invalidTarget => errorInvalidTarget,
+    JsonEditErrorCode.missingKey => errorMissingKey,
+    JsonEditErrorCode.duplicateKey => errorDuplicateKey,
+    JsonEditErrorCode.invalidArrayIndex => errorInvalidArrayIndex,
+    JsonEditErrorCode.invalidKind => errorInvalidKind,
+    JsonEditErrorCode.invalidValue => errorInvalidValue,
+    JsonEditErrorCode.maxDepthExceeded => errorMaxDepthExceeded,
+    JsonEditErrorCode.maxNodesExceeded => errorMaxNodesExceeded,
+    JsonEditErrorCode.rejectedByValidator => errorRejectedByValidator,
+  };
+
+  /// Accessible label for editing the value of [key].
+  String editValueOf(String key) =>
+      editValueOfTemplate.replaceAll('{key}', key);
+
+  /// Accessible label for editing the key named [key].
+  String editKeyOf(String key) => editKeyOfTemplate.replaceAll('{key}', key);
+
+  /// Creates a copy with selected fields replaced.
+  JsonTreeEditStrings copyWith({
+    String? edit,
+    String? editKey,
+    String? editValue,
+    String? changeType,
+    String? insert,
+    String? insertBefore,
+    String? insertAfter,
+    String? insertInside,
+    String? duplicate,
+    String? remove,
+    String? cut,
+    String? copy,
+    String? paste,
+    String? pasteInside,
+    String? undo,
+    String? redo,
+    String? moreActions,
+    String? removeMultipleTemplate,
+    String? duplicateMultipleTemplate,
+    String? cutMultipleTemplate,
+    String? typeString,
+    String? typeNumber,
+    String? typeBoolean,
+    String? typeNull,
+    String? typeObject,
+    String? typeArray,
+    String? editNodeTitle,
+    String? newNodeTitle,
+    String? keyLabel,
+    String? typeLabel,
+    String? valueLabel,
+    String? valuePlaceholderHint,
+    String? save,
+    String? cancel,
+    String? unsavedChanges,
+    String? invalidNumber,
+    String? updatedAnnouncement,
+    String? removedAnnouncement,
+    String? pastedAnnouncement,
+    String? undoneAnnouncement,
+    String? redoneAnnouncement,
+    String? editValueOfTemplate,
+    String? editKeyOfTemplate,
+    String? errorNodeNotFound,
+    String? errorCannotRemoveRoot,
+    String? errorCannotMoveRoot,
+    String? errorCannotDuplicateRoot,
+    String? errorCannotMoveIntoSelf,
+    String? errorInvalidParent,
+    String? errorInvalidTarget,
+    String? errorMissingKey,
+    String? errorDuplicateKey,
+    String? errorInvalidArrayIndex,
+    String? errorInvalidKind,
+    String? errorInvalidValue,
+    String? errorMaxDepthExceeded,
+    String? errorMaxNodesExceeded,
+    String? errorRejectedByValidator,
+    String? replaceHint,
+    String? replace,
+    String? replaceAll,
+    String? toggleReplace,
+    String? replaceScopeAll,
+    String? replaceScopeKeys,
+    String? replaceScopeValues,
+    String? replacedAnnouncementTemplate,
+    String? replacedWithSkippedAnnouncementTemplate,
+  }) {
+    return JsonTreeEditStrings(
+      edit: edit ?? this.edit,
+      editKey: editKey ?? this.editKey,
+      editValue: editValue ?? this.editValue,
+      changeType: changeType ?? this.changeType,
+      insert: insert ?? this.insert,
+      insertBefore: insertBefore ?? this.insertBefore,
+      insertAfter: insertAfter ?? this.insertAfter,
+      insertInside: insertInside ?? this.insertInside,
+      duplicate: duplicate ?? this.duplicate,
+      remove: remove ?? this.remove,
+      cut: cut ?? this.cut,
+      copy: copy ?? this.copy,
+      paste: paste ?? this.paste,
+      pasteInside: pasteInside ?? this.pasteInside,
+      undo: undo ?? this.undo,
+      redo: redo ?? this.redo,
+      moreActions: moreActions ?? this.moreActions,
+      removeMultipleTemplate:
+          removeMultipleTemplate ?? this.removeMultipleTemplate,
+      duplicateMultipleTemplate:
+          duplicateMultipleTemplate ?? this.duplicateMultipleTemplate,
+      cutMultipleTemplate: cutMultipleTemplate ?? this.cutMultipleTemplate,
+      typeString: typeString ?? this.typeString,
+      typeNumber: typeNumber ?? this.typeNumber,
+      typeBoolean: typeBoolean ?? this.typeBoolean,
+      typeNull: typeNull ?? this.typeNull,
+      typeObject: typeObject ?? this.typeObject,
+      typeArray: typeArray ?? this.typeArray,
+      editNodeTitle: editNodeTitle ?? this.editNodeTitle,
+      newNodeTitle: newNodeTitle ?? this.newNodeTitle,
+      keyLabel: keyLabel ?? this.keyLabel,
+      typeLabel: typeLabel ?? this.typeLabel,
+      valueLabel: valueLabel ?? this.valueLabel,
+      valuePlaceholderHint: valuePlaceholderHint ?? this.valuePlaceholderHint,
+      save: save ?? this.save,
+      cancel: cancel ?? this.cancel,
+      unsavedChanges: unsavedChanges ?? this.unsavedChanges,
+      invalidNumber: invalidNumber ?? this.invalidNumber,
+      updatedAnnouncement: updatedAnnouncement ?? this.updatedAnnouncement,
+      removedAnnouncement: removedAnnouncement ?? this.removedAnnouncement,
+      pastedAnnouncement: pastedAnnouncement ?? this.pastedAnnouncement,
+      undoneAnnouncement: undoneAnnouncement ?? this.undoneAnnouncement,
+      redoneAnnouncement: redoneAnnouncement ?? this.redoneAnnouncement,
+      editValueOfTemplate: editValueOfTemplate ?? this.editValueOfTemplate,
+      editKeyOfTemplate: editKeyOfTemplate ?? this.editKeyOfTemplate,
+      errorNodeNotFound: errorNodeNotFound ?? this.errorNodeNotFound,
+      errorCannotRemoveRoot:
+          errorCannotRemoveRoot ?? this.errorCannotRemoveRoot,
+      errorCannotMoveRoot: errorCannotMoveRoot ?? this.errorCannotMoveRoot,
+      errorCannotDuplicateRoot:
+          errorCannotDuplicateRoot ?? this.errorCannotDuplicateRoot,
+      errorCannotMoveIntoSelf:
+          errorCannotMoveIntoSelf ?? this.errorCannotMoveIntoSelf,
+      errorInvalidParent: errorInvalidParent ?? this.errorInvalidParent,
+      errorInvalidTarget: errorInvalidTarget ?? this.errorInvalidTarget,
+      errorMissingKey: errorMissingKey ?? this.errorMissingKey,
+      errorDuplicateKey: errorDuplicateKey ?? this.errorDuplicateKey,
+      errorInvalidArrayIndex:
+          errorInvalidArrayIndex ?? this.errorInvalidArrayIndex,
+      errorInvalidKind: errorInvalidKind ?? this.errorInvalidKind,
+      errorInvalidValue: errorInvalidValue ?? this.errorInvalidValue,
+      errorMaxDepthExceeded:
+          errorMaxDepthExceeded ?? this.errorMaxDepthExceeded,
+      errorMaxNodesExceeded:
+          errorMaxNodesExceeded ?? this.errorMaxNodesExceeded,
+      errorRejectedByValidator:
+          errorRejectedByValidator ?? this.errorRejectedByValidator,
+      replaceHint: replaceHint ?? this.replaceHint,
+      replace: replace ?? this.replace,
+      replaceAll: replaceAll ?? this.replaceAll,
+      toggleReplace: toggleReplace ?? this.toggleReplace,
+      replaceScopeAll: replaceScopeAll ?? this.replaceScopeAll,
+      replaceScopeKeys: replaceScopeKeys ?? this.replaceScopeKeys,
+      replaceScopeValues: replaceScopeValues ?? this.replaceScopeValues,
+      replacedAnnouncementTemplate:
+          replacedAnnouncementTemplate ?? this.replacedAnnouncementTemplate,
+      replacedWithSkippedAnnouncementTemplate:
+          replacedWithSkippedAnnouncementTemplate ??
+          this.replacedWithSkippedAnnouncementTemplate,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JsonTreeEditStrings &&
+          edit == other.edit &&
+          editKey == other.editKey &&
+          editValue == other.editValue &&
+          changeType == other.changeType &&
+          insert == other.insert &&
+          insertBefore == other.insertBefore &&
+          insertAfter == other.insertAfter &&
+          insertInside == other.insertInside &&
+          duplicate == other.duplicate &&
+          remove == other.remove &&
+          cut == other.cut &&
+          copy == other.copy &&
+          paste == other.paste &&
+          pasteInside == other.pasteInside &&
+          undo == other.undo &&
+          redo == other.redo &&
+          moreActions == other.moreActions &&
+          removeMultipleTemplate == other.removeMultipleTemplate &&
+          duplicateMultipleTemplate == other.duplicateMultipleTemplate &&
+          cutMultipleTemplate == other.cutMultipleTemplate &&
+          typeString == other.typeString &&
+          typeNumber == other.typeNumber &&
+          typeBoolean == other.typeBoolean &&
+          typeNull == other.typeNull &&
+          typeObject == other.typeObject &&
+          typeArray == other.typeArray &&
+          editNodeTitle == other.editNodeTitle &&
+          newNodeTitle == other.newNodeTitle &&
+          keyLabel == other.keyLabel &&
+          typeLabel == other.typeLabel &&
+          valueLabel == other.valueLabel &&
+          valuePlaceholderHint == other.valuePlaceholderHint &&
+          save == other.save &&
+          cancel == other.cancel &&
+          unsavedChanges == other.unsavedChanges &&
+          invalidNumber == other.invalidNumber &&
+          updatedAnnouncement == other.updatedAnnouncement &&
+          removedAnnouncement == other.removedAnnouncement &&
+          pastedAnnouncement == other.pastedAnnouncement &&
+          undoneAnnouncement == other.undoneAnnouncement &&
+          redoneAnnouncement == other.redoneAnnouncement &&
+          editValueOfTemplate == other.editValueOfTemplate &&
+          editKeyOfTemplate == other.editKeyOfTemplate &&
+          errorNodeNotFound == other.errorNodeNotFound &&
+          errorCannotRemoveRoot == other.errorCannotRemoveRoot &&
+          errorCannotMoveRoot == other.errorCannotMoveRoot &&
+          errorCannotDuplicateRoot == other.errorCannotDuplicateRoot &&
+          errorCannotMoveIntoSelf == other.errorCannotMoveIntoSelf &&
+          errorInvalidParent == other.errorInvalidParent &&
+          errorInvalidTarget == other.errorInvalidTarget &&
+          errorMissingKey == other.errorMissingKey &&
+          errorDuplicateKey == other.errorDuplicateKey &&
+          errorInvalidArrayIndex == other.errorInvalidArrayIndex &&
+          errorInvalidKind == other.errorInvalidKind &&
+          errorInvalidValue == other.errorInvalidValue &&
+          errorMaxDepthExceeded == other.errorMaxDepthExceeded &&
+          errorMaxNodesExceeded == other.errorMaxNodesExceeded &&
+          errorRejectedByValidator == other.errorRejectedByValidator &&
+          replaceHint == other.replaceHint &&
+          replace == other.replace &&
+          replaceAll == other.replaceAll &&
+          toggleReplace == other.toggleReplace &&
+          replaceScopeAll == other.replaceScopeAll &&
+          replaceScopeKeys == other.replaceScopeKeys &&
+          replaceScopeValues == other.replaceScopeValues &&
+          replacedAnnouncementTemplate == other.replacedAnnouncementTemplate &&
+          replacedWithSkippedAnnouncementTemplate ==
+              other.replacedWithSkippedAnnouncementTemplate;
+
+  @override
+  int get hashCode => Object.hashAll([
+    edit,
+    editKey,
+    editValue,
+    changeType,
+    insert,
+    insertBefore,
+    insertAfter,
+    insertInside,
+    duplicate,
+    remove,
+    cut,
+    copy,
+    paste,
+    pasteInside,
+    undo,
+    redo,
+    moreActions,
+    removeMultipleTemplate,
+    duplicateMultipleTemplate,
+    cutMultipleTemplate,
+    typeString,
+    typeNumber,
+    typeBoolean,
+    typeNull,
+    typeObject,
+    typeArray,
+    editNodeTitle,
+    newNodeTitle,
+    keyLabel,
+    typeLabel,
+    valueLabel,
+    valuePlaceholderHint,
+    save,
+    cancel,
+    unsavedChanges,
+    invalidNumber,
+    updatedAnnouncement,
+    removedAnnouncement,
+    pastedAnnouncement,
+    undoneAnnouncement,
+    redoneAnnouncement,
+    editValueOfTemplate,
+    editKeyOfTemplate,
+    errorNodeNotFound,
+    errorCannotRemoveRoot,
+    errorCannotMoveRoot,
+    errorCannotDuplicateRoot,
+    errorCannotMoveIntoSelf,
+    errorInvalidParent,
+    errorInvalidTarget,
+    errorMissingKey,
+    errorDuplicateKey,
+    errorInvalidArrayIndex,
+    errorInvalidKind,
+    errorInvalidValue,
+    errorMaxDepthExceeded,
+    errorMaxNodesExceeded,
+    errorRejectedByValidator,
+    replaceHint,
+    replace,
+    replaceAll,
+    toggleReplace,
+    replaceScopeAll,
+    replaceScopeKeys,
+    replaceScopeValues,
+    replacedAnnouncementTemplate,
+    replacedWithSkippedAnnouncementTemplate,
+  ]);
+}

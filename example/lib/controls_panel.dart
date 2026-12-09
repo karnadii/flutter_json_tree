@@ -14,6 +14,7 @@ class ExampleConfig {
     this.guidePattern = JsonTreeGuidePattern.dashed,
     this.guideLayout = JsonTreeGuideLayout.code,
     this.selectionIndicator = JsonTreeSelectionIndicator.highlight,
+    this.selectionBarPlacement = JsonTreeSelectionBarPlacement.docked,
     this.showGuides = true,
     this.showBrackets = true,
     this.showArrayIndices = true,
@@ -35,6 +36,9 @@ class ExampleConfig {
     this.copyPathJq = false,
     this.showStickyParents = false,
     this.scrollValues = false,
+    this.editable = false,
+    this.valueTyping = JsonTreeValueTyping.preserve,
+    this.editorPresentation = JsonTreeEditorPresentation.auto,
   });
 
   /// Selected index in [exampleDatasets].
@@ -57,6 +61,9 @@ class ExampleConfig {
 
   /// Visual indicator style used for selected rows.
   final JsonTreeSelectionIndicator selectionIndicator;
+
+  /// Placement of the built-in selection action bar.
+  final JsonTreeSelectionBarPlacement selectionBarPlacement;
 
   /// Whether indent guides are painted.
   final bool showGuides;
@@ -122,6 +129,15 @@ class ExampleConfig {
   /// Whether long values scroll horizontally instead of ellipsizing.
   final bool scrollValues;
 
+  /// Whether the tree is editable instead of read-only.
+  final bool editable;
+
+  /// How inline editor drafts are converted to JSON values.
+  final JsonTreeValueTyping valueTyping;
+
+  /// Where edits are presented (inline, modal, or auto).
+  final JsonTreeEditorPresentation editorPresentation;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -140,6 +156,7 @@ class ExampleConfig {
     JsonTreeGuidePattern? guidePattern,
     JsonTreeGuideLayout? guideLayout,
     JsonTreeSelectionIndicator? selectionIndicator,
+    JsonTreeSelectionBarPlacement? selectionBarPlacement,
     bool? showGuides,
     bool? showBrackets,
     bool? showArrayIndices,
@@ -161,6 +178,9 @@ class ExampleConfig {
     bool? copyPathJq,
     bool? showStickyParents,
     bool? scrollValues,
+    bool? editable,
+    JsonTreeValueTyping? valueTyping,
+    JsonTreeEditorPresentation? editorPresentation,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -170,6 +190,8 @@ class ExampleConfig {
       guidePattern: guidePattern ?? this.guidePattern,
       guideLayout: guideLayout ?? this.guideLayout,
       selectionIndicator: selectionIndicator ?? this.selectionIndicator,
+      selectionBarPlacement:
+          selectionBarPlacement ?? this.selectionBarPlacement,
       showGuides: showGuides ?? this.showGuides,
       showBrackets: showBrackets ?? this.showBrackets,
       showArrayIndices: showArrayIndices ?? this.showArrayIndices,
@@ -191,6 +213,9 @@ class ExampleConfig {
       copyPathJq: copyPathJq ?? this.copyPathJq,
       showStickyParents: showStickyParents ?? this.showStickyParents,
       scrollValues: scrollValues ?? this.scrollValues,
+      editable: editable ?? this.editable,
+      valueTyping: valueTyping ?? this.valueTyping,
+      editorPresentation: editorPresentation ?? this.editorPresentation,
     );
   }
 }
@@ -543,6 +568,32 @@ class ControlsPanel extends StatelessWidget {
               config.copyWith(selectionIndicator: value.first),
             ),
           ),
+          const SizedBox(height: 10),
+          SegmentedButton<JsonTreeSelectionBarPlacement>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: JsonTreeSelectionBarPlacement.docked,
+                label: Text(
+                  'Docked Bar',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeSelectionBarPlacement.floating,
+                label: Text(
+                  'Floating Bar',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            selected: {config.selectionBarPlacement},
+            onSelectionChanged: (value) => onConfigChanged(
+              config.copyWith(selectionBarPlacement: value.first),
+            ),
+          ),
         ],
         const Divider(height: 24),
         _SectionTitle(
@@ -585,6 +636,11 @@ class ControlsPanel extends StatelessWidget {
           spacing: 6,
           runSpacing: 6,
           children: [
+            _toggleChip(
+              'Editable',
+              config.editable,
+              (v) => onConfigChanged(config.copyWith(editable: v)),
+            ),
             _toggleChip(
               'Guides',
               config.showGuides,
@@ -699,6 +755,97 @@ class ControlsPanel extends StatelessWidget {
             ),
           ],
         ),
+        if (config.editable) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                Icons.find_replace_rounded,
+                size: 16,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Find & Replace is available in the search bar '
+                  '(Ctrl+H / Cmd+Option+F).',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<JsonTreeValueTyping>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 8),
+              ),
+            ),
+            segments: const [
+              ButtonSegment(
+                value: JsonTreeValueTyping.preserve,
+                label: Text(
+                  'Preserve',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeValueTyping.infer,
+                label: Text(
+                  'Infer',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            selected: {config.valueTyping},
+            onSelectionChanged: (value) =>
+                onConfigChanged(config.copyWith(valueTyping: value.first)),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<JsonTreeEditorPresentation>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 8),
+              ),
+            ),
+            segments: const [
+              ButtonSegment(
+                value: JsonTreeEditorPresentation.auto,
+                label: Text(
+                  'Auto',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeEditorPresentation.inline,
+                label: Text(
+                  'Inline',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: JsonTreeEditorPresentation.modal,
+                label: Text(
+                  'Modal',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            selected: {config.editorPresentation},
+            onSelectionChanged: (value) => onConfigChanged(
+              config.copyWith(editorPresentation: value.first),
+            ),
+          ),
+        ],
       ],
     );
   }

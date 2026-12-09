@@ -72,8 +72,8 @@ final class JsonRenameKeyEdit extends JsonEdit {
 
 /// Inserts [value] into the collection at [parentId].
 ///
-/// Object parents require [key]; array parents use [index] (appending when it
-/// is `null`).
+/// Object parents require [key]. [index] selects the child position for both
+/// object and array parents; when it is `null` the child is appended.
 @immutable
 final class JsonInsertEdit extends JsonEdit {
   /// Creates an edit inserting [value] under [parentId].
@@ -93,7 +93,7 @@ final class JsonInsertEdit extends JsonEdit {
   /// Property name for object parents.
   final String? key;
 
-  /// Array position for array parents; appended when `null`.
+  /// Child position for object and array parents; appended when `null`.
   final int? index;
 
   @override
@@ -204,6 +204,76 @@ final class JsonDuplicateEdit extends JsonEdit {
   @override
   String toString() =>
       'JsonDuplicateEdit(targetId: $targetId, newKey: $newKey)';
+}
+
+/// The editable field of a [JsonTreeEditingTarget].
+enum JsonTreeEditField {
+  /// The object property key.
+  key,
+
+  /// The node value.
+  value,
+}
+
+/// The node and field an inline or modal editor is editing.
+@immutable
+class JsonTreeEditingTarget {
+  /// Creates an editing target for [nodeId] and [field].
+  const JsonTreeEditingTarget({required this.nodeId, required this.field});
+
+  /// The node being edited.
+  final JsonNodeId nodeId;
+
+  /// The field being edited.
+  final JsonTreeEditField field;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonTreeEditingTarget &&
+      other.nodeId == nodeId &&
+      other.field == field;
+
+  @override
+  int get hashCode => Object.hash(nodeId, field);
+
+  @override
+  String toString() => 'JsonTreeEditingTarget(nodeId: $nodeId, field: $field)';
+}
+
+/// Applies several edits as one atomic unit.
+///
+/// Sub-edits run in order against the evolving intermediate document and
+/// share one monotonic node-id counter. If any sub-edit fails validation the
+/// whole batch is rolled back: the result carries the original document and
+/// the failing validation.
+@immutable
+final class JsonBatchEdit extends JsonEdit {
+  /// Creates a batch applying [edits] in order.
+  const JsonBatchEdit(this.edits);
+
+  /// The edits to apply in order.
+  ///
+  /// The list is treated as immutable: callers must not mutate it after the
+  /// batch is constructed.
+  final List<JsonEdit> edits;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! JsonBatchEdit || other.edits.length != edits.length) {
+      return false;
+    }
+    for (var i = 0; i < edits.length; i++) {
+      if (other.edits[i] != edits[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(edits);
+
+  @override
+  String toString() => 'JsonBatchEdit(edits: $edits)';
 }
 
 /// Changes the kind of the node at [targetId].
