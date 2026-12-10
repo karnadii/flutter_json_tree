@@ -11,7 +11,9 @@ void main() {
     ],
     'a.b': 10,
     '50': 'numeric key',
-    'nested': {'deep': [true, null]},
+    'nested': {
+      'deep': [true, null],
+    },
   });
 
   group('JsonDocument.nodeAtPath', () {
@@ -58,20 +60,22 @@ void main() {
 
   group('JsonTreeController path lookup', () {
     test('nodeAtPath delegates to the document', () {
-      final controller = JsonTreeController()..load({'x': [42]});
+      final controller = JsonTreeController()
+        ..load({
+          'x': [42],
+        });
       addTearDown(controller.dispose);
       expect(controller.nodeAtPath(['x', 0])?.value, 42);
       expect(controller.nodeAtPath(['y']), isNull);
     });
 
     test('revealPath expands ancestors and makes node visible', () {
-      final controller = JsonTreeController()..load({
-        'a': {
-          'b': {
-            'c': 7,
+      final controller = JsonTreeController()
+        ..load({
+          'a': {
+            'b': {'c': 7},
           },
-        },
-      });
+        });
       addTearDown(controller.dispose);
       controller.collapseAll();
 
@@ -80,8 +84,10 @@ void main() {
 
       expect(controller.revealPath(['a', 'b', 'c']), isTrue);
       expect(controller.visibleIndexOf(target), greaterThanOrEqualTo(0));
-      expect(controller.isExpanded(controller.document.nodeAtPath(['a'])!),
-          isTrue);
+      expect(
+        controller.isExpanded(controller.document.nodeAtPath(['a'])!),
+        isTrue,
+      );
     });
 
     test('revealPath returns false for unresolved paths', () {

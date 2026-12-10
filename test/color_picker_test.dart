@@ -7,9 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 Widget _wrap(Widget child) => MaterialApp(
   home: Scaffold(
-    body: Center(
-      child: SizedBox(width: 900, height: 700, child: child),
-    ),
+    body: Center(child: SizedBox(width: 900, height: 700, child: child)),
   ),
 );
 
@@ -19,10 +17,7 @@ const _saveButton = ValueKey('jsonTreeNodeEditorSave');
 const _hexField = ValueKey('jsonTreeColorPickerHexField');
 const _pickerApply = ValueKey('jsonTreeColorPickerApply');
 
-Future<JsonTreeController> _pumpTree(
-  WidgetTester tester,
-  Object? data,
-) async {
+Future<JsonTreeController> _pumpTree(WidgetTester tester, Object? data) async {
   tester.view.physicalSize = const Size(1200, 2000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -42,7 +37,10 @@ Future<JsonTreeController> _pumpTree(
   return controller;
 }
 
-Future<void> _openEditor(WidgetTester tester, JsonTreeController controller) async {
+Future<void> _openEditor(
+  WidgetTester tester,
+  JsonTreeController controller,
+) async {
   final node = controller.document.nodes.firstWhere((n) => n.key != null);
   await tester.tap(find.byKey(ValueKey(node.id)));
   await tester.pumpAndSettle();
@@ -139,8 +137,10 @@ void main() {
 
     await tester.tap(find.byKey(_colorButton));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('jsonTreeColorPickerDialog')),
-        findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('jsonTreeColorPickerDialog')),
+      findsOneWidget,
+    );
 
     await tester.enterText(find.byKey(_hexField), 'FF0000');
     await tester.pumpAndSettle();
@@ -152,10 +152,7 @@ void main() {
 
     await tester.tap(find.byKey(_saveButton));
     await tester.pumpAndSettle();
-    expect(
-      controller.document.nodeAtPath(['color'])!.value,
-      '#FF0000',
-    );
+    expect(controller.document.nodeAtPath(['color'])!.value, '#FF0000');
   });
 
   testWidgets('alpha hex keeps alpha through the picker', (tester) async {

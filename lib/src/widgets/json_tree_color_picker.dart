@@ -36,12 +36,7 @@ JsonTreeHexColor? parseJsonTreeHexColor(String value) {
   int channel(String hex) => int.parse(hex, radix: 16);
   int doubled(String hex) => channel(hex) * 17;
   final (r, g, b, a) = switch (digits.length) {
-    3 => (
-      doubled(digits[0]),
-      doubled(digits[1]),
-      doubled(digits[2]),
-      255,
-    ),
+    3 => (doubled(digits[0]), doubled(digits[1]), doubled(digits[2]), 255),
     4 => (
       doubled(digits[0]),
       doubled(digits[1]),
@@ -85,7 +80,8 @@ String formatJsonTreeHexColor(Color color, {required int digits}) {
   bool allCompressible(List<int> channels) => channels.every(compressible);
 
   return switch (digits) {
-    3 when allCompressible([r, g, b]) => '#${nibble(r)}${nibble(g)}${nibble(b)}',
+    3 when allCompressible([r, g, b]) =>
+      '#${nibble(r)}${nibble(g)}${nibble(b)}',
     4 when allCompressible([r, g, b, a]) =>
       '#${nibble(r)}${nibble(g)}${nibble(b)}${nibble(a)}',
     4 || 8 => '#${pair(r)}${pair(g)}${pair(b)}${pair(a)}',
@@ -231,9 +227,7 @@ class _JsonTreeColorPickerDialogState
       if (error != _hexError) setState(() => _hexError = error);
       return;
     }
-    final alpha = widget.hasAlpha
-        ? (parsed.color.a * 255).round()
-        : 255;
+    final alpha = widget.hasAlpha ? (parsed.color.a * 255).round() : 255;
     setState(() {
       _color = Color.fromARGB(
         alpha,
@@ -389,10 +383,7 @@ class _JsonTreeColorPickerDialogState
           fit: StackFit.expand,
           children: [
             const CustomPaint(painter: _CheckerboardPainter()),
-            ColoredBox(
-              color: _color,
-              child: const SizedBox.expand(),
-            ),
+            ColoredBox(color: _color, child: const SizedBox.expand()),
           ],
         ),
       ),
@@ -468,9 +459,7 @@ class _JsonTreeColorPickerDialogState
                 decoration: BoxDecoration(
                   color: _presetColors[i],
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: foreground.withValues(alpha: 0.25),
-                  ),
+                  border: Border.all(color: foreground.withValues(alpha: 0.25)),
                 ),
               ),
             ),

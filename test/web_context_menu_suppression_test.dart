@@ -11,10 +11,7 @@ Widget _tree({bool enableContextMenu = true}) {
   return SizedBox(
     width: 400,
     height: 300,
-    child: JsonTree(
-      data: const {'a': 1},
-      enableContextMenu: enableContextMenu,
-    ),
+    child: JsonTree(data: const {'a': 1}, enableContextMenu: enableContextMenu),
   );
 }
 
@@ -58,9 +55,7 @@ void main() {
     await gesture.removePointer();
   });
 
-  testWidgets('no suppression when context menus are disabled', (
-    tester,
-  ) async {
+  testWidgets('no suppression when context menus are disabled', (tester) async {
     await tester.pumpWidget(_wrap(_tree(enableContextMenu: false)));
     await tester.pumpAndSettle();
 
