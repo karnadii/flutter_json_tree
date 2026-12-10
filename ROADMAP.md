@@ -84,17 +84,17 @@ Quality-of-life additions on top of 0.4.0.
   `BrowserContextMenu.disableContextMenu()` suppression so right-clicking inside
   `JsonTree` on web does not open the native browser menu alongside ours
 
-## 0.5.0 — Large-document navigation & data operations
+## 0.5.0 — Large-document navigation & data operations (in progress)
 
 - ⬜ Chunked range rows (`[0 … 99]`, `{entries 100 … 199}`) as view-level
   synthetic rows for huge collections, paired with opt-in auto-collapse
   guardrails
 - ⬜ Opt-in nested JSON-string parsing (`parseNestedJsonStrings` with size cap,
   expandable inspection, badge, and raw fallback for invalid JSON)
-- ⬜ Sort keys and arrays (ascending/descending, by key or value, single-step
+- ✅ Sort keys and arrays (ascending/descending, by key or value, single-step
   undo)
-- ⬜ Transform and filter/map subtrees via JSONPath
-- ⬜ Extract a subtree as the new document (reversible via undo)
+- ✅ Transform and filter/map subtrees via JSONPath
+- ✅ Extract a subtree as the new document (reversible via undo)
 
 ## 0.6.0 — JSON Schema validation
 
