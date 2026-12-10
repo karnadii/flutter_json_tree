@@ -617,6 +617,23 @@ class JsonTreeController extends ChangeNotifier {
     return true;
   }
 
+  /// Returns the node at [path] in the current document, or `null`.
+  ///
+  /// See [JsonDocument.nodeAtPath] for segment semantics.
+  JsonNode? nodeAtPath(Iterable<Object> path) => _document.nodeAtPath(path);
+
+  /// Reveals the node at [path], expanding its ancestors first.
+  ///
+  /// Returns `false` without side effects when the path does not resolve.
+  /// This is the escape-free counterpart to [revealJsonPath]:
+  /// `revealPath(['items', 50, 'id'])`.
+  bool revealPath(Iterable<Object> path) {
+    final node = _document.nodeAtPath(path);
+    if (node == null) return false;
+    revealNode(node);
+    return true;
+  }
+
   // ---------------------------------------------------------------------
   // Selection
   // ---------------------------------------------------------------------
