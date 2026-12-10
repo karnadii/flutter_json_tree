@@ -72,6 +72,7 @@ class JsonTreeStrings {
     this.codeMode = 'Code',
     this.tableMode = 'Table',
     this.tableUnavailable = 'Table view needs an array of objects.',
+    this.tableRowIndexHeader = '#',
     this.editText = 'Edit text',
     this.formatJson = 'Format',
     this.minifyJson = 'Minify',
@@ -257,6 +258,9 @@ class JsonTreeStrings {
   /// Shown when table mode has no array of objects to tabulate.
   final String tableUnavailable;
 
+  /// Header label of the table's leading row-number column.
+  final String tableRowIndexHeader;
+
   /// Button entering text editing in code mode.
   final String editText;
 
@@ -378,6 +382,7 @@ class JsonTreeStrings {
     String? codeMode,
     String? tableMode,
     String? tableUnavailable,
+    String? tableRowIndexHeader,
     String? editText,
     String? formatJson,
     String? minifyJson,
@@ -447,6 +452,7 @@ class JsonTreeStrings {
       codeMode: codeMode ?? this.codeMode,
       tableMode: tableMode ?? this.tableMode,
       tableUnavailable: tableUnavailable ?? this.tableUnavailable,
+      tableRowIndexHeader: tableRowIndexHeader ?? this.tableRowIndexHeader,
       editText: editText ?? this.editText,
       formatJson: formatJson ?? this.formatJson,
       minifyJson: minifyJson ?? this.minifyJson,
@@ -518,6 +524,7 @@ class JsonTreeStrings {
           codeMode == other.codeMode &&
           tableMode == other.tableMode &&
           tableUnavailable == other.tableUnavailable &&
+          tableRowIndexHeader == other.tableRowIndexHeader &&
           editText == other.editText &&
           formatJson == other.formatJson &&
           minifyJson == other.minifyJson &&
@@ -585,6 +592,7 @@ class JsonTreeStrings {
     codeMode,
     tableMode,
     tableUnavailable,
+    tableRowIndexHeader,
     editText,
     formatJson,
     minifyJson,

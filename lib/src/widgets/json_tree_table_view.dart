@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,15 +11,46 @@ import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'row_actions.dart';
+
+/// Fixed height of every header and data row.
+///
+/// All cells, the index column, and the editing field are constrained to
+/// this extent, so sorting, hovering, and editing never resize a row.
+const double _kTableRowHeight = 36;
+
+/// Fixed width of the leading row-number column.
+const double _kTableIndexWidth = 48;
+
+/// Width always reserved for the header sort arrow (icon or empty), so
+/// toggling a sort never shifts the header text.
+const double _kTableSortSlotWidth = 18;
+
+/// Deepest property path flattened into columns.
+const int _kTableMaxFlattenDepth = 32;
+
+/// Viewport width below which row actions collapse to the more-actions
+/// button, matching tree rows.
+const double _kTableNarrowBreakpoint = 520;
 
 /// Table mode presentation of an array-of-objects document (or subtree).
 ///
-/// Columns are the union of object keys in first-seen order (capped at
-/// [maxColumns]); rows are the array elements. Tapping a header sorts the
-/// display (view-only — the document order is untouched). Primitive cells
-/// edit inline through the controller (one undo step per commit); missing
-/// cells insert on edit. Collection cells show a summary and stay
-/// read-only.
+/// Columns are the union of leaf property paths across rows in first-seen
+/// order (capped at [maxColumns]). With [flattenNested] (the default),
+/// nested objects and arrays expand into dotted/indexed columns
+/// (`address.city`, `tags[0]`) built from each object's property keys;
+/// without it, only direct keys become columns and collection cells show
+/// a summary. Tapping a header sorts the display (view-only — the
+/// document order is untouched). Primitive cells edit inline through the
+/// controller (one undo step per commit); missing cells insert on edit,
+/// creating any missing intermediate objects along their path.
+///
+/// Every row carries the same hover/focus action bar as a tree row
+/// ([JsonTreeRowActions]): copy value/path when read-only, or
+/// edit/insert/more when editable. The bar is an overlay pinned to the
+/// visible edge, and all header/row extents are fixed, so nothing in the
+/// grid shifts size when actions appear, a sort toggles, or a cell is
+/// edited.
 class JsonTreeTableView extends StatefulWidget {
   /// Creates a table view bound to [controller].
   const JsonTreeTableView({
@@ -27,6 +62,11 @@ class JsonTreeTableView extends StatefulWidget {
     this.nodeId,
     this.columnWidth = 160,
     this.maxColumns = 24,
+    this.flattenNested = true,
+    this.showRowActions = true,
+    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.onCopyValue,
+    this.onCopyPath,
   });
 
   /// The controller whose document is tabulated.
@@ -38,21 +78,55 @@ class JsonTreeTableView extends StatefulWidget {
   /// Localized labels override.
   final JsonTreeStrings? strings;
 
-  /// Whether cells are editable.
+  /// Whether cells and row actions are editable.
   final bool readOnly;
 
   /// Array-of-objects node to tabulate; the document root when omitted.
   final JsonNodeId? nodeId;
 
-  /// Fixed width of each column in logical pixels.
+  /// Fixed width of each data column in logical pixels.
   final double columnWidth;
 
-  /// Maximum number of data columns shown (extra keys collapse into a
-  /// final `+N` indicator column).
+  /// Maximum number of data columns shown (extra leaf paths collapse into
+  /// a final `+N` indicator column).
   final int maxColumns;
+
+  /// Whether nested objects/arrays flatten into leaf-path columns.
+  ///
+  /// When `false`, columns are the rows' direct keys only and collection
+  /// cells show a read-only summary.
+  final bool flattenNested;
+
+  /// Whether each row shows the tree-style overlay action bar.
+  final bool showRowActions;
+
+  /// When the row action bar is shown.
+  final JsonTreeRowActionsVisibility rowActionsVisibility;
+
+  /// Copies a row node's value/subtree; the table copies to the system
+  /// clipboard itself when omitted.
+  final ValueChanged<JsonNode>? onCopyValue;
+
+  /// Copies a row node's path; the table copies to the system clipboard
+  /// itself when omitted.
+  final ValueChanged<JsonNode>? onCopyPath;
 
   @override
   State<JsonTreeTableView> createState() => _JsonTreeTableViewState();
+}
+
+/// One flattened leaf column: a property path from a row object.
+class _TableColumn {
+  const _TableColumn(this.segments, this.label, this.identity);
+
+  /// String keys and int array indices from the row object to the leaf.
+  final List<Object> segments;
+
+  /// Display label such as `address.city` or `tags[0]`.
+  final String label;
+
+  /// Collision-proof identity derived from [segments].
+  final String identity;
 }
 
 class _JsonTreeTableViewState extends State<JsonTreeTableView> {
@@ -60,14 +134,14 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
   final TextEditingController _cellText = TextEditingController();
   final FocusNode _cellFocus = FocusNode();
 
-  String? _sortKey;
+  String? _sortIdentity;
   bool _sortAscending = true;
 
   /// Node id of the cell being edited; for inserts, the row object id with
-  /// [_editingInsertKey] set instead.
+  /// [_editingInsertSegments] set instead.
   JsonNodeId? _editingNodeId;
   JsonNodeId? _editingRowId;
-  String? _editingInsertKey;
+  List<Object>? _editingInsertSegments;
   String? _cellError;
 
   @override
@@ -95,25 +169,25 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
     return node;
   }
 
-  void _cycleSort(String key) {
+  void _cycleSort(String identity) {
     setState(() {
-      if (_sortKey != key) {
-        _sortKey = key;
+      if (_sortIdentity != identity) {
+        _sortIdentity = identity;
         _sortAscending = true;
       } else if (_sortAscending) {
         _sortAscending = false;
       } else {
-        _sortKey = null;
+        _sortIdentity = null;
       }
     });
   }
 
-  void _beginEdit(JsonNode row, String key, JsonNode? cell) {
+  void _beginEdit(JsonNode row, _TableColumn column, JsonNode? cell) {
     if (widget.readOnly) return;
     setState(() {
       _editingNodeId = cell?.id;
       _editingRowId = cell == null ? row.id : null;
-      _editingInsertKey = cell == null ? key : null;
+      _editingInsertSegments = cell == null ? column.segments : null;
       _cellError = null;
       _cellText.text = cell == null ? '' : _cellDisplayText(cell);
     });
@@ -122,11 +196,22 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
     );
   }
 
+  void _beginEditFirstCell(JsonNode row, List<_TableColumn> columns) {
+    final document = widget.controller.document;
+    for (final column in columns) {
+      final cell = _resolveSegments(document, row, column.segments);
+      if (cell != null && !cell.isCollection && !cell.isCircularReference) {
+        _beginEdit(row, column, cell);
+        return;
+      }
+    }
+  }
+
   void _cancelEdit() {
     setState(() {
       _editingNodeId = null;
       _editingRowId = null;
-      _editingInsertKey = null;
+      _editingInsertSegments = null;
       _cellError = null;
     });
   }
@@ -134,14 +219,44 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
   void _commitEdit() {
     final text = _cellText.text;
     final controller = widget.controller;
-    if (_editingInsertKey != null) {
+    final document = controller.document;
+    if (_editingInsertSegments != null) {
       final rowId = _editingRowId;
+      final segments = _editingInsertSegments!;
       if (rowId == null) return;
-      final result = controller.insert(
-        rowId,
-        _parseCellText(text),
-        key: _editingInsertKey,
-      );
+      final row = document.nodeById(rowId);
+      if (row == null) {
+        _cancelEdit();
+        return;
+      }
+      // Resolve the deepest existing ancestor along the column path, then
+      // insert the remaining path (with any missing intermediate objects)
+      // as one nested value in a single undo step.
+      var ancestor = row;
+      var consumed = 0;
+      while (consumed < segments.length) {
+        final next = _childAtSegment(document, ancestor, segments[consumed]);
+        if (next == null) break;
+        ancestor = next;
+        consumed++;
+      }
+      if (consumed == segments.length) {
+        controller.setValue(ancestor.id, _parseCellText(text));
+        _cancelEdit();
+        return;
+      }
+      if (!ancestor.isCollection) {
+        setState(
+          () => _cellError = _resolveStrings(context).edit.errorInvalidParent,
+        );
+        return;
+      }
+      final remaining = segments.sublist(consumed);
+      final value = _nestedValue(remaining.sublist(1), _parseCellText(text));
+      final first = remaining.first;
+      final result = first is String
+          ? controller.insert(ancestor.id, value, key: first)
+          : controller.insert(ancestor.id, value, index: first as int);
       if (!result.applied) {
         setState(() => _cellError = result.validation.message);
         return;
@@ -150,7 +265,7 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
       return;
     }
     final nodeId = _editingNodeId;
-    final node = nodeId == null ? null : controller.document.nodeById(nodeId);
+    final node = nodeId == null ? null : document.nodeById(nodeId);
     if (node == null) {
       _cancelEdit();
       return;
@@ -187,9 +302,75 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
     return num.tryParse(trimmed) ?? text;
   }
 
+  /// Builds the nested Dart value for [rest] ending in [leaf].
+  static Object? _nestedValue(List<Object> rest, Object? leaf) {
+    var value = leaf;
+    for (var i = rest.length - 1; i >= 0; i--) {
+      final segment = rest[i];
+      if (segment is String) {
+        value = <String, Object?>{segment: value};
+      } else {
+        final index = segment as int;
+        final list = List<Object?>.filled(index + 1, null);
+        list[index] = value;
+        value = list;
+      }
+    }
+    return value;
+  }
+
   String _cellDisplayText(JsonNode cell) {
     final value = cell.value;
     return value is String ? value : '$value';
+  }
+
+  void _insertRowAfter(JsonNode row) {
+    if (widget.readOnly) return;
+    final target = _targetNode;
+    if (target == null) return;
+    final index = (row.arrayIndex ?? target.childCount - 1) + 1;
+    widget.controller.insert(target.id, <String, Object?>{}, index: index);
+  }
+
+  Future<void> _copyValue(JsonNode node) async {
+    final external = widget.onCopyValue;
+    if (external != null) {
+      external(node);
+      return;
+    }
+    final document = widget.controller.document;
+    final text = node.isCollection || node.isCircularReference
+        ? document.encodeNode(node)
+        : '${node.value}';
+    await _writeClipboard(text);
+  }
+
+  Future<void> _copyPath(JsonNode node) async {
+    final external = widget.onCopyPath;
+    if (external != null) {
+      external(node);
+      return;
+    }
+    await _writeClipboard(widget.controller.document.formatPath(node));
+  }
+
+  Future<void> _writeClipboard(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final strings = _resolveStrings(context);
+    if (MediaQuery.supportsAnnounceOf(context)) {
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          strings.copied,
+          Directionality.of(context),
+        ),
+      );
+    }
   }
 
   @override
@@ -214,19 +395,15 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
           );
         }
         final rows = document.childrenOf(target).toList();
-        final allColumns = <String>[];
-        final seen = <String>{};
-        for (final row in rows) {
-          for (final child in document.childrenOf(row)) {
-            final key = child.key;
-            if (key != null && seen.add(key)) allColumns.add(key);
-          }
-        }
+        final allColumns = _collectColumns(document, rows);
         final columns = allColumns.length > widget.maxColumns
             ? allColumns.sublist(0, widget.maxColumns)
             : allColumns;
         final hiddenCount = allColumns.length - columns.length;
-        final displayedRows = _sortedRows(document, rows);
+        final columnByIdentity = <String, _TableColumn>{
+          for (final column in allColumns) column.identity: column,
+        };
+        final displayedRows = _sortedRows(document, rows, columnByIdentity);
 
         final cellTextStyle = TextStyle(
           fontFamily: style.metrics.fontFamily,
@@ -242,19 +419,23 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
 
         Widget headerCell(
           String label, {
+          double width = -1,
           VoidCallback? onTap,
           bool sorted = false,
           bool ascending = true,
         }) {
+          final cellWidth = width >= 0 ? width : widget.columnWidth;
           return Container(
-            width: widget.columnWidth,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            width: cellWidth,
+            height: _kTableRowHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               border: Border(
                 right: BorderSide(color: borderColor),
                 bottom: BorderSide(color: borderColor),
               ),
             ),
+            alignment: Alignment.centerLeft,
             child: InkWell(
               onTap: onTap,
               child: Row(
@@ -267,113 +448,170 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
                       style: headerStyle,
                     ),
                   ),
-                  if (sorted)
-                    Icon(
-                      ascending
-                          ? Icons.arrow_upward_rounded
-                          : Icons.arrow_downward_rounded,
-                      size: 14,
-                      color: muted,
-                    ),
+                  // The slot is always reserved so toggling the sort
+                  // arrow never shifts the header text.
+                  SizedBox(
+                    width: _kTableSortSlotWidth,
+                    child: sorted
+                        ? Icon(
+                            ascending
+                                ? Icons.arrow_upward_rounded
+                                : Icons.arrow_downward_rounded,
+                            size: 14,
+                            color: muted,
+                          )
+                        : null,
+                  ),
                 ],
               ),
             ),
           );
         }
 
-        final columnCount = columns.length + (hiddenCount > 0 ? 1 : 0);
-        // One horizontal scroll position for the whole grid: per-row
-        // scroll views sharing a controller churn attach/detach on every
-        // recycled row and sync-jump each other, which reads as jank.
-        return SingleChildScrollView(
-          controller: _horizontal,
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: widget.columnWidth * columnCount,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final viewportWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+            final columnCount = columns.length + (hiddenCount > 0 ? 1 : 0);
+            final totalWidth =
+                _kTableIndexWidth + widget.columnWidth * columnCount;
+            // One horizontal scroll position for the whole grid: per-row
+            // scroll views sharing a controller churn attach/detach on
+            // every recycled row and sync-jump each other (jank).
+            return SingleChildScrollView(
+              controller: _horizontal,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: totalWidth,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final key in columns)
-                      headerCell(
-                        key,
-                        sorted: _sortKey == key,
-                        ascending: _sortAscending,
-                        onTap: () => _cycleSort(key),
+                    Row(
+                      children: [
+                        headerCell(
+                          strings.tableRowIndexHeader,
+                          width: _kTableIndexWidth,
+                        ),
+                        for (final column in columns)
+                          Tooltip(
+                            message: column.label,
+                            child: headerCell(
+                              column.label,
+                              sorted: _sortIdentity == column.identity,
+                              ascending: _sortAscending,
+                              onTap: () => _cycleSort(column.identity),
+                            ),
+                          ),
+                        if (hiddenCount > 0) headerCell('+$hiddenCount'),
+                      ],
+                    ),
+                    Expanded(
+                      child: ListView.builder(
+                        // Fixed extent: without it, jump-scrolls walk
+                        // every row to correct the landing index.
+                        itemExtent: _kTableRowHeight,
+                        itemCount: displayedRows.length,
+                        itemBuilder: (context, index) {
+                          final row = displayedRows[index];
+                          final cells = _cellsForRow(document, row);
+                          return _JsonTreeTableRow(
+                            key: ValueKey('jsonTreeTableRow-${row.id.index}'),
+                            rowNode: row,
+                            columns: columns,
+                            cells: cells,
+                            hiddenCount: hiddenCount,
+                            style: style,
+                            strings: strings,
+                            readOnly: widget.readOnly,
+                            columnWidth: widget.columnWidth,
+                            cellTextStyle: cellTextStyle,
+                            borderColor: borderColor,
+                            editingNodeId: _editingNodeId,
+                            editingInsertRowId: _editingRowId,
+                            editingInsertIdentity:
+                                _editingInsertSegments == null
+                                ? null
+                                : _identityForSegments(_editingInsertSegments!),
+                            cellText: _cellText,
+                            cellFocus: _cellFocus,
+                            cellError: _cellError,
+                            showRowActions: widget.showRowActions,
+                            rowActionsVisibility: widget.rowActionsVisibility,
+                            horizontalController: _horizontal,
+                            viewportWidth: viewportWidth,
+                            totalWidth: totalWidth,
+                            onBeginEdit: _beginEdit,
+                            onCancelEdit: _cancelEdit,
+                            onCommitEdit: _commitEdit,
+                            onEditFirstCell: (row) =>
+                                _beginEditFirstCell(row, columns),
+                            onInsertRowAfter: _insertRowAfter,
+                            onDuplicateRow: (row) =>
+                                widget.controller.duplicate(row.id),
+                            onRemoveRow: (row) =>
+                                widget.controller.remove(row.id),
+                            onCopyValue: _copyValue,
+                            onCopyPath: _copyPath,
+                          );
+                        },
                       ),
-                    if (hiddenCount > 0) headerCell('+$hiddenCount'),
+                    ),
                   ],
                 ),
-                Expanded(
-                  child: ListView.builder(
-                    // Fixed extent: without it, jump-scrolls walk every
-                    // row to correct the estimated landing index.
-                    itemExtent: 36,
-                    itemCount: displayedRows.length,
-                    itemBuilder: (context, index) {
-                      final row = displayedRows[index];
-                      final cellsByKey = <String, JsonNode>{
-                        for (final child in document.childrenOf(row))
-                          if (child.key != null) child.key!: child,
-                      };
-                      return Row(
-                        children: [
-                          for (final key in columns)
-                            _buildCell(
-                              document: document,
-                              style: style,
-                              strings: strings,
-                              row: row,
-                              key: key,
-                              cell: cellsByKey[key],
-                              cellTextStyle: cellTextStyle,
-                              borderColor: borderColor,
-                            ),
-                          if (hiddenCount > 0)
-                            Container(
-                              width: widget.columnWidth,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  right: BorderSide(color: borderColor),
-                                ),
-                              ),
-                              child: Text(
-                                '+$hiddenCount',
-                                style: TextStyle(color: muted),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
   }
 
-  List<JsonNode> _sortedRows(JsonDocument document, List<JsonNode> rows) {
-    final key = _sortKey;
-    if (key == null) return rows;
+  List<_TableColumn> _collectColumns(
+    JsonDocument document,
+    List<JsonNode> rows,
+  ) {
+    final ordered = <_TableColumn>[];
+    final seen = <String>{};
+    for (final row in rows) {
+      _walkLeaves(document, row, widget.flattenNested, (node, segments) {
+        if (segments.isEmpty) return;
+        final identity = _identityForSegments(segments);
+        if (seen.add(identity)) {
+          ordered.add(
+            _TableColumn(
+              List<Object>.of(segments),
+              _labelFor(segments),
+              identity,
+            ),
+          );
+        }
+      });
+    }
+    return ordered;
+  }
+
+  Map<String, JsonNode> _cellsForRow(JsonDocument document, JsonNode row) {
+    final cells = <String, JsonNode>{};
+    _walkLeaves(document, row, widget.flattenNested, (node, segments) {
+      if (segments.isEmpty) return;
+      cells[_identityForSegments(segments)] = node;
+    });
+    return cells;
+  }
+
+  List<JsonNode> _sortedRows(
+    JsonDocument document,
+    List<JsonNode> rows,
+    Map<String, _TableColumn> columnByIdentity,
+  ) {
+    final identity = _sortIdentity;
+    final column = identity == null ? null : columnByIdentity[identity];
+    if (column == null) return rows;
     final sorted = [...rows];
     int cellCompare(JsonNode a, JsonNode b) {
-      JsonNode? cellOf(JsonNode row) {
-        for (final child in document.childrenOf(row)) {
-          if (child.key == key) return child;
-        }
-        return null;
-      }
-
-      final aCell = cellOf(a);
-      final bCell = cellOf(b);
+      final aCell = _resolveSegments(document, a, column.segments);
+      final bCell = _resolveSegments(document, b, column.segments);
       final aValue = aCell == null ? null : document.subtreeJsonValue(aCell);
       final bValue = bCell == null ? null : document.subtreeJsonValue(bCell);
       final result = _compareJsonValues(aValue, bValue);
@@ -384,47 +622,480 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
     return sorted;
   }
 
-  Widget _buildCell({
-    required JsonDocument document,
-    required JsonTreeStyle style,
-    required JsonTreeStrings strings,
-    required JsonNode row,
-    required String key,
-    required JsonNode? cell,
-    required TextStyle cellTextStyle,
-    required Color borderColor,
-  }) {
+  /// Visits every leaf under [root] with its path segments from [root].
+  ///
+  /// With flattening, collections recurse (bounded by
+  /// [_kTableMaxFlattenDepth]); empty collections and circular references
+  /// are leaves. Without, only [root]'s direct children are leaves.
+  static void _walkLeaves(
+    JsonDocument document,
+    JsonNode root,
+    bool flatten,
+    void Function(JsonNode node, List<Object> segments) visit,
+  ) {
+    void walk(JsonNode node, List<Object> prefix) {
+      final expandable =
+          node.isCollection &&
+          !node.isCircularReference &&
+          node.childCount > 0 &&
+          prefix.length < _kTableMaxFlattenDepth &&
+          (flatten || prefix.isEmpty);
+      if (!expandable) {
+        visit(node, prefix);
+        return;
+      }
+      for (final child in document.childrenOf(node)) {
+        final segment = child.key ?? child.arrayIndex;
+        if (segment == null) continue;
+        walk(child, [...prefix, segment]);
+      }
+    }
+
+    walk(root, const []);
+  }
+
+  static String _identityForSegments(List<Object> segments) =>
+      segments.map((s) => s is int ? '#$s' : 'k$s').join('\u0001');
+
+  static String _labelFor(List<Object> segments) {
+    final buffer = StringBuffer();
+    for (final segment in segments) {
+      if (segment is int) {
+        buffer.write('[$segment]');
+      } else {
+        if (buffer.isNotEmpty) buffer.write('.');
+        buffer.write(segment);
+      }
+    }
+    return buffer.toString();
+  }
+
+  static JsonNode? _childAtSegment(
+    JsonDocument document,
+    JsonNode parent,
+    Object segment,
+  ) {
+    if (!parent.isCollection) return null;
+    for (final child in document.childrenOf(parent)) {
+      if (segment is String
+          ? child.key == segment
+          : child.arrayIndex == segment) {
+        return child;
+      }
+    }
+    return null;
+  }
+
+  static JsonNode? _resolveSegments(
+    JsonDocument document,
+    JsonNode from,
+    List<Object> segments,
+  ) {
+    var current = from;
+    for (final segment in segments) {
+      final next = _childAtSegment(document, current, segment);
+      if (next == null) return null;
+      current = next;
+    }
+    return current;
+  }
+}
+
+/// One table row with its own hover state and tree-style action overlay.
+///
+/// Hovering only rebuilds this row; the action bar overlays the cells
+/// (pinned to the visible edge when the grid is wider than the viewport)
+/// so appearing/disappearing never shifts cell layout.
+class _JsonTreeTableRow extends StatefulWidget {
+  const _JsonTreeTableRow({
+    super.key,
+    required this.rowNode,
+    required this.columns,
+    required this.cells,
+    required this.hiddenCount,
+    required this.style,
+    required this.strings,
+    required this.readOnly,
+    required this.columnWidth,
+    required this.cellTextStyle,
+    required this.borderColor,
+    required this.editingNodeId,
+    required this.editingInsertRowId,
+    required this.editingInsertIdentity,
+    required this.cellText,
+    required this.cellFocus,
+    required this.cellError,
+    required this.showRowActions,
+    required this.rowActionsVisibility,
+    required this.horizontalController,
+    required this.viewportWidth,
+    required this.totalWidth,
+    required this.onBeginEdit,
+    required this.onCancelEdit,
+    required this.onCommitEdit,
+    required this.onEditFirstCell,
+    required this.onInsertRowAfter,
+    required this.onDuplicateRow,
+    required this.onRemoveRow,
+    required this.onCopyValue,
+    required this.onCopyPath,
+  });
+
+  final JsonNode rowNode;
+  final List<_TableColumn> columns;
+  final Map<String, JsonNode> cells;
+  final int hiddenCount;
+  final JsonTreeStyle style;
+  final JsonTreeStrings strings;
+  final bool readOnly;
+  final double columnWidth;
+  final TextStyle cellTextStyle;
+  final Color borderColor;
+  final JsonNodeId? editingNodeId;
+  final JsonNodeId? editingInsertRowId;
+  final String? editingInsertIdentity;
+  final TextEditingController cellText;
+  final FocusNode cellFocus;
+  final String? cellError;
+  final bool showRowActions;
+  final JsonTreeRowActionsVisibility rowActionsVisibility;
+  final ScrollController horizontalController;
+  final double viewportWidth;
+  final double totalWidth;
+  final void Function(JsonNode row, _TableColumn column, JsonNode? cell)
+  onBeginEdit;
+  final VoidCallback onCancelEdit;
+  final VoidCallback onCommitEdit;
+  final ValueChanged<JsonNode> onEditFirstCell;
+  final ValueChanged<JsonNode> onInsertRowAfter;
+  final ValueChanged<JsonNode> onDuplicateRow;
+  final ValueChanged<JsonNode> onRemoveRow;
+  final Future<void> Function(JsonNode node) onCopyValue;
+  final Future<void> Function(JsonNode node) onCopyPath;
+
+  @override
+  State<_JsonTreeTableRow> createState() => _JsonTreeTableRowState();
+}
+
+class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
+  bool _hovered = false;
+  String? _copiedKind;
+  Timer? _copyTimer;
+
+  static const _feedbackDuration = Duration(milliseconds: 1500);
+
+  bool get _editingThisRow {
+    final editId = widget.editingNodeId;
+    if (editId != null) {
+      return widget.cells.values.any((cell) => cell.id == editId);
+    }
+    return widget.editingInsertRowId == widget.rowNode.id;
+  }
+
+  bool get _hasEditableCell => widget.columns.any((column) {
+    final cell = widget.cells[column.identity];
+    return cell != null && !cell.isCollection && !cell.isCircularReference;
+  });
+
+  bool get _showActions =>
+      widget.showRowActions &&
+      !_editingThisRow &&
+      (widget.rowActionsVisibility == JsonTreeRowActionsVisibility.always ||
+          _hovered);
+
+  @override
+  void didUpdateWidget(covariant _JsonTreeTableRow old) {
+    super.didUpdateWidget(old);
+    if (old.rowNode.id != widget.rowNode.id) {
+      _copyTimer?.cancel();
+      _copiedKind = null;
+      _hovered = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _copyTimer?.cancel();
+    super.dispose();
+  }
+
+  void _flash(String kind) {
+    _copyTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _copiedKind = kind);
+    _copyTimer = Timer(_feedbackDuration, () {
+      if (mounted) setState(() => _copiedKind = null);
+    });
+  }
+
+  void _copyValue() {
+    unawaited(widget.onCopyValue(widget.rowNode));
+    _flash('value');
+  }
+
+  void _copyPath() {
+    unawaited(widget.onCopyPath(widget.rowNode));
+    _flash('path');
+  }
+
+  /// Global position just below the row actions at the trailing edge.
+  Offset? _actionsMenuPosition() {
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    return Offset(
+      Directionality.of(context) == TextDirection.rtl
+          ? rect.left + 8
+          : rect.right - 8,
+      rect.bottom,
+    );
+  }
+
+  Future<void> _showMoreMenu() async {
+    final row = widget.rowNode;
+    final style = widget.style;
+    final strings = widget.strings;
+    final errorColor =
+        style.palette.error ?? Theme.of(context).colorScheme.error;
+    final position = _actionsMenuPosition();
+    if (position == null) return;
+    final rect = Rect.fromLTWH(position.dx, position.dy, 1, 1);
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        rect,
+        Offset.zero & MediaQuery.sizeOf(context),
+      ),
+      items: [
+        PopupMenuItem<String>(
+          value: 'copyJson',
+          child: ListTile(
+            leading: Icon(style.icons.copyValue),
+            title: Text(strings.copyJson),
+            dense: true,
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'copyPath',
+          child: ListTile(
+            leading: Icon(style.icons.copyPath),
+            title: Text(strings.copyPath),
+            dense: true,
+          ),
+        ),
+        if (!widget.readOnly) const PopupMenuDivider(),
+        if (!widget.readOnly)
+          PopupMenuItem<String>(
+            value: 'duplicate',
+            child: ListTile(
+              leading: Icon(style.icons.duplicate),
+              title: Text(strings.edit.duplicate),
+              dense: true,
+            ),
+          ),
+        if (!widget.readOnly)
+          PopupMenuItem<String>(
+            value: 'remove',
+            child: ListTile(
+              leading: Icon(style.icons.remove, color: errorColor),
+              title: Text(
+                strings.edit.remove,
+                style: TextStyle(color: errorColor),
+              ),
+              dense: true,
+            ),
+          ),
+      ],
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'copyJson':
+        _copyValue();
+      case 'copyPath':
+        _copyPath();
+      case 'duplicate':
+        widget.onDuplicateRow(row);
+      case 'remove':
+        widget.onRemoveRow(row);
+    }
+  }
+
+  Widget _buildActions(ColorScheme scheme) {
+    final style = widget.style;
+    final paletteBg = style.palette.background;
+    final baseBg = paletteBg != null && paletteBg.a > 0
+        ? paletteBg
+        : scheme.surface;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final hoverColor =
+        style.palette.hoverFill ?? foreground.withValues(alpha: 0.05);
+    final effectiveBg = _hovered
+        ? Color.alphaBlend(hoverColor, baseBg)
+        : baseBg;
+    final editable = !widget.readOnly;
+    final isNarrow = widget.viewportWidth < _kTableNarrowBreakpoint;
+    final actions = SelectionContainer.disabled(
+      child: JsonTreeRowActions(
+        node: widget.rowNode,
+        style: style,
+        strings: widget.strings,
+        backgroundColor: effectiveBg,
+        height: _kTableRowHeight,
+        onCopyValue: _copyValue,
+        onCopyPath: _copyPath,
+        copiedKind: _copiedKind,
+        isEditable: editable && _hasEditableCell,
+        isNarrow: isNarrow,
+        onEdit: editable && _hasEditableCell
+            ? () => widget.onEditFirstCell(widget.rowNode)
+            : null,
+        onInsert: editable
+            ? () => widget.onInsertRowAfter(widget.rowNode)
+            : null,
+        onMore: editable ? _showMoreMenu : null,
+      ),
+    );
+    // Pin the bar to the visible edge when the grid is wider than the
+    // viewport, mirroring tree rows under horizontal scrolling.
+    if (widget.totalWidth > widget.viewportWidth) {
+      final horizontal = widget.horizontalController;
+      final maxOffset = math.max(0.0, widget.totalWidth - widget.viewportWidth);
+      return Positioned.fill(
+        child: ListenableBuilder(
+          listenable: horizontal,
+          builder: (context, child) {
+            final offset =
+                horizontal.hasClients && horizontal.positions.length == 1
+                ? horizontal.offset
+                : 0.0;
+            final endInset = (maxOffset - offset).clamp(0.0, maxOffset);
+            return Stack(
+              children: [
+                PositionedDirectional(
+                  end: endInset,
+                  top: 0,
+                  bottom: 0,
+                  child: child!,
+                ),
+              ],
+            );
+          },
+          child: actions,
+        ),
+      );
+    }
+    return PositionedDirectional(end: 0, top: 0, bottom: 0, child: actions);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = widget.style;
+    final scheme = Theme.of(context).colorScheme;
+    final row = widget.rowNode;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final muted = foreground.withValues(alpha: 0.6);
+    final hoverColor =
+        style.palette.hoverFill ?? foreground.withValues(alpha: 0.05);
+    final baseBg =
+        (style.palette.background != null && style.palette.background!.a > 0)
+        ? style.palette.background!
+        : scheme.surface;
+    final rowBackground = _hovered && !_editingThisRow
+        ? Color.alphaBlend(hoverColor, baseBg)
+        : Colors.transparent;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: ColoredBox(
+        color: rowBackground,
+        child: Stack(
+          children: [
+            Row(
+              children: [
+                Container(
+                  key: const ValueKey('jsonTreeTableRowIndex'),
+                  width: _kTableIndexWidth,
+                  height: _kTableRowHeight,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      right: BorderSide(color: widget.borderColor),
+                    ),
+                  ),
+                  child: Text(
+                    '${(row.arrayIndex ?? 0) + 1}',
+                    maxLines: 1,
+                    style: widget.cellTextStyle.copyWith(color: muted),
+                  ),
+                ),
+                for (final column in widget.columns)
+                  _buildCell(
+                    column: column,
+                    cell: widget.cells[column.identity],
+                  ),
+                if (widget.hiddenCount > 0)
+                  Container(
+                    width: widget.columnWidth,
+                    height: _kTableRowHeight,
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        right: BorderSide(color: widget.borderColor),
+                      ),
+                    ),
+                    child: Text(
+                      '+${widget.hiddenCount}',
+                      maxLines: 1,
+                      style: TextStyle(color: muted),
+                    ),
+                  ),
+              ],
+            ),
+            if (_showActions) _buildActions(scheme),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCell({required _TableColumn column, required JsonNode? cell}) {
+    final style = widget.style;
+    final strings = widget.strings;
+    final row = widget.rowNode;
     final isEditing = cell != null
-        ? _editingNodeId == cell.id
-        : _editingInsertKey == key && _editingRowId == row.id;
+        ? widget.editingNodeId == cell.id
+        : widget.editingInsertRowId == row.id &&
+              widget.editingInsertIdentity == column.identity;
     final decoration = BoxDecoration(
-      border: Border(right: BorderSide(color: borderColor)),
+      border: Border(right: BorderSide(color: widget.borderColor)),
     );
     if (isEditing) {
-      // The editor must fit the fixed 36px row extent: errors surface as a
-      // red border (+ tooltip) instead of an extra line of text.
+      // The editor fits the fixed row extent: errors surface as a red
+      // border (+ tooltip) instead of an extra line of text.
       final field = Focus(
         onKeyEvent: (node, event) {
           if (event.logicalKey == LogicalKeyboardKey.escape &&
               event is KeyDownEvent) {
-            _cancelEdit();
+            widget.onCancelEdit();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
         },
         child: TextField(
           key: const ValueKey('jsonTreeTableCellField'),
-          controller: _cellText,
-          focusNode: _cellFocus,
+          controller: widget.cellText,
+          focusNode: widget.cellFocus,
           autofocus: true,
-          style: cellTextStyle,
+          style: widget.cellTextStyle,
           decoration: InputDecoration(
             isDense: true,
             border: OutlineInputBorder(
               borderSide: BorderSide(
-                color: _cellError != null
+                color: widget.cellError != null
                     ? (style.palette.error ?? const Color(0xFFB00020))
-                    : borderColor,
+                    : widget.borderColor,
               ),
             ),
             contentPadding: const EdgeInsets.symmetric(
@@ -432,26 +1103,29 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
               vertical: 4,
             ),
           ),
-          onSubmitted: (_) => _commitEdit(),
+          onSubmitted: (_) => widget.onCommitEdit(),
         ),
       );
       return Container(
         width: widget.columnWidth,
-        height: 36,
+        height: _kTableRowHeight,
         decoration: decoration,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        child: _cellError == null
+        child: widget.cellError == null
             ? field
-            : Tooltip(message: _cellError!, child: field),
+            : Tooltip(message: widget.cellError!, child: field),
       );
     }
     if (cell == null) {
       return Container(
         width: widget.columnWidth,
+        height: _kTableRowHeight,
         decoration: decoration,
         child: InkWell(
-          onTap: widget.readOnly ? null : () => _beginEdit(row, key, null),
-          child: const SizedBox(height: 36),
+          onTap: widget.readOnly
+              ? null
+              : () => widget.onBeginEdit(row, column, null),
+          child: const SizedBox(height: _kTableRowHeight),
         ),
       );
     }
@@ -469,7 +1143,8 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
       display = '${cell.openBracket}… ${cell.childCount} $label';
       displayStyle = style.bracketTextStyle;
     } else {
-      display = _cellDisplayText(cell);
+      final value = cell.value;
+      display = value is String ? value : '$value';
       displayStyle = switch (cell.kind) {
         JsonNodeKind.string => style.stringTextStyle,
         JsonNodeKind.number => style.numberTextStyle,
@@ -479,14 +1154,14 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
     }
     return Container(
       width: widget.columnWidth,
-      height: 36,
+      height: _kTableRowHeight,
       decoration: decoration,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       alignment: Alignment.centerLeft,
       child: InkWell(
         onTap: widget.readOnly || isCollection
             ? null
-            : () => _beginEdit(row, key, cell),
+            : () => widget.onBeginEdit(row, column, cell),
         child: Text(
           display,
           maxLines: 1,

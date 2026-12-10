@@ -4411,6 +4411,8 @@ class _JsonTreeState extends State<JsonTree> {
               style: _style,
               strings: _strings,
               readOnly: widget.readOnly,
+              onCopyValue: _copyValue,
+              onCopyPath: (node) => _copyPath(node),
             );
       return ColoredBox(color: background, child: modeView);
     }

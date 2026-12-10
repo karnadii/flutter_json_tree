@@ -356,8 +356,8 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
                         final advance = painter.width;
                         painter.dispose();
                         final width = maxChars * advance + 24;
-                        final lineExtent =
-                            (style.metrics.fontSize * 1.45).ceilToDouble();
+                        final lineExtent = (style.metrics.fontSize * 1.45)
+                            .ceilToDouble();
                         return SingleChildScrollView(
                           controller: _horizontal,
                           scrollDirection: Axis.horizontal,

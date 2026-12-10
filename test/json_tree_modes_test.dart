@@ -1,4 +1,5 @@
 // ignore_for_file: prefer_const_constructors
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
@@ -202,15 +203,32 @@ void main() {
       WidgetTester tester,
       Object? data, {
       bool readOnly = false,
+      bool flattenNested = true,
     }) async {
       await _useTallSurface(tester);
       final controller = JsonTreeController()..load(data);
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonTreeTableView(controller: controller, readOnly: readOnly)),
+        _wrap(
+          JsonTreeTableView(
+            controller: controller,
+            readOnly: readOnly,
+            flattenNested: flattenNested,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       return controller;
+    }
+
+    Future<TestGesture> hoverRow(WidgetTester tester, Finder finder) async {
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(finder));
+      await tester.pump();
+      return gesture;
     }
 
     final records = [
@@ -229,9 +247,110 @@ void main() {
       expect(find.text('id'), findsOneWidget);
       expect(find.text('name'), findsOneWidget);
       expect(find.text('extra'), findsOneWidget);
-      expect(find.text('meta'), findsOneWidget);
-      expect(find.textContaining('1 property'), findsWidgets);
+      // Nested objects flatten into dotted leaf columns.
+      expect(find.text('meta.x'), findsOneWidget);
+      expect(find.text('meta'), findsNothing);
+      expect(find.textContaining('1 property'), findsNothing);
       expect(find.text('b'), findsOneWidget);
+      expect(find.text('#'), findsOneWidget);
+    });
+
+    testWidgets('flattenNested false keeps collection summaries', (
+      tester,
+    ) async {
+      await pumpTable(tester, [
+        {
+          'id': 3,
+          'meta': {'x': 1},
+        },
+      ], flattenNested: false);
+      expect(find.text('meta'), findsOneWidget);
+      expect(find.text('meta.x'), findsNothing);
+      expect(find.textContaining('1 property'), findsOneWidget);
+    });
+
+    testWidgets('deep objects and arrays flatten into leaf columns', (
+      tester,
+    ) async {
+      await pumpTable(tester, [
+        {
+          'id': 1,
+          'address': {
+            'city': 'X',
+            'geo': {'lat': 1.5},
+          },
+          'tags': ['a', 'b'],
+        },
+      ]);
+      expect(find.text('address.city'), findsOneWidget);
+      expect(find.text('address.geo.lat'), findsOneWidget);
+      expect(find.text('tags[0]'), findsOneWidget);
+      expect(find.text('tags[1]'), findsOneWidget);
+      expect(find.text('X'), findsOneWidget);
+      expect(find.text('a'), findsOneWidget);
+      expect(find.text('b'), findsOneWidget);
+    });
+
+    testWidgets('editing a flattened leaf edits the nested node', (
+      tester,
+    ) async {
+      final controller = await pumpTable(tester, [
+        {
+          'id': 1,
+          'address': {'city': 'X'},
+        },
+      ]);
+      await tester.tap(find.text('X'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonTreeTableCellField')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonTreeTableCellField')),
+        'Y',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.document.nodeAtPath([0, 'address', 'city'])!.value,
+        'Y',
+      );
+      expect(controller.undoCount, 1);
+    });
+
+    testWidgets('inserting a missing flattened cell creates intermediates', (
+      tester,
+    ) async {
+      final controller = await pumpTable(tester, [
+        {'id': 1},
+        {
+          'id': 2,
+          'address': {'city': 'X'},
+        },
+      ]);
+      final header = tester.getRect(find.text('address.city'));
+      final insertPoint = Offset(header.center.dx, header.bottom + 18);
+      await tester.tapAt(insertPoint);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonTreeTableCellField')),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonTreeTableCellField')),
+        'Paris',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.document.nodeAtPath([0, 'address', 'city'])!.value,
+        'Paris',
+      );
+      expect(controller.undoCount, 1);
     });
 
     testWidgets('header tap sorts rows, second tap reverses', (tester) async {
@@ -254,7 +373,9 @@ void main() {
 
     testWidgets('cell tap edits existing primitive values', (tester) async {
       final controller = await pumpTable(tester, records);
-      await tester.tap(find.text('2'));
+      // First '2' in tree order is the first row's id cell (its index cell
+      // shows '1'); the second row's index cell also reads '2'.
+      await tester.tap(find.text('2').first);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('jsonTreeTableCellField')),
@@ -297,6 +418,76 @@ void main() {
       expect(controller.document.nodeAtPath([0, 'extra'])!.value, isTrue);
     });
 
+    testWidgets('sorting does not shift the header text', (tester) async {
+      await pumpTable(tester, records);
+      final before = tester.getRect(find.text('id'));
+      await tester.tap(find.text('id'));
+      await tester.pumpAndSettle();
+      final afterAsc = tester.getRect(find.text('id'));
+      expect(afterAsc.left, before.left);
+      expect(afterAsc.width, before.width);
+
+      await tester.tap(find.text('id'));
+      await tester.pumpAndSettle();
+      final afterDesc = tester.getRect(find.text('id'));
+      expect(afterDesc.left, before.left);
+      expect(afterDesc.width, before.width);
+    });
+
+    testWidgets('hover row actions overlay without shifting cells', (
+      tester,
+    ) async {
+      await pumpTable(tester, records, readOnly: true);
+      expect(find.byIcon(Icons.copy_rounded), findsNothing);
+      final before = tester.getCenter(find.text('b'));
+      await hoverRow(tester, find.text('b'));
+      // Read-only rows show the tree copy bar on hover.
+      expect(find.byIcon(Icons.copy_rounded), findsWidgets);
+      expect(find.byIcon(Icons.link_rounded), findsWidgets);
+      // The overlay never moves the underlying cell.
+      expect(tester.getCenter(find.text('b')), before);
+    });
+
+    testWidgets('row more menu duplicates and removes the row', (tester) async {
+      final controller = await pumpTable(tester, records);
+      final gesture = await hoverRow(tester, find.text('b'));
+      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy JSON'), findsOneWidget);
+      expect(find.text('Duplicate'), findsOneWidget);
+      await tester.tap(find.text('Duplicate'));
+      await tester.pumpAndSettle();
+
+      expect(controller.document.root!.childCount, 3);
+      expect(controller.document.nodeAtPath([1, 'name'])!.value, 'b');
+
+      // Re-hover the (new) second row and remove it via the menu.
+      await gesture.moveTo(Offset.zero);
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(find.text('b').first));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+
+      expect(controller.document.root!.childCount, 2);
+      expect(controller.undoCount, 2);
+    });
+
+    testWidgets('row insert action adds a row after the hovered row', (
+      tester,
+    ) async {
+      final controller = await pumpTable(tester, records);
+      await hoverRow(tester, find.text('b'));
+      await tester.tap(find.byIcon(Icons.add_rounded).first);
+      await tester.pumpAndSettle();
+
+      expect(controller.document.root!.childCount, 3);
+      expect(controller.document.nodeAtPath([1])!.isObject, isTrue);
+      expect(controller.document.nodeAtPath([1])!.childCount, 0);
+    });
+
     testWidgets('non-array-of-objects shows unavailable message', (
       tester,
     ) async {
@@ -313,7 +504,7 @@ void main() {
 
     testWidgets('read-only table cells are not editable', (tester) async {
       await pumpTable(tester, records, readOnly: true);
-      await tester.tap(find.text('2'));
+      await tester.tap(find.text('2').first);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('jsonTreeTableCellField')),

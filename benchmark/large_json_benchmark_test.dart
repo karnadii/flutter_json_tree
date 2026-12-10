@@ -269,7 +269,7 @@ void main() {
     final controller = JsonTreeController()..setDocument(doc);
     addTearDown(controller.dispose);
 
-    var watch = Stopwatch()..start();
+    final watch = Stopwatch()..start();
     await tester.pumpWidget(_wrap(JsonTreeCodeView(controller: controller)));
     await tester.pump();
     watch.stop();
