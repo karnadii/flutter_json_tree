@@ -37,17 +37,13 @@ void main() {
       final controller = _controller(10);
       final items = controller.document.nodeAtPath(['items'])!;
       controller.setExpanded(items, true);
-      final chunk = _chunks(controller).firstWhere(
-        (c) => c.rangeStart == 3,
-      );
+      final chunk = _chunks(controller).firstWhere((c) => c.rangeStart == 3);
 
       controller.toggleExpanded(chunk);
       expect(controller.isExpanded(chunk), isTrue);
       final values = [
         for (final n in controller.visibleNodes)
-          if (n.parentId == items.id &&
-              !n.isRangeChunk &&
-              !n.isClosingBracket)
+          if (n.parentId == items.id && !n.isRangeChunk && !n.isClosingBracket)
             n.arrayIndex,
       ];
       expect(values, [3, 4, 5]);
@@ -57,9 +53,7 @@ void main() {
       expect(
         controller.visibleNodes.where(
           (n) =>
-              n.parentId == items.id &&
-              !n.isRangeChunk &&
-              !n.isClosingBracket,
+              n.parentId == items.id && !n.isRangeChunk && !n.isClosingBracket,
         ),
         isEmpty,
       );
@@ -74,10 +68,10 @@ void main() {
       final obj = controller.document.nodeAtPath(['obj'])!;
       controller.setExpanded(obj, true);
       final chunks = _chunks(controller);
-      expect([for (final c in chunks) c.rangeLabel], [
-        '{entries 0 … 1}',
-        '{entries 2 … 3}',
-      ]);
+      expect(
+        [for (final c in chunks) c.rangeLabel],
+        ['{entries 0 … 1}', '{entries 2 … 3}'],
+      );
       expect(controller.encodeChunk(chunks.first), '{"a":1,"b":2}');
       expect(controller.encodeChunk(chunks.last), '{"c":3,"d":4}');
     });

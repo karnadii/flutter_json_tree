@@ -39,6 +39,8 @@ class ExampleConfig {
     this.editable = false,
     this.valueTyping = JsonTreeValueTyping.preserve,
     this.editorPresentation = JsonTreeEditorPresentation.auto,
+    this.nestedJsonStrings = false,
+    this.chunkedRows = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -138,6 +140,12 @@ class ExampleConfig {
   /// Where edits are presented (inline, modal, or auto).
   final JsonTreeEditorPresentation editorPresentation;
 
+  /// Whether JSON-encoded strings expand into nested-JSON children.
+  final bool nestedJsonStrings;
+
+  /// Whether large collections render chunked range rows.
+  final bool chunkedRows;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -181,6 +189,8 @@ class ExampleConfig {
     bool? editable,
     JsonTreeValueTyping? valueTyping,
     JsonTreeEditorPresentation? editorPresentation,
+    bool? nestedJsonStrings,
+    bool? chunkedRows,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -216,6 +226,8 @@ class ExampleConfig {
       editable: editable ?? this.editable,
       valueTyping: valueTyping ?? this.valueTyping,
       editorPresentation: editorPresentation ?? this.editorPresentation,
+      nestedJsonStrings: nestedJsonStrings ?? this.nestedJsonStrings,
+      chunkedRows: chunkedRows ?? this.chunkedRows,
     );
   }
 }
@@ -715,6 +727,16 @@ class ControlsPanel extends StatelessWidget {
               'Isolate Parse',
               config.parseInIsolate,
               (v) => onConfigChanged(config.copyWith(parseInIsolate: v)),
+            ),
+            _toggleChip(
+              'Nested JSON',
+              config.nestedJsonStrings,
+              (v) => onConfigChanged(config.copyWith(nestedJsonStrings: v)),
+            ),
+            _toggleChip(
+              'Chunked Rows',
+              config.chunkedRows,
+              (v) => onConfigChanged(config.copyWith(chunkedRows: v)),
             ),
             _toggleChip(
               'Always Actions',

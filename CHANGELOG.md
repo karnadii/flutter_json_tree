@@ -1,12 +1,14 @@
 ## 0.5.0
 
-Data operations on top of the editing core: sort children, extract a subtree as the new document, and transform/filter by JSONPath — each a single undoable step. Chunked range rows and nested JSON-string parsing remain on the roadmap.
+Data operations and large-document navigation on top of the editing core: sort children, extract a subtree as the new document, transform/filter by JSONPath, expand JSON-encoded strings in place, and page through huge collections with chunked range rows.
 
 ### Additions
 
 - **Sorting** (`JsonSortEdit`, `JsonSortMode.byKeys` / `byValues`): `JsonDocument.sortChildren` and `JsonTreeController.sortChildren` reorder a collection's children stably (equal children keep their relative order in both directions), preserving node ids as one undo step. Value ordering is canonical JSON order: `null`, booleans (`false` before `true`), numbers, strings, arrays element-wise, then objects by sorted keys pairwise. The editing context menu gains a **Sort** submenu (gated by the new `JsonTreeEditAction.sort`), plus `JsonTreeIcons.sort` and `JsonTreeEditStrings.sort*` labels.
 - **Extract subtree**: `JsonDocument.extractSubtree` / `JsonTreeController.extractSubtree` replace the document with a node's subtree (root id preserved, single undo step). Extracting the root is rejected with the new `JsonEditErrorCode.cannotExtractRoot`. The context menu gains **Extract as document** (`JsonTreeEditAction.extractSubtree`, `JsonTreeIcons.extractSubtree`).
 - **JSONPath transform & filter**: `JsonDocument.transformJsonPath` / `filterJsonPath` and controller counterparts apply one atomic edit to the canonical matches of an expression (nested matches resolve to the outermost; duplicates and closing brackets are dropped). Transform maps each match's JSON value through a callback; filter prunes every node outside matched subtrees and their ancestors. No matches is an applied no-op that records no history entry.
+- **Nested JSON-string parsing** (opt-in): `JsonTree.parseNestedJsonStrings` / `JsonDocument.parse(parseNestedJsonStrings: true)` expands string values that decode as JSON objects or arrays (up to `nestedJsonStringMaxLength`, default 32K, sharing the depth/node budgets) into inspectable children with a `JSON` badge, while invalid JSON stays a plain string. Encoding re-serializes the (possibly edited) children back into the string, and edits inside a nested string work through the normal editing operations.
+- **Chunked range rows** (opt-in): `JsonTree.chunkSize` / `JsonTreeController.chunkSize` renders expanded collections larger than the chunk size as synthetic slice rows (`[0 … 99]`, `{entries 100 … 199}`) that expand to just their slice. Collections at least twice the chunk size start collapsed, chunk rows copy their slice as JSON, and reveal operations expand the slice containing their target. Chunk rows are view-level only — they never appear in the document, selection, or encodings of real nodes.
 
 ## 0.4.1
 
