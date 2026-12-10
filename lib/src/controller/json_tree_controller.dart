@@ -1452,10 +1452,7 @@ class JsonTreeController extends ChangeNotifier {
   /// Recorded as a single undo step (undo restores the previous document).
   /// Extracting the root itself is rejected with
   /// [JsonEditErrorCode.cannotExtractRoot]. See [JsonDocument.extractSubtree].
-  JsonEditResult extractSubtree(
-    JsonNodeId id, {
-    JsonEditValidator? validator,
-  }) {
+  JsonEditResult extractSubtree(JsonNodeId id, {JsonEditValidator? validator}) {
     final node = _document.nodeById(id);
     final rootNode = _document.root;
     if (node == null || rootNode == null) {
@@ -1490,6 +1487,56 @@ class JsonTreeController extends ChangeNotifier {
       ),
       validator: validator,
     );
+  }
+
+  /// Applies [transform] to the JSON value of every canonical match of
+  /// [expression] as a single undo step.
+  ///
+  /// See [JsonDocument.transformJsonPath]. When nothing matches, returns an
+  /// applied no-op result without recording history.
+  JsonEditResult transformJsonPath(
+    String expression,
+    Object? Function(Object? value) transform, {
+    JsonEditValidator? validator,
+  }) {
+    final matches = _document.canonicalJsonPathMatches(expression);
+    if (matches.isEmpty) {
+      return JsonEditResult(
+        document: _document,
+        edit: const JsonBatchEdit([]),
+        validation: const JsonEditValidationResult.valid(),
+      );
+    }
+    return applyEdits([
+      for (final match in matches)
+        JsonSetValueEdit(
+          targetId: match.id,
+          value: transform(_document.subtreeJsonValue(match)),
+        ),
+    ], validator: validator);
+  }
+
+  /// Prunes the document to canonical matches of [expression] as a single
+  /// undo step.
+  ///
+  /// See [JsonDocument.filterJsonPath]. When nothing matches, returns an
+  /// applied no-op result without recording history.
+  JsonEditResult filterJsonPath(
+    String expression, {
+    JsonEditValidator? validator,
+  }) {
+    final matches = _document.canonicalJsonPathMatches(expression);
+    if (matches.isEmpty) {
+      return JsonEditResult(
+        document: _document,
+        edit: const JsonBatchEdit([]),
+        validation: const JsonEditValidationResult.valid(),
+      );
+    }
+    return applyEdits([
+      for (final root in _document.filterRootsForMatches(matches))
+        JsonRemoveEdit(targetId: root.id),
+    ], validator: validator);
   }
 
   /// Undoes the last edit. Returns `false` when there is nothing to undo.

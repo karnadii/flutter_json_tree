@@ -577,10 +577,7 @@ class JsonDocument {
     if (node.id == rootNode.id) {
       return JsonEditResult(
         document: this,
-        edit: JsonSetValueEdit(
-          targetId: id,
-          value: subtreeJsonValue(node),
-        ),
+        edit: JsonSetValueEdit(targetId: id, value: subtreeJsonValue(node)),
         validation: const JsonEditValidationResult.invalid(
           'The root node cannot be extracted.',
           code: JsonEditErrorCode.cannotExtractRoot,
@@ -591,6 +588,130 @@ class JsonDocument {
     return setValue(
       rootNode.id,
       subtreeJsonValue(node),
+      validator: validator,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+    );
+  }
+
+  /// Returns the canonical matches for a JSONPath [expression]: closing
+  /// brackets dropped, duplicates removed, and any match nested inside
+  /// another match dropped in favor of the outermost match, in document
+  /// order. Bulk operations use this so nested matches never target nodes
+  /// replaced by an ancestor's edit.
+  ///
+  /// Throws a [FormatException] for malformed expressions, like
+  /// [queryJsonPath].
+  @internal
+  List<JsonNode> canonicalJsonPathMatches(String expression) {
+    final sorted =
+        queryJsonPath(expression)
+            .where((node) => !node.isClosingBracket)
+            .toList()
+          ..sort((a, b) => a.flatIndex.compareTo(b.flatIndex));
+    final result = <JsonNode>[];
+    var coveredUntil = -1;
+    for (final match in sorted) {
+      if (match.flatIndex <= coveredUntil) continue;
+      result.add(match);
+      coveredUntil =
+          match.isCollection && match.subtreeEndIndex >= match.flatIndex
+          ? match.subtreeEndIndex
+          : match.flatIndex;
+    }
+    return result;
+  }
+
+  /// Returns the topmost nodes outside the subtrees rooted at
+  /// [canonicalMatches] (as from [canonicalJsonPathMatches]): removing
+  /// exactly these prunes every collection to the paths leading to a match
+  /// while keeping matched subtrees intact.
+  @internal
+  List<JsonNode> filterRootsForMatches(List<JsonNode> canonicalMatches) {
+    final keep = <JsonNodeId>{};
+    for (final match in canonicalMatches) {
+      var current = match;
+      while (true) {
+        keep.add(current.id);
+        final parentId = current.parentId;
+        if (parentId == null) break;
+        final parent = nodeById(parentId);
+        if (parent == null) break;
+        current = parent;
+      }
+      for (final node in subtreeOf(match)) {
+        keep.add(node.id);
+      }
+    }
+    final roots = <JsonNode>[];
+    var skipUntil = -1;
+    for (final node in _nodes) {
+      if (node.flatIndex <= skipUntil || node.isClosingBracket) continue;
+      if (keep.contains(node.id)) continue;
+      roots.add(node);
+      skipUntil = node.isCollection && node.subtreeEndIndex >= node.flatIndex
+          ? node.subtreeEndIndex
+          : node.flatIndex;
+    }
+    return roots;
+  }
+
+  /// Applies [transform] to the JSON value of every canonical match of
+  /// [expression] (see [canonicalJsonPathMatches]) as one atomic edit.
+  ///
+  /// [transform] receives the match subtree's JSON value (the same values
+  /// [toJson] produces) and must return a JSON-compatible replacement.
+  /// When nothing matches, the result is an applied no-op. Malformed
+  /// expressions throw a [FormatException]; errors thrown by [transform]
+  /// propagate and leave the document unchanged.
+  JsonEditResult transformJsonPath(
+    String expression,
+    Object? Function(Object? value) transform, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) {
+    final matches = canonicalJsonPathMatches(expression);
+    return applyEdits(
+      [
+        for (final match in matches)
+          JsonSetValueEdit(
+            targetId: match.id,
+            value: transform(subtreeJsonValue(match)),
+          ),
+      ],
+      validator: validator,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+    );
+  }
+
+  /// Prunes the document to canonical matches of [expression] as one
+  /// atomic edit (see [filterRootsForMatches]): matched subtrees are kept
+  /// whole, their ancestors are kept, and every other node is removed.
+  ///
+  /// When nothing matches, the result is an applied no-op. Malformed
+  /// expressions throw a [FormatException].
+  JsonEditResult filterJsonPath(
+    String expression, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) {
+    final matches = canonicalJsonPathMatches(expression);
+    if (matches.isEmpty) {
+      return applyEdits(
+        const [],
+        validator: validator,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+      );
+    }
+    return applyEdits(
+      [
+        for (final root in filterRootsForMatches(matches))
+          JsonRemoveEdit(targetId: root.id),
+      ],
       validator: validator,
       maxDepth: maxDepth,
       maxNodes: maxNodes,

@@ -578,7 +578,8 @@ class JsonTreeEditStrings {
       sortValuesAscending: sortValuesAscending ?? this.sortValuesAscending,
       sortValuesDescending: sortValuesDescending ?? this.sortValuesDescending,
       extractSubtree: extractSubtree ?? this.extractSubtree,
-      extractedAnnouncement: extractedAnnouncement ?? this.extractedAnnouncement,
+      extractedAnnouncement:
+          extractedAnnouncement ?? this.extractedAnnouncement,
       errorCannotExtractRoot:
           errorCannotExtractRoot ?? this.errorCannotExtractRoot,
     );

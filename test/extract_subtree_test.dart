@@ -27,7 +27,10 @@ void main() {
         'arr': [1, 2],
       });
       expect(
-        document.extractSubtree(document.nodeAtPath(['n'])!.id).document.encode(),
+        document
+            .extractSubtree(document.nodeAtPath(['n'])!.id)
+            .document
+            .encode(),
         '42',
       );
       expect(
