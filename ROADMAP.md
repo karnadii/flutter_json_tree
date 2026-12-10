@@ -96,12 +96,12 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Transform and filter/map subtrees via JSONPath
 - ✅ Extract a subtree as the new document (reversible via undo)
 
-## 0.6.0 — JSON Schema validation
+## 0.6.0 — JSON Schema validation (shipped)
 
-- ⬜ Pure-Dart JSON Schema validator in `flutter_json_tree_core.dart`
-- ⬜ Inline row error/warning badges, hover diagnostic tooltips, and
+- ✅ Pure-Dart JSON Schema validator in `flutter_json_tree_core.dart`
+- ✅ Inline row error/warning badges, hover diagnostic tooltips, and
   next/previous error navigation
-- ⬜ Schema-assisted editing (enum suggestions and required-property hints in
+- ✅ Schema-assisted editing (enum suggestions and required-property hints in
   inline and modal editors)
 
 ## 0.7.0 — Multi-mode views (Tree, Code, Table)

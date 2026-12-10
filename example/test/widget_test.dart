@@ -117,13 +117,34 @@ void main() {
     expect(tree().readOnly, isTrue);
     expect(find.byType(JsonTreeEditBar), findsNothing);
 
-    await tester.tap(find.widgetWithText(FilterChip, 'Editable'));
+    final panelScrollable = find
+        .descendant(
+          of: find.byType(ControlsPanel),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Editable'),
+      400,
+      scrollable: panelScrollable,
+    );
+    final editableRow = find
+        .ancestor(of: find.text('Editable'), matching: find.byType(Row))
+        .first;
+    await tester.tap(
+      find.descendant(of: editableRow, matching: find.byType(Switch)),
+    );
     await tester.pumpAndSettle();
 
     expect(tree().readOnly, isFalse);
     expect(find.byType(JsonTreeEditBar), findsOneWidget);
 
-    await tester.tap(find.text('Infer'));
+    await tester.scrollUntilVisible(
+      find.textContaining('Infer'),
+      200,
+      scrollable: panelScrollable,
+    );
+    await tester.tap(find.textContaining('Infer'));
     await tester.pumpAndSettle();
     expect(tree().valueTyping, JsonTreeValueTyping.infer);
 
@@ -134,7 +155,7 @@ void main() {
   });
 
   testWidgets('XS size and checkbox options work in showcase', (tester) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.physicalSize = const Size(1280, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 

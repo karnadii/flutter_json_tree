@@ -41,6 +41,7 @@ class ExampleConfig {
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.nestedJsonStrings = false,
     this.chunkedRows = false,
+    this.validateSchema = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -146,6 +147,9 @@ class ExampleConfig {
   /// Whether large collections render chunked range rows.
   final bool chunkedRows;
 
+  /// Whether the document is validated against the demo schema.
+  final bool validateSchema;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -191,6 +195,7 @@ class ExampleConfig {
     JsonTreeEditorPresentation? editorPresentation,
     bool? nestedJsonStrings,
     bool? chunkedRows,
+    bool? validateSchema,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -228,6 +233,7 @@ class ExampleConfig {
       editorPresentation: editorPresentation ?? this.editorPresentation,
       nestedJsonStrings: nestedJsonStrings ?? this.nestedJsonStrings,
       chunkedRows: chunkedRows ?? this.chunkedRows,
+      validateSchema: validateSchema ?? this.validateSchema,
     );
   }
 }
@@ -423,7 +429,18 @@ class ControlsPanel extends StatelessWidget {
           ),
         ],
         const Divider(height: 24),
-        _SectionTitle(label: 'Theme & Size', icon: Icons.palette_outlined),
+        _SectionTitle(label: 'Presets', icon: Icons.auto_awesome_rounded),
+        const SizedBox(height: 8),
+        _presetRow(theme),
+        const SizedBox(height: 6),
+        Text(
+          _presetDescription(),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const Divider(height: 24),
+        _SectionTitle(label: 'Appearance', icon: Icons.palette_outlined),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
           initialValue: config.themeName,
@@ -486,132 +503,8 @@ class ControlsPanel extends StatelessWidget {
             ),
           ],
         ),
-        SegmentedButton<JsonTreeGuidePattern>(
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-          segments: const [
-            ButtonSegment(
-              value: JsonTreeGuidePattern.solid,
-              label: Text(
-                'Solid',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            ButtonSegment(
-              value: JsonTreeGuidePattern.dashed,
-              label: Text('Dash', maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            ButtonSegment(
-              value: JsonTreeGuidePattern.dotted,
-              label: Text('Dot', maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ],
-          selected: {config.guidePattern},
-          onSelectionChanged: (value) =>
-              onConfigChanged(config.copyWith(guidePattern: value.first)),
-        ),
-        const SizedBox(height: 10),
-        SegmentedButton<JsonTreeGuideLayout>(
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-          segments: const [
-            ButtonSegment(
-              value: JsonTreeGuideLayout.code,
-              label: Text(
-                'Code Guides',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            ButtonSegment(
-              value: JsonTreeGuideLayout.tree,
-              label: Text(
-                'Folder Tree',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-          selected: {config.guideLayout},
-          onSelectionChanged: (value) =>
-              onConfigChanged(config.copyWith(guideLayout: value.first)),
-        ),
-        if (config.enableSelection) ...[
-          const SizedBox(height: 10),
-          SegmentedButton<JsonTreeSelectionIndicator>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 8),
-              ),
-            ),
-            segments: const [
-              ButtonSegment(
-                value: JsonTreeSelectionIndicator.highlight,
-                label: Text(
-                  'Highlight',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              ButtonSegment(
-                value: JsonTreeSelectionIndicator.checkbox,
-                label: Text(
-                  'Checkbox',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-            selected: {config.selectionIndicator},
-            onSelectionChanged: (value) => onConfigChanged(
-              config.copyWith(selectionIndicator: value.first),
-            ),
-          ),
-          const SizedBox(height: 10),
-          SegmentedButton<JsonTreeSelectionBarPlacement>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(
-                value: JsonTreeSelectionBarPlacement.docked,
-                label: Text(
-                  'Docked Bar',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              ButtonSegment(
-                value: JsonTreeSelectionBarPlacement.floating,
-                label: Text(
-                  'Floating Bar',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-            selected: {config.selectionBarPlacement},
-            onSelectionChanged: (value) => onConfigChanged(
-              config.copyWith(selectionBarPlacement: value.first),
-            ),
-          ),
-        ],
         const Divider(height: 24),
-        _SectionTitle(
-          label: 'Expansion Depth',
-          icon: Icons.account_tree_outlined,
-        ),
+        _SectionTitle(label: 'Navigation', icon: Icons.account_tree_outlined),
         const SizedBox(height: 8),
         Wrap(
           spacing: 6,
@@ -641,105 +534,151 @@ class ControlsPanel extends StatelessWidget {
             ),
           ],
         ),
-        const Divider(height: 24),
-        _SectionTitle(label: 'Options', icon: Icons.tune_rounded),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+        const SizedBox(height: 16),
+        _controlCard(
+          context,
+          title: 'Display',
+          icon: Icons.visibility_outlined,
           children: [
-            _toggleChip(
-              'Editable',
-              config.editable,
-              (v) => onConfigChanged(config.copyWith(editable: v)),
-            ),
-            _toggleChip(
-              'Guides',
+            _switchRow(
+              context,
+              'Indent guides',
+              'Vertical lines showing nesting structure',
               config.showGuides,
               (v) => onConfigChanged(config.copyWith(showGuides: v)),
             ),
-            _toggleChip(
+            if (config.showGuides) ...[
+              _fieldLabel(context, 'Guide style'),
+              _segmented<JsonTreeGuidePattern>(
+                const [
+                  (JsonTreeGuidePattern.solid, 'Solid'),
+                  (JsonTreeGuidePattern.dashed, 'Dash'),
+                  (JsonTreeGuidePattern.dotted, 'Dot'),
+                ],
+                config.guidePattern,
+                (v) => onConfigChanged(config.copyWith(guidePattern: v)),
+              ),
+              const SizedBox(height: 8),
+              _segmented<JsonTreeGuideLayout>(
+                const [
+                  (JsonTreeGuideLayout.code, 'Code Guides'),
+                  (JsonTreeGuideLayout.tree, 'Folder Tree'),
+                ],
+                config.guideLayout,
+                (v) => onConfigChanged(config.copyWith(guideLayout: v)),
+              ),
+            ],
+            _switchRow(
+              context,
               'Brackets',
+              'Show { } and [ ] rows',
               config.showBrackets,
               (v) => onConfigChanged(config.copyWith(showBrackets: v)),
             ),
-            _toggleChip(
-              'Array [i]',
+            _switchRow(
+              context,
+              'Array indices',
+              'Prefix elements with their [i] index',
               config.showArrayIndices,
               (v) => onConfigChanged(config.copyWith(showArrayIndices: v)),
             ),
-            _toggleChip(
-              '"Keys"',
+            _switchRow(
+              context,
+              'Quoted keys',
+              'Wrap object keys in double quotes',
               config.quoteKeys,
               (v) => onConfigChanged(config.copyWith(quoteKeys: v)),
             ),
-            _toggleChip(
-              'Root Label',
+            _switchRow(
+              context,
+              'Root label',
+              'Show a label on the root row',
               config.showRootLabel,
               (v) => onConfigChanged(config.copyWith(showRootLabel: v)),
             ),
-            _toggleChip(
-              'RTL',
-              config.rtl,
-              (v) => onConfigChanged(config.copyWith(rtl: v)),
-            ),
-            _toggleChip(
-              'Built-in Search',
-              config.useBuiltInSearchBar,
-              (v) => onConfigChanged(config.copyWith(useBuiltInSearchBar: v)),
-            ),
-            _toggleChip(
-              'Selection',
-              config.enableSelection,
-              (v) => onConfigChanged(config.copyWith(enableSelection: v)),
-            ),
-            _toggleChip(
-              'Text Select',
-              config.enableTextSelection,
-              (v) => onConfigChanged(config.copyWith(enableTextSelection: v)),
-            ),
-            _toggleChip(
-              'Footer',
-              config.showFooter,
-              (v) => onConfigChanged(config.copyWith(showFooter: v)),
-            ),
-            _toggleChip(
-              'Markers',
-              config.showMarkers,
-              (v) => onConfigChanged(config.copyWith(showMarkers: v)),
-            ),
-            _toggleChip(
-              'Pretty Copy',
-              config.prettyPrintCopy,
-              (v) => onConfigChanged(config.copyWith(prettyPrintCopy: v)),
-            ),
-            _toggleChip(
-              'Value Display',
+            _switchRow(
+              context,
+              'Rich values',
+              'Color swatches for hex strings, toggles for booleans',
               config.enableValueDisplay,
               (v) => onConfigChanged(config.copyWith(enableValueDisplay: v)),
             ),
-            _toggleChip(
-              'Bold Keys',
+            _switchRow(
+              context,
+              'Bold keys',
+              'Emphasize object keys',
               config.boldKeys,
               (v) => onConfigChanged(config.copyWith(boldKeys: v)),
             ),
-            _toggleChip(
-              'Isolate Parse',
-              config.parseInIsolate,
-              (v) => onConfigChanged(config.copyWith(parseInIsolate: v)),
+            _switchRow(
+              context,
+              'Scroll long values',
+              'Let long values scroll sideways instead of truncating',
+              config.scrollValues,
+              (v) => onConfigChanged(config.copyWith(scrollValues: v)),
             ),
-            _toggleChip(
-              'Nested JSON',
-              config.nestedJsonStrings,
-              (v) => onConfigChanged(config.copyWith(nestedJsonStrings: v)),
+            _switchRow(
+              context,
+              'Right-to-left',
+              'Mirror the layout for RTL languages',
+              config.rtl,
+              (v) => onConfigChanged(config.copyWith(rtl: v)),
             ),
-            _toggleChip(
-              'Chunked Rows',
-              config.chunkedRows,
-              (v) => onConfigChanged(config.copyWith(chunkedRows: v)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _controlCard(
+          context,
+          title: 'Selection & taps',
+          icon: Icons.check_box_outlined,
+          children: [
+            _switchRow(
+              context,
+              'Selection',
+              'Multi-row selection with copy actions',
+              config.enableSelection,
+              (v) => onConfigChanged(config.copyWith(enableSelection: v)),
             ),
-            _toggleChip(
-              'Always Actions',
+            if (config.enableSelection) ...[
+              _fieldLabel(context, 'Selection style'),
+              _segmented<JsonTreeSelectionIndicator>(
+                const [
+                  (JsonTreeSelectionIndicator.highlight, 'Highlight'),
+                  (JsonTreeSelectionIndicator.checkbox, 'Checkbox'),
+                ],
+                config.selectionIndicator,
+                (v) => onConfigChanged(config.copyWith(selectionIndicator: v)),
+              ),
+              const SizedBox(height: 8),
+              _fieldLabel(context, 'Selection bar'),
+              _segmented<JsonTreeSelectionBarPlacement>(
+                const [
+                  (JsonTreeSelectionBarPlacement.docked, 'Docked'),
+                  (JsonTreeSelectionBarPlacement.floating, 'Floating'),
+                ],
+                config.selectionBarPlacement,
+                (v) =>
+                    onConfigChanged(config.copyWith(selectionBarPlacement: v)),
+              ),
+            ],
+            _switchRow(
+              context,
+              'Text selection',
+              'Allow copying partial row text',
+              config.enableTextSelection,
+              (v) => onConfigChanged(config.copyWith(enableTextSelection: v)),
+            ),
+            _switchRow(
+              context,
+              'Tap row to select',
+              'Tapping a row toggles selection instead of expanding it',
+              config.selectOnRowTap,
+              (v) => onConfigChanged(config.copyWith(selectOnRowTap: v)),
+            ),
+            _switchRow(
+              context,
+              'Always show row actions',
+              'Keep edit/more buttons visible (touch screens)',
               config.rowActionsVisibility ==
                   JsonTreeRowActionsVisibility.always,
               (v) => onConfigChanged(
@@ -750,138 +689,353 @@ class ControlsPanel extends StatelessWidget {
                 ),
               ),
             ),
-            _toggleChip(
-              'Tap Selects',
-              config.selectOnRowTap,
-              (v) => onConfigChanged(config.copyWith(selectOnRowTap: v)),
-            ),
-            _toggleChip(
-              'JS Path',
-              config.copyPathJavaScript,
-              (v) => onConfigChanged(config.copyWith(copyPathJavaScript: v)),
-            ),
-            _toggleChip(
-              'jq Path',
-              config.copyPathJq,
-              (v) => onConfigChanged(config.copyWith(copyPathJq: v)),
-            ),
-            _toggleChip(
-              'Sticky Parents',
+            _switchRow(
+              context,
+              'Sticky parents',
+              'Pin ancestor rows while scrolling deep trees',
               config.showStickyParents,
               (v) => onConfigChanged(config.copyWith(showStickyParents: v)),
             ),
-            _toggleChip(
-              'Scroll Values',
-              config.scrollValues,
-              (v) => onConfigChanged(config.copyWith(scrollValues: v)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _controlCard(
+          context,
+          title: 'Bars, search & copying',
+          icon: Icons.web_asset_outlined,
+          children: [
+            _switchRow(
+              context,
+              'Built-in search bar',
+              'Show the find bar inside the tree',
+              config.useBuiltInSearchBar,
+              (v) => onConfigChanged(config.copyWith(useBuiltInSearchBar: v)),
+            ),
+            _switchRow(
+              context,
+              'Search markers',
+              'Dots on the scrollbar for match positions',
+              config.showMarkers,
+              (v) => onConfigChanged(config.copyWith(showMarkers: v)),
+            ),
+            _switchRow(
+              context,
+              'Footer',
+              'Focused-node info and path along the bottom',
+              config.showFooter,
+              (v) => onConfigChanged(config.copyWith(showFooter: v)),
+            ),
+            _switchRow(
+              context,
+              'Pretty-print copies',
+              'Indent copied JSON with two spaces',
+              config.prettyPrintCopy,
+              (v) => onConfigChanged(config.copyWith(prettyPrintCopy: v)),
+            ),
+            _switchRow(
+              context,
+              'JavaScript paths',
+              'Also offer data.user.name when copying paths',
+              config.copyPathJavaScript,
+              (v) => onConfigChanged(config.copyWith(copyPathJavaScript: v)),
+            ),
+            _switchRow(
+              context,
+              'jq paths',
+              'Also offer .user.name when copying paths',
+              config.copyPathJq,
+              (v) => onConfigChanged(config.copyWith(copyPathJq: v)),
             ),
           ],
         ),
-        if (config.editable) ...[
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Icon(
-                Icons.find_replace_rounded,
-                size: 16,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Find & Replace is available in the search bar '
-                  '(Ctrl+H / Cmd+Option+F).',
-                  style: Theme.of(context).textTheme.bodySmall,
+        const SizedBox(height: 12),
+        _controlCard(
+          context,
+          title: 'Editing',
+          icon: Icons.edit_outlined,
+          children: [
+            _switchRow(
+              context,
+              'Editable',
+              'Inline and modal editing with undo history',
+              config.editable,
+              (v) => onConfigChanged(config.copyWith(editable: v)),
+            ),
+            if (config.editable) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.find_replace_rounded,
+                      size: 16,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Find & Replace lives in the search bar '
+                        '(Ctrl+H / Cmd+Option+F).',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              _fieldLabel(context, 'Typed values'),
+              _segmented<JsonTreeValueTyping>(
+                const [
+                  (JsonTreeValueTyping.preserve, 'Preserve type'),
+                  (JsonTreeValueTyping.infer, 'Infer from text'),
+                ],
+                config.valueTyping,
+                (v) => onConfigChanged(config.copyWith(valueTyping: v)),
+              ),
+              const SizedBox(height: 8),
+              _fieldLabel(context, 'Editor style'),
+              _segmented<JsonTreeEditorPresentation>(
+                const [
+                  (JsonTreeEditorPresentation.auto, 'Auto'),
+                  (JsonTreeEditorPresentation.inline, 'Inline'),
+                  (JsonTreeEditorPresentation.modal, 'Modal'),
+                ],
+                config.editorPresentation,
+                (v) => onConfigChanged(config.copyWith(editorPresentation: v)),
               ),
             ],
-          ),
-          const SizedBox(height: 10),
-          SegmentedButton<JsonTreeValueTyping>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 8),
-              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _controlCard(
+          context,
+          title: 'Data & performance',
+          icon: Icons.speed_rounded,
+          children: [
+            _switchRow(
+              context,
+              'Parse in isolate',
+              'Parse big documents off the UI thread',
+              config.parseInIsolate,
+              (v) => onConfigChanged(config.copyWith(parseInIsolate: v)),
             ),
-            segments: const [
-              ButtonSegment(
-                value: JsonTreeValueTyping.preserve,
-                label: Text(
-                  'Preserve',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              ButtonSegment(
-                value: JsonTreeValueTyping.infer,
-                label: Text(
-                  'Infer',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-            selected: {config.valueTyping},
-            onSelectionChanged: (value) =>
-                onConfigChanged(config.copyWith(valueTyping: value.first)),
-          ),
-          const SizedBox(height: 10),
-          SegmentedButton<JsonTreeEditorPresentation>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 8),
-              ),
+            _switchRow(
+              context,
+              'Nested JSON strings',
+              'Expand strings that contain JSON objects or arrays',
+              config.nestedJsonStrings,
+              (v) => onConfigChanged(config.copyWith(nestedJsonStrings: v)),
             ),
-            segments: const [
-              ButtonSegment(
-                value: JsonTreeEditorPresentation.auto,
-                label: Text(
-                  'Auto',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              ButtonSegment(
-                value: JsonTreeEditorPresentation.inline,
-                label: Text(
-                  'Inline',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              ButtonSegment(
-                value: JsonTreeEditorPresentation.modal,
-                label: Text(
-                  'Modal',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-            selected: {config.editorPresentation},
-            onSelectionChanged: (value) => onConfigChanged(
-              config.copyWith(editorPresentation: value.first),
+            _switchRow(
+              context,
+              'Chunked rows',
+              'Page huge collections in slices of 100 rows',
+              config.chunkedRows,
+              (v) => onConfigChanged(config.copyWith(chunkedRows: v)),
             ),
-          ),
-        ],
+            _switchRow(
+              context,
+              'Validate with schema',
+              'Flag problems from the demo schema (badges, F8)',
+              config.validateSchema,
+              (v) => onConfigChanged(config.copyWith(validateSchema: v)),
+            ),
+          ],
+        ),
       ],
     );
   }
 
-  Widget _toggleChip(
+  String? _activePreset() {
+    if (config.chunkedRows && config.parseInIsolate && !config.editable) {
+      return 'Large data';
+    }
+    if (config.editable && config.enableSelection && !config.chunkedRows) {
+      return 'Editor';
+    }
+    if (!config.editable &&
+        !config.chunkedRows &&
+        !config.validateSchema &&
+        !config.nestedJsonStrings &&
+        !config.parseInIsolate &&
+        config.enableSelection) {
+      return 'Viewer';
+    }
+    return null;
+  }
+
+  String _presetDescription() => switch (_activePreset()) {
+    'Viewer' => 'Read-only browsing with selection — the default embed.',
+    'Editor' => 'Editing on, with selection for bulk actions.',
+    'Large data' => 'Chunked rows + isolate parsing on the large dataset.',
+    _ => 'Custom — tweak anything below.',
+  };
+
+  void _applyPreset(String name) {
+    switch (name) {
+      case 'Viewer':
+        onConfigChanged(
+          config.copyWith(
+            editable: false,
+            validateSchema: false,
+            chunkedRows: false,
+            nestedJsonStrings: false,
+            parseInIsolate: false,
+            enableSelection: true,
+            selectOnRowTap: false,
+            showStickyParents: false,
+          ),
+        );
+      case 'Editor':
+        onConfigChanged(
+          config.copyWith(
+            editable: true,
+            enableSelection: true,
+            validateSchema: false,
+            chunkedRows: false,
+          ),
+        );
+      case 'Large data':
+        onConfigChanged(
+          config.copyWith(
+            editable: false,
+            chunkedRows: true,
+            parseInIsolate: true,
+            validateSchema: false,
+            nestedJsonStrings: false,
+          ),
+        );
+        final largeIndex = exampleDatasets.indexWhere((d) => d.id == 'large');
+        if (largeIndex >= 0) onDatasetSelected(largeIndex);
+    }
+  }
+
+  Widget _presetRow(ThemeData theme) {
+    final active = _activePreset();
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final preset in const [
+          ('Viewer', Icons.visibility_outlined),
+          ('Editor', Icons.edit_outlined),
+          ('Large data', Icons.storage_rounded),
+        ])
+          ChoiceChip(
+            avatar: Icon(preset.$2, size: 14),
+            label: Text(preset.$1),
+            selected: active == preset.$1,
+            onSelected: (_) => _applyPreset(preset.$1),
+          ),
+      ],
+    );
+  }
+
+  Widget _controlCard(
+    BuildContext context, {
+    required String title,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _switchRow(
+    BuildContext context,
     String label,
-    bool selected,
-    ValueChanged<bool> onSelected,
+    String subtitle,
+    bool value,
+    ValueChanged<bool> onChanged,
   ) {
-    return FilterChip(
-      label: Text(label),
-      selected: selected,
-      visualDensity: VisualDensity.compact,
-      onSelected: onSelected,
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: theme.textTheme.bodyMedium),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+
+  Widget _fieldLabel(BuildContext context, String text) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 4),
+      child: Text(
+        text,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _segmented<T>(
+    List<(T, String)> options,
+    T selected,
+    ValueChanged<T> onChanged,
+  ) {
+    return SegmentedButton<T>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+      ),
+      segments: [
+        for (final option in options)
+          ButtonSegment<T>(
+            value: option.$1,
+            label: Text(
+              option.$2,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      selected: {selected},
+      onSelectionChanged: (value) => onChanged(value.first),
     );
   }
 }

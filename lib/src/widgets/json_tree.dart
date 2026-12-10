@@ -17,6 +17,7 @@ import '../core/json_node.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_tree_format.dart';
+import '../core/json_schema.dart' show propertySchemaForKey;
 import '../core/json_tree_path_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
@@ -113,6 +114,7 @@ class JsonTree extends StatefulWidget {
     this.parseNestedJsonStrings = false,
     this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
     this.chunkSize,
+    this.schema,
     this.showSearchBar = false,
     this.searchBarBuilder,
     this.noMatchesBuilder,
@@ -217,6 +219,7 @@ class JsonTree extends StatefulWidget {
        parseNestedJsonStrings = false,
        nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
        chunkSize = null,
+       schema = null,
        onChanged = null,
        validator = null;
 
@@ -388,6 +391,16 @@ class JsonTree extends StatefulWidget {
   /// Applies to the tree's own controller; with [JsonTree.controlled], set
   /// `JsonTreeController.chunkSize` on the supplied controller instead.
   final int? chunkSize;
+
+  /// JSON Schema (decoded JSON or boolean) the document is validated
+  /// against.
+  ///
+  /// When set, validation problems appear as row badges with hover
+  /// tooltips, are listed in `JsonTreeController.diagnostics`, and can be
+  /// jumped to with **Next problem** / **Previous problem** (F8 / Shift+F8).
+  /// Applies to the tree's own controller; with [JsonTree.controlled], set
+  /// `JsonTreeController.schema` on the supplied controller instead.
+  final Object? schema;
 
   /// Whether the search bar slot starts visible.
   ///
@@ -666,6 +679,9 @@ class _JsonTreeState extends State<JsonTree> {
   Timer? _inlineValidationTimer;
   bool _endingInlineSession = false;
 
+  /// Whether the inline editor's schema-enum menu is currently open.
+  bool _inlineEnumMenuOpen = false;
+
   /// Width of the tree viewport from the most recent layout pass.
   double? _viewportWidth;
 
@@ -689,6 +705,7 @@ class _JsonTreeState extends State<JsonTree> {
           validator: widget.validator,
           onChanged: widget.onChanged,
           chunkSize: widget.chunkSize,
+          schema: widget.schema,
         );
     _ownsScrollController = widget.scrollController == null;
     _scrollController = widget.scrollController ?? ScrollController();
@@ -834,6 +851,7 @@ class _JsonTreeState extends State<JsonTree> {
             validator: widget.validator,
             onChanged: widget.onChanged,
             chunkSize: widget.chunkSize,
+            schema: widget.schema,
           );
       _attachControllerListeners();
       _resetFocusState();
@@ -853,6 +871,9 @@ class _JsonTreeState extends State<JsonTree> {
       }
       if (widget.chunkSize != old.chunkSize) {
         _controller.chunkSize = widget.chunkSize;
+      }
+      if (!identical(widget.schema, old.schema)) {
+        _controller.schema = widget.schema;
       }
     }
     final wasSearchVisible = _isSearchVisible;
@@ -1891,6 +1912,15 @@ class _JsonTreeState extends State<JsonTree> {
     return widget.canEdit?.call(node, action) ?? true;
   }
 
+  /// Whether [node] behaves as an object parent for editing: a real
+  /// object, or a nested-JSON string originating from an object.
+  bool _isObjectLikeForEdit(JsonNode? node) =>
+      node != null &&
+      (node.isObject ||
+          (node.kind == JsonNodeKind.string &&
+              node.hasNestedJson &&
+              nestedStringOriginIsObject(node)));
+
   bool _structurallyAllows(JsonNode node, JsonTreeEditAction action) {
     // Chunk rows are view-level slices, not editable document nodes.
     if (node.isRangeChunk) return false;
@@ -1899,8 +1929,7 @@ class _JsonTreeState extends State<JsonTree> {
       JsonTreeEditAction.editKey =>
         !node.isClosingBracket &&
             node.key != null &&
-            parent != null &&
-            parent.isObject,
+            _isObjectLikeForEdit(parent),
       JsonTreeEditAction.editValue => !node.isClosingBracket,
       JsonTreeEditAction.changeType =>
         !node.isClosingBracket && !node.isCircularReference,
@@ -2141,7 +2170,7 @@ class _JsonTreeState extends State<JsonTree> {
       edit = JsonInsertEdit(
         parentId: parent.id,
         value: _draftJsonValue(draft),
-        key: parent.isObject ? draft.key : null,
+        key: _isObjectLikeForEdit(parent) ? draft.key : null,
         index: index,
       );
     } else {
@@ -2170,7 +2199,7 @@ class _JsonTreeState extends State<JsonTree> {
       result = controller.insert(
         parent.id,
         _draftJsonValue(draft),
-        key: parent.isObject ? draft.key : null,
+        key: _isObjectLikeForEdit(parent) ? draft.key : null,
         index: index,
       );
     } else {
@@ -2184,6 +2213,84 @@ class _JsonTreeState extends State<JsonTree> {
     }
     _reportStatus(_strings.edit.updatedAnnouncement);
     return (id: result.affectedNodeId ?? node?.id, error: null);
+  }
+
+  /// Schema `enum` values from an already-resolved schema, or `null`.
+  List<Object?>? _schemaEnumValues(Object? schema) {
+    if (schema is Map && schema['enum'] is List) {
+      return List<Object?>.from(schema['enum'] as List);
+    }
+    return null;
+  }
+
+  JsonNodeKind _kindOfSchemaValue(Object? value) => switch (value) {
+    String() => JsonNodeKind.string,
+    num() => JsonNodeKind.number,
+    bool() => JsonNodeKind.boolean,
+    Map() => JsonNodeKind.object,
+    List() => JsonNodeKind.array,
+    _ => JsonNodeKind.nullValue,
+  };
+
+  /// Required-property hints for inserting into object-like [parent]:
+  /// schema-required keys that are not present yet, with seeded defaults.
+  List<JsonTreeRequiredHint> _requiredHintsFor(JsonNode parent) {
+    final schema = controller.schemaForNode(parent);
+    if (schema is! Map) return const [];
+    final required = schema['required'];
+    if (required is! List) return const [];
+    final existing = {
+      for (final child in controller.document.childrenOf(parent)) child.key,
+    };
+    return [
+      for (final entry in required)
+        if (entry is String && !existing.contains(entry))
+          _requiredHintFor(schema, entry),
+    ];
+  }
+
+  JsonTreeRequiredHint _requiredHintFor(
+    Map<dynamic, dynamic> parentSchema,
+    String key,
+  ) {
+    final propSchema = propertySchemaForKey(
+      parentSchema,
+      key,
+      controller.schema,
+    );
+    if (propSchema is Map) {
+      final enumValues = propSchema['enum'];
+      if (enumValues is List && enumValues.isNotEmpty) {
+        final value = enumValues.first;
+        return (key: key, kind: _kindOfSchemaValue(value), value: value);
+      }
+      String? typeName;
+      final type = propSchema['type'];
+      if (type is String) {
+        typeName = type;
+      } else if (type is List) {
+        for (final candidate in type) {
+          if (candidate is String) {
+            typeName = candidate;
+            break;
+          }
+        }
+      }
+      switch (typeName) {
+        case 'number':
+        case 'integer':
+          return (key: key, kind: JsonNodeKind.number, value: 0);
+        case 'boolean':
+          return (key: key, kind: JsonNodeKind.boolean, value: false);
+        case 'object':
+          return (key: key, kind: JsonNodeKind.object, value: null);
+        case 'array':
+          return (key: key, kind: JsonNodeKind.array, value: null);
+        case 'null':
+          return (key: key, kind: JsonNodeKind.nullValue, value: null);
+      }
+    }
+    return (key: key, kind: JsonNodeKind.string, value: '');
   }
 
   /// Opens the modal node editor and focuses the result after it closes.
@@ -2205,8 +2312,33 @@ class _JsonTreeState extends State<JsonTree> {
           )
         : _draftForNode(target);
     final showKeyField = target == null
-        ? parent?.isObject ?? false
-        : target.key != null && parent?.isObject == true;
+        ? _isObjectLikeForEdit(parent)
+        : target.key != null && _isObjectLikeForEdit(parent);
+    // Schema-assisted editing: enum suggestions for the value being edited
+    // and required-property hints when inserting into an object.
+    List<Object?>? enumValues;
+    if (target != null) {
+      enumValues = _schemaEnumValues(controller.schemaForNode(target));
+    } else if (parent != null) {
+      if (_isObjectLikeForEdit(parent) && suggestedKey != null) {
+        enumValues = _schemaEnumValues(
+          propertySchemaForKey(
+            controller.schemaForNode(parent),
+            suggestedKey,
+            controller.schema,
+          ),
+        );
+      } else if (parent.isArray || parent.hasNestedJson) {
+        for (final sibling in controller.document.childrenOf(parent)) {
+          enumValues = _schemaEnumValues(controller.schemaForNode(sibling));
+          break;
+        }
+      }
+    }
+    final requiredHints =
+        target == null && parent != null && _isObjectLikeForEdit(parent)
+        ? _requiredHintsFor(parent)
+        : null;
     JsonNodeId? appliedId;
     await showJsonTreeNodeEditor(
       context: context,
@@ -2225,6 +2357,8 @@ class _JsonTreeState extends State<JsonTree> {
           target == null ||
           _canEditAction(target, JsonTreeEditAction.editValue),
       autofocusField: field,
+      enumValues: enumValues,
+      requiredHints: requiredHints,
       validate: (draft) => _validateEditorDraft(
         draft,
         node: target,
@@ -3229,6 +3363,9 @@ class _JsonTreeState extends State<JsonTree> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _inlineNodeId != nodeId) return;
       if (_inlineFocus.hasFocus) return;
+      // The enum dropdown menu owns focus while open; the field is
+      // refocused when it closes, so do not commit on this blur.
+      if (_inlineEnumMenuOpen) return;
       if (_appIsInactive) return;
       _handleInlineBlur();
     });
@@ -3856,6 +3993,20 @@ class _JsonTreeState extends State<JsonTree> {
             },
           ),
       ],
+      if (controller.hasDiagnostics) ...[
+        JsonTreeContextMenuItem(
+          label: strings.nextProblem,
+          icon: icons.error,
+          shortcut: const SingleActivator(LogicalKeyboardKey.f8),
+          onSelected: () => controller.nextDiagnostic(),
+        ),
+        JsonTreeContextMenuItem(
+          label: strings.previousProblem,
+          icon: icons.warning,
+          shortcut: const SingleActivator(LogicalKeyboardKey.f8, shift: true),
+          onSelected: () => controller.previousDiagnostic(),
+        ),
+      ],
     ];
   }
 
@@ -3879,6 +4030,15 @@ class _JsonTreeState extends State<JsonTree> {
         event.logicalKey == LogicalKeyboardKey.keyF) {
       _toggleSearchBar();
       return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.f8) {
+      final handled = keyboard.isShiftPressed
+          ? controller.previousDiagnostic()
+          : controller.nextDiagnostic();
+      if (handled) {
+        _setKeyboardNavigation(true);
+        return KeyEventResult.handled;
+      }
     }
     return KeyEventResult.ignored;
   }
@@ -3972,6 +4132,15 @@ class _JsonTreeState extends State<JsonTree> {
         event.logicalKey == LogicalKeyboardKey.keyF) {
       _toggleSearchBar();
       return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.f8) {
+      final handled = keyboard.isShiftPressed
+          ? controller.previousDiagnostic()
+          : controller.nextDiagnostic();
+      if (handled) {
+        _setKeyboardNavigation(true);
+        return KeyEventResult.handled;
+      }
     }
     return KeyEventResult.ignored;
   }
@@ -4421,6 +4590,11 @@ class _JsonTreeState extends State<JsonTree> {
                       },
                       isEditingRow: isEditingRow,
                       inlineField: _inlineField,
+                      inlineEnumValues: isEditingRow
+                          ? _schemaEnumValues(controller.schemaForNode(node))
+                          : null,
+                      onInlineEnumMenuOpen: (open) =>
+                          _inlineEnumMenuOpen = open,
                       inlineController: _inlineText,
                       inlineFocusNode: _inlineFocus,
                       inlineError: isEditingRow ? _inlineError : null,

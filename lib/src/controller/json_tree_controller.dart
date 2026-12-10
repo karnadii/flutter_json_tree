@@ -13,6 +13,7 @@ import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
+import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
 import '../core/json_tree_search_options.dart';
@@ -47,7 +48,10 @@ class JsonTreeController extends ChangeNotifier {
     ValueChanged<JsonDocumentChange>? onChanged,
     int maxHistoryEntries = 100,
     int? chunkSize,
+    Object? schema,
   }) : assert(maxHistoryEntries >= 0, 'maxHistoryEntries must not be negative'),
+       // ignore: prefer_initializing_formals
+       _schema = schema,
        assert(
          chunkSize == null || chunkSize >= 1,
          'chunkSize must be positive when set',
@@ -96,6 +100,135 @@ class JsonTreeController extends ChangeNotifier {
   JsonEditHistory? _history;
   int _maxDepth = kMaxJsonDepth;
   int _maxNodes = kMaxJsonNodes;
+
+  Object? _schema;
+  List<JsonSchemaDiagnostic> _diagnostics = const [];
+  Map<JsonNodeId, List<JsonSchemaDiagnostic>> _diagnosticsByNode = const {};
+  int _errorCount = 0;
+  int _warningCount = 0;
+  JsonNodeId? _currentDiagnosticId;
+
+  /// The JSON Schema the current document is validated against, or `null`
+  /// for no validation.
+  ///
+  /// Decoded JSON (`Map`/`List`/scalar) or a boolean schema. Setting it
+  /// revalidates the current document and notifies listeners; diagnostics
+  /// are also recomputed after every applied edit, undo, and redo while a
+  /// schema is set. See [validateJsonSchema] for the supported subset.
+  Object? get schema => _schema;
+
+  set schema(Object? value) {
+    if (identical(value, _schema)) return;
+    _schema = value;
+    _currentDiagnosticId = null;
+    _revalidateSchema();
+    notifyListeners();
+  }
+
+  /// Problems found by validating the current document against [schema],
+  /// in document order. Empty when no schema is set.
+  List<JsonSchemaDiagnostic> get diagnostics => _diagnostics;
+
+  /// Whether [diagnostics] contains at least one entry.
+  bool get hasDiagnostics => _diagnostics.isNotEmpty;
+
+  /// Number of error-severity diagnostics.
+  int get errorCount => _errorCount;
+
+  /// Number of warning-severity diagnostics.
+  int get warningCount => _warningCount;
+
+  /// Diagnostics attached to [node] (empty for chunk rows and clean nodes).
+  List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
+      _diagnosticsByNode[node.id] ?? const [];
+
+  /// The effective schema applying to [node], or `null` when no schema is
+  /// set or the path crosses a combinator. Used for editor suggestions.
+  Object? schemaForNode(JsonNode node) =>
+      _schema == null ? null : resolveSchemaForNode(_document, node, _schema);
+
+  void _revalidateSchema() {
+    final schema = _schema;
+    if (schema == null) {
+      _diagnostics = const [];
+      _diagnosticsByNode = const {};
+      _errorCount = 0;
+      _warningCount = 0;
+      _currentDiagnosticId = null;
+      return;
+    }
+    _diagnostics = validateJsonSchema(_document, schema);
+    final byNode = <JsonNodeId, List<JsonSchemaDiagnostic>>{};
+    var errors = 0;
+    var warnings = 0;
+    for (final diagnostic in _diagnostics) {
+      if (diagnostic.severity == JsonSchemaDiagnosticSeverity.error) {
+        errors++;
+      } else {
+        warnings++;
+      }
+      final nodeId = diagnostic.nodeId;
+      if (nodeId != null) {
+        (byNode[nodeId] ??= []).add(diagnostic);
+      }
+    }
+    _diagnosticsByNode = byNode;
+    _errorCount = errors;
+    _warningCount = warnings;
+    final current = _currentDiagnosticId;
+    if (current != null && _document.nodeById(current) == null) {
+      _currentDiagnosticId = null;
+    }
+  }
+
+  /// Reveals the next diagnostic's node in document order, wrapping around.
+  ///
+  /// With [errorsOnly] (the default), warnings are skipped. Returns
+  /// `false` when nothing matches.
+  bool nextDiagnostic({bool errorsOnly = true}) =>
+      _stepDiagnostic(1, errorsOnly: errorsOnly);
+
+  /// Reveals the previous diagnostic's node in document order, wrapping
+  /// around. See [nextDiagnostic].
+  bool previousDiagnostic({bool errorsOnly = true}) =>
+      _stepDiagnostic(-1, errorsOnly: errorsOnly);
+
+  bool _stepDiagnostic(int direction, {required bool errorsOnly}) {
+    final candidates = [
+      for (final d in _diagnostics)
+        if (d.nodeId != null &&
+            (!errorsOnly || d.severity == JsonSchemaDiagnosticSeverity.error))
+          d,
+    ];
+    if (candidates.isEmpty) return false;
+    JsonSchemaDiagnostic target;
+    final currentId = _currentDiagnosticId;
+    final currentNode = currentId == null
+        ? null
+        : _document.nodeById(currentId);
+    if (currentNode == null) {
+      target = direction > 0 ? candidates.first : candidates.last;
+    } else if (direction > 0) {
+      target = candidates.firstWhere(
+        (d) =>
+            (_document.nodeById(d.nodeId!)?.flatIndex ?? -1) >
+            currentNode.flatIndex,
+        orElse: () => candidates.first,
+      );
+    } else {
+      target = candidates.lastWhere(
+        (d) =>
+            (_document.nodeById(d.nodeId!)?.flatIndex ?? 1 << 62) <
+            currentNode.flatIndex,
+        orElse: () => candidates.last,
+      );
+    }
+    final node = _document.nodeById(target.nodeId!);
+    if (node == null) return false;
+    _currentDiagnosticId = target.nodeId;
+    revealNode(node);
+    return true;
+  }
 
   int? _chunkSize;
 
@@ -275,6 +408,8 @@ class JsonTreeController extends ChangeNotifier {
       }
     }
     _recompute();
+    _currentDiagnosticId = null;
+    _revalidateSchema();
     _documentVersion.value++;
     notifyListeners();
   }
@@ -1946,6 +2081,7 @@ class JsonTreeController extends ChangeNotifier {
     _selection.updateDocument(next);
     _search.updateDocument(next);
     _recompute();
+    _revalidateSchema();
 
     final target = _editingTarget.value;
     if (target != null && next.nodeById(target.nodeId) == null) {

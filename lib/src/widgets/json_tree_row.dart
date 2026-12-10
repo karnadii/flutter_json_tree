@@ -11,6 +11,7 @@ import '../controller/json_tree_controller.dart';
 import '../core/json_document.dart';
 import '../core/json_edit.dart';
 import '../core/json_node.dart';
+import '../core/json_schema.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/indent_guide_painter.dart';
 import '../painters/selection_highlight_painter.dart';
@@ -101,6 +102,8 @@ class JsonTreeRow extends StatefulWidget {
     this.onDismissContextMenu,
     this.isEditingRow = false,
     this.inlineField = JsonTreeEditField.value,
+    this.inlineEnumValues,
+    this.onInlineEnumMenuOpen,
     this.inlineController,
     this.inlineFocusNode,
     this.inlineError,
@@ -318,6 +321,12 @@ class JsonTreeRow extends StatefulWidget {
   /// The field the inline editor edits: the key or the value.
   final JsonTreeEditField inlineField;
 
+  /// Schema `enum` values offered by the inline editor for this row.
+  final List<Object?>? inlineEnumValues;
+
+  /// Notified while the inline editor's enum menu is open.
+  final ValueChanged<bool>? onInlineEnumMenuOpen;
+
   /// Text controller of the tree's edit session.
   final TextEditingController? inlineController;
 
@@ -370,12 +379,40 @@ class JsonTreeRow extends StatefulWidget {
 class _JsonTreeRowState extends State<JsonTreeRow>
     with AutomaticKeepAliveClientMixin<JsonTreeRow> {
   bool _isHovered = false;
+
+  /// Whether the pointer is over the schema badge, whose own tooltip owns
+  /// the hover then (the row tooltip must not double up).
+  bool _badgeHovered = false;
+
+  /// Last known pointer position inside the row, for re-arming the tooltip
+  /// when the pointer slides between the badge and the row text.
+  Offset? _hoverPosition;
   bool _hasKeyboardFocus = false;
   TapGestureRecognizer? _linkRecognizer;
   String? _currentLinkUrl;
   String? _copiedKind;
   Timer? _copyTimer;
   static const _feedbackDuration = Duration(milliseconds: 1500);
+
+  /// Diagnostic codes that describe the row's own value token and render
+  /// as a wavy underline on it instead of a badge.
+  static const Set<String> _leafDiagnosticCodes = {
+    'type',
+    'enum',
+    'const',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'falseSchema',
+    'anyOf',
+    'oneOf',
+    'not',
+  };
 
   static const int _tooltipMaxChars = 2000;
   static const Duration _tooltipDelay = Duration(milliseconds: 500);
@@ -702,11 +739,14 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   void _onHoverEnter(PointerEnterEvent event) {
     setState(() => _isHovered = true);
+    _hoverPosition = event.position;
     _scheduleValueTooltip(event.position);
   }
 
   void _onHoverExit(PointerExitEvent event) {
     setState(() => _isHovered = false);
+    _badgeHovered = false;
+    _hoverPosition = null;
     _hideValueTooltip();
   }
 
@@ -749,13 +789,49 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   void _showValueTooltip(Offset position) {
     if (!mounted || !_isHovered || !widget.allowValueTooltip) return;
-    final fullValue = _fullValueText();
-    if (fullValue == null || fullValue.isEmpty) return;
-    final available = _availableTextWidth;
-    if (available == null || !_isRowTruncated(available)) return;
-    final message = fullValue.length > _tooltipMaxChars
-        ? '${fullValue.substring(0, _tooltipMaxChars)}…'
-        : fullValue;
+    final node = widget.node;
+    final problems = widget.isSticky
+        ? const <JsonSchemaDiagnostic>[]
+        : widget.controller.diagnosticsForNode(node);
+    // One tooltip system, partitioned by hover target: the badge shows
+    // badge-rendered problems; the row shows squiggle-rendered problems
+    // plus any truncated full value. The two never stack.
+    final isLeafValue =
+        node.kind == JsonNodeKind.string ||
+        node.kind == JsonNodeKind.number ||
+        node.kind == JsonNodeKind.boolean ||
+        node.kind == JsonNodeKind.nullValue;
+    bool isSquiggled(JsonSchemaDiagnostic d) =>
+        isLeafValue && _leafDiagnosticCodes.contains(d.code);
+    final String message;
+    if (_badgeHovered) {
+      message = [
+        for (final d in problems)
+          if (!isSquiggled(d)) d.message,
+      ].join('\n');
+      if (message.isEmpty) return;
+    } else {
+      final problemText = [
+        for (final d in problems)
+          if (isSquiggled(d)) d.message,
+      ].join('\n');
+      final available = _availableTextWidth;
+      final fullValue = _fullValueText();
+      final truncatedText =
+          fullValue != null &&
+              fullValue.isNotEmpty &&
+              available != null &&
+              _isRowTruncated(available)
+          ? (fullValue.length > _tooltipMaxChars
+                ? '${fullValue.substring(0, _tooltipMaxChars)}…'
+                : fullValue)
+          : null;
+      if (problemText.isEmpty && truncatedText == null) return;
+      message = [
+        ?(problemText.isEmpty ? null : problemText),
+        ?truncatedText,
+      ].join('\n\n');
+    }
     final size = MediaQuery.sizeOf(context);
     setState(() {
       _tooltipMessage = message;
@@ -922,6 +998,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.closingBracket:
         parts.add('${strings.closingBracket} ${node.closeBracket}');
     }
+    if (!widget.isSticky) {
+      for (final diagnostic in widget.controller.diagnosticsForNode(node)) {
+        parts.add(diagnostic.message);
+      }
+    }
     return parts.join(', ');
   }
 
@@ -1082,6 +1163,37 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final hasCheckbox =
         widget.enableSelection &&
         widget.style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
+    final diagnostics = widget.isSticky
+        ? const <JsonSchemaDiagnostic>[]
+        : widget.controller.diagnosticsForNode(node);
+    // Leaf-value problems squiggle the value token; everything else (missing
+    // required keys, size limits, misplaced items) gets the trailing badge.
+    final isLeafValue =
+        node.kind == JsonNodeKind.string ||
+        node.kind == JsonNodeKind.number ||
+        node.kind == JsonNodeKind.boolean ||
+        node.kind == JsonNodeKind.nullValue;
+    final squiggleDiagnostics = [
+      for (final d in diagnostics)
+        if (isLeafValue && _leafDiagnosticCodes.contains(d.code)) d,
+    ];
+    final badgeDiagnostics = [
+      for (final d in diagnostics)
+        if (!isLeafValue || !_leafDiagnosticCodes.contains(d.code)) d,
+    ];
+    final hasDiagnosticError = badgeDiagnostics.any(
+      (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
+    );
+    final Color? squiggleColor = squiggleDiagnostics.isEmpty
+        ? null
+        : (widget.style.palette.error ?? scheme.error).withValues(
+            alpha:
+                squiggleDiagnostics.any(
+                  (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
+                )
+                ? 1
+                : 0.7,
+          );
     final contentGap = widget.style.metrics.verticalPadding <= 0 ? 2.0 : 4.0;
     final iconSize = widget.fontSize * 1.4;
     final matchColor = widget.isCurrentMatch
@@ -1136,6 +1248,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                 : null,
             focusFill: widget.style.palette.focusRing.withValues(alpha: 0.22),
             focusUnderlineColor: widget.style.palette.focusRing,
+            errorDecorationColor: squiggleColor,
           );
     _keyPrefixEndOffset = spanDetails?.keyPrefixEndOffset ?? 0;
     final List<InlineSpan> rowSpans =
@@ -1152,6 +1265,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           linkRecognizer: _linkRecognizer,
           valueDisplay: valueDisplay,
           textDirection: rowTextDirection,
+          errorDecorationColor: squiggleColor,
         );
     final Widget? customContent = widget.rowBuilder?.call(
       context,
@@ -1192,6 +1306,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         valueTyping: widget.valueTyping,
         rowHeight: widget.rowHeight,
         spans: spanDetails,
+        enumValues: widget.inlineEnumValues,
+        onEnumMenuOpen: widget.onInlineEnumMenuOpen,
         onChanged: widget.onInlineChanged ?? (_) {},
         onSubmitted: widget.onInlineSubmitted ?? () {},
       );
@@ -1221,6 +1337,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
     final body = MouseRegion(
       onEnter: _onHoverEnter,
+      onHover: (event) => _hoverPosition = event.position,
       onExit: _onHoverExit,
       child: Stack(
         fit: StackFit.expand,
@@ -1273,44 +1390,91 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                         ],
                         SizedBox(width: contentGap),
                         Expanded(
-                          child:
-                              !widget.readOnly &&
-                                  !widget.isEditingRow &&
-                                  !node.isClosingBracket &&
-                                  widget.onEdit != null
-                              ? MouseRegion(
-                                  cursor:
-                                      _hoveredField ==
-                                              JsonTreeEditField.value &&
-                                          node.kind == JsonNodeKind.boolean
-                                      ? SystemMouseCursors.click
-                                      : (_hoveredField != null
-                                            ? SystemMouseCursors.text
-                                            : MouseCursor.defer),
-                                  onHover: (event) {
-                                    final hit = _hitTestField(event.position);
-                                    final JsonTreeEditField? next;
-                                    if (hit == JsonTreeEditField.key) {
-                                      next = node.key != null
-                                          ? JsonTreeEditField.key
-                                          : null;
-                                    } else {
-                                      next = !node.isCollection
-                                          ? JsonTreeEditField.value
-                                          : null;
-                                    }
-                                    if (next != _hoveredField) {
-                                      setState(() => _hoveredField = next);
-                                    }
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child:
+                                    !widget.readOnly &&
+                                        !widget.isEditingRow &&
+                                        !node.isClosingBracket &&
+                                        widget.onEdit != null
+                                    ? MouseRegion(
+                                        cursor:
+                                            _hoveredField ==
+                                                    JsonTreeEditField.value &&
+                                                node.kind ==
+                                                    JsonNodeKind.boolean
+                                            ? SystemMouseCursors.click
+                                            : (_hoveredField != null
+                                                  ? SystemMouseCursors.text
+                                                  : MouseCursor.defer),
+                                        onHover: (event) {
+                                          final hit = _hitTestField(
+                                            event.position,
+                                          );
+                                          final JsonTreeEditField? next;
+                                          if (hit == JsonTreeEditField.key) {
+                                            next = node.key != null
+                                                ? JsonTreeEditField.key
+                                                : null;
+                                          } else {
+                                            next = !node.isCollection
+                                                ? JsonTreeEditField.value
+                                                : null;
+                                          }
+                                          if (next != _hoveredField) {
+                                            setState(
+                                              () => _hoveredField = next,
+                                            );
+                                          }
+                                        },
+                                        onExit: (_) {
+                                          if (_hoveredField != null) {
+                                            setState(
+                                              () => _hoveredField = null,
+                                            );
+                                          }
+                                        },
+                                        child: content,
+                                      )
+                                    : content,
+                              ),
+                              if (badgeDiagnostics.isNotEmpty &&
+                                  !widget.isEditingRow) ...[
+                                const SizedBox(width: 6),
+                                MouseRegion(
+                                  onEnter: (event) {
+                                    _badgeHovered = true;
+                                    _hoverPosition = event.position;
+                                    _hideValueTooltip();
+                                    _scheduleValueTooltip(event.position);
                                   },
                                   onExit: (_) {
-                                    if (_hoveredField != null) {
-                                      setState(() => _hoveredField = null);
+                                    _badgeHovered = false;
+                                    _hideValueTooltip();
+                                    final position = _hoverPosition;
+                                    if (_isHovered && position != null) {
+                                      _scheduleValueTooltip(position);
                                     }
                                   },
-                                  child: content,
-                                )
-                              : content,
+                                  child: Icon(
+                                    hasDiagnosticError
+                                        ? widget.style.icons.error
+                                        : widget.style.icons.warning,
+                                    size: iconSize * 0.9,
+                                    color:
+                                        (widget.style.palette.error ??
+                                                scheme.error)
+                                            .withValues(
+                                              alpha: hasDiagnosticError
+                                                  ? 1
+                                                  : 0.7,
+                                            ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ],
                     ),

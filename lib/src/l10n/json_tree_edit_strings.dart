@@ -95,6 +95,7 @@ class JsonTreeEditStrings {
     this.extractSubtree = 'Extract as document',
     this.extractedAnnouncement = 'Extracted as new document',
     this.errorCannotExtractRoot = 'The root node cannot be extracted.',
+    this.allowedValues = 'Allowed values',
   });
 
   /// Menu label for editing a node.
@@ -335,6 +336,9 @@ class JsonTreeEditStrings {
   /// Message for [JsonEditErrorCode.cannotExtractRoot].
   final String errorCannotExtractRoot;
 
+  /// Label above schema enum suggestion chips in the node editor.
+  final String allowedValues;
+
   /// The default English editing labels.
   static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
 
@@ -487,6 +491,7 @@ class JsonTreeEditStrings {
     String? extractSubtree,
     String? extractedAnnouncement,
     String? errorCannotExtractRoot,
+    String? allowedValues,
   }) {
     return JsonTreeEditStrings(
       edit: edit ?? this.edit,
@@ -582,6 +587,7 @@ class JsonTreeEditStrings {
           extractedAnnouncement ?? this.extractedAnnouncement,
       errorCannotExtractRoot:
           errorCannotExtractRoot ?? this.errorCannotExtractRoot,
+      allowedValues: allowedValues ?? this.allowedValues,
     );
   }
 
@@ -668,7 +674,8 @@ class JsonTreeEditStrings {
           sortValuesDescending == other.sortValuesDescending &&
           extractSubtree == other.extractSubtree &&
           extractedAnnouncement == other.extractedAnnouncement &&
-          errorCannotExtractRoot == other.errorCannotExtractRoot;
+          errorCannotExtractRoot == other.errorCannotExtractRoot &&
+          allowedValues == other.allowedValues;
 
   @override
   int get hashCode => Object.hashAll([
@@ -751,5 +758,6 @@ class JsonTreeEditStrings {
     extractSubtree,
     extractedAnnouncement,
     errorCannotExtractRoot,
+    allowedValues,
   ]);
 }

@@ -190,6 +190,56 @@ void main() {
     print('filterJsonPath prune 10000 -> 1 ${_ms(watch)}');
   });
 
+  test('schema validation benchmark at 100k nodes', () {
+    final document = JsonDocument.parse(_buildData(10_000));
+    final schema = <String, Object?>{
+      'type': 'array',
+      'items': {r'$ref': '#/\$defs/record'},
+      r'$defs': {
+        'record': {
+          'type': 'object',
+          'required': ['id', 'label', 'data'],
+          'properties': {
+            'id': {'type': 'integer', 'minimum': 0},
+            'label': {'type': 'string', 'pattern': r'^Item #'},
+            'data': {
+              'type': 'object',
+              'properties': {
+                'value': {'type': 'number', 'multipleOf': 100},
+                'flag': {'type': 'boolean'},
+              },
+            },
+          },
+        },
+      },
+    };
+
+    var watch = Stopwatch()..start();
+    final diags = validateJsonSchema(document, schema);
+    watch.stop();
+    // ignore: avoid_print
+    print(
+      'validateJsonSchema 100k nodes=${document.length} '
+      'diagnostics=${diags.length} ${_ms(watch)}',
+    );
+    expect(diags, isEmpty);
+
+    // Revalidation cost rides along with a single-leaf edit commit.
+    final controller = JsonTreeController(schema: schema)
+      ..setDocument(document);
+    addTearDown(controller.dispose);
+    final leaf = document.nodeAtPath([5000, 'data', 'value'])!;
+    watch = Stopwatch()..start();
+    controller.setValue(leaf.id, 500_001);
+    watch.stop();
+    // ignore: avoid_print
+    print(
+      'setValue+revalidate (1 invalid leaf) errors='
+      '${controller.errorCount} ${_ms(watch)}',
+    );
+    expect(controller.errorCount, 1);
+  });
+
   testWidgets('chunked vs plain widget expand benchmark', (tester) async {
     tester.view.physicalSize = const Size(1024, 720);
     tester.view.devicePixelRatio = 1;
