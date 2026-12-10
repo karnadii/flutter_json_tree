@@ -143,6 +143,8 @@ class JsonDocumentEditor {
         affectedNodeId: null,
       );
     }
+    final fast = _tryRunBatchFast(batch, validator);
+    if (fast != null) return fast;
     var current = _document;
     var nextId = _nextId;
     JsonNodeId? affected;
@@ -170,6 +172,125 @@ class JsonDocumentEditor {
       edit: batch,
       validation: _valid,
       affectedNodeId: affected,
+    );
+  }
+
+  /// Fast path for the two batch shapes bulk operations generate —
+  /// same-size primitive value swaps and disjoint subtree removals —
+  /// applied against one working copy instead of one document rebuild per
+  /// sub-edit. Returns `null` whenever the shape is not provably equivalent
+  /// to sequential application (custom validators included), so the caller
+  /// falls back to the sequential runner.
+  JsonEditResult? _tryRunBatchFast(
+    JsonBatchEdit batch,
+    JsonEditValidator? validator,
+  ) {
+    if (validator != null || batch.edits.isEmpty) return null;
+    if (batch.edits.every((edit) => edit is JsonSetValueEdit)) {
+      return _runBatchSetValues(batch, [
+        for (final edit in batch.edits) edit as JsonSetValueEdit,
+      ]);
+    }
+    if (batch.edits.every((edit) => edit is JsonRemoveEdit)) {
+      return _runBatchRemoves(batch, [
+        for (final edit in batch.edits) edit as JsonRemoveEdit,
+      ]);
+    }
+    return null;
+  }
+
+  /// Applies primitive-to-primitive value swaps in one pass. Positions,
+  /// ids, and metadata are unchanged, so no rebuild is needed.
+  JsonEditResult? _runBatchSetValues(
+    JsonBatchEdit batch,
+    List<JsonSetValueEdit> edits,
+  ) {
+    for (final edit in edits) {
+      final target = _node(edit.targetId);
+      if (target == null || target.isClosingBracket || target.isCollection) {
+        return null;
+      }
+      final value = edit.value;
+      final isScalar =
+          value == null ||
+          value is bool ||
+          (value is num && value.isFinite) ||
+          value is String;
+      if (!isScalar) return null;
+      if (value is String && _document.parseNestedJsonStrings) {
+        final trimmed = value.trimLeft();
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) return null;
+      }
+    }
+    _beginMutation();
+    for (final edit in edits) {
+      final index = _node(edit.targetId)!.flatIndex;
+      _nodes[index] = _nodes[index].copyWith(
+        kind: _kindOfValue(edit.value),
+        value: edit.value,
+        subtreeEndIndex: -1,
+        childCount: 0,
+        closesObject: false,
+      );
+    }
+    return JsonEditResult(
+      document: _buildDocument(),
+      edit: batch,
+      validation: _valid,
+      affectedNodeId: edits.last.targetId,
+    );
+  }
+
+  JsonNodeKind _kindOfValue(Object? value) => switch (value) {
+    String() => JsonNodeKind.string,
+    num() => JsonNodeKind.number,
+    bool() => JsonNodeKind.boolean,
+    _ => JsonNodeKind.nullValue,
+  };
+
+  /// Applies disjoint subtree removals in one pass with a single rebuild.
+  JsonEditResult? _runBatchRemoves(
+    JsonBatchEdit batch,
+    List<JsonRemoveEdit> edits,
+  ) {
+    final ranges = <({int start, int stop})>[];
+    for (final edit in edits) {
+      final target = _node(edit.targetId);
+      if (target == null ||
+          target.isClosingBracket ||
+          target.parentId == null) {
+        return null;
+      }
+      ranges.add((
+        start: target.flatIndex,
+        stop: _clampEnd(_subtreeEnd(target)),
+      ));
+    }
+    ranges.sort((a, b) => a.start.compareTo(b.start));
+    for (var i = 1; i < ranges.length; i++) {
+      if (ranges[i].start < ranges[i - 1].stop) return null;
+    }
+    _beginMutation();
+    final kept = <JsonNode>[];
+    var nextRange = 0;
+    for (var i = 0; i < _nodes.length; i++) {
+      if (nextRange < ranges.length && i >= ranges[nextRange].stop) {
+        nextRange++;
+      }
+      if (nextRange < ranges.length &&
+          i >= ranges[nextRange].start &&
+          i < ranges[nextRange].stop) {
+        continue;
+      }
+      kept.add(_nodes[i]);
+    }
+    _working = kept;
+    _rebuild();
+    return JsonEditResult(
+      document: _buildDocument(),
+      edit: batch,
+      validation: _valid,
+      affectedNodeId: edits.last.targetId,
     );
   }
 
