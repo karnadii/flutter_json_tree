@@ -203,18 +203,22 @@ class JsonTreeController extends ChangeNotifier {
     if (candidates.isEmpty) return false;
     JsonSchemaDiagnostic target;
     final currentId = _currentDiagnosticId;
-    final currentNode = currentId == null ? null : _document.nodeById(currentId);
+    final currentNode = currentId == null
+        ? null
+        : _document.nodeById(currentId);
     if (currentNode == null) {
       target = direction > 0 ? candidates.first : candidates.last;
     } else if (direction > 0) {
       target = candidates.firstWhere(
-        (d) => (_document.nodeById(d.nodeId!)?.flatIndex ?? -1) >
+        (d) =>
+            (_document.nodeById(d.nodeId!)?.flatIndex ?? -1) >
             currentNode.flatIndex,
         orElse: () => candidates.first,
       );
     } else {
       target = candidates.lastWhere(
-        (d) => (_document.nodeById(d.nodeId!)?.flatIndex ?? 1 << 62) <
+        (d) =>
+            (_document.nodeById(d.nodeId!)?.flatIndex ?? 1 << 62) <
             currentNode.flatIndex,
         orElse: () => candidates.last,
       );

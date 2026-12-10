@@ -113,6 +113,7 @@ class JsonTree extends StatefulWidget {
     this.parseNestedJsonStrings = false,
     this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
     this.chunkSize,
+    this.schema,
     this.showSearchBar = false,
     this.searchBarBuilder,
     this.noMatchesBuilder,
@@ -217,6 +218,7 @@ class JsonTree extends StatefulWidget {
        parseNestedJsonStrings = false,
        nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
        chunkSize = null,
+       schema = null,
        onChanged = null,
        validator = null;
 
@@ -388,6 +390,16 @@ class JsonTree extends StatefulWidget {
   /// Applies to the tree's own controller; with [JsonTree.controlled], set
   /// `JsonTreeController.chunkSize` on the supplied controller instead.
   final int? chunkSize;
+
+  /// JSON Schema (decoded JSON or boolean) the document is validated
+  /// against.
+  ///
+  /// When set, validation problems appear as row badges with hover
+  /// tooltips, are listed in `JsonTreeController.diagnostics`, and can be
+  /// jumped to with **Next problem** / **Previous problem** (F8 / Shift+F8).
+  /// Applies to the tree's own controller; with [JsonTree.controlled], set
+  /// `JsonTreeController.schema` on the supplied controller instead.
+  final Object? schema;
 
   /// Whether the search bar slot starts visible.
   ///
@@ -689,6 +701,7 @@ class _JsonTreeState extends State<JsonTree> {
           validator: widget.validator,
           onChanged: widget.onChanged,
           chunkSize: widget.chunkSize,
+          schema: widget.schema,
         );
     _ownsScrollController = widget.scrollController == null;
     _scrollController = widget.scrollController ?? ScrollController();
@@ -834,6 +847,7 @@ class _JsonTreeState extends State<JsonTree> {
             validator: widget.validator,
             onChanged: widget.onChanged,
             chunkSize: widget.chunkSize,
+            schema: widget.schema,
           );
       _attachControllerListeners();
       _resetFocusState();
@@ -853,6 +867,9 @@ class _JsonTreeState extends State<JsonTree> {
       }
       if (widget.chunkSize != old.chunkSize) {
         _controller.chunkSize = widget.chunkSize;
+      }
+      if (!identical(widget.schema, old.schema)) {
+        _controller.schema = widget.schema;
       }
     }
     final wasSearchVisible = _isSearchVisible;
@@ -3856,6 +3873,20 @@ class _JsonTreeState extends State<JsonTree> {
             },
           ),
       ],
+      if (controller.hasDiagnostics) ...[
+        JsonTreeContextMenuItem(
+          label: strings.nextProblem,
+          icon: icons.error,
+          shortcut: const SingleActivator(LogicalKeyboardKey.f8),
+          onSelected: () => controller.nextDiagnostic(),
+        ),
+        JsonTreeContextMenuItem(
+          label: strings.previousProblem,
+          icon: icons.warning,
+          shortcut: const SingleActivator(LogicalKeyboardKey.f8, shift: true),
+          onSelected: () => controller.previousDiagnostic(),
+        ),
+      ],
     ];
   }
 
@@ -3879,6 +3910,15 @@ class _JsonTreeState extends State<JsonTree> {
         event.logicalKey == LogicalKeyboardKey.keyF) {
       _toggleSearchBar();
       return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.f8) {
+      final handled = keyboard.isShiftPressed
+          ? controller.previousDiagnostic()
+          : controller.nextDiagnostic();
+      if (handled) {
+        _setKeyboardNavigation(true);
+        return KeyEventResult.handled;
+      }
     }
     return KeyEventResult.ignored;
   }
@@ -3972,6 +4012,15 @@ class _JsonTreeState extends State<JsonTree> {
         event.logicalKey == LogicalKeyboardKey.keyF) {
       _toggleSearchBar();
       return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.f8) {
+      final handled = keyboard.isShiftPressed
+          ? controller.previousDiagnostic()
+          : controller.nextDiagnostic();
+      if (handled) {
+        _setKeyboardNavigation(true);
+        return KeyEventResult.handled;
+      }
     }
     return KeyEventResult.ignored;
   }

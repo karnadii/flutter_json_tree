@@ -11,6 +11,7 @@ import '../controller/json_tree_controller.dart';
 import '../core/json_document.dart';
 import '../core/json_edit.dart';
 import '../core/json_node.dart';
+import '../core/json_schema.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/indent_guide_painter.dart';
 import '../painters/selection_highlight_painter.dart';
@@ -922,6 +923,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.closingBracket:
         parts.add('${strings.closingBracket} ${node.closeBracket}');
     }
+    if (!widget.isSticky) {
+      for (final diagnostic in widget.controller.diagnosticsForNode(node)) {
+        parts.add(diagnostic.message);
+      }
+    }
     return parts.join(', ');
   }
 
@@ -1082,6 +1088,12 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final hasCheckbox =
         widget.enableSelection &&
         widget.style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
+    final diagnostics = widget.isSticky
+        ? const <JsonSchemaDiagnostic>[]
+        : widget.controller.diagnosticsForNode(node);
+    final hasDiagnosticError = diagnostics.any(
+      (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
+    );
     final contentGap = widget.style.metrics.verticalPadding <= 0 ? 2.0 : 4.0;
     final iconSize = widget.fontSize * 1.4;
     final matchColor = widget.isCurrentMatch
@@ -1312,6 +1324,25 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                                 )
                               : content,
                         ),
+                        if (diagnostics.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: diagnostics
+                                .map((d) => d.message)
+                                .join('\n'),
+                            child: Icon(
+                              hasDiagnosticError
+                                  ? widget.style.icons.error
+                                  : widget.style.icons.warning,
+                              size: iconSize * 0.9,
+                              color:
+                                  (widget.style.palette.error ?? scheme.error)
+                                      .withValues(
+                                        alpha: hasDiagnosticError ? 1 : 0.7,
+                                      ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

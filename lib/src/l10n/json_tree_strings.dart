@@ -66,6 +66,8 @@ class JsonTreeStrings {
     this.nestedJsonBadge = 'JSON',
     this.chunkRangeTemplate = '{start} … {end}',
     this.chunkEntriesLabel = 'entries',
+    this.nextProblem = 'Next problem',
+    this.previousProblem = 'Previous problem',
     this.edit = JsonTreeEditStrings.defaults,
   });
 
@@ -229,6 +231,12 @@ class JsonTreeStrings {
   /// Word used inside an object chunk range label (for example `entries`).
   final String chunkEntriesLabel;
 
+  /// Menu label for jumping to the next schema problem.
+  final String nextProblem;
+
+  /// Menu label for jumping to the previous schema problem.
+  final String previousProblem;
+
   /// Labels for the editing UI.
   final JsonTreeEditStrings edit;
 
@@ -332,6 +340,8 @@ class JsonTreeStrings {
     String? nestedJsonBadge,
     String? chunkRangeTemplate,
     String? chunkEntriesLabel,
+    String? nextProblem,
+    String? previousProblem,
     JsonTreeEditStrings? edit,
   }) {
     return JsonTreeStrings(
@@ -391,6 +401,8 @@ class JsonTreeStrings {
       nestedJsonBadge: nestedJsonBadge ?? this.nestedJsonBadge,
       chunkRangeTemplate: chunkRangeTemplate ?? this.chunkRangeTemplate,
       chunkEntriesLabel: chunkEntriesLabel ?? this.chunkEntriesLabel,
+      nextProblem: nextProblem ?? this.nextProblem,
+      previousProblem: previousProblem ?? this.previousProblem,
       edit: edit ?? this.edit,
     );
   }
@@ -452,6 +464,8 @@ class JsonTreeStrings {
           nestedJsonBadge == other.nestedJsonBadge &&
           chunkRangeTemplate == other.chunkRangeTemplate &&
           chunkEntriesLabel == other.chunkEntriesLabel &&
+          nextProblem == other.nextProblem &&
+          previousProblem == other.previousProblem &&
           edit == other.edit;
 
   @override
@@ -509,6 +523,8 @@ class JsonTreeStrings {
     nestedJsonBadge,
     chunkRangeTemplate,
     chunkEntriesLabel,
+    nextProblem,
+    previousProblem,
     edit,
   ]);
 }

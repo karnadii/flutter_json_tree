@@ -1,8 +1,10 @@
 // ignore_for_file: prefer_const_constructors
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
-import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 import 'package:flutter_json_tree/src/core/json_schema.dart';
+import 'package:material_ui/material_ui.dart';
 
 List<String> _codes(List<JsonSchemaDiagnostic> diags) => [
   for (final d in diags) '${d.code}@${d.path}',
@@ -418,6 +420,120 @@ void main() {
       expect(controller.errorCount, 0);
       expect(controller.nextDiagnostic(), isFalse);
       expect(controller.nextDiagnostic(errorsOnly: false), isTrue);
+    });
+  });
+
+  group('schema UI', () {
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'age': {'minimum': 0},
+      },
+      'required': ['name'],
+    };
+
+    Future<JsonTreeController> pumpTree(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = JsonTreeController(schema: schema)
+        ..load({'age': -1, 'name': 'Ada'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    testWidgets('error rows show a badge and announce the problem', (
+      tester,
+    ) async {
+      await pumpTree(tester);
+      expect(find.byIcon(Icons.error_rounded), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'age.*at least 0')), findsOneWidget);
+    });
+
+    testWidgets('badge tooltip explains the problem', (tester) async {
+      await pumpTree(tester);
+      await tester.longPress(find.byIcon(Icons.error_rounded));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('at least 0'), findsWidgets);
+    });
+
+    // Deep-document navigation: the only error sits far below the fold, so
+    // reaching it proves reveal/scroll worked.
+    Future<JsonTreeController> pumpDeepTree(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1200, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller =
+          JsonTreeController(
+            schema: {
+              'type': 'object',
+              'properties': {
+                'items': {
+                  'type': 'array',
+                  'items': {
+                    'type': 'object',
+                    'properties': {
+                      'age': {'minimum': 0},
+                    },
+                  },
+                },
+              },
+            },
+          )..load({
+            'items': [
+              for (var i = 0; i < 100; i++) {'age': i == 90 ? -1 : i},
+            ],
+          });
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      controller.expandAll();
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    testWidgets('Next problem menu item reveals the error row', (tester) async {
+      final controller = await pumpDeepTree(tester);
+      expect(find.textContaining('-1'), findsNothing);
+
+      final firstRow = find.byKey(
+        ValueKey(controller.document.nodeAtPath(['items'])!.id),
+      );
+      await tester.tapAt(
+        tester.getCenter(firstRow),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Next problem'), findsOneWidget);
+
+      await tester.tap(find.text('Next problem'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('-1'), findsWidgets);
+    });
+
+    testWidgets('F8 jumps to the next problem', (tester) async {
+      final controller = await pumpDeepTree(tester);
+      expect(find.textContaining('-1'), findsNothing);
+
+      await tester.tap(find.byKey(ValueKey(controller.document.root!.id)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f8);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('-1'), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
   });
 }
