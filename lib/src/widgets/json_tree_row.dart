@@ -379,6 +379,10 @@ class JsonTreeRow extends StatefulWidget {
 class _JsonTreeRowState extends State<JsonTreeRow>
     with AutomaticKeepAliveClientMixin<JsonTreeRow> {
   bool _isHovered = false;
+
+  /// Whether the pointer is over the schema badge, whose own tooltip owns
+  /// the hover then (the row tooltip must not double up).
+  bool _badgeHovered = false;
   bool _hasKeyboardFocus = false;
   TapGestureRecognizer? _linkRecognizer;
   String? _currentLinkUrl;
@@ -736,6 +740,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   void _onHoverExit(PointerExitEvent event) {
     setState(() => _isHovered = false);
+    _badgeHovered = false;
     _hideValueTooltip();
   }
 
@@ -747,6 +752,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     _tooltipTimer?.cancel();
     _tooltipTimer = null;
     if (!widget.allowValueTooltip || widget.isEditingRow) return;
+    if (_badgeHovered) return;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     _tooltipTimer = Timer(reducedMotion ? Duration.zero : _tooltipDelay, () {
       _tooltipTimer = null;
@@ -778,11 +784,22 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   void _showValueTooltip(Offset position) {
     if (!mounted || !_isHovered || !widget.allowValueTooltip) return;
+    if (_badgeHovered) return;
     final node = widget.node;
     final problems = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
         : widget.controller.diagnosticsForNode(node);
-    final problemText = problems.map((d) => d.message).join('\n');
+    // Only squiggle-rendered problems ride this tooltip; badge-rendered
+    // ones are owned by the badge's own tooltip, so the two never stack.
+    final isLeafValue =
+        node.kind == JsonNodeKind.string ||
+        node.kind == JsonNodeKind.number ||
+        node.kind == JsonNodeKind.boolean ||
+        node.kind == JsonNodeKind.nullValue;
+    final problemText = [
+      for (final d in problems)
+        if (isLeafValue && _leafDiagnosticCodes.contains(d.code)) d.message,
+    ].join('\n');
     final available = _availableTextWidth;
     final fullValue = _fullValueText();
     final truncatedText =
@@ -1408,23 +1425,30 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                               if (badgeDiagnostics.isNotEmpty &&
                                   !widget.isEditingRow) ...[
                                 const SizedBox(width: 6),
-                                Tooltip(
-                                  message: badgeDiagnostics
-                                      .map((d) => d.message)
-                                      .join('\n'),
-                                  child: Icon(
-                                    hasDiagnosticError
-                                        ? widget.style.icons.error
-                                        : widget.style.icons.warning,
-                                    size: iconSize * 0.9,
-                                    color:
-                                        (widget.style.palette.error ??
-                                                scheme.error)
-                                            .withValues(
-                                              alpha: hasDiagnosticError
-                                                  ? 1
-                                                  : 0.7,
-                                            ),
+                                MouseRegion(
+                                  onEnter: (_) {
+                                    _badgeHovered = true;
+                                    _hideValueTooltip();
+                                  },
+                                  onExit: (_) => _badgeHovered = false,
+                                  child: Tooltip(
+                                    message: badgeDiagnostics
+                                        .map((d) => d.message)
+                                        .join('\n'),
+                                    child: Icon(
+                                      hasDiagnosticError
+                                          ? widget.style.icons.error
+                                          : widget.style.icons.warning,
+                                      size: iconSize * 0.9,
+                                      color:
+                                          (widget.style.palette.error ??
+                                                  scheme.error)
+                                              .withValues(
+                                                alpha: hasDiagnosticError
+                                                    ? 1
+                                                    : 0.7,
+                                              ),
+                                    ),
                                   ),
                                 ),
                               ],

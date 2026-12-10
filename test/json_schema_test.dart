@@ -534,6 +534,38 @@ void main() {
       await gesture.removePointer();
     });
 
+    testWidgets('badge hover shows exactly one tooltip', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = JsonTreeController(
+        schema: {
+          'type': 'object',
+          'required': ['email'],
+        },
+      )..load({'name': 'Ada'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      final center = tester.getCenter(find.byIcon(Icons.error_rounded));
+      await gesture.addPointer(location: center);
+      await gesture.moveTo(center);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump();
+
+      // The badge tooltip owns the message; the row tooltip must not
+      // duplicate it underneath.
+      expect(find.text('Missing required property "email".'), findsOneWidget);
+      await gesture.removePointer();
+    });
+
     testWidgets('hover tooltip explains squiggled problems', (tester) async {
       await pumpTree(tester);
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
