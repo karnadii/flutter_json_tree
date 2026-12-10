@@ -23,7 +23,7 @@ export 'src/theme/json_tree_style.dart';
 export 'src/theme/json_tree_theme.dart';
 export 'src/theme/json_tree_token_styles.dart';
 export 'src/widgets/json_tree.dart' hide estimateWidestRowWidth;
-export 'src/widgets/json_tree_code_view.dart' hide buildHighlightedJsonSpans;
+export 'src/widgets/json_tree_code_view.dart' hide buildHighlightedJsonLines;
 export 'src/widgets/json_tree_modes.dart';
 export 'src/widgets/json_tree_table_view.dart';
 export 'src/widgets/json_tree_context_menu.dart';

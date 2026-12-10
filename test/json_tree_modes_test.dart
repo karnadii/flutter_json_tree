@@ -90,10 +90,10 @@ void main() {
         'admin': true,
         'tags': ['x'],
       });
-      final selectable = tester.widget<SelectableText>(
-        find.byKey(const ValueKey('jsonTreeCodeViewText')),
-      );
-      final text = selectable.textSpan!.toPlainText();
+      final text = tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .map((w) => w.textSpan!.toPlainText())
+          .join('\n');
       expect(text, contains('"name": "Ada"'));
       expect(text, contains('"age": 36'));
       expect(text, contains('"tags": [\n    "x"\n  ]'));
@@ -156,6 +156,34 @@ void main() {
       await tester.pumpAndSettle();
       field = tester.widget<TextField>(fieldFinder);
       expect(field.controller!.text.contains('\n'), isFalse);
+    });
+
+    testWidgets('large documents render code view without hanging', (
+      tester,
+    ) async {
+      // Regression: one giant highlighted paragraph never finished layout.
+      final controller = JsonTreeController()
+        ..load([
+          for (var i = 0; i < 2500; i++)
+            {
+              'id': i,
+              'label': 'Item #$i',
+              'data': {'value': i * 100, 'flag': i.isEven},
+            },
+        ]);
+      addTearDown(controller.dispose);
+      expect(controller.document.length, greaterThan(20000));
+      final watch = Stopwatch()..start();
+      await tester.pumpWidget(_wrap(JsonTreeCodeView(controller: controller)));
+      await tester.pump();
+      watch.stop();
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(
+        find.byKey(const ValueKey('jsonTreeCodeViewList')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Item #0'), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('read-only code view hides editing', (tester) async {

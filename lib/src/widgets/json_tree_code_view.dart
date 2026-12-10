@@ -16,12 +16,15 @@ import '../theme/json_tree_theme.dart';
 /// per-token spans would cost more than they save.
 const int _kMaxHighlightedNodes = 50000;
 
-/// Builds pretty-printed, syntax-highlighted spans for [document].
+/// Builds pretty-printed, syntax-highlighted lines for [document].
 ///
+/// One span list per output line, so the view can virtualize lines with a
+/// `ListView.builder` instead of laying out one giant paragraph (which
+/// does not complete in reasonable time at tens of thousands of spans).
 /// Mirrors `JsonDocument.encode(indent: '  ')` layout with per-token
 /// styles from [style]. Iterative over the flat node list.
 @internal
-List<InlineSpan> buildHighlightedJsonSpans(
+List<List<InlineSpan>> buildHighlightedJsonLines(
   JsonDocument document,
   JsonTreeStyle style,
 ) {
@@ -29,16 +32,24 @@ List<InlineSpan> buildHighlightedJsonSpans(
   if (root == null) return const [];
   if (document.length > _kMaxHighlightedNodes) {
     return [
-      TextSpan(
-        text: document.encode(indent: '  '),
-        style: style.measurementTextStyle,
-      ),
+      for (final line in document.encode(indent: '  ').split('\n'))
+        [TextSpan(text: line, style: style.measurementTextStyle)],
     ];
   }
-  final spans = <InlineSpan>[];
+  final lines = <List<InlineSpan>>[];
+  var current = <InlineSpan>[];
   final stack = <_CodeFrame>[];
   void add(String text, TextStyle textStyle) {
-    if (text.isNotEmpty) spans.add(TextSpan(text: text, style: textStyle));
+    final parts = text.split('\n');
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        lines.add(current);
+        current = <InlineSpan>[];
+      }
+      if (parts[i].isNotEmpty) {
+        current.add(TextSpan(text: parts[i], style: textStyle));
+      }
+    }
   }
 
   void writeValue(JsonNode node) {
@@ -90,7 +101,8 @@ List<InlineSpan> buildHighlightedJsonSpans(
       );
     }
   }
-  return spans;
+  lines.add(current);
+  return lines;
 }
 
 class _CodeFrame {
@@ -135,12 +147,14 @@ class JsonTreeCodeView extends StatefulWidget {
 
 class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
   final TextEditingController _text = TextEditingController();
+  final ScrollController _horizontal = ScrollController();
   bool _editing = false;
   String? _error;
 
   @override
   void dispose() {
     _text.dispose();
+    _horizontal.dispose();
     super.dispose();
   }
 
@@ -238,9 +252,9 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
             ),
           );
         }
-        final spans = _editing
+        final lines = _editing
             ? null
-            : buildHighlightedJsonSpans(document, style);
+            : buildHighlightedJsonLines(document, style);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -316,15 +330,29 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
                         },
                       ),
                     )
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: SelectableText.rich(
-                          key: const ValueKey('jsonTreeCodeViewText'),
-                          TextSpan(children: spans, style: baseTextStyle),
-                        ),
-                      ),
+                  : ListView.builder(
+                      key: const ValueKey('jsonTreeCodeViewList'),
+                      padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
+                      // Only viewport lines lay out, however large the
+                      // document is; selection is per line.
+                      itemExtent: style.metrics.fontSize * 1.45,
+                      itemCount: lines!.length,
+                      itemBuilder: (context, index) {
+                        return SingleChildScrollView(
+                          controller: _horizontal,
+                          scrollDirection: Axis.horizontal,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: SelectableText.rich(
+                              TextSpan(
+                                children: lines[index],
+                                style: baseTextStyle,
+                              ),
+                              maxLines: 1,
+                            ),
+                          ),
+                        );
+                      },
                     ),
             ),
           ],
