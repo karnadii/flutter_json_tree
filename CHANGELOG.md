@@ -1,3 +1,14 @@
+## 0.7.0
+
+Multi-mode views: tree, code, and table presentations of the same document over one shared controller and undo history.
+
+### Additions
+
+- **View modes**: `JsonTreeViewMode` (`tree` / `code` / `table`), `JsonTree.viewMode`, and the detachable `JsonTreeModeToggle` segmented switch. Search/selection/edit/footer bars belong to tree mode; code and table modes are swapped in their place.
+- **Code mode** (`JsonTreeCodeView`): pretty-printed JSON with per-token syntax highlighting from the theme's token styles (plain-text fallback beyond 50K nodes), copy, and opt-in text editing — Format/Minify the draft, then Apply parses it back through the controller as a single undoable edit (invalid JSON reports inline and changes nothing).
+- **Table mode** (`JsonTreeTableView`): arrays of objects as a grid — union-of-keys columns (capped, with a `+N` overflow indicator), header-tap sorting (view-only; document order untouched), inline cell editing for primitives, tap-to-insert for missing keys (each commit one undo step), and collection summaries for nested values.
+- **Table flattening & row actions**: nested objects/arrays flatten by default into leaf columns from their property keys (`address.city`, `tags[0]`; opt out with `JsonTreeTableView.flattenNested: false`, which restores collection summaries). Missing flattened cells insert by creating any missing intermediate objects along their path, still as one undo step. Every row shows the tree-style `JsonTreeRowActions` overlay on hover/focus (`showRowActions`, `rowActionsVisibility`) — copy value/path read-only, or edit/insert/more (copy JSON, copy path, duplicate row, remove row) when editable. All header/row extents are fixed and the sort arrow slot is always reserved, so sorting, hovering, and editing never shift the grid's layout.
+
 ## 0.6.0
 
 JSON Schema validation: a pure-Dart validator in the core library, opt-in diagnostics integrated with the tree UI, and schema-assisted editing.

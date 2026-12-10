@@ -29,7 +29,9 @@ import 'json_tree_clipboard.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_edit_bar.dart';
 import 'json_tree_footer.dart';
+import 'json_tree_code_view.dart';
 import 'json_tree_full_value_dialog.dart';
+import 'json_tree_modes.dart';
 import 'json_tree_node_editor.dart';
 import 'json_tree_row.dart';
 import 'json_tree_row_data.dart';
@@ -37,6 +39,7 @@ import 'json_tree_search_bar.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_tree_sticky_parents.dart';
+import 'json_tree_table_view.dart';
 import 'json_tree_value_display.dart';
 import 'json_tree_value_typing.dart';
 import 'json_tree_web_context_menu.dart';
@@ -115,6 +118,7 @@ class JsonTree extends StatefulWidget {
     this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
     this.chunkSize,
     this.schema,
+    this.viewMode = JsonTreeViewMode.tree,
     this.showSearchBar = false,
     this.searchBarBuilder,
     this.noMatchesBuilder,
@@ -211,6 +215,7 @@ class JsonTree extends StatefulWidget {
     this.valueTyping = JsonTreeValueTyping.preserve,
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.valueEditorBuilder,
+    this.viewMode = JsonTreeViewMode.tree,
   }) : data = null,
        initialExpandDepth = null,
        maxParseDepth = kMaxJsonDepth,
@@ -401,6 +406,14 @@ class JsonTree extends StatefulWidget {
   /// Applies to the tree's own controller; with [JsonTree.controlled], set
   /// `JsonTreeController.schema` on the supplied controller instead.
   final Object? schema;
+
+  /// Which presentation mode to show: tree (default), code, or table.
+  ///
+  /// All modes share the controller, document, and undo history. Search,
+  /// selection, edit, and footer bars belong to tree mode and are hidden
+  /// in code/table modes. Pair with [JsonTreeModeToggle] to let users
+  /// switch.
+  final JsonTreeViewMode viewMode;
 
   /// Whether the search bar slot starts visible.
   ///
@@ -4383,6 +4396,25 @@ class _JsonTreeState extends State<JsonTree> {
               ),
             ),
       );
+    }
+
+    if (widget.viewMode != JsonTreeViewMode.tree) {
+      final modeView = widget.viewMode == JsonTreeViewMode.code
+          ? JsonTreeCodeView(
+              controller: controller,
+              style: _style,
+              strings: _strings,
+              readOnly: widget.readOnly,
+            )
+          : JsonTreeTableView(
+              controller: controller,
+              style: _style,
+              strings: _strings,
+              readOnly: widget.readOnly,
+              onCopyValue: _copyValue,
+              onCopyPath: (node) => _copyPath(node),
+            );
+      return ColoredBox(color: background, child: modeView);
     }
 
     final rowHeight = _rowHeight(context);

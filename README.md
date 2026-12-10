@@ -21,6 +21,7 @@ The tree view itself, in light and dark themes:
 - **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonTreeController.loadAsync`).
 - **Large documents:** Opt-in chunked range rows (`chunkSize`) page through huge collections slice by slice, and opt-in nested JSON parsing (`parseNestedJsonStrings`) expands JSON-encoded strings in place — size-capped, badged, and editable, with a raw fallback for invalid JSON.
 - **Schema validation:** Opt-in JSON Schema (`schema`) validates the document in the pure-Dart core, marks problem rows with badges and tooltips, supports F8 problem navigation, and assists editing with enum suggestions and required-property hints.
+- **View modes:** Tree, syntax-highlighted Code (editable, applied as one undo step), and Table modes (`viewMode` + `JsonTreeModeToggle`) share one controller and undo history; table mode flattens nested objects/arrays into leaf columns, sorts by header tap, edits cells inline, and shows the same hover row actions as the tree (copy, insert row, duplicate/remove via the more menu) without shifting layout.
 - **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
 - **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `queryFirstJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core). For escape-free access, `nodeAtPath(['items', 50, 'id'])` / `revealPath` walk plain key/index segments.
 - **Copy paths & depth actions:** `copyPathFormats` copies a node's location as JSONPath (default), a JavaScript accessor, or a jq filter, with one context-menu item per format. The context menu also expands all, collapses all, or collapses to the focused row's depth, and `*` expands the focused collection's subtree.
@@ -43,7 +44,7 @@ Or add `flutter_json_tree` to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_json_tree: ^0.6.0
+  flutter_json_tree: ^0.7.0
 ```
 
 ### Requirements

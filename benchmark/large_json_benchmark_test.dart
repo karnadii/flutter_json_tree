@@ -240,6 +240,53 @@ void main() {
     expect(controller.errorCount, 1);
   });
 
+  testWidgets('code and table scroll benchmark', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    Future<String> jumpScroll(WidgetTester tester) async {
+      final scrollable = tester
+          .widgetList<Scrollable>(find.byType(Scrollable))
+          .firstWhere((s) => s.axisDirection == AxisDirection.down);
+      final position = tester
+          .state<ScrollableState>(find.byWidget(scrollable))
+          .position;
+      final maxExtent = position.maxScrollExtent;
+      var totalUs = 0;
+      for (var i = 1; i <= 10; i++) {
+        final watch = Stopwatch()..start();
+        position.jumpTo(maxExtent * (i / 10));
+        await tester.pump();
+        watch.stop();
+        totalUs += watch.elapsedMicroseconds;
+      }
+      return 'jump10avg=${(totalUs / 10000).toStringAsFixed(2)}ms '
+          'maxExtent=${maxExtent.toStringAsFixed(0)}';
+    }
+
+    final doc = JsonDocument.parse(_buildData(2_500));
+    final controller = JsonTreeController()..setDocument(doc);
+    addTearDown(controller.dispose);
+
+    final watch = Stopwatch()..start();
+    await tester.pumpWidget(_wrap(JsonTreeCodeView(controller: controller)));
+    await tester.pump();
+    watch.stop();
+    // ignore: avoid_print
+    print(
+      'codeView mount=${_ms(watch)} ${await jumpScroll(tester)} '
+      'lines=${doc.length}',
+    );
+
+    await tester.pumpWidget(_wrap(JsonTreeTableView(controller: controller)));
+    await tester.pump();
+    // ignore: avoid_print
+    print('tableView ${await jumpScroll(tester)} rows=2500');
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('chunked vs plain widget expand benchmark', (tester) async {
     tester.view.physicalSize = const Size(1024, 720);
     tester.view.devicePixelRatio = 1;

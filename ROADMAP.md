@@ -104,11 +104,11 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Schema-assisted editing (enum suggestions and required-property hints in
   inline and modal editors)
 
-## 0.7.0 — Multi-mode views (Tree, Code, Table)
+## 0.7.0 — Multi-mode views (Tree, Code, Table) (shipped)
 
-- ⬜ Text (code) mode alongside tree mode with shared controller/undo history,
+- ✅ Text (code) mode alongside tree mode with shared controller/undo history,
   syntax highlighting, and format/minify
-- ⬜ Table mode for arrays of objects (sortable columns, inline cell editing,
+- ✅ Table mode for arrays of objects (sortable columns, inline cell editing,
   toggle back to tree mode)
 
 ## 0.8.0 — Structural Diff view
