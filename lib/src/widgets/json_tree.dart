@@ -260,7 +260,10 @@ class JsonTree extends StatefulWidget {
   /// Whether context menus are enabled.
   final bool enableContextMenu;
 
-  /// Custom context menu.
+  /// Custom context menu builder.
+  ///
+  /// Receives the default items for the row so custom entries can be
+  /// composed with them; see [JsonTreeContextMenuBuilder].
   final JsonTreeContextMenuBuilder? contextMenuBuilder;
 
   /// Whether multi-selection is enabled.
@@ -3327,7 +3330,12 @@ class _JsonTreeState extends State<JsonTree> {
       if (!widget.readOnly) ..._editMenuItems(node),
       ..._viewerMenuItems(node),
     ];
-    return widget.contextMenuBuilder?.call(context, node, _rowDataFor(node)) ??
+    return widget.contextMenuBuilder?.call(
+          context,
+          node,
+          _rowDataFor(node),
+          defaults,
+        ) ??
         defaults;
   }
 
