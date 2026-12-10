@@ -752,7 +752,6 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     _tooltipTimer?.cancel();
     _tooltipTimer = null;
     if (!widget.allowValueTooltip || widget.isEditingRow) return;
-    if (_badgeHovered) return;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     _tooltipTimer = Timer(reducedMotion ? Duration.zero : _tooltipDelay, () {
       _tooltipTimer = null;
@@ -784,38 +783,49 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   void _showValueTooltip(Offset position) {
     if (!mounted || !_isHovered || !widget.allowValueTooltip) return;
-    if (_badgeHovered) return;
     final node = widget.node;
     final problems = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
         : widget.controller.diagnosticsForNode(node);
-    // Only squiggle-rendered problems ride this tooltip; badge-rendered
-    // ones are owned by the badge's own tooltip, so the two never stack.
+    // One tooltip system, partitioned by hover target: the badge shows
+    // badge-rendered problems; the row shows squiggle-rendered problems
+    // plus any truncated full value. The two never stack.
     final isLeafValue =
         node.kind == JsonNodeKind.string ||
         node.kind == JsonNodeKind.number ||
         node.kind == JsonNodeKind.boolean ||
         node.kind == JsonNodeKind.nullValue;
-    final problemText = [
-      for (final d in problems)
-        if (isLeafValue && _leafDiagnosticCodes.contains(d.code)) d.message,
-    ].join('\n');
-    final available = _availableTextWidth;
-    final fullValue = _fullValueText();
-    final truncatedText =
-        fullValue != null &&
-            fullValue.isNotEmpty &&
-            available != null &&
-            _isRowTruncated(available)
-        ? (fullValue.length > _tooltipMaxChars
-              ? '${fullValue.substring(0, _tooltipMaxChars)}…'
-              : fullValue)
-        : null;
-    if (problemText.isEmpty && truncatedText == null) return;
-    final message = [
-      ?(problemText.isEmpty ? null : problemText),
-      ?truncatedText,
-    ].join('\n\n');
+    bool isSquiggled(JsonSchemaDiagnostic d) =>
+        isLeafValue && _leafDiagnosticCodes.contains(d.code);
+    final String message;
+    if (_badgeHovered) {
+      message = [
+        for (final d in problems)
+          if (!isSquiggled(d)) d.message,
+      ].join('\n');
+      if (message.isEmpty) return;
+    } else {
+      final problemText = [
+        for (final d in problems)
+          if (isSquiggled(d)) d.message,
+      ].join('\n');
+      final available = _availableTextWidth;
+      final fullValue = _fullValueText();
+      final truncatedText =
+          fullValue != null &&
+              fullValue.isNotEmpty &&
+              available != null &&
+              _isRowTruncated(available)
+          ? (fullValue.length > _tooltipMaxChars
+                ? '${fullValue.substring(0, _tooltipMaxChars)}…'
+                : fullValue)
+          : null;
+      if (problemText.isEmpty && truncatedText == null) return;
+      message = [
+        ?(problemText.isEmpty ? null : problemText),
+        ?truncatedText,
+      ].join('\n\n');
+    }
     final size = MediaQuery.sizeOf(context);
     setState(() {
       _tooltipMessage = message;
@@ -1426,29 +1436,27 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                                   !widget.isEditingRow) ...[
                                 const SizedBox(width: 6),
                                 MouseRegion(
-                                  onEnter: (_) {
+                                  onEnter: (event) {
                                     _badgeHovered = true;
+                                    _scheduleValueTooltip(event.position);
+                                  },
+                                  onExit: (_) {
+                                    _badgeHovered = false;
                                     _hideValueTooltip();
                                   },
-                                  onExit: (_) => _badgeHovered = false,
-                                  child: Tooltip(
-                                    message: badgeDiagnostics
-                                        .map((d) => d.message)
-                                        .join('\n'),
-                                    child: Icon(
-                                      hasDiagnosticError
-                                          ? widget.style.icons.error
-                                          : widget.style.icons.warning,
-                                      size: iconSize * 0.9,
-                                      color:
-                                          (widget.style.palette.error ??
-                                                  scheme.error)
-                                              .withValues(
-                                                alpha: hasDiagnosticError
-                                                    ? 1
-                                                    : 0.7,
-                                              ),
-                                    ),
+                                  child: Icon(
+                                    hasDiagnosticError
+                                        ? widget.style.icons.error
+                                        : widget.style.icons.warning,
+                                    size: iconSize * 0.9,
+                                    color:
+                                        (widget.style.palette.error ??
+                                                scheme.error)
+                                            .withValues(
+                                              alpha: hasDiagnosticError
+                                                  ? 1
+                                                  : 0.7,
+                                            ),
                                   ),
                                 ),
                               ],
