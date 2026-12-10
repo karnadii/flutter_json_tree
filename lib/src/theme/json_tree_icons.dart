@@ -52,6 +52,7 @@ class JsonTreeIcons {
     this.typeNull = Icons.block_rounded,
     this.typeObject = Icons.data_object_rounded,
     this.typeArray = Icons.data_array_rounded,
+    this.colorPicker = Icons.color_lens_rounded,
   });
 
   /// Icon shown for an expanded collection.
@@ -192,6 +193,9 @@ class JsonTreeIcons {
   /// Icon representing a JSON array type.
   final IconData typeArray;
 
+  /// Icon for opening the hex color picker.
+  final IconData colorPicker;
+
   /// The default Material icon set.
   static const JsonTreeIcons defaults = JsonTreeIcons();
 
@@ -243,6 +247,7 @@ class JsonTreeIcons {
     IconData? typeNull,
     IconData? typeObject,
     IconData? typeArray,
+    IconData? colorPicker,
   }) {
     return JsonTreeIcons(
       expanded: expanded ?? this.expanded,
@@ -292,6 +297,7 @@ class JsonTreeIcons {
       typeNull: typeNull ?? this.typeNull,
       typeObject: typeObject ?? this.typeObject,
       typeArray: typeArray ?? this.typeArray,
+      colorPicker: colorPicker ?? this.colorPicker,
     );
   }
 
@@ -344,7 +350,8 @@ class JsonTreeIcons {
           typeBoolean == other.typeBoolean &&
           typeNull == other.typeNull &&
           typeObject == other.typeObject &&
-          typeArray == other.typeArray;
+          typeArray == other.typeArray &&
+          colorPicker == other.colorPicker;
 
   @override
   int get hashCode => Object.hashAll([
@@ -394,5 +401,6 @@ class JsonTreeIcons {
     typeNull,
     typeObject,
     typeArray,
+    colorPicker,
   ]);
 }
