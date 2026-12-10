@@ -87,6 +87,14 @@ class JsonTreeEditStrings {
     this.apply = 'Apply',
     this.colorHexLabel = 'Hex',
     this.invalidHexColor = 'Enter a hex color like #RRGGBB',
+    this.sort = 'Sort',
+    this.sortKeysAscending = 'Keys ascending',
+    this.sortKeysDescending = 'Keys descending',
+    this.sortValuesAscending = 'Values ascending',
+    this.sortValuesDescending = 'Values descending',
+    this.extractSubtree = 'Extract as document',
+    this.extractedAnnouncement = 'Extracted as new document',
+    this.errorCannotExtractRoot = 'The root node cannot be extracted.',
   });
 
   /// Menu label for editing a node.
@@ -303,6 +311,30 @@ class JsonTreeEditStrings {
   /// Validation message for a malformed hex color input.
   final String invalidHexColor;
 
+  /// Menu label for the sort submenu.
+  final String sort;
+
+  /// Menu label for sorting object children by key, ascending.
+  final String sortKeysAscending;
+
+  /// Menu label for sorting object children by key, descending.
+  final String sortKeysDescending;
+
+  /// Menu label for sorting children by value, ascending.
+  final String sortValuesAscending;
+
+  /// Menu label for sorting children by value, descending.
+  final String sortValuesDescending;
+
+  /// Menu label for extracting a subtree as the whole document.
+  final String extractSubtree;
+
+  /// Announcement made after a subtree is extracted.
+  final String extractedAnnouncement;
+
+  /// Message for [JsonEditErrorCode.cannotExtractRoot].
+  final String errorCannotExtractRoot;
+
   /// The default English editing labels.
   static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
 
@@ -353,6 +385,7 @@ class JsonTreeEditStrings {
     JsonEditErrorCode.cannotRemoveRoot => errorCannotRemoveRoot,
     JsonEditErrorCode.cannotMoveRoot => errorCannotMoveRoot,
     JsonEditErrorCode.cannotDuplicateRoot => errorCannotDuplicateRoot,
+    JsonEditErrorCode.cannotExtractRoot => errorCannotExtractRoot,
     JsonEditErrorCode.cannotMoveIntoSelf => errorCannotMoveIntoSelf,
     JsonEditErrorCode.invalidParent => errorInvalidParent,
     JsonEditErrorCode.invalidTarget => errorInvalidTarget,
@@ -446,6 +479,14 @@ class JsonTreeEditStrings {
     String? apply,
     String? colorHexLabel,
     String? invalidHexColor,
+    String? sort,
+    String? sortKeysAscending,
+    String? sortKeysDescending,
+    String? sortValuesAscending,
+    String? sortValuesDescending,
+    String? extractSubtree,
+    String? extractedAnnouncement,
+    String? errorCannotExtractRoot,
   }) {
     return JsonTreeEditStrings(
       edit: edit ?? this.edit,
@@ -531,6 +572,16 @@ class JsonTreeEditStrings {
       apply: apply ?? this.apply,
       colorHexLabel: colorHexLabel ?? this.colorHexLabel,
       invalidHexColor: invalidHexColor ?? this.invalidHexColor,
+      sort: sort ?? this.sort,
+      sortKeysAscending: sortKeysAscending ?? this.sortKeysAscending,
+      sortKeysDescending: sortKeysDescending ?? this.sortKeysDescending,
+      sortValuesAscending: sortValuesAscending ?? this.sortValuesAscending,
+      sortValuesDescending: sortValuesDescending ?? this.sortValuesDescending,
+      extractSubtree: extractSubtree ?? this.extractSubtree,
+      extractedAnnouncement:
+          extractedAnnouncement ?? this.extractedAnnouncement,
+      errorCannotExtractRoot:
+          errorCannotExtractRoot ?? this.errorCannotExtractRoot,
     );
   }
 
@@ -609,7 +660,15 @@ class JsonTreeEditStrings {
           pickColor == other.pickColor &&
           apply == other.apply &&
           colorHexLabel == other.colorHexLabel &&
-          invalidHexColor == other.invalidHexColor;
+          invalidHexColor == other.invalidHexColor &&
+          sort == other.sort &&
+          sortKeysAscending == other.sortKeysAscending &&
+          sortKeysDescending == other.sortKeysDescending &&
+          sortValuesAscending == other.sortValuesAscending &&
+          sortValuesDescending == other.sortValuesDescending &&
+          extractSubtree == other.extractSubtree &&
+          extractedAnnouncement == other.extractedAnnouncement &&
+          errorCannotExtractRoot == other.errorCannotExtractRoot;
 
   @override
   int get hashCode => Object.hashAll([
@@ -684,5 +743,13 @@ class JsonTreeEditStrings {
     apply,
     colorHexLabel,
     invalidHexColor,
+    sort,
+    sortKeysAscending,
+    sortKeysDescending,
+    sortValuesAscending,
+    sortValuesDescending,
+    extractSubtree,
+    extractedAnnouncement,
+    errorCannotExtractRoot,
   ]);
 }

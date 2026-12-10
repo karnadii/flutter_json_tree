@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -10,7 +11,8 @@ import '../core/json_edit.dart';
 import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
-import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
+import '../core/json_parser.dart'
+    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
 import '../core/json_tree_search_options.dart';
@@ -44,7 +46,13 @@ class JsonTreeController extends ChangeNotifier {
     JsonEditValidator? validator,
     ValueChanged<JsonDocumentChange>? onChanged,
     int maxHistoryEntries = 100,
+    int? chunkSize,
   }) : assert(maxHistoryEntries >= 0, 'maxHistoryEntries must not be negative'),
+       assert(
+         chunkSize == null || chunkSize >= 1,
+         'chunkSize must be positive when set',
+       ),
+       _chunkSize = chunkSize,
        _strings = strings ?? JsonTreeStrings.defaults,
        _format = format,
        // ignore: prefer_initializing_formals
@@ -88,6 +96,32 @@ class JsonTreeController extends ChangeNotifier {
   JsonEditHistory? _history;
   int _maxDepth = kMaxJsonDepth;
   int _maxNodes = kMaxJsonNodes;
+
+  int? _chunkSize;
+
+  /// Expanded chunk slices, keyed by `'parentIdIndex:start'` (see
+  /// [_chunkKey]). Cleared when the document is replaced or the chunk size
+  /// changes.
+  final Set<String> _expandedChunks = {};
+
+  /// Chunk size for large collections, or `null` to disable chunked rows.
+  ///
+  /// When set (and at least 1), an expanded object or array with more
+  /// children than this renders one synthetic range row per slice instead
+  /// of every child; expanding a range row reveals just its slice.
+  /// Collections with at least twice the chunk size start collapsed when a
+  /// document is installed. Changing the size clears slice expansions.
+  int? get chunkSize => _chunkSize;
+
+  set chunkSize(int? value) {
+    assert(value == null || value >= 1, 'chunkSize must be positive when set');
+    final normalized = (value == null || value < 1) ? null : value;
+    if (normalized == _chunkSize) return;
+    _chunkSize = normalized;
+    _expandedChunks.clear();
+    _updateVisibleNodes();
+    notifyListeners();
+  }
 
   final ValueNotifier<JsonTreeEditingTarget?> _editingTarget =
       ValueNotifier<JsonTreeEditingTarget?>(null);
@@ -218,6 +252,7 @@ class JsonTreeController extends ChangeNotifier {
     _matchIndicesView = null;
     _treeGuideSource = null;
     _treeGuideFlags = null;
+    _expandedChunks.clear();
     _expansion.setDocument(document);
     _selection.setDocument(document);
     // A pending reveal from the previous document must never scroll to a node
@@ -228,6 +263,16 @@ class JsonTreeController extends ChangeNotifier {
     _search.setMatcher(_buildMatcher());
     if (initialExpandDepth != null) {
       _expansion.collapseToDepth(initialExpandDepth);
+    }
+    // Chunking guardrail: very large collections start collapsed so a
+    // pathological document cannot flood the viewport on load.
+    final size = _chunkSize;
+    if (size != null) {
+      for (final node in _document.nodes) {
+        if ((node.isObject || node.isArray) && node.childCount >= 2 * size) {
+          _expansion.setExpanded(node, false);
+        }
+      }
     }
     _recompute();
     _documentVersion.value++;
@@ -245,11 +290,15 @@ class JsonTreeController extends ChangeNotifier {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     int? initialExpandDepth,
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) {
     final document = JsonDocument.parse(
       data,
       maxDepth: maxDepth,
       maxNodes: maxNodes,
+      parseNestedJsonStrings: parseNestedJsonStrings,
+      nestedJsonStringMaxLength: nestedJsonStringMaxLength,
     );
     _maxDepth = maxDepth;
     _maxNodes = maxNodes;
@@ -267,6 +316,8 @@ class JsonTreeController extends ChangeNotifier {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     int? initialExpandDepth,
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) async {
     final generation = ++_loadGeneration;
     final JsonDocument document;
@@ -275,11 +326,19 @@ class JsonTreeController extends ChangeNotifier {
         data,
         maxDepth: maxDepth,
         maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
       );
     } else {
       document = await compute(
         _parseForIsolate,
-        _LoadRequest(data, maxDepth, maxNodes),
+        _LoadRequest(
+          data,
+          maxDepth,
+          maxNodes,
+          parseNestedJsonStrings,
+          nestedJsonStringMaxLength,
+        ),
       );
     }
     if (generation != _loadGeneration) return;
@@ -304,6 +363,11 @@ class JsonTreeController extends ChangeNotifier {
   }
 
   void _updateVisibleNodes() {
+    if (_chunkSize != null &&
+        !(_search.filterToMatches && _search.isFiltered)) {
+      _updateVisibleNodesChunked();
+      return;
+    }
     final visible = <JsonNode>[];
     final collapsedDepths = <int>[];
     for (final node in _document.nodes) {
@@ -313,7 +377,10 @@ class JsonTreeController extends ChangeNotifier {
           !_search.isFiltered ||
           _search.matchPathIds.contains(node.id);
       if (visibleByExpansion && filterVisible) {
-        final hiddenBracket = !_format.showBrackets && node.isClosingBracket;
+        // Nested-JSON strings have no visible closing bracket.
+        final hiddenBracket =
+            node.isClosingBracket &&
+            (!_format.showBrackets || node.hasNestedJson);
         if (!hiddenBracket) visible.add(node);
       }
       if (node.isCollection && _expansion.isCollapsed(node)) {
@@ -330,6 +397,164 @@ class JsonTreeController extends ChangeNotifier {
     _matchIndicesView = null;
   }
 
+  /// Key identifying one chunk slice of [parentId] starting at [start].
+  static String _chunkKey(JsonNodeId parentId, int start) =>
+      '${parentId.index}:$start';
+
+  /// Whether the synthetic range row [node] is expanded.
+  bool _isChunkExpanded(JsonNode node) =>
+      node.isRangeChunk &&
+      node.parentId != null &&
+      node.rangeStart != null &&
+      _expandedChunks.contains(_chunkKey(node.parentId!, node.rangeStart!));
+
+  /// Whether [node] renders as chunk rows when expanded.
+  bool _isChunkable(JsonNode node) {
+    final size = _chunkSize;
+    return size != null &&
+        (node.isObject || node.isArray) &&
+        node.childCount > size;
+  }
+
+  /// Builds a synthetic range row for [slice] of [parent].
+  JsonNode _makeChunkNode(JsonNode parent, List<JsonNode> slice, int start) {
+    final end = start + slice.length - 1;
+    return JsonNode(
+      // Negative, document-independent ids: chunk rows never collide with
+      // real node ids and fail `nodeById` lookups by construction.
+      id: JsonNodeId(-1 - (parent.id.index * 1000003 + start)),
+      arrayIndex: parent.isArray ? start : null,
+      kind: parent.kind,
+      value: null,
+      depth: parent.depth + 1,
+      path: parent.path,
+      parentId: parent.id,
+      childCount: slice.length,
+      subtreeEndIndex: slice.last.isCollection
+          ? slice.last.subtreeEndIndex
+          : slice.last.flatIndex,
+      hasNextSibling: slice.last.hasNextSibling,
+      ancestorGuideMask: slice.first.ancestorGuideMask,
+      rangeStart: start,
+      rangeEnd: end,
+      rangeLabel: _strings.chunkRangeLabel(
+        isObject: parent.isObject,
+        start: start,
+        end: end,
+      ),
+    );
+  }
+
+  /// Visible-row computation with chunked range rows (see [chunkSize]).
+  ///
+  /// Iterative walk with an explicit stack: real collections push an exit
+  /// marker (for their closing row) and their children; chunkable
+  /// collections instead push one visit per slice, and visiting a chunk
+  /// row reveals its slice when expanded. Closing rows of nested-JSON
+  /// strings are never emitted.
+  void _updateVisibleNodesChunked() {
+    final size = _chunkSize!;
+    final visible = <JsonNode>[];
+    final root = _document.root;
+    if (root == null) {
+      _visibleNodes = visible;
+      _visibleNodesView = null;
+      _search.recomputeVisibleMatches(_visibleNodes);
+      _matchIndicesView = null;
+      return;
+    }
+    final stack = <({JsonNode node, bool exit})>[(node: root, exit: false)];
+    while (stack.isNotEmpty) {
+      final item = stack.removeLast();
+      final node = item.node;
+      if (item.exit) {
+        if (_format.showBrackets && !node.hasNestedJson) {
+          final end = node.subtreeEndIndex;
+          if (end >= node.flatIndex && end < _document.length) {
+            final closing = _document.nodes[end];
+            if (closing.isClosingBracket) visible.add(closing);
+          }
+        }
+        continue;
+      }
+      visible.add(node);
+      if (node.isRangeChunk) {
+        if (_isChunkExpanded(node)) {
+          final parent = node.parentId == null
+              ? null
+              : _document.nodeById(node.parentId!);
+          if (parent != null) {
+            final slice = _document
+                .childrenOf(parent)
+                .skip(node.rangeStart!)
+                .take(node.childCount)
+                .toList();
+            for (var i = slice.length - 1; i >= 0; i--) {
+              stack.add((node: slice[i], exit: false));
+            }
+          }
+        }
+        continue;
+      }
+      if (!node.isCollection || _expansion.isCollapsed(node)) continue;
+      stack.add((node: node, exit: true));
+      final children = _document.childrenOf(node).toList();
+      if (!_isChunkable(node)) {
+        for (var i = children.length - 1; i >= 0; i--) {
+          stack.add((node: children[i], exit: false));
+        }
+      } else {
+        for (
+          var start = ((children.length - 1) ~/ size) * size;
+          start >= 0;
+          start -= size
+        ) {
+          final sliceEnd = start + size > children.length
+              ? children.length
+              : start + size;
+          stack.add((
+            node: _makeChunkNode(
+              node,
+              children.sublist(start, sliceEnd),
+              start,
+            ),
+            exit: false,
+          ));
+        }
+      }
+    }
+    _visibleNodes = visible;
+    _visibleNodesView = null;
+    _search.recomputeVisibleMatches(_visibleNodes);
+    _matchIndicesView = null;
+  }
+
+  /// Expands every chunk slice on the path to [node] so it becomes visible.
+  void _expandChunksOnPath(JsonNode node) {
+    final size = _chunkSize;
+    if (size == null) return;
+    var child = node;
+    var parent = _document.parentOf(child);
+    while (parent != null) {
+      if (_isChunkable(parent)) {
+        var ordinal = 0;
+        var found = false;
+        for (final candidate in _document.childrenOf(parent)) {
+          if (identical(candidate, child)) {
+            found = true;
+            break;
+          }
+          ordinal++;
+        }
+        if (found) {
+          _expandedChunks.add(_chunkKey(parent.id, (ordinal ~/ size) * size));
+        }
+      }
+      child = parent;
+      parent = _document.parentOf(parent);
+    }
+  }
+
   void _updateMatchesAndPaths() {
     final changed = _search.updateMatchesAndPaths(
       _document,
@@ -341,6 +566,14 @@ class JsonTreeController extends ChangeNotifier {
 
   /// Index of [node] in [visibleNodes], or `-1` when hidden.
   int visibleIndexOf(JsonNode node) {
+    if (_chunkSize != null) {
+      // Chunk rows share their first child's flatIndex, so the binary
+      // search invariant does not hold; scan by identity instead.
+      for (var i = 0; i < _visibleNodes.length; i++) {
+        if (identical(_visibleNodes[i], node)) return i;
+      }
+      return -1;
+    }
     var low = 0;
     var high = _visibleNodes.length;
     while (low < high) {
@@ -444,7 +677,10 @@ class JsonTreeController extends ChangeNotifier {
   bool get areAllCollapsed => _expansion.areAllCollapsed;
 
   /// Whether [node] is an expanded collection.
-  bool isExpanded(JsonNode node) => _expansion.isExpanded(node);
+  ///
+  /// Synthetic chunk rows report their slice expansion instead.
+  bool isExpanded(JsonNode node) =>
+      node.isRangeChunk ? _isChunkExpanded(node) : _expansion.isExpanded(node);
 
   /// Returns the node with [id], or `null`.
   JsonNode? nodeById(JsonNodeId id) => _document.nodeById(id);
@@ -458,6 +694,18 @@ class JsonTreeController extends ChangeNotifier {
 
   /// Sets a collection's expansion state.
   void setExpanded(JsonNode node, bool expanded) {
+    if (node.isRangeChunk) {
+      if (node.parentId == null || node.rangeStart == null) return;
+      final key = _chunkKey(node.parentId!, node.rangeStart!);
+      final changed = expanded
+          ? _expandedChunks.add(key)
+          : _expandedChunks.remove(key);
+      if (!changed) return;
+      _expansionVersion.value++;
+      _updateVisibleNodes();
+      notifyListeners();
+      return;
+    }
     if (!_isCurrentNode(node)) return;
     if (!_expansion.setExpanded(node, expanded)) return;
     _expansionVersion.value++;
@@ -470,7 +718,8 @@ class JsonTreeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get _canSplice => !_search.isFiltered && !_search.filterToMatches;
+  bool get _canSplice =>
+      !_search.isFiltered && !_search.filterToMatches && _chunkSize == null;
 
   bool _trySplice(JsonNode node, bool expanded) {
     final start = node.flatIndex;
@@ -516,6 +765,10 @@ class JsonTreeController extends ChangeNotifier {
 
   /// Toggles a collection's expansion state.
   void toggleExpanded(JsonNode node) {
+    if (node.isRangeChunk) {
+      setExpanded(node, !isExpanded(node));
+      return;
+    }
     if (!_isCurrentNode(node)) return;
     setExpanded(node, !isExpanded(node));
   }
@@ -523,6 +776,16 @@ class JsonTreeController extends ChangeNotifier {
   /// Expands every collection.
   void expandAll() {
     _expansion.expandAll();
+    final size = _chunkSize;
+    if (size != null) {
+      for (final node in _document.nodes) {
+        if (_isChunkable(node)) {
+          for (var start = 0; start < node.childCount; start += size) {
+            _expandedChunks.add(_chunkKey(node.id, start));
+          }
+        }
+      }
+    }
     _expansionVersion.value++;
     if (_search.isFiltered) _search.invalidateCollectionCache();
     _updateVisibleNodes();
@@ -532,6 +795,7 @@ class JsonTreeController extends ChangeNotifier {
   /// Collapses every collection.
   void collapseAll() {
     _expansion.collapseAll();
+    _expandedChunks.clear();
     _expansionVersion.value++;
     if (_search.isFiltered) _search.invalidateCollectionCache();
     _updateVisibleNodes();
@@ -559,6 +823,7 @@ class JsonTreeController extends ChangeNotifier {
   /// Collapses all collections at or deeper than [depth].
   void collapseToDepth(int depth) {
     _expansion.collapseToDepth(depth);
+    _expandedChunks.clear();
     _expansionVersion.value++;
     if (_search.isFiltered) _search.invalidateCollectionCache();
     _updateVisibleNodes();
@@ -586,6 +851,8 @@ class JsonTreeController extends ChangeNotifier {
       clearSearch();
     }
     expandAncestors(node);
+    _expandChunksOnPath(node);
+    _updateVisibleNodes();
     _reveal.value = node.id;
     _revealVersion.value++;
     notifyListeners();
@@ -762,6 +1029,35 @@ class JsonTreeController extends ChangeNotifier {
   /// [indent].
   String encodeSelection({String? indent}) =>
       _document.encodeSelection(selectedNodes, indent: indent);
+
+  /// Encodes a synthetic chunk row's slice as JSON.
+  ///
+  /// Array parents produce a JSON array of the slice values; object parents
+  /// produce an object with the slice's properties. Returns an empty array
+  /// or object for a chunk whose parent no longer exists.
+  String encodeChunk(JsonNode chunk, {String? indent}) {
+    String encode(Object? value) => indent == null
+        ? jsonEncode(value)
+        : JsonEncoder.withIndent(indent).convert(value);
+    final parentId = chunk.parentId;
+    final parent = parentId == null ? null : _document.nodeById(parentId);
+    if (parent == null || chunk.rangeStart == null) {
+      return parent?.isObject == true ? '{}' : '[]';
+    }
+    final slice = _document
+        .childrenOf(parent)
+        .skip(chunk.rangeStart!)
+        .take(chunk.childCount);
+    if (parent.isObject) {
+      return encode(<String, Object?>{
+        for (final child in slice)
+          child.key ?? '': _document.subtreeJsonValue(child),
+      });
+    }
+    return encode(<Object?>[
+      for (final child in slice) _document.subtreeJsonValue(child),
+    ]);
+  }
 
   // ---------------------------------------------------------------------
   // Search
@@ -1434,6 +1730,111 @@ class JsonTreeController extends ChangeNotifier {
     validator: validator,
   );
 
+  /// Reorders the children of the collection [id] by key or by value.
+  ///
+  /// Recorded as a single undo step; child node ids are preserved.
+  JsonEditResult sortChildren(
+    JsonNodeId id, {
+    JsonSortMode mode = JsonSortMode.byKeys,
+    bool descending = false,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonSortEdit(targetId: id, mode: mode, descending: descending),
+    validator: validator,
+  );
+
+  /// Replaces the whole document with the subtree at [id] as the new root.
+  ///
+  /// Recorded as a single undo step (undo restores the previous document).
+  /// Extracting the root itself is rejected with
+  /// [JsonEditErrorCode.cannotExtractRoot]. See [JsonDocument.extractSubtree].
+  JsonEditResult extractSubtree(JsonNodeId id, {JsonEditValidator? validator}) {
+    final node = _document.nodeById(id);
+    final rootNode = _document.root;
+    if (node == null || rootNode == null) {
+      return JsonEditResult(
+        document: _document,
+        edit: JsonSetValueEdit(targetId: id, value: null),
+        validation: const JsonEditValidationResult.invalid(
+          'The target node does not exist.',
+          code: JsonEditErrorCode.nodeNotFound,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    if (node.id == rootNode.id) {
+      return JsonEditResult(
+        document: _document,
+        edit: JsonSetValueEdit(
+          targetId: id,
+          value: _document.subtreeJsonValue(node),
+        ),
+        validation: const JsonEditValidationResult.invalid(
+          'The root node cannot be extracted.',
+          code: JsonEditErrorCode.cannotExtractRoot,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    return applyEdit(
+      JsonSetValueEdit(
+        targetId: rootNode.id,
+        value: _document.subtreeJsonValue(node),
+      ),
+      validator: validator,
+    );
+  }
+
+  /// Applies [transform] to the JSON value of every canonical match of
+  /// [expression] as a single undo step.
+  ///
+  /// See [JsonDocument.transformJsonPath]. When nothing matches, returns an
+  /// applied no-op result without recording history.
+  JsonEditResult transformJsonPath(
+    String expression,
+    Object? Function(Object? value) transform, {
+    JsonEditValidator? validator,
+  }) {
+    final matches = _document.canonicalJsonPathMatches(expression);
+    if (matches.isEmpty) {
+      return JsonEditResult(
+        document: _document,
+        edit: const JsonBatchEdit([]),
+        validation: const JsonEditValidationResult.valid(),
+      );
+    }
+    return applyEdits([
+      for (final match in matches)
+        JsonSetValueEdit(
+          targetId: match.id,
+          value: transform(_document.subtreeJsonValue(match)),
+        ),
+    ], validator: validator);
+  }
+
+  /// Prunes the document to canonical matches of [expression] as a single
+  /// undo step.
+  ///
+  /// See [JsonDocument.filterJsonPath]. When nothing matches, returns an
+  /// applied no-op result without recording history.
+  JsonEditResult filterJsonPath(
+    String expression, {
+    JsonEditValidator? validator,
+  }) {
+    final matches = _document.canonicalJsonPathMatches(expression);
+    if (matches.isEmpty) {
+      return JsonEditResult(
+        document: _document,
+        edit: const JsonBatchEdit([]),
+        validation: const JsonEditValidationResult.valid(),
+      );
+    }
+    return applyEdits([
+      for (final root in _document.filterRootsForMatches(matches))
+        JsonRemoveEdit(targetId: root.id),
+    ], validator: validator);
+  }
+
   /// Undoes the last edit. Returns `false` when there is nothing to undo.
   ///
   /// An active provisional insert is discarded first.
@@ -1490,6 +1891,7 @@ class JsonTreeController extends ChangeNotifier {
         JsonChangeTypeEdit(:final targetId) => targetId,
         JsonDuplicateEdit(:final targetId) => targetId,
         JsonInsertEdit(:final parentId) => parentId,
+        JsonSortEdit(:final targetId) => targetId,
         JsonBatchEdit(:final edits) => _batchUndoTarget(edits, restored),
       };
 
@@ -1603,15 +2005,25 @@ class JsonTreeController extends ChangeNotifier {
 }
 
 class _LoadRequest {
-  const _LoadRequest(this.data, this.maxDepth, this.maxNodes);
+  const _LoadRequest(
+    this.data,
+    this.maxDepth,
+    this.maxNodes,
+    this.parseNestedJsonStrings,
+    this.nestedJsonStringMaxLength,
+  );
 
   final Object? data;
   final int maxDepth;
   final int maxNodes;
+  final bool parseNestedJsonStrings;
+  final int nestedJsonStringMaxLength;
 }
 
 JsonDocument _parseForIsolate(_LoadRequest request) => JsonDocument.parse(
   request.data,
   maxDepth: request.maxDepth,
   maxNodes: request.maxNodes,
+  parseNestedJsonStrings: request.parseNestedJsonStrings,
+  nestedJsonStringMaxLength: request.nestedJsonStringMaxLength,
 );

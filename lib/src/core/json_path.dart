@@ -274,6 +274,18 @@ Iterable<JsonNode> _children(List<JsonNode> nodes, JsonNode node) sync* {
   }
 }
 
+bool _isObjectLike(JsonNode node) =>
+    node.isObject ||
+    (node.kind == JsonNodeKind.string &&
+        node.hasNestedJson &&
+        nestedStringOriginIsObject(node));
+
+bool _isArrayLike(JsonNode node) =>
+    node.isArray ||
+    (node.kind == JsonNodeKind.string &&
+        node.hasNestedJson &&
+        !nestedStringOriginIsObject(node));
+
 List<JsonNode> _keySelect(
   List<JsonNode> nodes,
   List<JsonNode> current,
@@ -281,7 +293,7 @@ List<JsonNode> _keySelect(
 ) {
   final result = <JsonNode>[];
   for (final node in current) {
-    if (!node.isObject) continue;
+    if (!_isObjectLike(node)) continue;
     for (final child in _children(nodes, node)) {
       if (child.key == key) {
         result.add(child);
@@ -299,7 +311,7 @@ List<JsonNode> _indexSelect(
 ) {
   final result = <JsonNode>[];
   for (final node in current) {
-    if (!node.isArray) continue;
+    if (!_isArrayLike(node)) continue;
     final effective = arrayIndex < 0
         ? node.childCount + arrayIndex
         : arrayIndex;

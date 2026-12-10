@@ -193,7 +193,9 @@ RowSpanDetails buildRowSpansDetailed({
   if (node.key != null) {
     keyText = style.format.quoteKeys ? '"${node.key}"' : node.key!;
     separatorText = style.format.keyValueSeparator;
-  } else if (node.arrayIndex != null && style.format.showArrayIndices) {
+  } else if (node.arrayIndex != null &&
+      style.format.showArrayIndices &&
+      !node.isRangeChunk) {
     keyText = '[${node.arrayIndex}]';
     separatorText = style.format.keyValueSeparator;
   } else if (effectiveRootLabel != null) {
@@ -291,10 +293,27 @@ RowSpanDetails buildRowSpansDetailed({
               )
             : baseValue,
       );
+      if (node.hasNestedJson) {
+        segments.add(
+          _RowSegment(text: ' ${strings.nestedJsonBadge}', style: bracket),
+        );
+      }
     case JsonNodeKind.object:
     case JsonNodeKind.array:
       final showBrackets = style.format.showBrackets;
-      if (isExpanded) {
+      if (node.rangeLabel != null) {
+        segments.add(
+          _withValueDisplay(
+            _RowSegment(
+              text: node.rangeLabel!,
+              style: bracket,
+              isValue: true,
+              isolateBidi: true,
+            ),
+            valueDisplay,
+          ),
+        );
+      } else if (isExpanded) {
         if (showBrackets) {
           // Bare opening brackets mirror naturally in RTL to face their
           // indented children.
@@ -444,6 +463,7 @@ String defaultRowValueText({
       return '${node.value}';
     case JsonNodeKind.object:
     case JsonNodeKind.array:
+      if (node.rangeLabel != null) return node.rangeLabel!;
       if (isExpanded) {
         return style.format.showBrackets ? node.openBracket : '';
       }

@@ -101,6 +101,7 @@ Object buildShowcaseDataset() {
       'status': 'active',
       'tags': ['flutter', 'json', 'tree-view', 'adaptive'],
       'palette': {'primary': '#4F46E5', 'accent': '#00BFA5', 'warn': '#FF7043'},
+      'embeddedJson': '{"theme": "dark", "retries": 3, "flags": [true, false]}',
       'nested': {
         'deep': {
           'evenDeeper': {

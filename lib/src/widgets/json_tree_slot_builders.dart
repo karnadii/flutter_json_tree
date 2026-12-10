@@ -41,6 +41,12 @@ enum JsonTreeEditAction {
 
   /// Pasting clipboard content.
   paste,
+
+  /// Sorting a collection's children.
+  sort,
+
+  /// Extracting a subtree as the whole document.
+  extractSubtree,
 }
 
 /// Where an edit is presented when the user starts one.

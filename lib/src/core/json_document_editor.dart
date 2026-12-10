@@ -143,6 +143,8 @@ class JsonDocumentEditor {
         affectedNodeId: null,
       );
     }
+    final fast = _tryRunBatchFast(batch, validator);
+    if (fast != null) return fast;
     var current = _document;
     var nextId = _nextId;
     JsonNodeId? affected;
@@ -170,6 +172,125 @@ class JsonDocumentEditor {
       edit: batch,
       validation: _valid,
       affectedNodeId: affected,
+    );
+  }
+
+  /// Fast path for the two batch shapes bulk operations generate —
+  /// same-size primitive value swaps and disjoint subtree removals —
+  /// applied against one working copy instead of one document rebuild per
+  /// sub-edit. Returns `null` whenever the shape is not provably equivalent
+  /// to sequential application (custom validators included), so the caller
+  /// falls back to the sequential runner.
+  JsonEditResult? _tryRunBatchFast(
+    JsonBatchEdit batch,
+    JsonEditValidator? validator,
+  ) {
+    if (validator != null || batch.edits.isEmpty) return null;
+    if (batch.edits.every((edit) => edit is JsonSetValueEdit)) {
+      return _runBatchSetValues(batch, [
+        for (final edit in batch.edits) edit as JsonSetValueEdit,
+      ]);
+    }
+    if (batch.edits.every((edit) => edit is JsonRemoveEdit)) {
+      return _runBatchRemoves(batch, [
+        for (final edit in batch.edits) edit as JsonRemoveEdit,
+      ]);
+    }
+    return null;
+  }
+
+  /// Applies primitive-to-primitive value swaps in one pass. Positions,
+  /// ids, and metadata are unchanged, so no rebuild is needed.
+  JsonEditResult? _runBatchSetValues(
+    JsonBatchEdit batch,
+    List<JsonSetValueEdit> edits,
+  ) {
+    for (final edit in edits) {
+      final target = _node(edit.targetId);
+      if (target == null || target.isClosingBracket || target.isCollection) {
+        return null;
+      }
+      final value = edit.value;
+      final isScalar =
+          value == null ||
+          value is bool ||
+          (value is num && value.isFinite) ||
+          value is String;
+      if (!isScalar) return null;
+      if (value is String && _document.parseNestedJsonStrings) {
+        final trimmed = value.trimLeft();
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) return null;
+      }
+    }
+    _beginMutation();
+    for (final edit in edits) {
+      final index = _node(edit.targetId)!.flatIndex;
+      _nodes[index] = _nodes[index].copyWith(
+        kind: _kindOfValue(edit.value),
+        value: edit.value,
+        subtreeEndIndex: -1,
+        childCount: 0,
+        closesObject: false,
+      );
+    }
+    return JsonEditResult(
+      document: _buildDocument(),
+      edit: batch,
+      validation: _valid,
+      affectedNodeId: edits.last.targetId,
+    );
+  }
+
+  JsonNodeKind _kindOfValue(Object? value) => switch (value) {
+    String() => JsonNodeKind.string,
+    num() => JsonNodeKind.number,
+    bool() => JsonNodeKind.boolean,
+    _ => JsonNodeKind.nullValue,
+  };
+
+  /// Applies disjoint subtree removals in one pass with a single rebuild.
+  JsonEditResult? _runBatchRemoves(
+    JsonBatchEdit batch,
+    List<JsonRemoveEdit> edits,
+  ) {
+    final ranges = <({int start, int stop})>[];
+    for (final edit in edits) {
+      final target = _node(edit.targetId);
+      if (target == null ||
+          target.isClosingBracket ||
+          target.parentId == null) {
+        return null;
+      }
+      ranges.add((
+        start: target.flatIndex,
+        stop: _clampEnd(_subtreeEnd(target)),
+      ));
+    }
+    ranges.sort((a, b) => a.start.compareTo(b.start));
+    for (var i = 1; i < ranges.length; i++) {
+      if (ranges[i].start < ranges[i - 1].stop) return null;
+    }
+    _beginMutation();
+    final kept = <JsonNode>[];
+    var nextRange = 0;
+    for (var i = 0; i < _nodes.length; i++) {
+      if (nextRange < ranges.length && i >= ranges[nextRange].stop) {
+        nextRange++;
+      }
+      if (nextRange < ranges.length &&
+          i >= ranges[nextRange].start &&
+          i < ranges[nextRange].stop) {
+        continue;
+      }
+      kept.add(_nodes[i]);
+    }
+    _working = kept;
+    _rebuild();
+    return JsonEditResult(
+      document: _buildDocument(),
+      edit: batch,
+      validation: _valid,
+      affectedNodeId: edits.last.targetId,
     );
   }
 
@@ -201,6 +322,21 @@ class JsonDocumentEditor {
   // ---------------------------------------------------------------------
 
   JsonNode? _node(JsonNodeId id) => _document.nodeById(id);
+
+  /// Whether [node] behaves as an object parent for edit purposes: a real
+  /// object, or a nested-JSON string that originated from an object.
+  bool _isObjectLike(JsonNode node) =>
+      node.isObject ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          nestedStringOriginIsObject(node));
+
+  /// Whether [node] behaves as an array parent (see [_isObjectLike]).
+  bool _isArrayLike(JsonNode node) =>
+      node.isArray ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          !nestedStringOriginIsObject(node));
 
   JsonNode? _parentOf(JsonNode node) =>
       node.parentId == null ? null : _document.nodeById(node.parentId!);
@@ -259,7 +395,7 @@ class JsonDocumentEditor {
         if (target == null) return _nodeNotFound;
         if (target.isClosingBracket) return _invalidTarget;
         final parent = _parentOf(target);
-        if (parent == null || !parent.isObject) return _invalidTarget;
+        if (parent == null || !_isObjectLike(parent)) return _invalidTarget;
         if (newKey == target.key) return _valid;
         if (_hasChildKey(parent, newKey)) return _duplicateKey;
         return _valid;
@@ -273,7 +409,7 @@ class JsonDocumentEditor {
         final parent = _node(parentId);
         if (parent == null) return _nodeNotFound;
         if (!parent.isCollection) return _invalidParent;
-        if (parent.isObject) {
+        if (_isObjectLike(parent)) {
           if (key == null) return _missingKey;
           if (_hasChildKey(parent, key)) return _duplicateKey;
         }
@@ -283,7 +419,7 @@ class JsonDocumentEditor {
         return _prepareFragment(
           value,
           rootId: JsonNodeId(_nextId++),
-          rootKey: parent.isObject ? key : null,
+          rootKey: _isObjectLike(parent) ? key : null,
           baseDepth: parent.depth + 1,
           replacing: 0,
         );
@@ -314,7 +450,7 @@ class JsonDocumentEditor {
         if (parent.depth + 1 + _subtreeHeight(target) > _maxDepth) {
           return _maxDepthExceeded;
         }
-        if (parent.isObject) {
+        if (_isObjectLike(parent)) {
           final key = newKey ?? target.key;
           if (key == null) return _missingKey;
           final existing = _childWithKey(parent, key);
@@ -332,7 +468,7 @@ class JsonDocumentEditor {
         if (target.isClosingBracket) return _invalidTarget;
         if (target.parentId == null) return _cannotDuplicateRoot;
         final parent = _parentOf(target)!;
-        if (parent.isObject) {
+        if (_isObjectLike(parent)) {
           if (newKey != null) {
             if (_hasChildKey(parent, newKey)) return _duplicateKey;
             _preparedKey = newKey;
@@ -376,6 +512,15 @@ class JsonDocumentEditor {
           baseDepth: target.depth,
           replacing: _subtreeSize(target),
         );
+
+      case JsonSortEdit(:final targetId, :final mode):
+        final target = _node(targetId);
+        if (target == null) return _nodeNotFound;
+        if (!target.isCollection) return _invalidTarget;
+        if (mode == JsonSortMode.byKeys && !_isObjectLike(target)) {
+          return _invalidTarget;
+        }
+        return _valid;
 
       case JsonBatchEdit():
         // Batches are expanded by [run] and [validate] before they reach a
@@ -535,6 +680,8 @@ class JsonDocumentEditor {
         <Object?>[value],
         maxDepth: availableDepth + 1,
         maxNodes: budget + 2,
+        parseNestedJsonStrings: _document.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: _document.nestedJsonStringMaxLength,
       );
     } on FormatException catch (error) {
       return error.message.contains('too many nodes')
@@ -667,6 +814,9 @@ class JsonDocumentEditor {
       case JsonChangeTypeEdit(:final targetId):
         return _applyValue(_node(targetId)!);
 
+      case JsonSortEdit(:final targetId, :final mode, :final descending):
+        return _applySort(targetId, mode, descending: descending);
+
       case JsonBatchEdit():
         // Batches are expanded by [run] before they reach a single-edit
         // application.
@@ -719,23 +869,129 @@ class JsonDocumentEditor {
     final parentIndex = _index![newParentId]!;
     final parent = _nodes[parentIndex];
     var destination = index;
-    if (parent.isArray) {
+    if (_isArrayLike(parent)) {
       if (destination != null && destination > parent.childCount) {
         destination = parent.childCount;
       }
     }
     final position = _insertPosition(
       parent,
-      parent.isArray ? destination : null,
+      _isArrayLike(parent) ? destination : null,
     );
 
-    moved[0] = parent.isObject
+    moved[0] = _isObjectLike(parent)
         ? moved[0].copyWith(key: newKey ?? target.key)
         : moved[0].copyWith(key: null);
 
     _nodes.insertAll(position, moved);
     _rebuild();
     return targetId;
+  }
+
+  /// Reorders [targetId]'s child subtrees in place and rebuilds metadata.
+  ///
+  /// Children are collected as flat ranges, ordered with a stable sort
+  /// (equal children keep their relative order in both directions), and
+  /// spliced back as one segment so descendants travel with their root.
+  JsonNodeId _applySort(
+    JsonNodeId targetId,
+    JsonSortMode mode, {
+    required bool descending,
+  }) {
+    final target = _node(targetId)!;
+    final children = _document.childrenOf(target).toList();
+    if (children.length < 2) return targetId;
+
+    final order = List<int>.generate(children.length, (i) => i);
+    order.sort((a, b) {
+      var result = mode == JsonSortMode.byKeys
+          ? (children[a].key ?? '').compareTo(children[b].key ?? '')
+          : _compareNodes(children[a], children[b]);
+      if (descending) result = -result;
+      return result != 0 ? result : a.compareTo(b);
+    });
+
+    final segment = <JsonNode>[];
+    for (final index in order) {
+      final child = children[index];
+      segment.addAll(_nodes.sublist(child.flatIndex, _subtreeEnd(child) + 1));
+    }
+    final start = children.first.flatIndex;
+    final stop = _subtreeEnd(children.last) + 1 > _nodes.length
+        ? _nodes.length
+        : _subtreeEnd(children.last) + 1;
+    _nodes.replaceRange(start, stop, segment);
+    _rebuild();
+    return targetId;
+  }
+
+  /// Canonical JSON ordering rank for [node]'s value.
+  ///
+  /// `null` sorts first, then booleans, numbers, strings, arrays, objects.
+  int _valueRank(JsonNode node) => switch (node.kind) {
+    JsonNodeKind.nullValue => 0,
+    JsonNodeKind.boolean => 1,
+    JsonNodeKind.number => 2,
+    JsonNodeKind.string || JsonNodeKind.circularReference => 3,
+    JsonNodeKind.array => 4,
+    JsonNodeKind.object => 5,
+    JsonNodeKind.closingBracket => 6,
+  };
+
+  String _stringValueOf(JsonNode node) =>
+      node.isCircularReference ? '[Circular Reference]' : node.value as String;
+
+  /// Compares two subtrees by their JSON values (see [JsonSortMode.byValues]).
+  ///
+  /// Recursion follows subtree nesting, bounded by the document's accepted
+  /// depth, so deeply nested values cannot overflow the stack beyond what
+  /// parsing already allowed.
+  int _compareNodes(JsonNode a, JsonNode b) {
+    final rankA = _valueRank(a);
+    final rankB = _valueRank(b);
+    if (rankA != rankB) return rankA.compareTo(rankB);
+    return switch (a.kind) {
+      JsonNodeKind.nullValue => 0,
+      JsonNodeKind.boolean =>
+        a.value == b.value ? 0 : (a.value == false ? -1 : 1),
+      JsonNodeKind.number => (a.value as num).compareTo(b.value as num),
+      JsonNodeKind.string || JsonNodeKind.circularReference => _stringValueOf(
+        a,
+      ).compareTo(_stringValueOf(b)),
+      JsonNodeKind.array => _compareChildLists(
+        _document.childrenOf(a).toList(),
+        _document.childrenOf(b).toList(),
+      ),
+      JsonNodeKind.object => _compareObjects(a, b),
+      JsonNodeKind.closingBracket => 0,
+    };
+  }
+
+  int _compareChildLists(List<JsonNode> a, List<JsonNode> b) {
+    final shared = a.length < b.length ? a.length : b.length;
+    for (var i = 0; i < shared; i++) {
+      final result = _compareNodes(a[i], b[i]);
+      if (result != 0) return result;
+    }
+    return a.length.compareTo(b.length);
+  }
+
+  /// Objects compare canonically: entries sorted by key, then pairwise by
+  /// key and (recursively) value; a strict prefix sorts first.
+  int _compareObjects(JsonNode a, JsonNode b) {
+    int byKey(JsonNode x, JsonNode y) => (x.key ?? '').compareTo(y.key ?? '');
+    final aChildren = _document.childrenOf(a).toList()..sort(byKey);
+    final bChildren = _document.childrenOf(b).toList()..sort(byKey);
+    final shared = aChildren.length < bChildren.length
+        ? aChildren.length
+        : bChildren.length;
+    for (var i = 0; i < shared; i++) {
+      final byChildKey = byKey(aChildren[i], bChildren[i]);
+      if (byChildKey != 0) return byChildKey;
+      final result = _compareNodes(aChildren[i], bChildren[i]);
+      if (result != 0) return result;
+    }
+    return aChildren.length.compareTo(bChildren.length);
   }
 
   int _clampEnd(int end) => end + 1 > _nodes.length ? _nodes.length : end + 1;
@@ -891,7 +1147,7 @@ class JsonDocumentEditor {
       if (depth > maxDepth) maxDepth = depth;
 
       int? arrayIndex;
-      if (parent != null && parent.isArray) {
+      if (parent != null && _isArrayLike(parent)) {
         final next = arrayCounters[parentIndex!] ?? 0;
         arrayIndex = next;
         arrayCounters[parentIndex] = next + 1;
@@ -998,6 +1254,8 @@ class JsonDocumentEditor {
         idToIndex: _index,
         nextId: _nextId,
         depth: _depth,
+        parseNestedJsonStrings: _document.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: _document.nestedJsonStringMaxLength,
       );
     }
     return JsonDocument.edited(
@@ -1006,6 +1264,8 @@ class JsonDocumentEditor {
       idToIndex: _document.idToIndex,
       nextId: _document.nextId,
       depth: _document.depth,
+      parseNestedJsonStrings: _document.parseNestedJsonStrings,
+      nestedJsonStringMaxLength: _document.nestedJsonStringMaxLength,
     );
   }
 }

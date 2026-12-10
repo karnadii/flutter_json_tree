@@ -92,9 +92,12 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
   Future<void> _installData(Object? data) async {
     _activeData = data;
     if (_config.parseInIsolate) {
-      await _controller.loadAsync(data);
+      await _controller.loadAsync(
+        data,
+        parseNestedJsonStrings: _config.nestedJsonStrings,
+      );
     } else {
-      _controller.load(data);
+      _controller.load(data, parseNestedJsonStrings: _config.nestedJsonStrings);
     }
   }
 
@@ -157,8 +160,12 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
   void _updateConfig(ExampleConfig next) {
     final reloadIsolate = next.parseInIsolate != _config.parseInIsolate;
+    final reloadNested = next.nestedJsonStrings != _config.nestedJsonStrings;
+    if (next.chunkedRows != _config.chunkedRows) {
+      _controller.chunkSize = next.chunkedRows ? 100 : null;
+    }
     setState(() => _config = next);
-    if (reloadIsolate && _activeData != null) {
+    if ((reloadIsolate || reloadNested) && _activeData != null) {
       unawaited(_installData(_activeData));
     }
   }

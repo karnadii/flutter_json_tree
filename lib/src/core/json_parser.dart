@@ -14,6 +14,13 @@ const int kMaxJsonDepth = 512;
 /// object graphs, which can otherwise grow exponentially into a DAG.
 const int kMaxJsonNodes = 1000000;
 
+/// Default maximum string length inspected for nested JSON when parsing with
+/// `parseNestedJsonStrings`.
+///
+/// Strings longer than this stay plain; nested expansions also share the
+/// document's `maxNodes` and `maxDepth` budgets.
+const int kDefaultNestedJsonStringMaxLength = 32 * 1024;
+
 /// Parses [input] into an immutable [JsonDocument].
 ///
 /// [input] may be a [Map], [List], a JSON-encoded [String], or a JSON scalar
@@ -29,10 +36,18 @@ const int kMaxJsonNodes = 1000000;
 /// [JsonNodeKind.circularReference] rows rather than string primitives. Shared
 /// references that are not circular are expanded, and an expansion that would
 /// exceed [maxNodes] throws a [FormatException].
+///
+/// When [parseNestedJsonStrings] is true, string values of at most
+/// [nestedJsonStringMaxLength] characters that decode as a JSON object or
+/// array become expandable string nodes (`JsonNode.hasNestedJson`) whose
+/// children are the decoded value, parsed within the same depth and node
+/// budgets. Invalid JSON and scalar results stay plain strings.
 JsonDocument parseJson(
   Object? input, {
   int maxDepth = kMaxJsonDepth,
   int maxNodes = kMaxJsonNodes,
+  bool parseNestedJsonStrings = false,
+  int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
 }) {
   final nodeLimit = maxNodes;
   Object? data = input;
@@ -127,6 +142,46 @@ JsonDocument parseJson(
       return;
     }
 
+    if (value is String && parseNestedJsonStrings) {
+      final decoded = _tryDecodeNestedJsonString(
+        value,
+        nestedJsonStringMaxLength,
+      );
+      if (decoded != null) {
+        final startIndex = specs.length;
+        add(
+          _Spec(
+            key: key,
+            arrayIndex: arrayIndex,
+            kind: JsonNodeKind.string,
+            value: value,
+            depth: depth,
+            path: path,
+            parentId: parentId,
+            hasNestedJson: true,
+            childCount: decoded is Map
+                ? decoded.length
+                : (decoded as List).length,
+            hasNextSibling: hasNextSibling,
+            ancestorGuideMask: guideMask,
+          ),
+        );
+        frames.add(
+          _Frame(
+            source: decoded,
+            isObject: decoded is Map,
+            isNestedString: true,
+            depth: depth,
+            path: path,
+            id: JsonNodeId(startIndex),
+            guideMask: guideMask,
+            hasNextSibling: hasNextSibling,
+          ),
+        );
+        return;
+      }
+    }
+
     final kind = switch (value) {
       String() => JsonNodeKind.string,
       num() => JsonNodeKind.number,
@@ -189,34 +244,55 @@ JsonDocument parseJson(
           parentId: frame.id,
           hasNextSibling: frame.hasNextSibling,
           ancestorGuideMask: frame.guideMask,
-          closesObject: frame.isObject,
+          hasNestedJson: frame.isNestedString,
+          closesObject: frame.isObject && !frame.isNestedString,
         ),
       );
       specs[frame.id.index].subtreeEndIndex = endIndex;
     }
   }
 
-  return JsonDocument([
-    for (var i = 0; i < specs.length; i++)
-      JsonNode(
-        id: JsonNodeId(i),
-        key: specs[i].key,
-        arrayIndex: specs[i].arrayIndex,
-        kind: specs[i].kind,
-        value: specs[i].value,
-        depth: specs[i].depth,
-        path: specs[i].path,
-        parentId: specs[i].parentId,
-        childCount: specs[i].childCount,
-        subtreeEndIndex: specs[i].subtreeEndIndex,
-        hasNextSibling: specs[i].hasNextSibling,
-        ancestorGuideMask: specs[i].ancestorGuideMask,
-        closesObject: specs[i].closesObject,
-      ),
-  ]);
+  return JsonDocument(
+    [
+      for (var i = 0; i < specs.length; i++)
+        JsonNode(
+          id: JsonNodeId(i),
+          key: specs[i].key,
+          arrayIndex: specs[i].arrayIndex,
+          kind: specs[i].kind,
+          value: specs[i].value,
+          depth: specs[i].depth,
+          path: specs[i].path,
+          parentId: specs[i].parentId,
+          hasNestedJson: specs[i].hasNestedJson,
+          childCount: specs[i].childCount,
+          subtreeEndIndex: specs[i].subtreeEndIndex,
+          hasNextSibling: specs[i].hasNextSibling,
+          ancestorGuideMask: specs[i].ancestorGuideMask,
+          closesObject: specs[i].closesObject,
+        ),
+    ],
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
 }
 
 int _bit(int depth) => depth >= 0 && depth < kMaxGuideMaskBits ? 1 << depth : 0;
+
+/// Decodes [value] as nested JSON when it (trimmed) looks like an object or
+/// array within [maxLength] characters; `null` for anything else, including
+/// invalid JSON and scalar results.
+Object? _tryDecodeNestedJsonString(String value, int maxLength) {
+  if (value.length > maxLength) return null;
+  final trimmed = value.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+  try {
+    final decoded = jsonDecode(trimmed);
+    return (decoded is Map || decoded is List) ? decoded : null;
+  } on FormatException {
+    return null;
+  }
+}
 
 /// Escapes an object key for use inside a single-quoted JSONPath segment.
 String _escapeKey(String key) =>
@@ -231,6 +307,7 @@ class _Spec {
     required this.depth,
     required this.path,
     this.parentId,
+    this.hasNestedJson = false,
     this.childCount = 0,
     required this.hasNextSibling,
     required this.ancestorGuideMask,
@@ -244,6 +321,7 @@ class _Spec {
   final int depth;
   final String path;
   final JsonNodeId? parentId;
+  final bool hasNestedJson;
   final int childCount;
   final bool hasNextSibling;
   final int ancestorGuideMask;
@@ -255,6 +333,7 @@ class _Frame {
   _Frame({
     required this.source,
     required this.isObject,
+    this.isNestedString = false,
     required this.depth,
     required this.path,
     required this.id,
@@ -271,6 +350,10 @@ class _Frame {
 
   final Object source;
   final bool isObject;
+
+  /// Whether this frame expands a nested JSON string rather than a real
+  /// collection; its closing row carries no bracket.
+  final bool isNestedString;
   final int depth;
   final String path;
   final JsonNodeId id;

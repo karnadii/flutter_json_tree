@@ -53,6 +53,8 @@ class JsonTreeIcons {
     this.typeObject = Icons.data_object_rounded,
     this.typeArray = Icons.data_array_rounded,
     this.colorPicker = Icons.color_lens_rounded,
+    this.sort = Icons.sort_by_alpha_rounded,
+    this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
   });
 
   /// Icon shown for an expanded collection.
@@ -196,6 +198,12 @@ class JsonTreeIcons {
   /// Icon for opening the hex color picker.
   final IconData colorPicker;
 
+  /// Icon for sorting a collection's children.
+  final IconData sort;
+
+  /// Icon for extracting a subtree as a new document.
+  final IconData extractSubtree;
+
   /// The default Material icon set.
   static const JsonTreeIcons defaults = JsonTreeIcons();
 
@@ -248,6 +256,8 @@ class JsonTreeIcons {
     IconData? typeObject,
     IconData? typeArray,
     IconData? colorPicker,
+    IconData? sort,
+    IconData? extractSubtree,
   }) {
     return JsonTreeIcons(
       expanded: expanded ?? this.expanded,
@@ -298,6 +308,8 @@ class JsonTreeIcons {
       typeObject: typeObject ?? this.typeObject,
       typeArray: typeArray ?? this.typeArray,
       colorPicker: colorPicker ?? this.colorPicker,
+      sort: sort ?? this.sort,
+      extractSubtree: extractSubtree ?? this.extractSubtree,
     );
   }
 
@@ -351,7 +363,9 @@ class JsonTreeIcons {
           typeNull == other.typeNull &&
           typeObject == other.typeObject &&
           typeArray == other.typeArray &&
-          colorPicker == other.colorPicker;
+          colorPicker == other.colorPicker &&
+          sort == other.sort &&
+          extractSubtree == other.extractSubtree;
 
   @override
   int get hashCode => Object.hashAll([
@@ -402,5 +416,7 @@ class JsonTreeIcons {
     typeObject,
     typeArray,
     colorPicker,
+    sort,
+    extractSubtree,
   ]);
 }

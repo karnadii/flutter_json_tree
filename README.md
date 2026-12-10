@@ -19,6 +19,7 @@ The tree view itself, in light and dark themes:
 ## Features
 
 - **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonTreeController.loadAsync`).
+- **Large documents:** Opt-in chunked range rows (`chunkSize`) page through huge collections slice by slice, and opt-in nested JSON parsing (`parseNestedJsonStrings`) expands JSON-encoded strings in place — size-capped, badged, and editable, with a raw fallback for invalid JSON.
 - **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
 - **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `queryFirstJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core). For escape-free access, `nodeAtPath(['items', 50, 'id'])` / `revealPath` walk plain key/index segments.
 - **Copy paths & depth actions:** `copyPathFormats` copies a node's location as JSONPath (default), a JavaScript accessor, or a jq filter, with one context-menu item per format. The context menu also expands all, collapses all, or collapses to the focused row's depth, and `*` expands the focused collection's subtree.
@@ -28,7 +29,7 @@ The tree view itself, in light and dark themes:
 - **Adaptive sizing and theming:** `JsonTreeStyle.adaptive`, `JsonTreeMetrics.adaptive`, and `JsonTreeSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonTreePalette`), sizing (`JsonTreeMetrics`), formatting (`JsonTreeFormat`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonTreeIcons`), and inherited app defaults (`JsonTreeTheme`).
 - **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`rowActionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome.
 - **Accessibility and localization:** Roving tabindex keyboard navigation, semantic labels and custom semantic actions, live-region announcements, RTL support, and `JsonTreeStrings` / `JsonTreeStringsDelegate`.
-- **Opt-in editing:** With `readOnly: false`, edit inline or in a modal dialog/sheet: set values, rename keys, insert, duplicate, move, change type, cut/copy/paste, undo/redo, and Find & Replace — all undoable, validated, and announced. Hex color strings get a swatch-driven color picker in the modal editor.
+- **Opt-in editing:** With `readOnly: false`, edit inline or in a modal dialog/sheet: set values, rename keys, insert, duplicate, move, change type, cut/copy/paste, undo/redo, and Find & Replace — all undoable, validated, and announced. Hex color strings get a swatch-driven color picker in the modal editor. Collections can be sorted by key or value and any subtree extracted as the document from the context menu; `JsonTreeController.transformJsonPath` / `filterJsonPath` map or prune by JSONPath as single undo steps.
 - **Bounded parsing:** Iterative parser and encoder with `maxDepth` and `maxNodes` limits (`maxParseDepth` / `maxParseNodes` on `JsonTree`), circular-reference markers, and non-finite number handling.
 
 ## Installation
@@ -41,7 +42,7 @@ Or add `flutter_json_tree` to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_json_tree: ^0.4.1
+  flutter_json_tree: ^0.5.0
 ```
 
 ### Requirements

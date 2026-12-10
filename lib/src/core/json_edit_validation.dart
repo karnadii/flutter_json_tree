@@ -18,6 +18,9 @@ enum JsonEditErrorCode {
   /// The root node cannot be duplicated.
   cannotDuplicateRoot,
 
+  /// The root node cannot be extracted as a new document.
+  cannotExtractRoot,
+
   /// A node cannot be moved into itself or one of its own descendants.
   cannotMoveIntoSelf,
 

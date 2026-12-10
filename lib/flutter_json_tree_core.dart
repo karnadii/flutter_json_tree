@@ -12,8 +12,10 @@ export 'src/core/json_document_change.dart';
 export 'src/core/json_edit.dart';
 export 'src/core/json_edit_history.dart';
 export 'src/core/json_edit_validation.dart';
-export 'src/core/json_node.dart' hide kMaxGuideMaskBits;
-export 'src/core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
+export 'src/core/json_node.dart'
+    hide kMaxGuideMaskBits, nestedStringOriginIsObject;
+export 'src/core/json_parser.dart'
+    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 export 'src/core/json_tree_format.dart';
 export 'src/core/json_tree_path_format.dart';
 export 'src/core/json_tree_replace.dart'

@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
@@ -25,8 +26,15 @@ class JsonDocument {
   /// The list is copied, so later caller mutations cannot corrupt the tree.
   /// [depth] is computed once here from the copied nodes. When every
   /// `nodes[i].id.index == i` no id lookup map is allocated.
-  JsonDocument(Iterable<JsonNode> nodes)
-    : this._(List<JsonNode>.unmodifiable(nodes));
+  JsonDocument(
+    Iterable<JsonNode> nodes, {
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) : this._(
+         List<JsonNode>.unmodifiable(nodes),
+         parseNestedJsonStrings: parseNestedJsonStrings,
+         nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+       );
 
   /// Parses [input] into an immutable [JsonDocument].
   ///
@@ -38,17 +46,33 @@ class JsonDocument {
   /// [JsonNodeKind.circularReference] rows rather than string primitives. Shared
   /// references that are not circular are expanded, and an expansion that would
   /// exceed [maxNodes] throws a [FormatException].
+  ///
+  /// With [parseNestedJsonStrings], string values that decode as JSON objects
+  /// or arrays become expandable nested-JSON nodes (see
+  /// [JsonNode.hasNestedJson]); the options are remembered on the document so
+  /// later edits parse inserted strings the same way.
   factory JsonDocument.parse(
     Object? input, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
-  }) => parseJson(input, maxDepth: maxDepth, maxNodes: maxNodes);
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => parseJson(
+    input,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
 
-  JsonDocument._(List<JsonNode> nodes)
-    : _nodes = nodes,
-      depth = _computeDepth(nodes),
-      _idToIndex = _computeIdToIndex(nodes),
-      _nextId = _computeNextId(nodes);
+  JsonDocument._(
+    List<JsonNode> nodes, {
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) : _nodes = nodes,
+       depth = _computeDepth(nodes),
+       _idToIndex = _computeIdToIndex(nodes),
+       _nextId = _computeNextId(nodes);
 
   /// Creates a document from already-flattened, edited nodes.
   ///
@@ -66,6 +90,8 @@ class JsonDocument {
     required int nextId,
     int? depth,
     bool copyList = true,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) : _nodes = copyList
            ? List<JsonNode>.unmodifiable(nodes)
            : UnmodifiableListView(nodes),
@@ -102,6 +128,15 @@ class JsonDocument {
   final List<JsonNode> _nodes;
   final Map<JsonNodeId, int>? _idToIndex;
   final int _nextId;
+
+  /// Whether string values were expanded into nested-JSON children when
+  /// this document was parsed. Preserved across edits so inserted strings
+  /// parse the same way. See [JsonNode.hasNestedJson].
+  final bool parseNestedJsonStrings;
+
+  /// Maximum string length inspected for nested JSON (see
+  /// [parseNestedJsonStrings]).
+  final int nestedJsonStringMaxLength;
 
   /// The maximum [JsonNode.depth] among all nodes, or `0` for an empty
   /// document.
@@ -187,7 +222,12 @@ class JsonDocument {
       final node = current;
       if (node == null) return null;
       if (segment is String) {
-        if (!node.isObject) return null;
+        final objectLike =
+            node.isObject ||
+            (node.kind == JsonNodeKind.string &&
+                node.hasNestedJson &&
+                nestedStringOriginIsObject(node));
+        if (!objectLike) return null;
         JsonNode? found;
         for (final child in childrenOf(node)) {
           if (child.key == segment) {
@@ -198,7 +238,12 @@ class JsonDocument {
         if (found == null) return null;
         current = found;
       } else if (segment is int) {
-        if (!node.isArray || segment < 0 || segment >= node.childCount) {
+        final arrayLike =
+            node.isArray ||
+            (node.kind == JsonNodeKind.string &&
+                node.hasNestedJson &&
+                !nestedStringOriginIsObject(node));
+        if (!arrayLike || segment < 0 || segment >= node.childCount) {
           return null;
         }
         JsonNode? found;
@@ -265,8 +310,34 @@ class JsonDocument {
   /// call stack.
   Object? toJson() {
     if (_nodes.isEmpty) return null;
+    return _buildJsonValue(0, _nodes.length - 1);
+  }
+
+  /// Returns [node]'s subtree as Dart JSON values, with the same semantics
+  /// as [toJson] applied to that subtree alone.
+  ///
+  /// A closing-bracket row resolves to the collection it closes. Malformed
+  /// subtree bounds fall back to the node itself.
+  @internal
+  Object? subtreeJsonValue(JsonNode node) {
+    var root = node;
+    if (node.isClosingBracket && node.parentId != null) {
+      root = nodeById(node.parentId!) ?? node;
+    }
+    if (!root.isCollection) return _jsonValueOf(root);
+    final end =
+        root.subtreeEndIndex >= root.flatIndex &&
+            root.subtreeEndIndex < _nodes.length
+        ? root.subtreeEndIndex
+        : root.flatIndex;
+    return _buildJsonValue(root.flatIndex, end);
+  }
+
+  /// Builds the JSON value for the inclusive node range `start`..`end`
+  /// with the iterative value-stack algorithm used by [toJson].
+  Object? _buildJsonValue(int start, int end) {
     final values = <_JsonValue>[];
-    for (var i = _nodes.length - 1; i >= 0; i--) {
+    for (var i = end; i >= start; i--) {
       final node = _nodes[i];
       if (node.isClosingBracket) continue;
       if (!node.isCollection) {
@@ -278,6 +349,14 @@ class JsonDocument {
       final children = <_JsonValue>[
         for (var child = 0; child < available; child++) values.removeLast(),
       ];
+      if (node.kind == JsonNodeKind.string) {
+        // Nested-JSON string: re-serialize its (possibly edited) children
+        // back into the string this node stands for.
+        values.add(
+          _JsonValue(node.key, jsonEncode(_nestedContainer(node, children))),
+        );
+        continue;
+      }
       final Object container = node.isObject
           ? <String, Object?>{
               for (final child in children) child.key ?? '': child.value,
@@ -507,6 +586,191 @@ class JsonDocument {
     maxNodes: maxNodes,
   );
 
+  /// Reorders the children of the collection [id] by key or by value.
+  ///
+  /// See [JsonSortEdit] for ordering and stability semantics. [mode] must
+  /// be [JsonSortMode.byValues] for arrays.
+  JsonEditResult sortChildren(
+    JsonNodeId id, {
+    JsonSortMode mode = JsonSortMode.byKeys,
+    bool descending = false,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonSortEdit(targetId: id, mode: mode, descending: descending),
+    validator: validator,
+  );
+
+  /// Replaces this document with the subtree at [id] as the new root.
+  ///
+  /// Implemented as setting the current root's value to the subtree's JSON
+  /// value, so the root keeps its [JsonNodeId] and the edit is undoable
+  /// through the usual history. Extracting the root itself is rejected
+  /// with [JsonEditErrorCode.cannotExtractRoot]; circular-reference rows
+  /// become the `"[Circular Reference]"` sentinel and non-finite numbers
+  /// become `null`, matching [toJson].
+  JsonEditResult extractSubtree(
+    JsonNodeId id, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) {
+    final node = nodeById(id);
+    final rootNode = root;
+    if (node == null || rootNode == null) {
+      return JsonEditResult(
+        document: this,
+        edit: JsonSetValueEdit(targetId: id, value: null),
+        validation: const JsonEditValidationResult.invalid(
+          'The target node does not exist.',
+          code: JsonEditErrorCode.nodeNotFound,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    if (node.id == rootNode.id) {
+      return JsonEditResult(
+        document: this,
+        edit: JsonSetValueEdit(targetId: id, value: subtreeJsonValue(node)),
+        validation: const JsonEditValidationResult.invalid(
+          'The root node cannot be extracted.',
+          code: JsonEditErrorCode.cannotExtractRoot,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    return setValue(
+      rootNode.id,
+      subtreeJsonValue(node),
+      validator: validator,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+    );
+  }
+
+  /// Returns the canonical matches for a JSONPath [expression]: closing
+  /// brackets dropped, duplicates removed, and any match nested inside
+  /// another match dropped in favor of the outermost match, in document
+  /// order. Bulk operations use this so nested matches never target nodes
+  /// replaced by an ancestor's edit.
+  ///
+  /// Throws a [FormatException] for malformed expressions, like
+  /// [queryJsonPath].
+  @internal
+  List<JsonNode> canonicalJsonPathMatches(String expression) {
+    final sorted =
+        queryJsonPath(expression)
+            .where((node) => !node.isClosingBracket)
+            .toList()
+          ..sort((a, b) => a.flatIndex.compareTo(b.flatIndex));
+    final result = <JsonNode>[];
+    var coveredUntil = -1;
+    for (final match in sorted) {
+      if (match.flatIndex <= coveredUntil) continue;
+      result.add(match);
+      coveredUntil =
+          match.isCollection && match.subtreeEndIndex >= match.flatIndex
+          ? match.subtreeEndIndex
+          : match.flatIndex;
+    }
+    return result;
+  }
+
+  /// Returns the topmost nodes outside the subtrees rooted at
+  /// [canonicalMatches] (as from [canonicalJsonPathMatches]): removing
+  /// exactly these prunes every collection to the paths leading to a match
+  /// while keeping matched subtrees intact.
+  @internal
+  List<JsonNode> filterRootsForMatches(List<JsonNode> canonicalMatches) {
+    final keep = <JsonNodeId>{};
+    for (final match in canonicalMatches) {
+      var current = match;
+      while (true) {
+        keep.add(current.id);
+        final parentId = current.parentId;
+        if (parentId == null) break;
+        final parent = nodeById(parentId);
+        if (parent == null) break;
+        current = parent;
+      }
+      for (final node in subtreeOf(match)) {
+        keep.add(node.id);
+      }
+    }
+    final roots = <JsonNode>[];
+    var skipUntil = -1;
+    for (final node in _nodes) {
+      if (node.flatIndex <= skipUntil || node.isClosingBracket) continue;
+      if (keep.contains(node.id)) continue;
+      roots.add(node);
+      skipUntil = node.isCollection && node.subtreeEndIndex >= node.flatIndex
+          ? node.subtreeEndIndex
+          : node.flatIndex;
+    }
+    return roots;
+  }
+
+  /// Applies [transform] to the JSON value of every canonical match of
+  /// [expression] (see [canonicalJsonPathMatches]) as one atomic edit.
+  ///
+  /// [transform] receives the match subtree's JSON value (the same values
+  /// [toJson] produces) and must return a JSON-compatible replacement.
+  /// When nothing matches, the result is an applied no-op. Malformed
+  /// expressions throw a [FormatException]; errors thrown by [transform]
+  /// propagate and leave the document unchanged.
+  JsonEditResult transformJsonPath(
+    String expression,
+    Object? Function(Object? value) transform, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) {
+    final matches = canonicalJsonPathMatches(expression);
+    return applyEdits(
+      [
+        for (final match in matches)
+          JsonSetValueEdit(
+            targetId: match.id,
+            value: transform(subtreeJsonValue(match)),
+          ),
+      ],
+      validator: validator,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+    );
+  }
+
+  /// Prunes the document to canonical matches of [expression] as one
+  /// atomic edit (see [filterRootsForMatches]): matched subtrees are kept
+  /// whole, their ancestors are kept, and every other node is removed.
+  ///
+  /// When nothing matches, the result is an applied no-op. Malformed
+  /// expressions throw a [FormatException].
+  JsonEditResult filterJsonPath(
+    String expression, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) {
+    final matches = canonicalJsonPathMatches(expression);
+    if (matches.isEmpty) {
+      return applyEdits(
+        const [],
+        validator: validator,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+      );
+    }
+    return applyEdits(
+      [
+        for (final root in filterRootsForMatches(matches))
+          JsonRemoveEdit(targetId: root.id),
+      ],
+      validator: validator,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+    );
+  }
+
   /// Formats [node]'s location in the requested [format].
   ///
   /// Segments are collected by walking [parentOf] from [node] up to the root,
@@ -612,6 +876,20 @@ void _writeJqSegment(StringBuffer buffer, JsonNode node) {
   } else {
     buffer.write('."${_escapeQuoted(key, escapeLineSeparators: false)}"');
   }
+}
+
+/// Builds the container a nested-JSON string node re-serializes to, from its
+/// already-converted [children] in document order.
+Object _nestedContainer(JsonNode node, List<_JsonValue> children) {
+  final isObject =
+      nestedStringOriginIsObject(node) ||
+      (node.value is! String && children.any((child) => child.key != null));
+  if (isObject) {
+    return <String, Object?>{
+      for (final child in children) child.key ?? '': child.value,
+    };
+  }
+  return <Object?>[for (final child in children) child.value];
 }
 
 /// A converted JSON value paired with its object key (if any).
