@@ -265,8 +265,34 @@ class JsonDocument {
   /// call stack.
   Object? toJson() {
     if (_nodes.isEmpty) return null;
+    return _buildJsonValue(0, _nodes.length - 1);
+  }
+
+  /// Returns [node]'s subtree as Dart JSON values, with the same semantics
+  /// as [toJson] applied to that subtree alone.
+  ///
+  /// A closing-bracket row resolves to the collection it closes. Malformed
+  /// subtree bounds fall back to the node itself.
+  @internal
+  Object? subtreeJsonValue(JsonNode node) {
+    var root = node;
+    if (node.isClosingBracket && node.parentId != null) {
+      root = nodeById(node.parentId!) ?? node;
+    }
+    if (!root.isCollection) return _jsonValueOf(root);
+    final end =
+        root.subtreeEndIndex >= root.flatIndex &&
+            root.subtreeEndIndex < _nodes.length
+        ? root.subtreeEndIndex
+        : root.flatIndex;
+    return _buildJsonValue(root.flatIndex, end);
+  }
+
+  /// Builds the JSON value for the inclusive node range `start`..`end`
+  /// with the iterative value-stack algorithm used by [toJson].
+  Object? _buildJsonValue(int start, int end) {
     final values = <_JsonValue>[];
-    for (var i = _nodes.length - 1; i >= 0; i--) {
+    for (var i = end; i >= start; i--) {
       final node = _nodes[i];
       if (node.isClosingBracket) continue;
       if (!node.isCollection) {
@@ -520,6 +546,56 @@ class JsonDocument {
     JsonSortEdit(targetId: id, mode: mode, descending: descending),
     validator: validator,
   );
+
+  /// Replaces this document with the subtree at [id] as the new root.
+  ///
+  /// Implemented as setting the current root's value to the subtree's JSON
+  /// value, so the root keeps its [JsonNodeId] and the edit is undoable
+  /// through the usual history. Extracting the root itself is rejected
+  /// with [JsonEditErrorCode.cannotExtractRoot]; circular-reference rows
+  /// become the `"[Circular Reference]"` sentinel and non-finite numbers
+  /// become `null`, matching [toJson].
+  JsonEditResult extractSubtree(
+    JsonNodeId id, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) {
+    final node = nodeById(id);
+    final rootNode = root;
+    if (node == null || rootNode == null) {
+      return JsonEditResult(
+        document: this,
+        edit: JsonSetValueEdit(targetId: id, value: null),
+        validation: const JsonEditValidationResult.invalid(
+          'The target node does not exist.',
+          code: JsonEditErrorCode.nodeNotFound,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    if (node.id == rootNode.id) {
+      return JsonEditResult(
+        document: this,
+        edit: JsonSetValueEdit(
+          targetId: id,
+          value: subtreeJsonValue(node),
+        ),
+        validation: const JsonEditValidationResult.invalid(
+          'The root node cannot be extracted.',
+          code: JsonEditErrorCode.cannotExtractRoot,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    return setValue(
+      rootNode.id,
+      subtreeJsonValue(node),
+      validator: validator,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+    );
+  }
 
   /// Formats [node]'s location in the requested [format].
   ///

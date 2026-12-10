@@ -1863,6 +1863,8 @@ class _JsonTreeState extends State<JsonTree> {
       // A root primitive has nowhere to receive the pasted value.
       JsonTreeEditAction.paste => node.depth > 0 || node.isCollection,
       JsonTreeEditAction.sort => node.isCollection && node.childCount > 1,
+      JsonTreeEditAction.extractSubtree =>
+        node.depth > 0 && !node.isClosingBracket,
     };
   }
 
@@ -2369,6 +2371,15 @@ class _JsonTreeState extends State<JsonTree> {
       descending: descending,
     );
     _handleEditResult(result);
+  }
+
+  void _extractNode(JsonNode node) {
+    if (!_canEditAction(node, JsonTreeEditAction.extractSubtree)) return;
+    final result = controller.extractSubtree(node.id);
+    _handleEditResult(
+      result,
+      successMessage: _strings.edit.extractedAnnouncement,
+    );
   }
 
   void _duplicateNode(JsonNode node) {
@@ -3564,6 +3575,15 @@ class _JsonTreeState extends State<JsonTree> {
                 ),
               ),
             ],
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonTreeEditAction.extractSubtree)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.extractSubtree,
+            icon: icons.extractSubtree,
+            onSelected: () => _extractNode(node),
           ),
         );
       }

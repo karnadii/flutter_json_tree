@@ -1447,6 +1447,51 @@ class JsonTreeController extends ChangeNotifier {
     validator: validator,
   );
 
+  /// Replaces the whole document with the subtree at [id] as the new root.
+  ///
+  /// Recorded as a single undo step (undo restores the previous document).
+  /// Extracting the root itself is rejected with
+  /// [JsonEditErrorCode.cannotExtractRoot]. See [JsonDocument.extractSubtree].
+  JsonEditResult extractSubtree(
+    JsonNodeId id, {
+    JsonEditValidator? validator,
+  }) {
+    final node = _document.nodeById(id);
+    final rootNode = _document.root;
+    if (node == null || rootNode == null) {
+      return JsonEditResult(
+        document: _document,
+        edit: JsonSetValueEdit(targetId: id, value: null),
+        validation: const JsonEditValidationResult.invalid(
+          'The target node does not exist.',
+          code: JsonEditErrorCode.nodeNotFound,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    if (node.id == rootNode.id) {
+      return JsonEditResult(
+        document: _document,
+        edit: JsonSetValueEdit(
+          targetId: id,
+          value: _document.subtreeJsonValue(node),
+        ),
+        validation: const JsonEditValidationResult.invalid(
+          'The root node cannot be extracted.',
+          code: JsonEditErrorCode.cannotExtractRoot,
+          source: JsonEditValidationSource.builtIn,
+        ),
+      );
+    }
+    return applyEdit(
+      JsonSetValueEdit(
+        targetId: rootNode.id,
+        value: _document.subtreeJsonValue(node),
+      ),
+      validator: validator,
+    );
+  }
+
   /// Undoes the last edit. Returns `false` when there is nothing to undo.
   ///
   /// An active provisional insert is discarded first.

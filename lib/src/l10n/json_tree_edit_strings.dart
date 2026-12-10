@@ -92,6 +92,9 @@ class JsonTreeEditStrings {
     this.sortKeysDescending = 'Keys descending',
     this.sortValuesAscending = 'Values ascending',
     this.sortValuesDescending = 'Values descending',
+    this.extractSubtree = 'Extract as document',
+    this.extractedAnnouncement = 'Extracted as new document',
+    this.errorCannotExtractRoot = 'The root node cannot be extracted.',
   });
 
   /// Menu label for editing a node.
@@ -323,6 +326,15 @@ class JsonTreeEditStrings {
   /// Menu label for sorting children by value, descending.
   final String sortValuesDescending;
 
+  /// Menu label for extracting a subtree as the whole document.
+  final String extractSubtree;
+
+  /// Announcement made after a subtree is extracted.
+  final String extractedAnnouncement;
+
+  /// Message for [JsonEditErrorCode.cannotExtractRoot].
+  final String errorCannotExtractRoot;
+
   /// The default English editing labels.
   static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
 
@@ -373,6 +385,7 @@ class JsonTreeEditStrings {
     JsonEditErrorCode.cannotRemoveRoot => errorCannotRemoveRoot,
     JsonEditErrorCode.cannotMoveRoot => errorCannotMoveRoot,
     JsonEditErrorCode.cannotDuplicateRoot => errorCannotDuplicateRoot,
+    JsonEditErrorCode.cannotExtractRoot => errorCannotExtractRoot,
     JsonEditErrorCode.cannotMoveIntoSelf => errorCannotMoveIntoSelf,
     JsonEditErrorCode.invalidParent => errorInvalidParent,
     JsonEditErrorCode.invalidTarget => errorInvalidTarget,
@@ -471,6 +484,9 @@ class JsonTreeEditStrings {
     String? sortKeysDescending,
     String? sortValuesAscending,
     String? sortValuesDescending,
+    String? extractSubtree,
+    String? extractedAnnouncement,
+    String? errorCannotExtractRoot,
   }) {
     return JsonTreeEditStrings(
       edit: edit ?? this.edit,
@@ -561,6 +577,10 @@ class JsonTreeEditStrings {
       sortKeysDescending: sortKeysDescending ?? this.sortKeysDescending,
       sortValuesAscending: sortValuesAscending ?? this.sortValuesAscending,
       sortValuesDescending: sortValuesDescending ?? this.sortValuesDescending,
+      extractSubtree: extractSubtree ?? this.extractSubtree,
+      extractedAnnouncement: extractedAnnouncement ?? this.extractedAnnouncement,
+      errorCannotExtractRoot:
+          errorCannotExtractRoot ?? this.errorCannotExtractRoot,
     );
   }
 
@@ -644,7 +664,10 @@ class JsonTreeEditStrings {
           sortKeysAscending == other.sortKeysAscending &&
           sortKeysDescending == other.sortKeysDescending &&
           sortValuesAscending == other.sortValuesAscending &&
-          sortValuesDescending == other.sortValuesDescending;
+          sortValuesDescending == other.sortValuesDescending &&
+          extractSubtree == other.extractSubtree &&
+          extractedAnnouncement == other.extractedAnnouncement &&
+          errorCannotExtractRoot == other.errorCannotExtractRoot;
 
   @override
   int get hashCode => Object.hashAll([
@@ -724,5 +747,8 @@ class JsonTreeEditStrings {
     sortKeysDescending,
     sortValuesAscending,
     sortValuesDescending,
+    extractSubtree,
+    extractedAnnouncement,
+    errorCannotExtractRoot,
   ]);
 }
