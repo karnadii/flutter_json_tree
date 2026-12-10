@@ -524,6 +524,148 @@ void main() {
       expect(find.textContaining('-1'), findsWidgets);
     });
 
+    testWidgets('modal editor offers enum chips for schema enums', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = JsonTreeController(
+        schema: {
+          'properties': {
+            'role': {
+              'enum': ['admin', 'user', 'guest'],
+            },
+          },
+        },
+      )..load({'role': 'user'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: JsonTree.controlled(
+              controller: controller,
+              readOnly: false,
+              editorPresentation: JsonTreeEditorPresentation.modal,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final role = controller.document.nodeAtPath(['role'])!;
+      await tester.tap(find.byKey(ValueKey(role.id)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Allowed values'), findsOneWidget);
+      await tester.tap(find.text('guest'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jsonTreeNodeEditorSave')));
+      await tester.pumpAndSettle();
+
+      expect(controller.document.nodeAtPath(['role'])!.value, 'guest');
+    });
+
+    testWidgets('inline editor offers enum dropdown for schema enums', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = JsonTreeController(
+        schema: {
+          'properties': {
+            'role': {
+              'enum': ['admin', 'user', 'guest'],
+            },
+          },
+        },
+      )..load({'role': 'user'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: JsonTree.controlled(controller: controller, readOnly: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final role = controller.document.nodeAtPath(['role'])!;
+      await tester.tap(find.byKey(ValueKey(role.id)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.arrow_drop_down_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_drop_down_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('guest').last);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(controller.document.nodeAtPath(['role'])!.value, 'guest');
+    });
+
+    testWidgets('insert editor offers required-property hints', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = JsonTreeController(
+        schema: {
+          'type': 'object',
+          'required': ['name', 'email'],
+          'properties': {
+            'name': {'type': 'string'},
+            'email': {'type': 'string', 'minLength': 3},
+          },
+        },
+      )..load({'name': 'Ada'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: JsonTree.controlled(
+              controller: controller,
+              readOnly: false,
+              editorPresentation: JsonTreeEditorPresentation.modal,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final root = find.byKey(ValueKey(controller.document.root!.id));
+      await tester.tapAt(
+        tester.getCenter(root),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Insert'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Insert inside'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('+email'), findsOneWidget);
+      await tester.tap(find.text('+email'));
+      await tester.pumpAndSettle();
+      final keyField = tester.widget<TextField>(
+        find.byKey(const ValueKey('jsonTreeNodeEditorKeyField')),
+      );
+      expect(keyField.controller!.text, 'email');
+
+      await tester.tap(find.byKey(const ValueKey('jsonTreeNodeEditorSave')));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeAtPath(['email'])!.value, '');
+    });
+
     testWidgets('F8 jumps to the next problem', (tester) async {
       final controller = await pumpDeepTree(tester);
       expect(find.textContaining('-1'), findsNothing);

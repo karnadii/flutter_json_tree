@@ -102,6 +102,8 @@ class JsonTreeRow extends StatefulWidget {
     this.onDismissContextMenu,
     this.isEditingRow = false,
     this.inlineField = JsonTreeEditField.value,
+    this.inlineEnumValues,
+    this.onInlineEnumMenuOpen,
     this.inlineController,
     this.inlineFocusNode,
     this.inlineError,
@@ -318,6 +320,12 @@ class JsonTreeRow extends StatefulWidget {
 
   /// The field the inline editor edits: the key or the value.
   final JsonTreeEditField inlineField;
+
+  /// Schema `enum` values offered by the inline editor for this row.
+  final List<Object?>? inlineEnumValues;
+
+  /// Notified while the inline editor's enum menu is open.
+  final ValueChanged<bool>? onInlineEnumMenuOpen;
 
   /// Text controller of the tree's edit session.
   final TextEditingController? inlineController;
@@ -1204,6 +1212,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         valueTyping: widget.valueTyping,
         rowHeight: widget.rowHeight,
         spans: spanDetails,
+        enumValues: widget.inlineEnumValues,
+        onEnumMenuOpen: widget.onInlineEnumMenuOpen,
         onChanged: widget.onInlineChanged ?? (_) {},
         onSubmitted: widget.onInlineSubmitted ?? () {},
       );

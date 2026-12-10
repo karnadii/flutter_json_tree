@@ -27,6 +27,11 @@ const List<JsonNodeKind> _editableKinds = [
   JsonNodeKind.array,
 ];
 
+/// A required-property suggestion for the modal editor: tapping its chip
+/// fills the key field and seeds type/value from the property schema.
+@internal
+typedef JsonTreeRequiredHint = ({String key, JsonNodeKind kind, Object? value});
+
 /// Shows the modal node editor as a dialog or bottom sheet.
 ///
 /// [submit] applies the draft and returns a localized error message when the
@@ -48,6 +53,8 @@ Future<void> showJsonTreeNodeEditor({
   bool typeEditable = true,
   bool valueEditable = true,
   JsonTreeEditField? autofocusField,
+  List<Object?>? enumValues,
+  List<JsonTreeRequiredHint>? requiredHints,
 }) async {
   Widget buildEditor(BuildContext routeContext) {
     final details = JsonTreeValueEditorDetails(
@@ -75,6 +82,8 @@ Future<void> showJsonTreeNodeEditor({
       typeEditable: typeEditable,
       valueEditable: valueEditable,
       autofocusField: autofocusField,
+      enumValues: enumValues,
+      requiredHints: requiredHints,
     );
   }
 
@@ -155,6 +164,8 @@ class JsonTreeNodeEditor extends StatefulWidget {
     this.typeEditable = true,
     this.valueEditable = true,
     this.autofocusField,
+    this.enumValues,
+    this.requiredHints,
   });
 
   /// Public callbacks and metadata passed to the value editor builder.
@@ -177,6 +188,12 @@ class JsonTreeNodeEditor extends StatefulWidget {
 
   /// Field to focus when the editor opens.
   final JsonTreeEditField? autofocusField;
+
+  /// Schema `enum` values for the edited value, offered as choice chips.
+  final List<Object?>? enumValues;
+
+  /// Missing required-property suggestions for new nodes.
+  final List<JsonTreeRequiredHint>? requiredHints;
 
   @override
   State<JsonTreeNodeEditor> createState() => _JsonTreeNodeEditorState();
@@ -248,6 +265,48 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     // Rebuild unconditionally: the color swatch button tracks whether the
     // current text parses as a hex color.
     setState(() => _valueError = null);
+  }
+
+  /// Enum candidates compatible with the currently selected kind.
+  List<Object?> _enumCandidates() {
+    final values = widget.enumValues;
+    if (values == null || values.isEmpty || _kind == JsonNodeKind.boolean) {
+      return const [];
+    }
+    return [
+      for (final value in values)
+        if ((_kind == JsonNodeKind.string && value is String) ||
+            (_kind == JsonNodeKind.number && value is num))
+          value,
+    ];
+  }
+
+  void _applyEnumValue(Object? value) {
+    setState(() {
+      _valueController.text = value is String ? value : '$value';
+      _valueError = null;
+    });
+  }
+
+  void _applyRequiredHint(JsonTreeRequiredHint hint) {
+    _selectKind(hint.kind);
+    setState(() {
+      _keyController.text = hint.key;
+      _keyError = null;
+      _valueError = null;
+      switch (hint.kind) {
+        case JsonNodeKind.string:
+          _valueController.text = hint.value is String
+              ? hint.value as String
+              : '';
+        case JsonNodeKind.number:
+          _valueController.text = hint.value is num ? '${hint.value}' : '0';
+        case JsonNodeKind.boolean:
+          _boolean = hint.value == true;
+        default:
+          _valueController.text = '';
+      }
+    });
   }
 
   Future<void> _pickColor(JsonTreeHexColor current) async {
@@ -429,6 +488,8 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
                       ),
                       const SizedBox(height: 12),
                     ],
+                    if (widget.showKeyField && widget.details.isNewNode)
+                      _buildRequiredHints(textStyle),
                     if (widget.typeEditable) ...[
                       DropdownMenu<JsonNodeKind>(
                         key: const ValueKey('jsonTreeNodeEditorTypeSelector'),
@@ -471,6 +532,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
                       const SizedBox(height: 12),
                     ],
                     _buildValueInput(context, textStyle),
+                    _buildEnumChips(textStyle),
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       _buildErrorBanner(context, _error!),
@@ -500,6 +562,71 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
         ),
       ),
     );
+  }
+
+  Widget _buildRequiredHints(TextStyle textStyle) {
+    final hints = widget.requiredHints;
+    if (hints == null || hints.isEmpty || !widget.keyEditable) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Wrap(
+        key: const ValueKey('jsonTreeNodeEditorRequiredHints'),
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final hint in hints)
+            ActionChip(
+              label: Text('+${hint.key}'),
+              onPressed: () => _applyRequiredHint(hint),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEnumChips(TextStyle textStyle) {
+    if (!widget.valueEditable) return const SizedBox.shrink();
+    final candidates = _enumCandidates();
+    if (candidates.isEmpty) return const SizedBox.shrink();
+    final muted = textStyle.color!.withValues(alpha: 0.6);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _edit.allowedValues,
+            style: textStyle.copyWith(color: muted, fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            key: const ValueKey('jsonTreeNodeEditorEnumChips'),
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final candidate in candidates)
+                ChoiceChip(
+                  label: Text(candidate is String ? candidate : '$candidate'),
+                  selected: _isEnumSelected(candidate),
+                  onSelected: (_) => _applyEnumValue(candidate),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool _isEnumSelected(Object? candidate) {
+    if (_kind == JsonNodeKind.string) {
+      return _valueController.text == candidate;
+    }
+    if (_kind == JsonNodeKind.number) {
+      return parseJsonTreeNumber(_valueController.text) == candidate;
+    }
+    return false;
   }
 
   Widget _buildValueInput(BuildContext context, TextStyle textStyle) {

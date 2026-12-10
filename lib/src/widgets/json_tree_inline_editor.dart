@@ -36,6 +36,8 @@ class JsonTreeInlineEditor extends StatefulWidget {
     required this.spans,
     required this.onChanged,
     required this.onSubmitted,
+    this.enumValues,
+    this.onEnumMenuOpen,
   });
 
   /// The node being edited.
@@ -76,6 +78,15 @@ class JsonTreeInlineEditor extends StatefulWidget {
 
   /// Called when the field reports a submit action.
   final VoidCallback onSubmitted;
+
+  /// Schema `enum` values offered through a suffix menu while editing a
+  /// string or number value, or `null` for free-form editing.
+  final List<Object?>? enumValues;
+
+  /// Notified while the enum menu is open so the tree can defer the
+  /// commit-on-blur its focus handler would otherwise fire when the menu
+  /// route takes focus.
+  final ValueChanged<bool>? onEnumMenuOpen;
 
   @override
   State<JsonTreeInlineEditor> createState() => _JsonTreeInlineEditorState();
@@ -205,34 +216,107 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
     final semanticsLabel = widget.field == JsonTreeEditField.key
         ? widget.strings.edit.editKeyOf(targetLabel)
         : widget.strings.edit.editValueOf(targetLabel);
+    final field = TextField(
+      key: _fieldKey,
+      controller: widget.controller,
+      focusNode: widget.focusNode,
+      maxLines: 1,
+      style: textStyle,
+      // Match the base row metrics so the field never shifts vertically or
+      // exceeds the fixed item extent.
+      strutStyle: StrutStyle.fromTextStyle(
+        widget.style.measurementTextStyle,
+        forceStrutHeight: true,
+      ),
+      cursorColor: widget.style.palette.focusRing,
+      cursorWidth: 1.5,
+      decoration: InputDecoration.collapsed(
+        hintText: hint,
+        hintStyle: textStyle.copyWith(color: foreground.withValues(alpha: 0.4)),
+      ),
+      onChanged: widget.onChanged,
+      onSubmitted: (_) => widget.onSubmitted(),
+      enableSuggestions: false,
+      autocorrect: false,
+      keyboardType: TextInputType.text,
+      textInputAction: TextInputAction.done,
+    );
+    final suffix = _enumSuffix(foreground);
     return Semantics(
       label: semanticsLabel,
-      child: TextField(
-        key: _fieldKey,
-        controller: widget.controller,
-        focusNode: widget.focusNode,
-        maxLines: 1,
-        style: textStyle,
-        // Match the base row metrics so the field never shifts vertically or
-        // exceeds the fixed item extent.
-        strutStyle: StrutStyle.fromTextStyle(
-          widget.style.measurementTextStyle,
-          forceStrutHeight: true,
-        ),
-        cursorColor: widget.style.palette.focusRing,
-        cursorWidth: 1.5,
-        decoration: InputDecoration.collapsed(
-          hintText: hint,
-          hintStyle: textStyle.copyWith(
-            color: foreground.withValues(alpha: 0.4),
+      child: suffix == null
+          ? field
+          : Row(
+              children: [
+                Expanded(child: field),
+                suffix,
+              ],
+            ),
+    );
+  }
+
+  /// Dropdown suffix offering schema enum values for the edited field.
+  Widget? _enumSuffix(Color foreground) {
+    final values = widget.enumValues;
+    if (values == null ||
+        widget.field != JsonTreeEditField.value ||
+        widget.isProvisional) {
+      return null;
+    }
+    final node = widget.node;
+    final candidates = [
+      for (final value in values)
+        if ((node.kind == JsonNodeKind.string && value is String) ||
+            (node.kind == JsonNodeKind.number && value is num))
+          value,
+    ];
+    if (candidates.isEmpty) return null;
+    // Not a PopupMenuButton: its button would take focus and the inline
+    // session would commit on blur before a value is picked. A
+    // non-focusable button + showMenu keeps the text field (and session)
+    // alive while the menu is open.
+    return Builder(
+      builder: (context) => Tooltip(
+        message: widget.strings.edit.allowedValues,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () async {
+            final box = context.findRenderObject()! as RenderBox;
+            final rect = box.localToGlobal(Offset.zero) & box.size;
+            widget.onEnumMenuOpen?.call(true);
+            final value = await showMenu<Object?>(
+              context: context,
+              position: RelativeRect.fromRect(
+                rect,
+                Offset.zero & MediaQuery.sizeOf(context),
+              ),
+              items: [
+                for (final candidate in candidates)
+                  PopupMenuItem<Object?>(
+                    value: candidate,
+                    height: 32,
+                    child: Text(candidate is String ? candidate : '$candidate'),
+                  ),
+              ],
+            );
+            widget.onEnumMenuOpen?.call(false);
+            if (!context.mounted) return;
+            widget.focusNode.requestFocus();
+            if (value == null) return;
+            final text = value is String ? value : '$value';
+            widget.controller.text = text;
+            widget.onChanged(text);
+          },
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: Icon(
+              Icons.arrow_drop_down_rounded,
+              size: 18,
+              color: foreground,
+            ),
           ),
         ),
-        onChanged: widget.onChanged,
-        onSubmitted: (_) => widget.onSubmitted(),
-        enableSuggestions: false,
-        autocorrect: false,
-        keyboardType: TextInputType.text,
-        textInputAction: TextInputAction.done,
       ),
     );
   }
