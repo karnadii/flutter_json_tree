@@ -457,6 +457,45 @@ void main() {
       expect(find.bySemanticsLabel(RegExp(r'age.*at least 0')), findsOneWidget);
     });
 
+    testWidgets('badge stays clear of row actions on hover', (tester) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = JsonTreeController(
+        schema: {
+          'properties': {
+            'age': {'minimum': 0},
+          },
+        },
+      )..load({'age': -1, 'name': 'Ada'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: JsonTree.controlled(controller: controller, readOnly: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final ageRow = find.byKey(
+        ValueKey(controller.document.nodeAtPath(['age'])!.id),
+      );
+      // Hover the row so the overlay row actions appear at the far edge.
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: tester.getCenter(ageRow));
+      await gesture.moveTo(tester.getCenter(ageRow));
+      await tester.pumpAndSettle();
+
+      final badgeRect = tester.getRect(find.byIcon(Icons.error_rounded));
+      final rowRect = tester.getRect(ageRow);
+      // The badge hugs the value text and must not reach into the action
+      // overlay zone at the trailing edge.
+      expect(badgeRect.right, lessThan(rowRect.right - 40));
+      await gesture.removePointer();
+    });
+
     testWidgets('badge tooltip explains the problem', (tester) async {
       await pumpTree(tester);
       await tester.longPress(find.byIcon(Icons.error_rounded));

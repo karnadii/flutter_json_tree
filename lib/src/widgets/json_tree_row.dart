@@ -1295,64 +1295,81 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                         ],
                         SizedBox(width: contentGap),
                         Expanded(
-                          child:
-                              !widget.readOnly &&
-                                  !widget.isEditingRow &&
-                                  !node.isClosingBracket &&
-                                  widget.onEdit != null
-                              ? MouseRegion(
-                                  cursor:
-                                      _hoveredField ==
-                                              JsonTreeEditField.value &&
-                                          node.kind == JsonNodeKind.boolean
-                                      ? SystemMouseCursors.click
-                                      : (_hoveredField != null
-                                            ? SystemMouseCursors.text
-                                            : MouseCursor.defer),
-                                  onHover: (event) {
-                                    final hit = _hitTestField(event.position);
-                                    final JsonTreeEditField? next;
-                                    if (hit == JsonTreeEditField.key) {
-                                      next = node.key != null
-                                          ? JsonTreeEditField.key
-                                          : null;
-                                    } else {
-                                      next = !node.isCollection
-                                          ? JsonTreeEditField.value
-                                          : null;
-                                    }
-                                    if (next != _hoveredField) {
-                                      setState(() => _hoveredField = next);
-                                    }
-                                  },
-                                  onExit: (_) {
-                                    if (_hoveredField != null) {
-                                      setState(() => _hoveredField = null);
-                                    }
-                                  },
-                                  child: content,
-                                )
-                              : content,
-                        ),
-                        if (diagnostics.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Tooltip(
-                            message: diagnostics
-                                .map((d) => d.message)
-                                .join('\n'),
-                            child: Icon(
-                              hasDiagnosticError
-                                  ? widget.style.icons.error
-                                  : widget.style.icons.warning,
-                              size: iconSize * 0.9,
-                              color:
-                                  (widget.style.palette.error ?? scheme.error)
-                                      .withValues(
-                                        alpha: hasDiagnosticError ? 1 : 0.7,
-                                      ),
-                            ),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child:
+                                    !widget.readOnly &&
+                                        !widget.isEditingRow &&
+                                        !node.isClosingBracket &&
+                                        widget.onEdit != null
+                                    ? MouseRegion(
+                                        cursor:
+                                            _hoveredField ==
+                                                    JsonTreeEditField.value &&
+                                                node.kind ==
+                                                    JsonNodeKind.boolean
+                                            ? SystemMouseCursors.click
+                                            : (_hoveredField != null
+                                                  ? SystemMouseCursors.text
+                                                  : MouseCursor.defer),
+                                        onHover: (event) {
+                                          final hit = _hitTestField(
+                                            event.position,
+                                          );
+                                          final JsonTreeEditField? next;
+                                          if (hit == JsonTreeEditField.key) {
+                                            next = node.key != null
+                                                ? JsonTreeEditField.key
+                                                : null;
+                                          } else {
+                                            next = !node.isCollection
+                                                ? JsonTreeEditField.value
+                                                : null;
+                                          }
+                                          if (next != _hoveredField) {
+                                            setState(
+                                              () => _hoveredField = next,
+                                            );
+                                          }
+                                        },
+                                        onExit: (_) {
+                                          if (_hoveredField != null) {
+                                            setState(
+                                              () => _hoveredField = null,
+                                            );
+                                          }
+                                        },
+                                        child: content,
+                                      )
+                                    : content,
+                              ),
+                              if (diagnostics.isNotEmpty &&
+                                  !widget.isEditingRow) ...[
+                                const SizedBox(width: 6),
+                                Tooltip(
+                                  message: diagnostics
+                                      .map((d) => d.message)
+                                      .join('\n'),
+                                  child: Icon(
+                                    hasDiagnosticError
+                                        ? widget.style.icons.error
+                                        : widget.style.icons.warning,
+                                    size: iconSize * 0.9,
+                                    color:
+                                        (widget.style.palette.error ??
+                                                scheme.error)
+                                            .withValues(
+                                              alpha: hasDiagnosticError
+                                                  ? 1
+                                                  : 0.7,
+                                            ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
