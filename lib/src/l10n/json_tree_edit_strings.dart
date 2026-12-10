@@ -87,6 +87,11 @@ class JsonTreeEditStrings {
     this.apply = 'Apply',
     this.colorHexLabel = 'Hex',
     this.invalidHexColor = 'Enter a hex color like #RRGGBB',
+    this.sort = 'Sort',
+    this.sortKeysAscending = 'Keys ascending',
+    this.sortKeysDescending = 'Keys descending',
+    this.sortValuesAscending = 'Values ascending',
+    this.sortValuesDescending = 'Values descending',
   });
 
   /// Menu label for editing a node.
@@ -303,6 +308,21 @@ class JsonTreeEditStrings {
   /// Validation message for a malformed hex color input.
   final String invalidHexColor;
 
+  /// Menu label for the sort submenu.
+  final String sort;
+
+  /// Menu label for sorting object children by key, ascending.
+  final String sortKeysAscending;
+
+  /// Menu label for sorting object children by key, descending.
+  final String sortKeysDescending;
+
+  /// Menu label for sorting children by value, ascending.
+  final String sortValuesAscending;
+
+  /// Menu label for sorting children by value, descending.
+  final String sortValuesDescending;
+
   /// The default English editing labels.
   static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
 
@@ -446,6 +466,11 @@ class JsonTreeEditStrings {
     String? apply,
     String? colorHexLabel,
     String? invalidHexColor,
+    String? sort,
+    String? sortKeysAscending,
+    String? sortKeysDescending,
+    String? sortValuesAscending,
+    String? sortValuesDescending,
   }) {
     return JsonTreeEditStrings(
       edit: edit ?? this.edit,
@@ -531,6 +556,11 @@ class JsonTreeEditStrings {
       apply: apply ?? this.apply,
       colorHexLabel: colorHexLabel ?? this.colorHexLabel,
       invalidHexColor: invalidHexColor ?? this.invalidHexColor,
+      sort: sort ?? this.sort,
+      sortKeysAscending: sortKeysAscending ?? this.sortKeysAscending,
+      sortKeysDescending: sortKeysDescending ?? this.sortKeysDescending,
+      sortValuesAscending: sortValuesAscending ?? this.sortValuesAscending,
+      sortValuesDescending: sortValuesDescending ?? this.sortValuesDescending,
     );
   }
 
@@ -609,7 +639,12 @@ class JsonTreeEditStrings {
           pickColor == other.pickColor &&
           apply == other.apply &&
           colorHexLabel == other.colorHexLabel &&
-          invalidHexColor == other.invalidHexColor;
+          invalidHexColor == other.invalidHexColor &&
+          sort == other.sort &&
+          sortKeysAscending == other.sortKeysAscending &&
+          sortKeysDescending == other.sortKeysDescending &&
+          sortValuesAscending == other.sortValuesAscending &&
+          sortValuesDescending == other.sortValuesDescending;
 
   @override
   int get hashCode => Object.hashAll([
@@ -684,5 +719,10 @@ class JsonTreeEditStrings {
     apply,
     colorHexLabel,
     invalidHexColor,
+    sort,
+    sortKeysAscending,
+    sortKeysDescending,
+    sortValuesAscending,
+    sortValuesDescending,
   ]);
 }

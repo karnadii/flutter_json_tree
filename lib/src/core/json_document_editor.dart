@@ -377,6 +377,15 @@ class JsonDocumentEditor {
           replacing: _subtreeSize(target),
         );
 
+      case JsonSortEdit(:final targetId, :final mode):
+        final target = _node(targetId);
+        if (target == null) return _nodeNotFound;
+        if (!target.isCollection) return _invalidTarget;
+        if (mode == JsonSortMode.byKeys && !target.isObject) {
+          return _invalidTarget;
+        }
+        return _valid;
+
       case JsonBatchEdit():
         // Batches are expanded by [run] and [validate] before they reach a
         // single-edit validation.
@@ -667,6 +676,9 @@ class JsonDocumentEditor {
       case JsonChangeTypeEdit(:final targetId):
         return _applyValue(_node(targetId)!);
 
+      case JsonSortEdit(:final targetId, :final mode, :final descending):
+        return _applySort(targetId, mode, descending: descending);
+
       case JsonBatchEdit():
         // Batches are expanded by [run] before they reach a single-edit
         // application.
@@ -736,6 +748,112 @@ class JsonDocumentEditor {
     _nodes.insertAll(position, moved);
     _rebuild();
     return targetId;
+  }
+
+  /// Reorders [targetId]'s child subtrees in place and rebuilds metadata.
+  ///
+  /// Children are collected as flat ranges, ordered with a stable sort
+  /// (equal children keep their relative order in both directions), and
+  /// spliced back as one segment so descendants travel with their root.
+  JsonNodeId _applySort(
+    JsonNodeId targetId,
+    JsonSortMode mode, {
+    required bool descending,
+  }) {
+    final target = _node(targetId)!;
+    final children = _document.childrenOf(target).toList();
+    if (children.length < 2) return targetId;
+
+    final order = List<int>.generate(children.length, (i) => i);
+    order.sort((a, b) {
+      var result = mode == JsonSortMode.byKeys
+          ? (children[a].key ?? '').compareTo(children[b].key ?? '')
+          : _compareNodes(children[a], children[b]);
+      if (descending) result = -result;
+      return result != 0 ? result : a.compareTo(b);
+    });
+
+    final segment = <JsonNode>[];
+    for (final index in order) {
+      final child = children[index];
+      segment.addAll(_nodes.sublist(child.flatIndex, _subtreeEnd(child) + 1));
+    }
+    final start = children.first.flatIndex;
+    final stop = _subtreeEnd(children.last) + 1 > _nodes.length
+        ? _nodes.length
+        : _subtreeEnd(children.last) + 1;
+    _nodes.replaceRange(start, stop, segment);
+    _rebuild();
+    return targetId;
+  }
+
+  /// Canonical JSON ordering rank for [node]'s value.
+  ///
+  /// `null` sorts first, then booleans, numbers, strings, arrays, objects.
+  int _valueRank(JsonNode node) => switch (node.kind) {
+    JsonNodeKind.nullValue => 0,
+    JsonNodeKind.boolean => 1,
+    JsonNodeKind.number => 2,
+    JsonNodeKind.string || JsonNodeKind.circularReference => 3,
+    JsonNodeKind.array => 4,
+    JsonNodeKind.object => 5,
+    JsonNodeKind.closingBracket => 6,
+  };
+
+  String _stringValueOf(JsonNode node) =>
+      node.isCircularReference ? '[Circular Reference]' : node.value as String;
+
+  /// Compares two subtrees by their JSON values (see [JsonSortMode.byValues]).
+  ///
+  /// Recursion follows subtree nesting, bounded by the document's accepted
+  /// depth, so deeply nested values cannot overflow the stack beyond what
+  /// parsing already allowed.
+  int _compareNodes(JsonNode a, JsonNode b) {
+    final rankA = _valueRank(a);
+    final rankB = _valueRank(b);
+    if (rankA != rankB) return rankA.compareTo(rankB);
+    return switch (a.kind) {
+      JsonNodeKind.nullValue => 0,
+      JsonNodeKind.boolean =>
+        a.value == b.value ? 0 : (a.value == false ? -1 : 1),
+      JsonNodeKind.number => (a.value as num).compareTo(b.value as num),
+      JsonNodeKind.string || JsonNodeKind.circularReference => _stringValueOf(
+        a,
+      ).compareTo(_stringValueOf(b)),
+      JsonNodeKind.array => _compareChildLists(
+        _document.childrenOf(a).toList(),
+        _document.childrenOf(b).toList(),
+      ),
+      JsonNodeKind.object => _compareObjects(a, b),
+      JsonNodeKind.closingBracket => 0,
+    };
+  }
+
+  int _compareChildLists(List<JsonNode> a, List<JsonNode> b) {
+    final shared = a.length < b.length ? a.length : b.length;
+    for (var i = 0; i < shared; i++) {
+      final result = _compareNodes(a[i], b[i]);
+      if (result != 0) return result;
+    }
+    return a.length.compareTo(b.length);
+  }
+
+  /// Objects compare canonically: entries sorted by key, then pairwise by
+  /// key and (recursively) value; a strict prefix sorts first.
+  int _compareObjects(JsonNode a, JsonNode b) {
+    int byKey(JsonNode x, JsonNode y) => (x.key ?? '').compareTo(y.key ?? '');
+    final aChildren = _document.childrenOf(a).toList()..sort(byKey);
+    final bChildren = _document.childrenOf(b).toList()..sort(byKey);
+    final shared = aChildren.length < bChildren.length
+        ? aChildren.length
+        : bChildren.length;
+    for (var i = 0; i < shared; i++) {
+      final byChildKey = byKey(aChildren[i], bChildren[i]);
+      if (byChildKey != 0) return byChildKey;
+      final result = _compareNodes(aChildren[i], bChildren[i]);
+      if (result != 0) return result;
+    }
+    return aChildren.length.compareTo(bChildren.length);
   }
 
   int _clampEnd(int end) => end + 1 > _nodes.length ? _nodes.length : end + 1;

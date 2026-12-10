@@ -1862,6 +1862,7 @@ class _JsonTreeState extends State<JsonTree> {
       JsonTreeEditAction.cut => node.depth > 0 && !node.isClosingBracket,
       // A root primitive has nowhere to receive the pasted value.
       JsonTreeEditAction.paste => node.depth > 0 || node.isCollection,
+      JsonTreeEditAction.sort => node.isCollection && node.childCount > 1,
     };
   }
 
@@ -2354,6 +2355,20 @@ class _JsonTreeState extends State<JsonTree> {
       successMessage: _strings.edit.removedAnnouncement,
       focusId: _resolveSurvivingFocus(target, node, previous),
     );
+  }
+
+  void _sortNode(
+    JsonNode node, {
+    required JsonSortMode mode,
+    bool descending = false,
+  }) {
+    if (!_canEditAction(node, JsonTreeEditAction.sort)) return;
+    final result = controller.sortChildren(
+      node.id,
+      mode: mode,
+      descending: descending,
+    );
+    _handleEditResult(result);
   }
 
   void _duplicateNode(JsonNode node) {
@@ -3513,6 +3528,42 @@ class _JsonTreeState extends State<JsonTree> {
             icon: icons.duplicate,
             shortcut: _platformShortcut(LogicalKeyboardKey.keyD),
             onSelected: () => _duplicateNode(node),
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonTreeEditAction.sort)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.sort,
+            icon: icons.sort,
+            children: [
+              if (node.isObject) ...[
+                JsonTreeContextMenuItem(
+                  label: edit.sortKeysAscending,
+                  onSelected: () => _sortNode(node, mode: JsonSortMode.byKeys),
+                ),
+                JsonTreeContextMenuItem(
+                  label: edit.sortKeysDescending,
+                  onSelected: () => _sortNode(
+                    node,
+                    mode: JsonSortMode.byKeys,
+                    descending: true,
+                  ),
+                ),
+              ],
+              JsonTreeContextMenuItem(
+                label: edit.sortValuesAscending,
+                onSelected: () => _sortNode(node, mode: JsonSortMode.byValues),
+              ),
+              JsonTreeContextMenuItem(
+                label: edit.sortValuesDescending,
+                onSelected: () => _sortNode(
+                  node,
+                  mode: JsonSortMode.byValues,
+                  descending: true,
+                ),
+              ),
+            ],
           ),
         );
       }

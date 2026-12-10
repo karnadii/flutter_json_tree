@@ -507,6 +507,20 @@ class JsonDocument {
     maxNodes: maxNodes,
   );
 
+  /// Reorders the children of the collection [id] by key or by value.
+  ///
+  /// See [JsonSortEdit] for ordering and stability semantics. [mode] must
+  /// be [JsonSortMode.byValues] for arrays.
+  JsonEditResult sortChildren(
+    JsonNodeId id, {
+    JsonSortMode mode = JsonSortMode.byKeys,
+    bool descending = false,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonSortEdit(targetId: id, mode: mode, descending: descending),
+    validator: validator,
+  );
+
   /// Formats [node]'s location in the requested [format].
   ///
   /// Segments are collected by walking [parentOf] from [node] up to the root,

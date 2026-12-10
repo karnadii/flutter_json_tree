@@ -41,6 +41,9 @@ enum JsonTreeEditAction {
 
   /// Pasting clipboard content.
   paste,
+
+  /// Sorting a collection's children.
+  sort,
 }
 
 /// Where an edit is presented when the user starts one.

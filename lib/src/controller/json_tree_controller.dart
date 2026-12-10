@@ -1434,6 +1434,19 @@ class JsonTreeController extends ChangeNotifier {
     validator: validator,
   );
 
+  /// Reorders the children of the collection [id] by key or by value.
+  ///
+  /// Recorded as a single undo step; child node ids are preserved.
+  JsonEditResult sortChildren(
+    JsonNodeId id, {
+    JsonSortMode mode = JsonSortMode.byKeys,
+    bool descending = false,
+    JsonEditValidator? validator,
+  }) => applyEdit(
+    JsonSortEdit(targetId: id, mode: mode, descending: descending),
+    validator: validator,
+  );
+
   /// Undoes the last edit. Returns `false` when there is nothing to undo.
   ///
   /// An active provisional insert is discarded first.
@@ -1490,6 +1503,7 @@ class JsonTreeController extends ChangeNotifier {
         JsonChangeTypeEdit(:final targetId) => targetId,
         JsonDuplicateEdit(:final targetId) => targetId,
         JsonInsertEdit(:final parentId) => parentId,
+        JsonSortEdit(:final targetId) => targetId,
         JsonBatchEdit(:final edits) => _batchUndoTarget(edits, restored),
       };
 

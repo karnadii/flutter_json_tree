@@ -318,3 +318,55 @@ final class JsonChangeTypeEdit extends JsonEdit {
       'JsonChangeTypeEdit(targetId: $targetId, newKind: $newKind, '
       'initialValue: $initialValue)';
 }
+
+/// How a [JsonSortEdit] orders the children of its target collection.
+enum JsonSortMode {
+  /// By object property key. Only valid when the target is an object.
+  byKeys,
+
+  /// By JSON value, using this ordering: `null` first, then booleans
+  /// (`false` before `true`), then numbers numerically, then strings
+  /// lexicographically, then arrays element-wise, then objects by their
+  /// keys and values pairwise.
+  byValues,
+}
+
+/// Reorders the children of the collection at [targetId].
+///
+/// Child subtrees keep their [JsonNodeId]s; only their positions change.
+/// Sorting is stable: children that compare equal keep their relative
+/// order, in both directions. [mode] defaults to [JsonSortMode.byKeys];
+/// [descending] reverses the comparison.
+@immutable
+final class JsonSortEdit extends JsonEdit {
+  /// Creates an edit sorting the children of the collection at [targetId].
+  const JsonSortEdit({
+    required this.targetId,
+    this.mode = JsonSortMode.byKeys,
+    this.descending = false,
+  });
+
+  /// The collection whose children are reordered.
+  final JsonNodeId targetId;
+
+  /// Whether children order by key or by value.
+  final JsonSortMode mode;
+
+  /// Whether the ascending order is reversed.
+  final bool descending;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonSortEdit &&
+      other.targetId == targetId &&
+      other.mode == mode &&
+      other.descending == descending;
+
+  @override
+  int get hashCode => Object.hash(targetId, mode, descending);
+
+  @override
+  String toString() =>
+      'JsonSortEdit(targetId: $targetId, mode: $mode, '
+      'descending: $descending)';
+}
