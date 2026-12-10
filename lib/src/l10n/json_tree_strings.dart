@@ -68,6 +68,14 @@ class JsonTreeStrings {
     this.chunkEntriesLabel = 'entries',
     this.nextProblem = 'Next problem',
     this.previousProblem = 'Previous problem',
+    this.treeMode = 'Tree',
+    this.codeMode = 'Code',
+    this.tableMode = 'Table',
+    this.tableUnavailable = 'Table view needs an array of objects.',
+    this.editText = 'Edit text',
+    this.formatJson = 'Format',
+    this.minifyJson = 'Minify',
+    this.invalidJson = 'Invalid JSON',
     this.edit = JsonTreeEditStrings.defaults,
   });
 
@@ -237,6 +245,30 @@ class JsonTreeStrings {
   /// Menu label for jumping to the previous schema problem.
   final String previousProblem;
 
+  /// Label for the tree view mode.
+  final String treeMode;
+
+  /// Label for the code (text) view mode.
+  final String codeMode;
+
+  /// Label for the table view mode.
+  final String tableMode;
+
+  /// Shown when table mode has no array of objects to tabulate.
+  final String tableUnavailable;
+
+  /// Button entering text editing in code mode.
+  final String editText;
+
+  /// Button pretty-printing JSON in code mode.
+  final String formatJson;
+
+  /// Button compacting JSON in code mode.
+  final String minifyJson;
+
+  /// Prefix for invalid-JSON errors in code mode.
+  final String invalidJson;
+
   /// Labels for the editing UI.
   final JsonTreeEditStrings edit;
 
@@ -342,6 +374,14 @@ class JsonTreeStrings {
     String? chunkEntriesLabel,
     String? nextProblem,
     String? previousProblem,
+    String? treeMode,
+    String? codeMode,
+    String? tableMode,
+    String? tableUnavailable,
+    String? editText,
+    String? formatJson,
+    String? minifyJson,
+    String? invalidJson,
     JsonTreeEditStrings? edit,
   }) {
     return JsonTreeStrings(
@@ -403,6 +443,14 @@ class JsonTreeStrings {
       chunkEntriesLabel: chunkEntriesLabel ?? this.chunkEntriesLabel,
       nextProblem: nextProblem ?? this.nextProblem,
       previousProblem: previousProblem ?? this.previousProblem,
+      treeMode: treeMode ?? this.treeMode,
+      codeMode: codeMode ?? this.codeMode,
+      tableMode: tableMode ?? this.tableMode,
+      tableUnavailable: tableUnavailable ?? this.tableUnavailable,
+      editText: editText ?? this.editText,
+      formatJson: formatJson ?? this.formatJson,
+      minifyJson: minifyJson ?? this.minifyJson,
+      invalidJson: invalidJson ?? this.invalidJson,
       edit: edit ?? this.edit,
     );
   }
@@ -466,6 +514,14 @@ class JsonTreeStrings {
           chunkEntriesLabel == other.chunkEntriesLabel &&
           nextProblem == other.nextProblem &&
           previousProblem == other.previousProblem &&
+          treeMode == other.treeMode &&
+          codeMode == other.codeMode &&
+          tableMode == other.tableMode &&
+          tableUnavailable == other.tableUnavailable &&
+          editText == other.editText &&
+          formatJson == other.formatJson &&
+          minifyJson == other.minifyJson &&
+          invalidJson == other.invalidJson &&
           edit == other.edit;
 
   @override
@@ -525,6 +581,14 @@ class JsonTreeStrings {
     chunkEntriesLabel,
     nextProblem,
     previousProblem,
+    treeMode,
+    codeMode,
+    tableMode,
+    tableUnavailable,
+    editText,
+    formatJson,
+    minifyJson,
+    invalidJson,
     edit,
   ]);
 }
