@@ -2,13 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:meta/meta.dart';
 
 /// Hover-scoped, reference-counted suppression of the browser's native
 /// context menu on web.
 ///
 /// Flutter web shows the browser menu on right-click alongside (or instead
-/// of) the framework menu. While the pointer is over a [JsonTree] with
+/// of) the framework menu. While the pointer is over a `JsonTree` with
 /// context menus enabled, this removes the browser menu so only the tree's
 /// own menu appears; anywhere else on the page the browser menu behaves
 /// normally. Multiple trees (or one tree mounted twice) share one count, so
