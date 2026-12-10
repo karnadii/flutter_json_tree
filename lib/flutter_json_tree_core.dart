@@ -16,6 +16,8 @@ export 'src/core/json_node.dart'
     hide kMaxGuideMaskBits, nestedStringOriginIsObject;
 export 'src/core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
+export 'src/core/json_schema.dart'
+    hide resolveSchemaForNode, propertySchemaForKey;
 export 'src/core/json_tree_format.dart';
 export 'src/core/json_tree_path_format.dart';
 export 'src/core/json_tree_replace.dart'
