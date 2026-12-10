@@ -63,6 +63,9 @@ class JsonTreeStrings {
     this.searchError = 'Invalid pattern',
     this.matchCountTemplate = '{current} of {total}',
     this.selectedCountTemplate = '{count} selected',
+    this.nestedJsonBadge = 'JSON',
+    this.chunkRangeTemplate = '{start} … {end}',
+    this.chunkEntriesLabel = 'entries',
     this.edit = JsonTreeEditStrings.defaults,
   });
 
@@ -217,11 +220,33 @@ class JsonTreeStrings {
   /// Template for [selectedCount], using the `{count}` placeholder.
   final String selectedCountTemplate;
 
+  /// Badge shown after a string value that contains parsed nested JSON.
+  final String nestedJsonBadge;
+
+  /// Template for a chunked range label, using `{start}` and `{end}`.
+  final String chunkRangeTemplate;
+
+  /// Word used inside an object chunk range label (for example `entries`).
+  final String chunkEntriesLabel;
+
   /// Labels for the editing UI.
   final JsonTreeEditStrings edit;
 
   /// The default English labels.
   static const JsonTreeStrings defaults = JsonTreeStrings();
+
+  /// Returns the label for a chunked range row (for example `[0 … 99]` for
+  /// arrays or `{entries 100 … 199}` for objects).
+  String chunkRangeLabel({
+    required bool isObject,
+    required int start,
+    required int end,
+  }) {
+    final range = chunkRangeTemplate
+        .replaceAll('{start}', '$start')
+        .replaceAll('{end}', '$end');
+    return isObject ? '{$chunkEntriesLabel $range}' : '[$range]';
+  }
 
   /// Returns the singular or plural label for [count] children.
   String childrenLabel({required bool isObject, required int count}) {
@@ -304,6 +329,9 @@ class JsonTreeStrings {
     String? searchError,
     String? matchCountTemplate,
     String? selectedCountTemplate,
+    String? nestedJsonBadge,
+    String? chunkRangeTemplate,
+    String? chunkEntriesLabel,
     JsonTreeEditStrings? edit,
   }) {
     return JsonTreeStrings(
@@ -360,6 +388,9 @@ class JsonTreeStrings {
       matchCountTemplate: matchCountTemplate ?? this.matchCountTemplate,
       selectedCountTemplate:
           selectedCountTemplate ?? this.selectedCountTemplate,
+      nestedJsonBadge: nestedJsonBadge ?? this.nestedJsonBadge,
+      chunkRangeTemplate: chunkRangeTemplate ?? this.chunkRangeTemplate,
+      chunkEntriesLabel: chunkEntriesLabel ?? this.chunkEntriesLabel,
       edit: edit ?? this.edit,
     );
   }
@@ -418,6 +449,9 @@ class JsonTreeStrings {
           searchError == other.searchError &&
           matchCountTemplate == other.matchCountTemplate &&
           selectedCountTemplate == other.selectedCountTemplate &&
+          nestedJsonBadge == other.nestedJsonBadge &&
+          chunkRangeTemplate == other.chunkRangeTemplate &&
+          chunkEntriesLabel == other.chunkEntriesLabel &&
           edit == other.edit;
 
   @override
@@ -472,6 +506,9 @@ class JsonTreeStrings {
     searchError,
     matchCountTemplate,
     selectedCountTemplate,
+    nestedJsonBadge,
+    chunkRangeTemplate,
+    chunkEntriesLabel,
     edit,
   ]);
 }

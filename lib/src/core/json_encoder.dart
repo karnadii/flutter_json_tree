@@ -95,7 +95,14 @@ void _write(
       case JsonNodeKind.array:
         buffer.write('[');
       default:
-        buffer.write(_encodePrimitive(current.value));
+        // Nested-JSON strings encode from their children (which edits may
+        // have changed), not from the retained original text: the children
+        // serialize to the string content, which is then quoted.
+        buffer.write(
+          current.hasNestedJson
+              ? jsonEncode(_nestedContent(nodes, current))
+              : _encodePrimitive(current.value),
+        );
         return;
     }
     stack.add(
@@ -157,6 +164,60 @@ class _WriteFrame {
   final int depth;
   int index;
   bool first = true;
+}
+
+/// Serializes the string a nested-JSON string node stands for, from its
+/// (possibly edited) children.
+String _nestedContent(List<JsonNode> nodes, JsonNode node) {
+  final children = _immediateChildren(nodes, node);
+  var isObject = nestedStringOriginIsObject(node);
+  if (node.value is! String) {
+    isObject = children.any((child) => child.key != null);
+  }
+  if (isObject) {
+    return jsonEncode(<String, Object?>{
+      for (final child in children) child.key ?? '': _valueOf(nodes, child),
+    });
+  }
+  return jsonEncode(<Object?>[
+    for (final child in children) _valueOf(nodes, child),
+  ]);
+}
+
+/// Builds the JSON value of [node]'s subtree for nested re-serialization.
+Object? _valueOf(List<JsonNode> nodes, JsonNode node) {
+  if (node.isCircularReference) return '[Circular Reference]';
+  if (node.hasNestedJson && node.kind == JsonNodeKind.string) {
+    return _nestedContent(nodes, node);
+  }
+  if (!node.isCollection) {
+    final value = node.value;
+    return (value is num && !value.isFinite) ? null : value;
+  }
+  final children = _immediateChildren(nodes, node);
+  if (node.isObject) {
+    return <String, Object?>{
+      for (final child in children) child.key ?? '': _valueOf(nodes, child),
+    };
+  }
+  return <Object?>[for (final child in children) _valueOf(nodes, child)];
+}
+
+/// Immediate children of a collection (or nested string) in flat order.
+List<JsonNode> _immediateChildren(List<JsonNode> nodes, JsonNode node) {
+  final children = <JsonNode>[];
+  final end = node.isCollection && node.subtreeEndIndex >= node.flatIndex
+      ? node.subtreeEndIndex
+      : node.flatIndex + 1;
+  var index = node.flatIndex + 1;
+  while (index < end && index < nodes.length) {
+    final child = nodes[index];
+    children.add(child);
+    index = child.isCollection && child.subtreeEndIndex >= index
+        ? child.subtreeEndIndex + 1
+        : index + 1;
+  }
+  return children;
 }
 
 String _encodePrimitive(Object? value) {

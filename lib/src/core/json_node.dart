@@ -80,6 +80,10 @@ class JsonNode {
     required this.depth,
     required this.path,
     this.parentId,
+    this.hasNestedJson = false,
+    this.rangeStart,
+    this.rangeEnd,
+    this.rangeLabel,
     this.childCount = 0,
     this.subtreeEndIndex = -1,
     this.hasNextSibling = false,
@@ -107,6 +111,37 @@ class JsonNode {
 
   /// The id of the parent node, or `null` for the root.
   final JsonNodeId? parentId;
+
+  /// Whether this string node carries parsed nested-JSON children.
+  ///
+  /// Only produced when parsing with `parseNestedJsonStrings`: the node's
+  /// [value] keeps the original string while its children hold the decoded
+  /// object or array, so the subtree is expandable and searchable. The
+  /// closing-bracket row of such a node also carries this flag (its
+  /// [closeBracket] is empty). Encoding re-serializes the children, so
+  /// edits inside a nested string are reflected in copied JSON.
+  final bool hasNestedJson;
+
+  /// First child index this synthetic range row stands for, or `null` for
+  /// real document nodes.
+  ///
+  /// Range rows are view-level inventions of the controller (see the
+  /// `chunkSize` tree/controller setting): an expanded collection with more children than
+  /// the chunk size shows one row per slice instead of every child. Range
+  /// rows have negative ids, never appear in a document, and expand
+  /// by slice rather than by document subtree.
+  final int? rangeStart;
+
+  /// Last child index (inclusive) this synthetic range row stands for, or
+  /// `null` for real document nodes.
+  final int? rangeEnd;
+
+  /// Human-readable slice label such as `[0 … 99]`, or `null` for real
+  /// document nodes.
+  final String? rangeLabel;
+
+  /// Whether this is a synthetic chunked-range row (see [rangeStart]).
+  bool get isRangeChunk => rangeStart != null;
 
   /// Number of immediate children (collections only).
   final int childCount;
@@ -138,8 +173,13 @@ class JsonNode {
   int get flatIndex => _flatIndex ?? id.index;
 
   /// Whether this node opens a collection.
+  ///
+  /// A string node with [hasNestedJson] also counts: it owns child rows and
+  /// a closing-bracket row, exactly like an object or array.
   bool get isCollection =>
-      kind == JsonNodeKind.object || kind == JsonNodeKind.array;
+      kind == JsonNodeKind.object ||
+      kind == JsonNodeKind.array ||
+      (kind == JsonNodeKind.string && hasNestedJson);
 
   /// Whether this node opens an object.
   bool get isObject => kind == JsonNodeKind.object;
@@ -161,8 +201,10 @@ class JsonNode {
   String get openBracket => isObject ? '{' : (isArray ? '[' : '');
 
   /// The closing bracket for a collection, or an empty string otherwise.
+  ///
+  /// The closing row of a nested-JSON string has no bracket to show.
   String get closeBracket => isClosingBracket
-      ? (closesObject ? '}' : ']')
+      ? (hasNestedJson ? '' : (closesObject ? '}' : ']'))
       : (isObject ? '}' : (isArray ? ']' : ''));
 
   /// Whether the ancestor at guide [column] continues below this row.
@@ -188,6 +230,10 @@ class JsonNode {
     int? depth,
     String? path,
     Object? parentId = _unset,
+    bool? hasNestedJson,
+    int? rangeStart,
+    int? rangeEnd,
+    String? rangeLabel,
     int? childCount,
     int? subtreeEndIndex,
     bool? hasNextSibling,
@@ -208,6 +254,10 @@ class JsonNode {
       parentId: identical(parentId, _unset)
           ? this.parentId
           : parentId as JsonNodeId?,
+      hasNestedJson: hasNestedJson ?? this.hasNestedJson,
+      rangeStart: rangeStart ?? this.rangeStart,
+      rangeEnd: rangeEnd ?? this.rangeEnd,
+      rangeLabel: rangeLabel ?? this.rangeLabel,
       childCount: childCount ?? this.childCount,
       subtreeEndIndex: subtreeEndIndex ?? this.subtreeEndIndex,
       hasNextSibling: hasNextSibling ?? this.hasNextSibling,
@@ -221,4 +271,20 @@ class JsonNode {
 
   static int _bit(int depth) =>
       depth >= 0 && depth < kMaxGuideMaskBits ? 1 << depth : 0;
+}
+
+/// Whether a nested-JSON string node ([JsonNode.hasNestedJson]) originated
+/// from a JSON object rather than an array.
+///
+/// The origin is read from the node's retained [JsonNode.value] so it stays
+/// correct after children are edited, inserted, or removed.
+@internal
+bool nestedStringOriginIsObject(JsonNode node) {
+  final value = node.value;
+  if (value is String) {
+    final trimmed = value.trimLeft();
+    if (trimmed.startsWith('{')) return true;
+    if (trimmed.startsWith('[')) return false;
+  }
+  return false;
 }

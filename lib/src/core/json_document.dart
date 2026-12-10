@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
@@ -25,8 +26,15 @@ class JsonDocument {
   /// The list is copied, so later caller mutations cannot corrupt the tree.
   /// [depth] is computed once here from the copied nodes. When every
   /// `nodes[i].id.index == i` no id lookup map is allocated.
-  JsonDocument(Iterable<JsonNode> nodes)
-    : this._(List<JsonNode>.unmodifiable(nodes));
+  JsonDocument(
+    Iterable<JsonNode> nodes, {
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) : this._(
+         List<JsonNode>.unmodifiable(nodes),
+         parseNestedJsonStrings: parseNestedJsonStrings,
+         nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+       );
 
   /// Parses [input] into an immutable [JsonDocument].
   ///
@@ -38,17 +46,33 @@ class JsonDocument {
   /// [JsonNodeKind.circularReference] rows rather than string primitives. Shared
   /// references that are not circular are expanded, and an expansion that would
   /// exceed [maxNodes] throws a [FormatException].
+  ///
+  /// With [parseNestedJsonStrings], string values that decode as JSON objects
+  /// or arrays become expandable nested-JSON nodes (see
+  /// [JsonNode.hasNestedJson]); the options are remembered on the document so
+  /// later edits parse inserted strings the same way.
   factory JsonDocument.parse(
     Object? input, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
-  }) => parseJson(input, maxDepth: maxDepth, maxNodes: maxNodes);
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => parseJson(
+    input,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
 
-  JsonDocument._(List<JsonNode> nodes)
-    : _nodes = nodes,
-      depth = _computeDepth(nodes),
-      _idToIndex = _computeIdToIndex(nodes),
-      _nextId = _computeNextId(nodes);
+  JsonDocument._(
+    List<JsonNode> nodes, {
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) : _nodes = nodes,
+       depth = _computeDepth(nodes),
+       _idToIndex = _computeIdToIndex(nodes),
+       _nextId = _computeNextId(nodes);
 
   /// Creates a document from already-flattened, edited nodes.
   ///
@@ -66,6 +90,8 @@ class JsonDocument {
     required int nextId,
     int? depth,
     bool copyList = true,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) : _nodes = copyList
            ? List<JsonNode>.unmodifiable(nodes)
            : UnmodifiableListView(nodes),
@@ -102,6 +128,15 @@ class JsonDocument {
   final List<JsonNode> _nodes;
   final Map<JsonNodeId, int>? _idToIndex;
   final int _nextId;
+
+  /// Whether string values were expanded into nested-JSON children when
+  /// this document was parsed. Preserved across edits so inserted strings
+  /// parse the same way. See [JsonNode.hasNestedJson].
+  final bool parseNestedJsonStrings;
+
+  /// Maximum string length inspected for nested JSON (see
+  /// [parseNestedJsonStrings]).
+  final int nestedJsonStringMaxLength;
 
   /// The maximum [JsonNode.depth] among all nodes, or `0` for an empty
   /// document.
@@ -187,7 +222,12 @@ class JsonDocument {
       final node = current;
       if (node == null) return null;
       if (segment is String) {
-        if (!node.isObject) return null;
+        final objectLike =
+            node.isObject ||
+            (node.kind == JsonNodeKind.string &&
+                node.hasNestedJson &&
+                nestedStringOriginIsObject(node));
+        if (!objectLike) return null;
         JsonNode? found;
         for (final child in childrenOf(node)) {
           if (child.key == segment) {
@@ -198,7 +238,12 @@ class JsonDocument {
         if (found == null) return null;
         current = found;
       } else if (segment is int) {
-        if (!node.isArray || segment < 0 || segment >= node.childCount) {
+        final arrayLike =
+            node.isArray ||
+            (node.kind == JsonNodeKind.string &&
+                node.hasNestedJson &&
+                !nestedStringOriginIsObject(node));
+        if (!arrayLike || segment < 0 || segment >= node.childCount) {
           return null;
         }
         JsonNode? found;
@@ -304,6 +349,14 @@ class JsonDocument {
       final children = <_JsonValue>[
         for (var child = 0; child < available; child++) values.removeLast(),
       ];
+      if (node.kind == JsonNodeKind.string) {
+        // Nested-JSON string: re-serialize its (possibly edited) children
+        // back into the string this node stands for.
+        values.add(
+          _JsonValue(node.key, jsonEncode(_nestedContainer(node, children))),
+        );
+        continue;
+      }
       final Object container = node.isObject
           ? <String, Object?>{
               for (final child in children) child.key ?? '': child.value,
@@ -823,6 +876,20 @@ void _writeJqSegment(StringBuffer buffer, JsonNode node) {
   } else {
     buffer.write('."${_escapeQuoted(key, escapeLineSeparators: false)}"');
   }
+}
+
+/// Builds the container a nested-JSON string node re-serializes to, from its
+/// already-converted [children] in document order.
+Object _nestedContainer(JsonNode node, List<_JsonValue> children) {
+  final isObject =
+      nestedStringOriginIsObject(node) ||
+      (node.value is! String && children.any((child) => child.key != null));
+  if (isObject) {
+    return <String, Object?>{
+      for (final child in children) child.key ?? '': child.value,
+    };
+  }
+  return <Object?>[for (final child in children) child.value];
 }
 
 /// A converted JSON value paired with its object key (if any).

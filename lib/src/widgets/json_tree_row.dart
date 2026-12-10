@@ -1258,7 +1258,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                         SelectionContainer.disabled(
                           child: _buildChevron(expanded, iconSize),
                         ),
-                        if (hasCheckbox && !node.isClosingBracket) ...[
+                        if (hasCheckbox &&
+                            !node.isClosingBracket &&
+                            !node.isRangeChunk) ...[
                           SizedBox(width: contentGap),
                           SelectionContainer.disabled(
                             child: _buildCheckbox(

@@ -202,6 +202,21 @@ class JsonDocumentEditor {
 
   JsonNode? _node(JsonNodeId id) => _document.nodeById(id);
 
+  /// Whether [node] behaves as an object parent for edit purposes: a real
+  /// object, or a nested-JSON string that originated from an object.
+  bool _isObjectLike(JsonNode node) =>
+      node.isObject ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          nestedStringOriginIsObject(node));
+
+  /// Whether [node] behaves as an array parent (see [_isObjectLike]).
+  bool _isArrayLike(JsonNode node) =>
+      node.isArray ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          !nestedStringOriginIsObject(node));
+
   JsonNode? _parentOf(JsonNode node) =>
       node.parentId == null ? null : _document.nodeById(node.parentId!);
 
@@ -259,7 +274,7 @@ class JsonDocumentEditor {
         if (target == null) return _nodeNotFound;
         if (target.isClosingBracket) return _invalidTarget;
         final parent = _parentOf(target);
-        if (parent == null || !parent.isObject) return _invalidTarget;
+        if (parent == null || !_isObjectLike(parent)) return _invalidTarget;
         if (newKey == target.key) return _valid;
         if (_hasChildKey(parent, newKey)) return _duplicateKey;
         return _valid;
@@ -273,7 +288,7 @@ class JsonDocumentEditor {
         final parent = _node(parentId);
         if (parent == null) return _nodeNotFound;
         if (!parent.isCollection) return _invalidParent;
-        if (parent.isObject) {
+        if (_isObjectLike(parent)) {
           if (key == null) return _missingKey;
           if (_hasChildKey(parent, key)) return _duplicateKey;
         }
@@ -283,7 +298,7 @@ class JsonDocumentEditor {
         return _prepareFragment(
           value,
           rootId: JsonNodeId(_nextId++),
-          rootKey: parent.isObject ? key : null,
+          rootKey: _isObjectLike(parent) ? key : null,
           baseDepth: parent.depth + 1,
           replacing: 0,
         );
@@ -314,7 +329,7 @@ class JsonDocumentEditor {
         if (parent.depth + 1 + _subtreeHeight(target) > _maxDepth) {
           return _maxDepthExceeded;
         }
-        if (parent.isObject) {
+        if (_isObjectLike(parent)) {
           final key = newKey ?? target.key;
           if (key == null) return _missingKey;
           final existing = _childWithKey(parent, key);
@@ -332,7 +347,7 @@ class JsonDocumentEditor {
         if (target.isClosingBracket) return _invalidTarget;
         if (target.parentId == null) return _cannotDuplicateRoot;
         final parent = _parentOf(target)!;
-        if (parent.isObject) {
+        if (_isObjectLike(parent)) {
           if (newKey != null) {
             if (_hasChildKey(parent, newKey)) return _duplicateKey;
             _preparedKey = newKey;
@@ -381,7 +396,7 @@ class JsonDocumentEditor {
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
         if (!target.isCollection) return _invalidTarget;
-        if (mode == JsonSortMode.byKeys && !target.isObject) {
+        if (mode == JsonSortMode.byKeys && !_isObjectLike(target)) {
           return _invalidTarget;
         }
         return _valid;
@@ -544,6 +559,8 @@ class JsonDocumentEditor {
         <Object?>[value],
         maxDepth: availableDepth + 1,
         maxNodes: budget + 2,
+        parseNestedJsonStrings: _document.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: _document.nestedJsonStringMaxLength,
       );
     } on FormatException catch (error) {
       return error.message.contains('too many nodes')
@@ -731,17 +748,17 @@ class JsonDocumentEditor {
     final parentIndex = _index![newParentId]!;
     final parent = _nodes[parentIndex];
     var destination = index;
-    if (parent.isArray) {
+    if (_isArrayLike(parent)) {
       if (destination != null && destination > parent.childCount) {
         destination = parent.childCount;
       }
     }
     final position = _insertPosition(
       parent,
-      parent.isArray ? destination : null,
+      _isArrayLike(parent) ? destination : null,
     );
 
-    moved[0] = parent.isObject
+    moved[0] = _isObjectLike(parent)
         ? moved[0].copyWith(key: newKey ?? target.key)
         : moved[0].copyWith(key: null);
 
@@ -1009,7 +1026,7 @@ class JsonDocumentEditor {
       if (depth > maxDepth) maxDepth = depth;
 
       int? arrayIndex;
-      if (parent != null && parent.isArray) {
+      if (parent != null && _isArrayLike(parent)) {
         final next = arrayCounters[parentIndex!] ?? 0;
         arrayIndex = next;
         arrayCounters[parentIndex] = next + 1;
@@ -1116,6 +1133,8 @@ class JsonDocumentEditor {
         idToIndex: _index,
         nextId: _nextId,
         depth: _depth,
+        parseNestedJsonStrings: _document.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: _document.nestedJsonStringMaxLength,
       );
     }
     return JsonDocument.edited(
@@ -1124,6 +1143,8 @@ class JsonDocumentEditor {
       idToIndex: _document.idToIndex,
       nextId: _document.nextId,
       depth: _document.depth,
+      parseNestedJsonStrings: _document.parseNestedJsonStrings,
+      nestedJsonStringMaxLength: _document.nestedJsonStringMaxLength,
     );
   }
 }

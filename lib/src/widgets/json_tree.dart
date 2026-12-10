@@ -14,7 +14,8 @@ import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
-import '../core/json_parser.dart' show kMaxJsonDepth, kMaxJsonNodes;
+import '../core/json_parser.dart'
+    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_tree_format.dart';
 import '../core/json_tree_path_format.dart';
 import '../l10n/json_tree_strings.dart';
@@ -109,6 +110,9 @@ class JsonTree extends StatefulWidget {
     this.maxParseDepth = kMaxJsonDepth,
     this.maxParseNodes = kMaxJsonNodes,
     this.parseInIsolate = false,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.chunkSize,
     this.showSearchBar = false,
     this.searchBarBuilder,
     this.noMatchesBuilder,
@@ -210,6 +214,9 @@ class JsonTree extends StatefulWidget {
        maxParseDepth = kMaxJsonDepth,
        maxParseNodes = kMaxJsonNodes,
        parseInIsolate = false,
+       parseNestedJsonStrings = false,
+       nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+       chunkSize = null,
        onChanged = null,
        validator = null;
 
@@ -357,6 +364,30 @@ class JsonTree extends StatefulWidget {
 
   /// Whether to parse in a background isolate.
   final bool parseInIsolate;
+
+  /// Whether string values that decode as JSON objects or arrays expand
+  /// into inspectable nested-JSON children (default `false`).
+  ///
+  /// Forwarded to [JsonDocument.parse]; see [JsonNode.hasNestedJson].
+  /// Nested expansions share the [maxParseDepth] / [maxParseNodes] budgets
+  /// and are additionally capped by [nestedJsonStringMaxLength]. Only the
+  /// default constructor parses data, so only it exposes this parameter;
+  /// controlled trees get the behavior from the document their controller
+  /// loaded.
+  final bool parseNestedJsonStrings;
+
+  /// Maximum string length inspected for nested JSON (default
+  /// [kDefaultNestedJsonStringMaxLength]).
+  final int nestedJsonStringMaxLength;
+
+  /// When non-null, expanded collections with more than this many children
+  /// render synthetic chunk rows (`[0 … 99]`) instead of every child row;
+  /// expanding a chunk row reveals just its slice. Collections at least
+  /// twice the chunk size start collapsed as a guardrail.
+  ///
+  /// Applies to the tree's own controller; with [JsonTree.controlled], set
+  /// `JsonTreeController.chunkSize` on the supplied controller instead.
+  final int? chunkSize;
 
   /// Whether the search bar slot starts visible.
   ///
@@ -657,6 +688,7 @@ class _JsonTreeState extends State<JsonTree> {
           format: widget.style?.format ?? JsonTreeFormat.defaults,
           validator: widget.validator,
           onChanged: widget.onChanged,
+          chunkSize: widget.chunkSize,
         );
     _ownsScrollController = widget.scrollController == null;
     _scrollController = widget.scrollController ?? ScrollController();
@@ -673,6 +705,8 @@ class _JsonTreeState extends State<JsonTree> {
               widget.data,
               maxDepth: widget.maxParseDepth,
               maxNodes: widget.maxParseNodes,
+              parseNestedJsonStrings: widget.parseNestedJsonStrings,
+              nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
             ),
             initialExpandDepth: widget.initialExpandDepth,
           );
@@ -799,6 +833,7 @@ class _JsonTreeState extends State<JsonTree> {
             format: widget.style?.format ?? JsonTreeFormat.defaults,
             validator: widget.validator,
             onChanged: widget.onChanged,
+            chunkSize: widget.chunkSize,
           );
       _attachControllerListeners();
       _resetFocusState();
@@ -815,6 +850,9 @@ class _JsonTreeState extends State<JsonTree> {
       }
       if (widget.onChanged != old.onChanged) {
         _controller.onChanged = widget.onChanged;
+      }
+      if (widget.chunkSize != old.chunkSize) {
+        _controller.chunkSize = widget.chunkSize;
       }
     }
     final wasSearchVisible = _isSearchVisible;
@@ -847,7 +885,10 @@ class _JsonTreeState extends State<JsonTree> {
             widget.initialExpandDepth != old.initialExpandDepth ||
             widget.maxParseDepth != old.maxParseDepth ||
             widget.maxParseNodes != old.maxParseNodes ||
-            widget.parseInIsolate != old.parseInIsolate)) {
+            widget.parseInIsolate != old.parseInIsolate ||
+            widget.parseNestedJsonStrings != old.parseNestedJsonStrings ||
+            widget.nestedJsonStringMaxLength !=
+                old.nestedJsonStringMaxLength)) {
       _load();
     }
   }
@@ -918,6 +959,8 @@ class _JsonTreeState extends State<JsonTree> {
             data,
             maxDepth: widget.maxParseDepth,
             maxNodes: widget.maxParseNodes,
+            parseNestedJsonStrings: widget.parseNestedJsonStrings,
+            nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
           ),
           initialExpandDepth: widget.initialExpandDepth,
         );
@@ -946,6 +989,8 @@ class _JsonTreeState extends State<JsonTree> {
         maxDepth: widget.maxParseDepth,
         maxNodes: widget.maxParseNodes,
         initialExpandDepth: widget.initialExpandDepth,
+        parseNestedJsonStrings: widget.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
       );
       if (!mounted || !_ownsController || generation != _loadGeneration) {
         return;
@@ -1443,13 +1488,17 @@ class _JsonTreeState extends State<JsonTree> {
 
   void _copyValue(JsonNode node) {
     if (node.isClosingBracket) return;
-    final text = node.isCollection || node.isCircularReference
+    final text = node.isRangeChunk
+        ? controller.encodeChunk(node, indent: widget.copyIndent)
+        : node.isCollection || node.isCircularReference
         ? controller.encodeNode(node, indent: widget.copyIndent)
         : '${node.value}';
     _copy(
       text,
       onCopied: widget.onJsonCopied,
-      entries: widget.readOnly ? null : [_encodedClipboardEntry(node)],
+      entries: widget.readOnly || node.isRangeChunk
+          ? null
+          : [_encodedClipboardEntry(node)],
     );
   }
 
@@ -1843,6 +1892,8 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   bool _structurallyAllows(JsonNode node, JsonTreeEditAction action) {
+    // Chunk rows are view-level slices, not editable document nodes.
+    if (node.isRangeChunk) return false;
     final parent = controller.document.parentOf(node);
     return switch (action) {
       JsonTreeEditAction.editKey =>
@@ -3728,13 +3779,13 @@ class _JsonTreeState extends State<JsonTree> {
           icon: icons.showFullValue,
           onSelected: () => unawaited(_showFullValue(node)),
         ),
-      if (widget.copyPathFormats.length == 1)
+      if (!node.isRangeChunk && widget.copyPathFormats.length == 1)
         JsonTreeContextMenuItem(
           label: strings.copyPath,
           icon: icons.copyPath,
           onSelected: () => _copyPath(node),
         )
-      else
+      else if (!node.isRangeChunk)
         JsonTreeContextMenuItem(
           label: strings.copyPath,
           icon: icons.copyPath,
@@ -3746,7 +3797,7 @@ class _JsonTreeState extends State<JsonTree> {
               ),
           ],
         ),
-      if (node.depth > 0)
+      if (node.depth > 0 && !node.isRangeChunk)
         JsonTreeContextMenuItem(
           label: strings.expandPath,
           icon: icons.expandPath,
@@ -3758,7 +3809,9 @@ class _JsonTreeState extends State<JsonTree> {
           icon: icons.copySelected,
           onSelected: _copySelection,
         ),
-      if (widget.enableSelection && !node.isClosingBracket)
+      if (widget.enableSelection &&
+          !node.isClosingBracket &&
+          !node.isRangeChunk)
         JsonTreeContextMenuItem(
           label: controller.isSelected(node)
               ? strings.deselect
@@ -3768,7 +3821,7 @@ class _JsonTreeState extends State<JsonTree> {
               : icons.checkboxUnchecked,
           onSelected: () => _toggleSelection(node, range: false),
         ),
-      if (node.isCollection) ...[
+      if (node.isCollection && !node.isRangeChunk) ...[
         JsonTreeContextMenuItem(
           label: strings.expandSubtree,
           icon: icons.expandSubtree,
@@ -4824,6 +4877,7 @@ int _rowTextLength(
   JsonTreeStyle style,
   JsonTreeStrings strings,
 ) {
+  if (node.isRangeChunk) return node.rangeLabel?.length ?? 0;
   final format = style.format;
   var length = 0;
   if (node.key != null) {
@@ -4847,6 +4901,7 @@ int _rowTextLength(
       length += strings.circularReference.length;
     case JsonNodeKind.string:
       length += (node.value as String).length + 2;
+      if (node.hasNestedJson) length += 1 + strings.nestedJsonBadge.length;
     case JsonNodeKind.number:
     case JsonNodeKind.boolean:
     case JsonNodeKind.nullValue:
