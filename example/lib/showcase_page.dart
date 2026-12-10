@@ -105,6 +105,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
   ExampleConfig _config = const ExampleConfig();
   bool _sidebarVisible = true;
   bool _showSearchBar = true;
+  JsonTreeViewMode _viewMode = JsonTreeViewMode.tree;
   bool _customCase = false;
   bool _customRegex = false;
   bool _customWholeWord = false;
@@ -535,65 +536,84 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 840;
-        final treePane = Directionality(
-          textDirection: _config.rtl ? TextDirection.rtl : TextDirection.ltr,
-          child: JsonTree.controlled(
-            controller: _controller,
-            style: style,
-            readOnly: !_config.editable,
-            valueTyping: _config.valueTyping,
-            editorPresentation: _config.editorPresentation,
-            enableSelection: _config.enableSelection,
-            selectionBarPlacement: _config.selectionBarPlacement,
-            enableTextSelection: _config.enableTextSelection,
-            showFooter: _config.showFooter,
-            showSearchMarkers: _config.showMarkers,
-            showSearchBar: _showSearchBar,
-            searchBarBuilder: _config.useBuiltInSearchBar
-                ? null
-                : (context, details, defaultSearchBar) =>
-                      _buildCustomSearchBar(details),
-            editBarBuilder: (context, details, defaultEditBar) =>
-                JsonTreeEditBar(
-                  controller: details.controller,
-                  style: details.style,
-                  strings: details.strings,
-                  onUndo: details.undo,
-                  onRedo: details.redo,
-                  trailing: [
-                    if (details.isDirty)
-                      TextButton.icon(
-                        onPressed: () {
-                          details.markClean();
-                          _showSnack('Changes saved');
-                        },
-                        icon: const Icon(Icons.check_rounded, size: 16),
-                        label: const Text('Save'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          minimumSize: const Size(0, 28),
-                        ),
+        final treePane = Column(
+          children: [
+            Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: JsonTreeModeToggle(
+                viewMode: _viewMode,
+                onChanged: (mode) => setState(() => _viewMode = mode),
+              ),
+            ),
+            Expanded(
+              child: Directionality(
+                textDirection: _config.rtl
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                child: JsonTree.controlled(
+                  controller: _controller,
+                  style: style,
+                  readOnly: !_config.editable,
+                  valueTyping: _config.valueTyping,
+                  editorPresentation: _config.editorPresentation,
+                  enableSelection: _config.enableSelection,
+                  selectionBarPlacement: _config.selectionBarPlacement,
+                  enableTextSelection: _config.enableTextSelection,
+                  showFooter: _config.showFooter,
+                  showSearchMarkers: _config.showMarkers,
+                  showSearchBar: _showSearchBar,
+                  searchBarBuilder: _config.useBuiltInSearchBar
+                      ? null
+                      : (context, details, defaultSearchBar) =>
+                            _buildCustomSearchBar(details),
+                  editBarBuilder: (context, details, defaultEditBar) =>
+                      JsonTreeEditBar(
+                        controller: details.controller,
+                        style: details.style,
+                        strings: details.strings,
+                        onUndo: details.undo,
+                        onRedo: details.redo,
+                        trailing: [
+                          if (details.isDirty)
+                            TextButton.icon(
+                              onPressed: () {
+                                details.markClean();
+                                _showSnack('Changes saved');
+                              },
+                              icon: const Icon(Icons.check_rounded, size: 16),
+                              label: const Text('Save'),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                minimumSize: const Size(0, 28),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
+                  rowActionsVisibility: _config.rowActionsVisibility,
+                  selectOnRowTap: _config.selectOnRowTap,
+                  onSearchVisibilityChanged: (visible) {
+                    if (!visible) _customSearchController.clear();
+                    setState(() => _showSearchBar = visible);
+                  },
+                  copyIndent: _config.prettyPrintCopy ? '  ' : null,
+                  valueBuilder: _config.enableValueDisplay
+                      ? _buildValueDisplay
+                      : null,
+                  copyPathFormats: _config.copyPathFormats,
+                  showStickyParents: _config.showStickyParents,
+                  valueOverflow: _config.scrollValues
+                      ? JsonTreeValueOverflow.scroll
+                      : JsonTreeValueOverflow.ellipsis,
+                  onLinkTap: (url) => _showSnack('Link tapped: $url'),
+                  viewMode: _viewMode,
                 ),
-            rowActionsVisibility: _config.rowActionsVisibility,
-            selectOnRowTap: _config.selectOnRowTap,
-            onSearchVisibilityChanged: (visible) {
-              if (!visible) _customSearchController.clear();
-              setState(() => _showSearchBar = visible);
-            },
-            copyIndent: _config.prettyPrintCopy ? '  ' : null,
-            valueBuilder: _config.enableValueDisplay
-                ? _buildValueDisplay
-                : null,
-            copyPathFormats: _config.copyPathFormats,
-            showStickyParents: _config.showStickyParents,
-            valueOverflow: _config.scrollValues
-                ? JsonTreeValueOverflow.scroll
-                : JsonTreeValueOverflow.ellipsis,
-            onLinkTap: (url) => _showSnack('Link tapped: $url'),
-          ),
+              ),
+            ),
+          ],
         );
 
         return Scaffold(

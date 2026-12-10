@@ -215,6 +215,7 @@ class JsonTree extends StatefulWidget {
     this.valueTyping = JsonTreeValueTyping.preserve,
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.valueEditorBuilder,
+    this.viewMode = JsonTreeViewMode.tree,
   }) : data = null,
        initialExpandDepth = null,
        maxParseDepth = kMaxJsonDepth,
@@ -224,7 +225,6 @@ class JsonTree extends StatefulWidget {
        nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
        chunkSize = null,
        schema = null,
-       viewMode = JsonTreeViewMode.tree,
        onChanged = null,
        validator = null;
 
