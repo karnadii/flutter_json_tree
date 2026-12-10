@@ -37,6 +37,7 @@ import 'json_tree_slot_builders.dart';
 import 'json_tree_sticky_parents.dart';
 import 'json_tree_value_display.dart';
 import 'json_tree_value_typing.dart';
+import 'json_tree_web_context_menu.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
 
@@ -259,7 +260,10 @@ class JsonTree extends StatefulWidget {
   /// Whether context menus are enabled.
   final bool enableContextMenu;
 
-  /// Custom context menu.
+  /// Custom context menu builder.
+  ///
+  /// Receives the default items for the row so custom entries can be
+  /// composed with them; see [JsonTreeContextMenuBuilder].
   final JsonTreeContextMenuBuilder? contextMenuBuilder;
 
   /// Whether multi-selection is enabled.
@@ -590,12 +594,27 @@ class _JsonTreeState extends State<JsonTree> {
   List<JsonTreeContextMenuItem> _menuItems = const [];
   Offset? _menuPosition;
   bool _keyboardNavigationActive = false;
+  bool _webContextMenuSuppressed = false;
   String? _editStatusMessage;
   Timer? _editStatusTimer;
 
   void _setKeyboardNavigation(bool active) {
     if (_keyboardNavigationActive == active) return;
     setState(() => _keyboardNavigationActive = active);
+  }
+
+  /// Suppresses the browser's native context menu while the pointer hovers
+  /// this tree on web, so right-click shows only the tree's own menu.
+  void _acquireWebContextMenuSuppression() {
+    if (_webContextMenuSuppressed || !widget.enableContextMenu) return;
+    _webContextMenuSuppressed = true;
+    JsonTreeWebContextMenuSuppressor.acquire();
+  }
+
+  void _releaseWebContextMenuSuppression() {
+    if (!_webContextMenuSuppressed) return;
+    _webContextMenuSuppressed = false;
+    JsonTreeWebContextMenuSuppressor.release();
   }
 
   // Single inline edit session. The draft lives here, not in the row, so
@@ -730,6 +749,9 @@ class _JsonTreeState extends State<JsonTree> {
   @override
   void didUpdateWidget(covariant JsonTree old) {
     super.didUpdateWidget(old);
+    if (old.enableContextMenu && !widget.enableContextMenu) {
+      _releaseWebContextMenuSuppression();
+    }
     if (!old.readOnly && widget.readOnly) {
       _isReplaceExpanded = false;
       // Switching to read-only unmounts the inline field. End the session
@@ -832,6 +854,7 @@ class _JsonTreeState extends State<JsonTree> {
 
   @override
   void dispose() {
+    _releaseWebContextMenuSuppression();
     _loadGeneration++;
     _editStatusTimer?.cancel();
     _editStatusTimer = null;
@@ -3307,7 +3330,12 @@ class _JsonTreeState extends State<JsonTree> {
       if (!widget.readOnly) ..._editMenuItems(node),
       ..._viewerMenuItems(node),
     ];
-    return widget.contextMenuBuilder?.call(context, node, _rowDataFor(node)) ??
+    return widget.contextMenuBuilder?.call(
+          context,
+          node,
+          _rowDataFor(node),
+          defaults,
+        ) ??
         defaults;
   }
 
@@ -4579,7 +4607,7 @@ class _JsonTreeState extends State<JsonTree> {
       ),
     );
 
-    return Listener(
+    final Widget treeContent = Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _setKeyboardNavigation(false),
       child: Focus(
@@ -4610,6 +4638,17 @@ class _JsonTreeState extends State<JsonTree> {
           ],
         ),
       ),
+    );
+
+    if (!widget.enableContextMenu) return treeContent;
+    // On web, keep the browser's native context menu out of the way while
+    // hovering the tree so right-click opens only the tree's menu. The
+    // suppressor is reference-counted across trees and only touches the
+    // platform on web, so the region is harmless elsewhere.
+    return MouseRegion(
+      onEnter: (_) => _acquireWebContextMenuSuppression(),
+      onExit: (_) => _releaseWebContextMenuSuppression(),
+      child: treeContent,
     );
   }
 }

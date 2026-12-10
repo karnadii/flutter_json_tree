@@ -66,10 +66,17 @@ class JsonTreeContextMenuItem {
   final bool isDivider;
 }
 
-/// Builds a row context menu. Return `null` for the default menu or an empty
-/// list to suppress it for the row.
+/// Builds a row context menu.
+///
+/// [defaultItems] are the items `JsonTree` would show for [node] without a
+/// builder, including the editing section when the tree is editable.
+/// Compose with them — for example `[...defaultItems, myItem]` or
+/// `[myItem, ...defaultItems]` — instead of rebuilding the built-in menu.
+/// Return `null` to use [defaultItems] as-is, or an empty list to suppress
+/// the menu for this row.
 typedef JsonTreeContextMenuBuilder = List<JsonTreeContextMenuItem>? Function(
   BuildContext context,
   JsonNode node,
   JsonTreeRowData data,
+  List<JsonTreeContextMenuItem> defaultItems,
 );

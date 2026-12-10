@@ -467,7 +467,7 @@ void main() {
           JsonTree.controlled(
             controller: controller,
             readOnly: false,
-            contextMenuBuilder: (context, node, data) => const [],
+            contextMenuBuilder: (context, node, data, defaultItems) => const [],
           ),
         ),
       );

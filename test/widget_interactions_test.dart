@@ -120,7 +120,7 @@ void main() {
           rowActionsBuilder: (context, node, color) => [
             const Icon(Icons.star, key: Key('custom-action')),
           ],
-          contextMenuBuilder: (context, node, data) => [
+          contextMenuBuilder: (context, node, data, defaultItems) => [
             JsonTreeContextMenuItem(label: 'Custom menu', onSelected: () {}),
           ],
         ),
@@ -142,7 +142,7 @@ void main() {
       _wrap(
         JsonTree.controlled(
           controller: controller,
-          contextMenuBuilder: (context, node, data) => null,
+          contextMenuBuilder: (context, node, data, defaultItems) => null,
         ),
       ),
     );
@@ -150,6 +150,39 @@ void main() {
     await tester.longPress(find.textContaining('a :'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Copy JSON'), findsWidgets);
+  });
+
+  testWidgets('context menu builder receives and can extend defaults', (
+    tester,
+  ) async {
+    final controller = JsonTreeController()..load({'a': 1});
+    addTearDown(controller.dispose);
+    List<String>? seenLabels;
+    await tester.pumpWidget(
+      _wrap(
+        JsonTree.controlled(
+          controller: controller,
+          contextMenuBuilder: (context, node, data, defaultItems) {
+            seenLabels = [for (final item in defaultItems) item.label];
+            return [
+              if (node.key == 'a')
+                JsonTreeContextMenuItem(
+                  label: 'Custom first',
+                  onSelected: () {},
+                ),
+              ...defaultItems,
+            ];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.longPress(find.textContaining('a :'));
+    await tester.pumpAndSettle();
+    // The builder saw the built-in items and its own entry was added.
+    expect(seenLabels, contains('Copy Value'));
+    expect(find.text('Custom first'), findsOneWidget);
+    expect(find.text('Copy Value'), findsOneWidget);
   });
 
   testWidgets('shortcuts: context menu key, shift+space, copy and Ctrl+F', (

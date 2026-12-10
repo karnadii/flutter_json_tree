@@ -8,6 +8,7 @@ import '../l10n/json_tree_edit_strings.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_icons.dart';
 import '../theme/json_tree_style.dart';
+import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_tree_value_typing.dart';
 
@@ -244,8 +245,27 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   void _onValueChanged(String _) {
-    if (_valueError == null) return;
+    // Rebuild unconditionally: the color swatch button tracks whether the
+    // current text parses as a hex color.
     setState(() => _valueError = null);
+  }
+
+  Future<void> _pickColor(JsonTreeHexColor current) async {
+    final picked = await showJsonTreeColorPicker(
+      context,
+      initialColor: current.color,
+      hasAlpha: current.hasAlpha,
+      style: _style,
+      strings: widget.details.strings,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _valueController.text = formatJsonTreeHexColor(
+        picked,
+        digits: current.digits,
+      );
+      _valueError = null;
+    });
   }
 
   void _selectKind(JsonNodeKind kind) {
@@ -489,23 +509,53 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
         !widget.showKeyField || widget.autofocusField != JsonTreeEditField.key;
     switch (_kind) {
       case JsonNodeKind.string:
-        return TextField(
-          key: const ValueKey('jsonTreeNodeEditorValueField'),
-          controller: _valueController,
-          enabled: widget.valueEditable,
-          autofocus: autofocusValue,
-          style: textStyle,
-          minLines: 1,
-          maxLines: 6,
-          keyboardType: TextInputType.multiline,
-          decoration: InputDecoration(
-            labelText: edit.valueLabel,
-            hintText: edit.valuePlaceholderHint,
-            errorText: _valueError,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-          onChanged: _onValueChanged,
+        final hex = parseJsonTreeHexColor(_valueController.text);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('jsonTreeNodeEditorValueField'),
+                controller: _valueController,
+                enabled: widget.valueEditable,
+                autofocus: autofocusValue,
+                style: textStyle,
+                minLines: 1,
+                maxLines: 6,
+                keyboardType: TextInputType.multiline,
+                decoration: InputDecoration(
+                  labelText: edit.valueLabel,
+                  hintText: edit.valuePlaceholderHint,
+                  errorText: _valueError,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onChanged: _onValueChanged,
+              ),
+            ),
+            if (hex != null && widget.valueEditable) ...[
+              const SizedBox(width: 4),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: IconButton(
+                  key: const ValueKey('jsonTreeNodeEditorColorButton'),
+                  tooltip: edit.pickColor,
+                  onPressed: () => _pickColor(hex),
+                  icon: Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: hex.color,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: textStyle.color!.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         );
       case JsonNodeKind.number:
         return TextField(

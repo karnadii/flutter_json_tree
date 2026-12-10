@@ -20,7 +20,7 @@ The tree view itself, in light and dark themes:
 
 - **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonTreeController.loadAsync`).
 - **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control.
-- **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `queryFirstJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core).
+- **JSONPath queries:** Evaluate and reveal nodes via `JsonTreeController.queryJsonPath`, `queryFirstJsonPath`, and `revealJsonPath` (or `JsonDocument.queryJsonPath` in core). For escape-free access, `nodeAtPath(['items', 50, 'id'])` / `revealPath` walk plain key/index segments.
 - **Copy paths & depth actions:** `copyPathFormats` copies a node's location as JSONPath (default), a JavaScript accessor, or a jq filter, with one context-menu item per format. The context menu also expands all, collapses all, or collapses to the focused row's depth, and `*` expands the focused collection's subtree.
 - **Full-value viewing:** Hovering a row whose value is truncated shows a themed tooltip with the complete value after a short delay. Primitive rows also offer a "Show full value" context-menu action that opens a selectable, scrollable dialog with Copy and Close, customizable through `fullValueBuilder`.
 - **Sticky parent rows:** `showStickyParents` pins the chain of ancestor collection rows above the viewport while scrolling (VS Code-style sticky scroll), capped by `maxStickyParents`, with push-up at each collection's end, horizontal scrolling, and tap-to-reveal.
@@ -28,6 +28,7 @@ The tree view itself, in light and dark themes:
 - **Adaptive sizing and theming:** `JsonTreeStyle.adaptive`, `JsonTreeMetrics.adaptive`, and `JsonTreeSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonTreePalette`), sizing (`JsonTreeMetrics`), formatting (`JsonTreeFormat`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonTreeIcons`), and inherited app defaults (`JsonTreeTheme`).
 - **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`rowActionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome.
 - **Accessibility and localization:** Roving tabindex keyboard navigation, semantic labels and custom semantic actions, live-region announcements, RTL support, and `JsonTreeStrings` / `JsonTreeStringsDelegate`.
+- **Opt-in editing:** With `readOnly: false`, edit inline or in a modal dialog/sheet: set values, rename keys, insert, duplicate, move, change type, cut/copy/paste, undo/redo, and Find & Replace — all undoable, validated, and announced. Hex color strings get a swatch-driven color picker in the modal editor.
 - **Bounded parsing:** Iterative parser and encoder with `maxDepth` and `maxNodes` limits (`maxParseDepth` / `maxParseNodes` on `JsonTree`), circular-reference markers, and non-finite number handling.
 
 ## Installation
@@ -40,7 +41,7 @@ Or add `flutter_json_tree` to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_json_tree: ^0.2.0
+  flutter_json_tree: ^0.4.1
 ```
 
 ### Requirements
@@ -441,7 +442,7 @@ Every slot builder receives a details object with the resolved controller, style
 - **`rowBuilder`:** Return a custom `Widget` for a row, or `null` for default rendering. Inside custom builders, call `data.buildSpans(leadingValueSpan: ...)` and `data.highlightText(...)` to preserve syntax coloring and cross-segment search highlighting.
 - **`expandOnRowTap` / `selectOnRowTap` / `onNodeTap`:** Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`. With `selectOnRowTap: true` (and `enableSelection: true`), a plain tap toggles selection instead of expanding; the chevron still expands.
 - **`rowActionsBuilder` (`JsonTreeRowActionsBuilder`) / `rowActionsVisibility` / `showDefaultRowActions`:** Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonTreeRowActionsVisibility.always`), or hide the built-in copy actions.
-- **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items, return `null` for the defaults, or return `const []` to suppress menus for a row. The default menu copies the path in every `copyPathFormats` entry, offers expand-all, collapse-all, and collapse-to-depth actions, and opens the full value of primitive rows.
+- **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items or compose with the built-in ones it receives as `defaultItems` (`[...defaultItems, item]`), return `null` for the defaults, or return `const []` to suppress menus for a row. On web, hovering the tree suppresses the browser's native context menu so right-click opens only this menu. The default menu copies the path in every `copyPathFormats` entry, offers expand-all, collapse-all, and collapse-to-depth actions, and opens the full value of primitive rows.
 - **`fullValueBuilder`:** Replace the content of the "Show full value" dialog. `JsonTreeFullValueDetails` provides the node, complete value text, working `copy` and `close` callbacks, `style`, and `strings`; the dialog shell, semantic label, and `Escape` handling stay.
 - **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
 - **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`), `JsonTreeSelectionBar`, and `JsonTreeFooter` (`JsonTreeFooter(controller: controller)`) can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`.

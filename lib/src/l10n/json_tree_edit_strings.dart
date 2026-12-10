@@ -83,6 +83,10 @@ class JsonTreeEditStrings {
     this.replacedAnnouncementTemplate = 'Replaced {count}',
     this.replacedWithSkippedAnnouncementTemplate =
         'Replaced {replaced}, skipped {skipped}',
+    this.pickColor = 'Pick color',
+    this.apply = 'Apply',
+    this.colorHexLabel = 'Hex',
+    this.invalidHexColor = 'Enter a hex color like #RRGGBB',
   });
 
   /// Menu label for editing a node.
@@ -287,6 +291,18 @@ class JsonTreeEditStrings {
   /// and `{skipped}` placeholders.
   final String replacedWithSkippedAnnouncementTemplate;
 
+  /// Tooltip and title of the hex color picker.
+  final String pickColor;
+
+  /// Label of the button that confirms a color pick.
+  final String apply;
+
+  /// Label of the hex input in the color picker.
+  final String colorHexLabel;
+
+  /// Validation message for a malformed hex color input.
+  final String invalidHexColor;
+
   /// The default English editing labels.
   static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
 
@@ -426,6 +442,10 @@ class JsonTreeEditStrings {
     String? replaceScopeValues,
     String? replacedAnnouncementTemplate,
     String? replacedWithSkippedAnnouncementTemplate,
+    String? pickColor,
+    String? apply,
+    String? colorHexLabel,
+    String? invalidHexColor,
   }) {
     return JsonTreeEditStrings(
       edit: edit ?? this.edit,
@@ -507,6 +527,10 @@ class JsonTreeEditStrings {
       replacedWithSkippedAnnouncementTemplate:
           replacedWithSkippedAnnouncementTemplate ??
           this.replacedWithSkippedAnnouncementTemplate,
+      pickColor: pickColor ?? this.pickColor,
+      apply: apply ?? this.apply,
+      colorHexLabel: colorHexLabel ?? this.colorHexLabel,
+      invalidHexColor: invalidHexColor ?? this.invalidHexColor,
     );
   }
 
@@ -581,7 +605,11 @@ class JsonTreeEditStrings {
           replaceScopeValues == other.replaceScopeValues &&
           replacedAnnouncementTemplate == other.replacedAnnouncementTemplate &&
           replacedWithSkippedAnnouncementTemplate ==
-              other.replacedWithSkippedAnnouncementTemplate;
+              other.replacedWithSkippedAnnouncementTemplate &&
+          pickColor == other.pickColor &&
+          apply == other.apply &&
+          colorHexLabel == other.colorHexLabel &&
+          invalidHexColor == other.invalidHexColor;
 
   @override
   int get hashCode => Object.hashAll([
@@ -652,5 +680,9 @@ class JsonTreeEditStrings {
     replaceScopeValues,
     replacedAnnouncementTemplate,
     replacedWithSkippedAnnouncementTemplate,
+    pickColor,
+    apply,
+    colorHexLabel,
+    invalidHexColor,
   ]);
 }

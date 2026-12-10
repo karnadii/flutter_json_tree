@@ -1,3 +1,21 @@
+## 0.4.1
+
+Editing polish and convenience APIs on top of 0.4.0.
+
+### Breaking changes
+
+- `JsonTreeContextMenuBuilder` now receives the row's default menu items as a fourth parameter (`defaultItems`), so custom entries can be composed with the built-in menu (`[...defaultItems, item]`) instead of rebuilding it. Existing closures must accept the extra parameter. Returning `null` still falls back to the defaults, and `[]` still suppresses the menu for the row.
+
+### Additions
+
+- Path-segment lookup and reveal: `JsonDocument.nodeAtPath(['items', 50, 'id'])`, plus `JsonTreeController.nodeAtPath` and `JsonTreeController.revealPath` — an escape-free convenience over JSONPath. `String` segments match object keys only and `int` segments array indices only (a numeric object key is addressed with `'50'`); unresolved paths return `null` / `false`.
+- Hex color picker in the modal node editor: string values in `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA` form get a swatch button that opens a picker dialog with a hex field, RGB(A) sliders, and a preset palette. Output preserves the original form where possible: 3/4-digit values stay short when the picked color compresses to doubled nibbles, and expand to 6/8 digits otherwise. Inline editing remains text-only.
+- `JsonTreeIcons.colorPicker` and `JsonTreeEditStrings.pickColor` / `apply` / `colorHexLabel` / `invalidHexColor` labels.
+
+### Fixes
+
+- On web, hovering a `JsonTree` with context menus enabled suppresses the browser's native context menu (hover-scoped and reference-counted across trees), so right-click shows only the tree's menu. Right-clicking elsewhere on the page keeps the browser menu.
+
 ## 0.4.0
 
 Full JSON editing release — includes both the pure-Dart editing foundations (`0.3.0`, never released separately) and the complete Editing UI with Find & Replace (`0.4.0`). Editing is strictly opt-in (`readOnly: true` by default) so read-only trees pay zero overhead.

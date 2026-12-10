@@ -67,19 +67,20 @@ never released separately; they shipped together with 0.4.0.
 - ✅ Bulk edit actions (`Duplicate`, `Cut`, `Remove`) and `docked` / `floating`
   placement in `JsonTreeSelectionBar`
 
-## 0.4.1 — Editing polish & convenience APIs
+## 0.4.1 — Editing polish & convenience APIs (shipped)
 
-Non-breaking quality-of-life additions on top of 0.4.0.
+Quality-of-life additions on top of 0.4.0.
 
-- ⬜ Color picker for hex color values (interactive swatch popover/dialog for
-  editing `#RGB` / `#RRGGBB` / `#RRGGBBAA` strings, plus `valueEditorBuilder`
-  integration)
-- ⬜ Simple path-segment lookup & reveal API (`JsonDocument.nodeAtPath` and
+- ✅ Color picker for hex color values (swatch button in the modal node
+  editor opens a picker dialog with hex field, RGB(A) sliders, and presets
+  for `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA` strings)
+- ✅ Simple path-segment lookup & reveal API (`JsonDocument.nodeAtPath` and
   `JsonTreeController.revealPath(['items', 50, 'id'])`) as an escape-free
   convenience over JSONPath
-- ⬜ Composable `contextMenuBuilder` (expose default menu items so hosts can
-  append/prepend custom entries without rebuilding the built-in menu)
-- ⬜ Web right-click polish: hover-scoped, ref-counted
+- ✅ Composable `contextMenuBuilder` (receives the default menu items so
+  hosts can append/prepend custom entries without rebuilding the built-in
+  menu)
+- ✅ Web right-click polish: hover-scoped, ref-counted
   `BrowserContextMenu.disableContextMenu()` suppression so right-clicking inside
   `JsonTree` on web does not open the native browser menu alongside ours
 

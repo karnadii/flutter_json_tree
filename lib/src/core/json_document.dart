@@ -170,6 +170,54 @@ class JsonDocument {
     }
   }
 
+  /// Returns the node at [path], or `null` when any segment does not resolve.
+  ///
+  /// Each segment is either a [String] object key or an [int] array index,
+  /// so `nodeAtPath(['items', 50, 'id'])` needs no JSONPath escaping for
+  /// unusual keys. An empty [path] returns the [root]. Segment types are
+  /// strict: a [String] never matches an array element and an [int] never
+  /// matches an object key, even when the key looks numeric — use `'50'` for
+  /// an object property named `50`. Any other segment type, a negative or
+  /// out-of-range index, a missing key, or descending into a primitive
+  /// returns `null`.
+  JsonNode? nodeAtPath(Iterable<Object> path) {
+    var current = root;
+    if (current == null) return null;
+    for (final segment in path) {
+      final node = current;
+      if (node == null) return null;
+      if (segment is String) {
+        if (!node.isObject) return null;
+        JsonNode? found;
+        for (final child in childrenOf(node)) {
+          if (child.key == segment) {
+            found = child;
+            break;
+          }
+        }
+        if (found == null) return null;
+        current = found;
+      } else if (segment is int) {
+        if (!node.isArray || segment < 0 || segment >= node.childCount) {
+          return null;
+        }
+        JsonNode? found;
+        var index = 0;
+        for (final child in childrenOf(node)) {
+          if (index++ == segment) {
+            found = child;
+            break;
+          }
+        }
+        if (found == null) return null;
+        current = found;
+      } else {
+        return null;
+      }
+    }
+    return current;
+  }
+
   /// Whether [node] lies inside the subtree rooted at [ancestor].
   ///
   /// A malformed `subtreeEndIndex` of `-1` lies before the ancestor,
