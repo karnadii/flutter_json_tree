@@ -330,25 +330,67 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
                         },
                       ),
                     )
-                  : ListView.builder(
-                      key: const ValueKey('jsonTreeCodeViewList'),
-                      padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
-                      // Only viewport lines lay out, however large the
-                      // document is; selection is per line.
-                      itemExtent: style.metrics.fontSize * 1.45,
-                      itemCount: lines!.length,
-                      itemBuilder: (context, index) {
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        // One horizontal scroll for all lines (per-line
+                        // scroll views sharing a controller churn on every
+                        // recycled row). Width is the widest line measured
+                        // with the monospace advance, computed once here.
+                        var maxChars = 0;
+                        for (final line in lines!) {
+                          var length = 0;
+                          for (final span in line) {
+                            if (span is TextSpan) {
+                              length += span.text?.length ?? 0;
+                            }
+                          }
+                          if (length > maxChars) maxChars = length;
+                        }
+                        final painter = TextPainter(
+                          text: TextSpan(
+                            text: 'M',
+                            style: style.measurementTextStyle,
+                          ),
+                          textDirection: Directionality.of(context),
+                        )..layout();
+                        final advance = painter.width;
+                        painter.dispose();
+                        final width = maxChars * advance + 24;
+                        final lineExtent =
+                            (style.metrics.fontSize * 1.45).ceilToDouble();
                         return SingleChildScrollView(
                           controller: _horizontal,
                           scrollDirection: Axis.horizontal,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: SelectableText.rich(
-                              TextSpan(
-                                children: lines[index],
-                                style: baseTextStyle,
-                              ),
-                              maxLines: 1,
+                          child: SizedBox(
+                            width: width > constraints.maxWidth
+                                ? width
+                                : constraints.maxWidth,
+                            child: ListView.builder(
+                              key: const ValueKey('jsonTreeCodeViewList'),
+                              // Bottom padding must stay a whole multiple
+                              // of itemExtent or the fixed-extent sliver
+                              // asserts on its scroll extent. The extent is
+                              // ceiled to whole pixels so large counts stay
+                              // exact in floating point.
+                              padding: EdgeInsets.only(bottom: lineExtent),
+                              // Only viewport lines lay out, however large
+                              // the document is.
+                              itemExtent: lineExtent,
+                              itemCount: lines.length,
+                              itemBuilder: (context, index) {
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Text.rich(
+                                    TextSpan(
+                                      children: lines[index],
+                                      style: baseTextStyle,
+                                    ),
+                                    maxLines: 1,
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         );

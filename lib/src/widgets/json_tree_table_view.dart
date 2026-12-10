@@ -281,74 +281,80 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
           );
         }
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SingleChildScrollView(
-              controller: _horizontal,
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final key in columns)
-                    headerCell(
-                      key,
-                      sorted: _sortKey == key,
-                      ascending: _sortAscending,
-                      onTap: () => _cycleSort(key),
-                    ),
-                  if (hiddenCount > 0) headerCell('+$hiddenCount'),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                itemCount: displayedRows.length,
-                itemBuilder: (context, index) {
-                  final row = displayedRows[index];
-                  final cellsByKey = <String, JsonNode>{
-                    for (final child in document.childrenOf(row))
-                      if (child.key != null) child.key!: child,
-                  };
-                  return SingleChildScrollView(
-                    controller: _horizontal,
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final key in columns)
-                          _buildCell(
-                            document: document,
-                            style: style,
-                            strings: strings,
-                            row: row,
-                            key: key,
-                            cell: cellsByKey[key],
-                            cellTextStyle: cellTextStyle,
-                            borderColor: borderColor,
-                          ),
-                        if (hiddenCount > 0)
-                          Container(
-                            width: widget.columnWidth,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
+        final columnCount = columns.length + (hiddenCount > 0 ? 1 : 0);
+        // One horizontal scroll position for the whole grid: per-row
+        // scroll views sharing a controller churn attach/detach on every
+        // recycled row and sync-jump each other, which reads as jank.
+        return SingleChildScrollView(
+          controller: _horizontal,
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: widget.columnWidth * columnCount,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    for (final key in columns)
+                      headerCell(
+                        key,
+                        sorted: _sortKey == key,
+                        ascending: _sortAscending,
+                        onTap: () => _cycleSort(key),
+                      ),
+                    if (hiddenCount > 0) headerCell('+$hiddenCount'),
+                  ],
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    // Fixed extent: without it, jump-scrolls walk every
+                    // row to correct the estimated landing index.
+                    itemExtent: 36,
+                    itemCount: displayedRows.length,
+                    itemBuilder: (context, index) {
+                      final row = displayedRows[index];
+                      final cellsByKey = <String, JsonNode>{
+                        for (final child in document.childrenOf(row))
+                          if (child.key != null) child.key!: child,
+                      };
+                      return Row(
+                        children: [
+                          for (final key in columns)
+                            _buildCell(
+                              document: document,
+                              style: style,
+                              strings: strings,
+                              row: row,
+                              key: key,
+                              cell: cellsByKey[key],
+                              cellTextStyle: cellTextStyle,
+                              borderColor: borderColor,
                             ),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                right: BorderSide(color: borderColor),
+                          if (hiddenCount > 0)
+                            Container(
+                              width: widget.columnWidth,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  right: BorderSide(color: borderColor),
+                                ),
+                              ),
+                              child: Text(
+                                '+$hiddenCount',
+                                style: TextStyle(color: muted),
                               ),
                             ),
-                            child: Text(
-                              '+$hiddenCount',
-                              style: TextStyle(color: muted),
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
@@ -395,50 +401,48 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
       border: Border(right: BorderSide(color: borderColor)),
     );
     if (isEditing) {
-      return Container(
-        width: widget.columnWidth,
-        decoration: decoration,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Focus(
-              onKeyEvent: (node, event) {
-                if (event.logicalKey == LogicalKeyboardKey.escape &&
-                    event is KeyDownEvent) {
-                  _cancelEdit();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: TextField(
-                key: const ValueKey('jsonTreeTableCellField'),
-                controller: _cellText,
-                focusNode: _cellFocus,
-                autofocus: true,
-                style: cellTextStyle,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                ),
-                onSubmitted: (_) => _commitEdit(),
+      // The editor must fit the fixed 36px row extent: errors surface as a
+      // red border (+ tooltip) instead of an extra line of text.
+      final field = Focus(
+        onKeyEvent: (node, event) {
+          if (event.logicalKey == LogicalKeyboardKey.escape &&
+              event is KeyDownEvent) {
+            _cancelEdit();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: TextField(
+          key: const ValueKey('jsonTreeTableCellField'),
+          controller: _cellText,
+          focusNode: _cellFocus,
+          autofocus: true,
+          style: cellTextStyle,
+          decoration: InputDecoration(
+            isDense: true,
+            border: OutlineInputBorder(
+              borderSide: BorderSide(
+                color: _cellError != null
+                    ? (style.palette.error ?? const Color(0xFFB00020))
+                    : borderColor,
               ),
             ),
-            if (_cellError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  _cellError!,
-                  style: TextStyle(color: style.palette.error, fontSize: 11),
-                ),
-              ),
-          ],
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: 4,
+            ),
+          ),
+          onSubmitted: (_) => _commitEdit(),
         ),
+      );
+      return Container(
+        width: widget.columnWidth,
+        height: 36,
+        decoration: decoration,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: _cellError == null
+            ? field
+            : Tooltip(message: _cellError!, child: field),
       );
     }
     if (cell == null) {

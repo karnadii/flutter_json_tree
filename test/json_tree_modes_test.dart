@@ -91,7 +91,8 @@ void main() {
         'tags': ['x'],
       });
       final text = tester
-          .widgetList<SelectableText>(find.byType(SelectableText))
+          .widgetList<Text>(find.byType(Text))
+          .where((w) => w.textSpan != null)
           .map((w) => w.textSpan!.toPlainText())
           .join('\n');
       expect(text, contains('"name": "Ada"'));
@@ -189,7 +190,10 @@ void main() {
     testWidgets('read-only code view hides editing', (tester) async {
       await pumpCode(tester, {'a': 1}, readOnly: true);
       expect(find.text('Edit text'), findsNothing);
-      expect(find.byType(SelectableText), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('jsonTreeCodeViewList')),
+        findsOneWidget,
+      );
     });
   });
 
