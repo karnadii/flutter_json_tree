@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_const_constructors
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 import 'package:flutter_json_tree/src/core/json_schema.dart';
 
@@ -340,5 +341,83 @@ void main() {
       },
     });
     expect(diags.single.nodeId, doc.nodeAtPath(['age'])!.id);
+  });
+
+  group('JsonTreeController schema validation', () {
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'age': {'minimum': 0},
+        'name': {'type': 'string'},
+      },
+      'required': ['name'],
+    };
+
+    test('diagnostics computed on load and cleared by fixes', () {
+      final controller = JsonTreeController(schema: schema)..load({'age': -1});
+      addTearDown(controller.dispose);
+      expect(controller.hasDiagnostics, isTrue);
+      expect(controller.errorCount, 2); // required name + age minimum
+      final age = controller.document.nodeAtPath(['age'])!;
+      expect(controller.diagnosticsForNode(age).single.code, 'minimum');
+
+      controller.setValue(age.id, 5);
+      expect(controller.errorCount, 1);
+
+      expect(controller.undo(), isTrue);
+      expect(controller.errorCount, 2);
+    });
+
+    test('setting and clearing schema revalidates', () {
+      final controller = JsonTreeController()..load({'age': -1});
+      addTearDown(controller.dispose);
+      expect(controller.diagnostics, isEmpty);
+
+      controller.schema = schema;
+      expect(controller.errorCount, 2);
+
+      controller.schema = null;
+      expect(controller.diagnostics, isEmpty);
+      expect(controller.errorCount, 0);
+    });
+
+    test('next/previous diagnostic cycles through errors', () {
+      final controller = JsonTreeController(schema: schema)
+        ..load({'age': -1, 'name': 3});
+      addTearDown(controller.dispose);
+      // Errors: minimum on age, then type on name (document order).
+      expect(controller.errorCount, 2);
+
+      expect(controller.nextDiagnostic(), isTrue);
+      var revealed = controller.takeRevealId();
+      expect(controller.document.nodeById(revealed!)!.path, contains('age'));
+      expect(controller.nextDiagnostic(), isTrue);
+      revealed = controller.takeRevealId();
+      expect(controller.document.nodeById(revealed!)!.path, contains('name'));
+      // Wraps to the first error again.
+      expect(controller.nextDiagnostic(), isTrue);
+      revealed = controller.takeRevealId();
+      expect(controller.document.nodeById(revealed!)!.path, contains('age'));
+
+      expect(controller.previousDiagnostic(), isTrue);
+      revealed = controller.takeRevealId();
+      expect(controller.document.nodeById(revealed!)!.path, contains('name'));
+    });
+
+    test('warnings are skipped unless errorsOnly is false', () {
+      final controller =
+          JsonTreeController(
+            schema: {
+              'items': {r'$ref': '#/missing'},
+            },
+          )..load([
+            {'a': 1},
+          ]);
+      addTearDown(controller.dispose);
+      expect(controller.warningCount, 1);
+      expect(controller.errorCount, 0);
+      expect(controller.nextDiagnostic(), isFalse);
+      expect(controller.nextDiagnostic(errorsOnly: false), isTrue);
+    });
   });
 }
