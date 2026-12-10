@@ -383,6 +383,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   /// Whether the pointer is over the schema badge, whose own tooltip owns
   /// the hover then (the row tooltip must not double up).
   bool _badgeHovered = false;
+
+  /// Last known pointer position inside the row, for re-arming the tooltip
+  /// when the pointer slides between the badge and the row text.
+  Offset? _hoverPosition;
   bool _hasKeyboardFocus = false;
   TapGestureRecognizer? _linkRecognizer;
   String? _currentLinkUrl;
@@ -735,12 +739,14 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   void _onHoverEnter(PointerEnterEvent event) {
     setState(() => _isHovered = true);
+    _hoverPosition = event.position;
     _scheduleValueTooltip(event.position);
   }
 
   void _onHoverExit(PointerExitEvent event) {
     setState(() => _isHovered = false);
     _badgeHovered = false;
+    _hoverPosition = null;
     _hideValueTooltip();
   }
 
@@ -1331,6 +1337,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
     final body = MouseRegion(
       onEnter: _onHoverEnter,
+      onHover: (event) => _hoverPosition = event.position,
       onExit: _onHoverExit,
       child: Stack(
         fit: StackFit.expand,
@@ -1438,11 +1445,17 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                                 MouseRegion(
                                   onEnter: (event) {
                                     _badgeHovered = true;
+                                    _hoverPosition = event.position;
+                                    _hideValueTooltip();
                                     _scheduleValueTooltip(event.position);
                                   },
                                   onExit: (_) {
                                     _badgeHovered = false;
                                     _hideValueTooltip();
+                                    final position = _hoverPosition;
+                                    if (_isHovered && position != null) {
+                                      _scheduleValueTooltip(position);
+                                    }
                                   },
                                   child: Icon(
                                     hasDiagnosticError

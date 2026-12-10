@@ -554,15 +554,30 @@ void main() {
       await tester.pumpAndSettle();
 
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      final center = tester.getCenter(find.byIcon(Icons.error_rounded));
-      await gesture.addPointer(location: center);
-      await gesture.moveTo(center);
+      final badgeCenter = tester.getCenter(find.byIcon(Icons.error_rounded));
+      final textCenter = tester.getCenter(find.textContaining('Ada'));
+      int emailTexts() =>
+          find.textContaining('Missing required').evaluate().length;
+
+      // Directly onto the badge: its tooltip owns the message (exactly one).
+      await gesture.addPointer(location: badgeCenter);
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pump();
+      expect(emailTexts(), 1);
 
-      // The badge tooltip owns the message; the row tooltip must not
-      // duplicate it underneath.
-      expect(find.text('Missing required property "email".'), findsOneWidget);
+      // Sliding back to the row text swaps to the row tooltip (no badge
+      // problems ride it), without leaving the row.
+      await gesture.moveTo(textCenter);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump();
+      expect(emailTexts(), 0);
+
+      // Sliding back onto the badge re-arms its tooltip immediately.
+      await gesture.moveTo(badgeCenter);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump();
+      expect(emailTexts(), 1);
+
       await gesture.removePointer();
     });
 
