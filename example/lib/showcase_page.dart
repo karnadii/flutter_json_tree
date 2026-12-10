@@ -15,6 +15,53 @@ import 'package:re_highlight/styles/vs2015.dart';
 import 'controls_panel.dart';
 import 'sample_datasets.dart';
 
+/// Demo schema for the Validate toggle. The showcase dataset intentionally
+/// violates it in a few places (missing `email`, low scores) so badges,
+/// enum chips, and required-property hints have something to show.
+const Map<String, Object?> _demoSchema = {
+  'type': 'object',
+  'required': ['metadata', 'contributors', 'email'],
+  'properties': {
+    'metadata': {
+      'type': 'object',
+      'properties': {
+        'status': {
+          'enum': ['active', 'archived', 'suspended'],
+        },
+        'id': {'type': 'string', 'minLength': 5},
+      },
+    },
+    'contributors': {
+      'type': 'array',
+      'items': {
+        'type': 'object',
+        'required': ['name', 'email'],
+        'properties': {
+          'name': {'type': 'string', 'minLength': 1},
+          'role': {
+            'enum': ['Maintainer', 'Design Systems', 'Contributor'],
+          },
+          'id': {'type': 'number', 'minimum': 1},
+        },
+      },
+    },
+    'items': {
+      'type': 'array',
+      'items': {
+        'type': 'object',
+        'properties': {
+          'metrics': {
+            'type': 'object',
+            'properties': {
+              'score': {'type': 'number', 'minimum': 100},
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 /// Main responsive showcase page for `flutter_json_tree`.
 class JsonTreeShowcasePage extends StatefulWidget {
   /// Creates the showcase page.
@@ -163,6 +210,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     final reloadNested = next.nestedJsonStrings != _config.nestedJsonStrings;
     if (next.chunkedRows != _config.chunkedRows) {
       _controller.chunkSize = next.chunkedRows ? 100 : null;
+    }
+    if (next.validateSchema != _config.validateSchema) {
+      _controller.schema = next.validateSchema ? _demoSchema : null;
     }
     setState(() => _config = next);
     if ((reloadIsolate || reloadNested) && _activeData != null) {

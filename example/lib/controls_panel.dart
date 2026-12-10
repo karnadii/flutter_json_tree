@@ -41,6 +41,7 @@ class ExampleConfig {
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.nestedJsonStrings = false,
     this.chunkedRows = false,
+    this.validateSchema = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -146,6 +147,9 @@ class ExampleConfig {
   /// Whether large collections render chunked range rows.
   final bool chunkedRows;
 
+  /// Whether the document is validated against the demo schema.
+  final bool validateSchema;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -191,6 +195,7 @@ class ExampleConfig {
     JsonTreeEditorPresentation? editorPresentation,
     bool? nestedJsonStrings,
     bool? chunkedRows,
+    bool? validateSchema,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -228,6 +233,7 @@ class ExampleConfig {
       editorPresentation: editorPresentation ?? this.editorPresentation,
       nestedJsonStrings: nestedJsonStrings ?? this.nestedJsonStrings,
       chunkedRows: chunkedRows ?? this.chunkedRows,
+      validateSchema: validateSchema ?? this.validateSchema,
     );
   }
 }
@@ -737,6 +743,11 @@ class ControlsPanel extends StatelessWidget {
               'Chunked Rows',
               config.chunkedRows,
               (v) => onConfigChanged(config.copyWith(chunkedRows: v)),
+            ),
+            _toggleChip(
+              'Validate',
+              config.validateSchema,
+              (v) => onConfigChanged(config.copyWith(validateSchema: v)),
             ),
             _toggleChip(
               'Always Actions',

@@ -185,6 +185,7 @@ class _RefResolver {
 
   final Object? rootSchema;
   final Set<String> _warnedRefs = {};
+  final Map<String, Object?> _pointerCache = {};
 
   /// Follows `$ref` hops from [schema]; returns the effective schema
   /// (a `Map`, a boolean, or the input unchanged when not a map/bool).
@@ -215,6 +216,13 @@ class _RefResolver {
   static const Object _unresolved = Object();
 
   Object? _resolvePointer(String ref) {
+    if (_pointerCache.containsKey(ref)) return _pointerCache[ref];
+    final resolved = _resolvePointerUncached(ref);
+    _pointerCache[ref] = resolved;
+    return resolved;
+  }
+
+  Object? _resolvePointerUncached(String ref) {
     if (!ref.startsWith('#')) return _unresolved;
     final pointer = ref.substring(1);
     if (pointer.isEmpty) return rootSchema;
@@ -247,6 +255,7 @@ class _SchemaValidator {
   final _RefResolver resolver;
   final List<JsonSchemaDiagnostic> diagnostics = [];
   final Set<String> _warnedRefs = {};
+  final Map<String, RegExp?> _patternCache = {};
 
   void _error(JsonNode node, String code, String message) {
     diagnostics.add(
@@ -585,12 +594,13 @@ class _SchemaValidator {
       }
       final pattern = schema['pattern'];
       if (pattern is String && pattern.length <= 1000) {
-        RegExp? regex;
-        try {
-          regex = RegExp(pattern);
-        } on FormatException {
-          regex = null;
-        }
+        final regex = _patternCache.putIfAbsent(pattern, () {
+          try {
+            return RegExp(pattern);
+          } on FormatException {
+            return null;
+          }
+        });
         if (regex != null && !regex.hasMatch(value)) {
           sink.add(
             _diag(

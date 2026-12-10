@@ -1,3 +1,14 @@
+## 0.6.0
+
+JSON Schema validation: a pure-Dart validator in the core library, opt-in diagnostics integrated with the tree UI, and schema-assisted editing.
+
+### Additions
+
+- **Core validator** (`validateJsonSchema`, `JsonSchemaDiagnostic`, `JsonSchemaDiagnosticSeverity` in `flutter_json_tree_core.dart`): validates a `JsonDocument` against decoded-JSON or boolean schemas with draft 2020-12 semantics for `type`, `enum`, `const`, `properties`/`required`/`additionalProperties`/`minProperties`/`maxProperties`, string length/`pattern`, numeric bounds/`multipleOf`, `prefixItems`/`items`/`uniqueItems`/`minItems`/`maxItems`, the combinators `allOf`/`anyOf`/`oneOf`/`not`/`if`-`then`-`else`, and local `#/...` `$ref`s. Malformed schema fragments and unresolvable refs produce warning diagnostics once instead of failing. Not supported: remote refs, `patternProperties`, `contains`, `propertyNames`, `dependentRequired`, `unevaluated*`, and `format` assertions.
+- **Controller diagnostics**: `JsonTreeController(schema: ...)` / `controller.schema`, `diagnostics`, `diagnosticsForNode`, `errorCount`/`warningCount`, and `nextDiagnostic()` / `previousDiagnostic()` navigation. Diagnostics recompute after loads and every applied edit (full revalidation — ~80 ms at 100K nodes).
+- **Tree UI**: `JsonTree(schema: ...)` for owned controllers; error/warning row badges with hover tooltips and screen-reader announcements; **Next/Previous problem** context-menu items and F8/Shift+F8 shortcuts; new `JsonTreeIcons.error` / `warning` and `JsonTreeStrings.nextProblem` / `previousProblem`.
+- **Schema-assisted editing**: enum values from the edited node's schema appear as choice chips in the modal editor and as a dropdown in the inline editor; inserting into an object offers required-property hint chips that seed the key and a type-appropriate default value. New `JsonTreeEditStrings.allowedValues` label.
+
 ## 0.5.0
 
 Data operations and large-document navigation on top of the editing core: sort children, extract a subtree as the new document, transform/filter by JSONPath, expand JSON-encoded strings in place, and page through huge collections with chunked range rows.
