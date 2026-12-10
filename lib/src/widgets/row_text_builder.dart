@@ -126,6 +126,7 @@ List<InlineSpan> buildRowSpans({
   InlineSpan? leadingValueSpan,
   JsonTreeValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
+  Color? errorDecorationColor,
 }) => buildRowSpansDetailed(
   node: node,
   style: style,
@@ -139,6 +140,7 @@ List<InlineSpan> buildRowSpans({
   leadingValueSpan: leadingValueSpan,
   valueDisplay: valueDisplay,
   textDirection: textDirection,
+  errorDecorationColor: errorDecorationColor,
 ).spans;
 
 /// Builds the row spans together with their key/separator/value splits.
@@ -165,6 +167,7 @@ RowSpanDetails buildRowSpansDetailed({
   JsonTreeEditField? focusedField,
   Color? focusFill,
   Color? focusUnderlineColor,
+  Color? errorDecorationColor,
 }) {
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
@@ -281,18 +284,34 @@ RowSpanDetails buildRowSpansDetailed({
         ),
         valueDisplay,
       );
-      segments.add(
-        highlightValue
-            ? _RowSegment(
-                text: baseValue.text,
-                style: decorateToken(baseValue.style, JsonTreeEditField.value),
-                recognizer: baseValue.recognizer,
-                isValue: baseValue.isValue,
-                valueDisplay: baseValue.valueDisplay,
-                isolateBidi: baseValue.isolateBidi,
-              )
-            : baseValue,
-      );
+      var valueSegment = highlightValue
+          ? _RowSegment(
+              text: baseValue.text,
+              style: decorateToken(baseValue.style, JsonTreeEditField.value),
+              recognizer: baseValue.recognizer,
+              isValue: baseValue.isValue,
+              valueDisplay: baseValue.valueDisplay,
+              isolateBidi: baseValue.isolateBidi,
+            )
+          : baseValue;
+      if (!highlightValue && errorDecorationColor != null) {
+        // Schema problem on this token: wavy underline in the error color,
+        // keeping the token's type color underneath.
+        valueSegment = _RowSegment(
+          text: valueSegment.text,
+          style: valueSegment.style.copyWith(
+            decoration: TextDecoration.underline,
+            decorationStyle: TextDecorationStyle.wavy,
+            decorationColor: errorDecorationColor,
+            decorationThickness: 1.5,
+          ),
+          recognizer: valueSegment.recognizer,
+          isValue: valueSegment.isValue,
+          valueDisplay: valueSegment.valueDisplay,
+          isolateBidi: valueSegment.isolateBidi,
+        );
+      }
+      segments.add(valueSegment);
       if (node.hasNestedJson) {
         segments.add(
           _RowSegment(text: ' ${strings.nestedJsonBadge}', style: bracket),

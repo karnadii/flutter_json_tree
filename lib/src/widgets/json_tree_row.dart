@@ -386,6 +386,26 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   Timer? _copyTimer;
   static const _feedbackDuration = Duration(milliseconds: 1500);
 
+  /// Diagnostic codes that describe the row's own value token and render
+  /// as a wavy underline on it instead of a badge.
+  static const Set<String> _leafDiagnosticCodes = {
+    'type',
+    'enum',
+    'const',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'falseSchema',
+    'anyOf',
+    'oneOf',
+    'not',
+  };
+
   static const int _tooltipMaxChars = 2000;
   static const Duration _tooltipDelay = Duration(milliseconds: 500);
 
@@ -758,13 +778,27 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   void _showValueTooltip(Offset position) {
     if (!mounted || !_isHovered || !widget.allowValueTooltip) return;
-    final fullValue = _fullValueText();
-    if (fullValue == null || fullValue.isEmpty) return;
+    final node = widget.node;
+    final problems = widget.isSticky
+        ? const <JsonSchemaDiagnostic>[]
+        : widget.controller.diagnosticsForNode(node);
+    final problemText = problems.map((d) => d.message).join('\n');
     final available = _availableTextWidth;
-    if (available == null || !_isRowTruncated(available)) return;
-    final message = fullValue.length > _tooltipMaxChars
-        ? '${fullValue.substring(0, _tooltipMaxChars)}…'
-        : fullValue;
+    final fullValue = _fullValueText();
+    final truncatedText =
+        fullValue != null &&
+            fullValue.isNotEmpty &&
+            available != null &&
+            _isRowTruncated(available)
+        ? (fullValue.length > _tooltipMaxChars
+              ? '${fullValue.substring(0, _tooltipMaxChars)}…'
+              : fullValue)
+        : null;
+    if (problemText.isEmpty && truncatedText == null) return;
+    final message = [
+      ?(problemText.isEmpty ? null : problemText),
+      ?truncatedText,
+    ].join('\n\n');
     final size = MediaQuery.sizeOf(context);
     setState(() {
       _tooltipMessage = message;
@@ -1099,9 +1133,34 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final diagnostics = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
         : widget.controller.diagnosticsForNode(node);
-    final hasDiagnosticError = diagnostics.any(
+    // Leaf-value problems squiggle the value token; everything else (missing
+    // required keys, size limits, misplaced items) gets the trailing badge.
+    final isLeafValue =
+        node.kind == JsonNodeKind.string ||
+        node.kind == JsonNodeKind.number ||
+        node.kind == JsonNodeKind.boolean ||
+        node.kind == JsonNodeKind.nullValue;
+    final squiggleDiagnostics = [
+      for (final d in diagnostics)
+        if (isLeafValue && _leafDiagnosticCodes.contains(d.code)) d,
+    ];
+    final badgeDiagnostics = [
+      for (final d in diagnostics)
+        if (!isLeafValue || !_leafDiagnosticCodes.contains(d.code)) d,
+    ];
+    final hasDiagnosticError = badgeDiagnostics.any(
       (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
     );
+    final Color? squiggleColor = squiggleDiagnostics.isEmpty
+        ? null
+        : (widget.style.palette.error ?? scheme.error).withValues(
+            alpha:
+                squiggleDiagnostics.any(
+                  (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
+                )
+                ? 1
+                : 0.7,
+          );
     final contentGap = widget.style.metrics.verticalPadding <= 0 ? 2.0 : 4.0;
     final iconSize = widget.fontSize * 1.4;
     final matchColor = widget.isCurrentMatch
@@ -1156,6 +1215,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                 : null,
             focusFill: widget.style.palette.focusRing.withValues(alpha: 0.22),
             focusUnderlineColor: widget.style.palette.focusRing,
+            errorDecorationColor: squiggleColor,
           );
     _keyPrefixEndOffset = spanDetails?.keyPrefixEndOffset ?? 0;
     final List<InlineSpan> rowSpans =
@@ -1172,6 +1232,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           linkRecognizer: _linkRecognizer,
           valueDisplay: valueDisplay,
           textDirection: rowTextDirection,
+          errorDecorationColor: squiggleColor,
         );
     final Widget? customContent = widget.rowBuilder?.call(
       context,
@@ -1344,11 +1405,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                                       )
                                     : content,
                               ),
-                              if (diagnostics.isNotEmpty &&
+                              if (badgeDiagnostics.isNotEmpty &&
                                   !widget.isEditingRow) ...[
                                 const SizedBox(width: 6),
                                 Tooltip(
-                                  message: diagnostics
+                                  message: badgeDiagnostics
                                       .map((d) => d.message)
                                       .join('\n'),
                                   child: Icon(

@@ -449,12 +449,53 @@ void main() {
       return controller;
     }
 
-    testWidgets('error rows show a badge and announce the problem', (
+    testWidgets('leaf errors squiggle the value and announce the problem', (
       tester,
     ) async {
       await pumpTree(tester);
-      expect(find.byIcon(Icons.error_rounded), findsOneWidget);
+      // No badge for a leaf-value problem; the value token is squiggled.
+      expect(find.byIcon(Icons.error_rounded), findsNothing);
       expect(find.bySemanticsLabel(RegExp(r'age.*at least 0')), findsOneWidget);
+      final squiggled = tester.widgetList<RichText>(find.byType(RichText)).any((
+        rich,
+      ) {
+        bool walk(InlineSpan span) {
+          if (span is! TextSpan) return false;
+          if ((span.text ?? '').contains('-1') &&
+              span.style?.decorationStyle == TextDecorationStyle.wavy) {
+            return true;
+          }
+          return span.children?.any(walk) ?? false;
+        }
+
+        return walk(rich.text);
+      });
+      expect(squiggled, isTrue);
+    });
+
+    testWidgets('collection problems keep the row badge', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = JsonTreeController(
+        schema: {
+          'type': 'object',
+          'required': ['email'],
+        },
+      )..load({'name': 'Ada'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.error_rounded), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'Missing required property')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('badge stays clear of row actions on hover', (tester) async {
@@ -464,11 +505,10 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final controller = JsonTreeController(
         schema: {
-          'properties': {
-            'age': {'minimum': 0},
-          },
+          'type': 'object',
+          'required': ['email'],
         },
-      )..load({'age': -1, 'name': 'Ada'});
+      )..load({'name': 'Ada'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
@@ -479,28 +519,31 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final ageRow = find.byKey(
-        ValueKey(controller.document.nodeAtPath(['age'])!.id),
-      );
+      final rootRow = find.byKey(ValueKey(controller.document.root!.id));
       // Hover the row so the overlay row actions appear at the far edge.
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await gesture.addPointer(location: tester.getCenter(ageRow));
-      await gesture.moveTo(tester.getCenter(ageRow));
+      await gesture.addPointer(location: tester.getCenter(rootRow));
+      await gesture.moveTo(tester.getCenter(rootRow));
       await tester.pumpAndSettle();
 
       final badgeRect = tester.getRect(find.byIcon(Icons.error_rounded));
-      final rowRect = tester.getRect(ageRow);
-      // The badge hugs the value text and must not reach into the action
+      final rowRect = tester.getRect(rootRow);
+      // The badge hugs the row text and must not reach into the action
       // overlay zone at the trailing edge.
       expect(badgeRect.right, lessThan(rowRect.right - 40));
       await gesture.removePointer();
     });
 
-    testWidgets('badge tooltip explains the problem', (tester) async {
+    testWidgets('hover tooltip explains squiggled problems', (tester) async {
       await pumpTree(tester);
-      await tester.longPress(find.byIcon(Icons.error_rounded));
-      await tester.pump(const Duration(seconds: 1));
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      final center = tester.getCenter(find.textContaining('-1'));
+      await gesture.addPointer(location: center);
+      await gesture.moveTo(center);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
       expect(find.textContaining('at least 0'), findsWidgets);
+      await gesture.removePointer();
     });
 
     // Deep-document navigation: the only error sits far below the fold, so
