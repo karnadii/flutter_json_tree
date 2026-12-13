@@ -30,25 +30,26 @@ flutter build web --release --wasm --base-href /flutter_json_tree/
 ## Architecture
 
 - `lib/flutter_json_tree.dart` — curated public Flutter + core barrel (`@internal` symbols are not exported).
-- `lib/flutter_json_tree_core.dart` — pure-Dart core barrel (`JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, `JsonTreeStrings`, `kMaxJsonDepth`, `kMaxJsonNodes`) with zero Flutter widget imports.
+- `lib/flutter_json_tree_core.dart` — pure-Dart core barrel (`JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, `JsonEditorStrings`, `kMaxJsonDepth`, `kMaxJsonNodes`) with zero Flutter widget imports.
 - `lib/src/core/` — immutable `JsonNode` / `JsonDocument`, iterative parser (`parseJson`) and encoder (`encodeJsonNode`, `encodeJsonSelection`), JSONPath evaluator (`evaluateJsonPath`), path formatting (`JsonTreePathFormat`), internal `SearchMatcher`, `JsonTreeFormat`, and `JsonTreeSearchOptions`.
-- `lib/src/controller/` — `JsonTreeController` and decomposed expansion, selection, and search state.
-- `lib/src/theme/` — `color_contrast.dart`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonTreeIcons`, `JsonTreeStyle` (`JsonTreeSelectionIndicator`), `JsonTreeTokenStyles`, and `JsonTreeTheme`.
-- `lib/src/l10n/` — `JsonTreeStrings` and `JsonTreeStringsDelegate`.
-- `lib/src/widgets/` — `JsonTree`, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeEditBar`, `JsonTreeFooter`, context menu, text builders, `json_tree_value_display.dart` (value display builder typedef plus immutable details and display objects), `json_tree_full_value_dialog.dart` (themed full-value dialog), `json_tree_sticky_parents.dart` (sticky ancestor chain computation), and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, edit bar, footer, and full-value customization).
+- `lib/src/controller/` — `JsonDocumentController` (document, validated edits, schema diagnostics, single shared undo history), `JsonTreeSession` (one tree pane's expansion, selection, search, reveal, and inline-edit target), `JsonCodeSession` (code draft, baseline/revision, folds, typing history), `JsonTableSession` (array target by id + typed path, sort), `JsonEditorController` (guarded `requestMode`, lazy per-mode sessions, borrows its document controller), the internal `JsonTreeEngine` both document and session engines share history through, and decomposed expansion, selection, and search state.
+- `lib/src/theme/` — `color_contrast.dart`, `JsonEditorPalette`, `JsonEditorMetrics`, `JsonTreeGuideStyle` (`JsonTreeGuidePattern`, `JsonTreeGuideLayout`), `JsonEditorIcons`, `JsonEditorStyle` (`JsonEditorSelectionIndicator`), `JsonEditorTokenStyles`, and `JsonEditorTheme`.
+- `lib/src/l10n/` — `JsonEditorStrings` and `JsonEditorStringsDelegate`.
+- `lib/src/widgets/` — `JsonTree`, `JsonCode`, `JsonTable`, `JsonEditor` (the only mode-switching host), `JsonModeToggle`, typed `JsonTreeOptions` / `JsonCodeOptions` / `JsonTableOptions`, the shared `JsonEditorToolbar` (`JsonEditorCommand` / details), the internal owned-document host, `JsonTreeRow`, `JsonTreeRowData`, `JsonTreeRowActions`, `JsonTreeSearchBar`, `JsonTreeSelectionBar`, `JsonTreeFooter`, context menu, text builders, `json_tree_value_display.dart` (value display builder typedef plus immutable details and display objects), `json_tree_full_value_dialog.dart` (themed full-value dialog), `json_tree_sticky_parents.dart` (sticky ancestor chain computation), and `json_tree_slot_builders.dart` (slot builder typedefs plus immutable details objects for search, selection, footer, and full-value customization).
 - `lib/src/painters/` — `IndentGuidePainter`, `SelectionHighlightPainter`, and `ScrollbarMatchPainter`.
 - `example/` — interactive responsive showcase app.
 - `benchmark/` — manual performance benchmark harness.
 
 ## Design Invariants
 
-- Keep `JsonNode` and all style/format/metrics/strings models `@immutable`; store mutable view state in `JsonTreeController`.
+- Keep `JsonNode` and all style/format/metrics/strings/options models `@immutable`; store mutable view state in the sessions (`JsonTreeSession`, `JsonCodeSession`, `JsonTableSession`) and document/mode state in `JsonDocumentController` / `JsonEditorController`. Document and session engines share one history object; synchronization must preserve it and must not notify during build.
 - Keep `allNodes`, `visibleNodes`, `selectedNodes`, and `visibleMatchIndices` as unmodifiable views.
 - Keep widget/render plumbing (`SearchMatcher`, `parseJson`, `encodeJsonNode`, `encodeJsonSelection`, `evaluateJsonPath`, `contrastRatio`, `relativeLuminance`, `subtreeEndIndex`, `revealListenable`, etc.) non-exported or `@internal`.
-- `JsonTree(data: ...)` parses synchronously on frame 1 (when `parseInIsolate` is `false`), creates, loads, and disposes its own controller; `JsonTree.controlled(controller: ...)` never loads or disposes the caller's controller.
+- Owned constructors (`JsonTree(data: ...)`, `JsonCode`, `JsonTable`, `JsonEditor`) parse synchronously on frame 1 (when `parseInIsolate` is `false`) and create/load/dispose their own controllers; `.controlled` constructors never load or dispose caller-supplied controllers or sessions. `JsonEditorController` disposes its sessions but never its borrowed document controller (dispose editor before document).
+- Only `JsonEditor` switches modes, always through `JsonEditorController.requestMode` (guarded; no writable mode property). Mount only the active pane's renderer; standalone panes must not initialize other modes' sessions.
 - Never call `notifyListeners()` synchronously during `initState` or `didChangeDependencies` / `build`.
 - Keep parser, encoder, and tree traversals iterative (no recursion proportional to JSON depth).
-- Route all user-visible labels and semantic announcements through `JsonTreeStrings`.
+- Route all user-visible labels and semantic announcements through `JsonEditorStrings`.
 - Keep all public members documented (`public_member_api_docs: true`, `comment_references: true`) and verify zero warnings with `dart doc --dry-run`.
 - Preserve RTL layout, text scaling, keyboard navigation, focus rings, and screen-reader semantics on every UI change.
 

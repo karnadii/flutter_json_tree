@@ -7,7 +7,7 @@ import '../core/search_pattern.dart';
 /// Owns query, options, caching, and match tracking.
 ///
 /// Presentation-only concerns live in [SearchMatcher]; debouncing is owned by
-/// `JsonTreeController`. This class focuses on the stateful parts of matching.
+/// `JsonTreeEngine`. This class focuses on the stateful parts of matching.
 class SearchState {
   /// Creates search state using [matcher] for searchable text.
   SearchState(SearchMatcher matcher) : _matcher = matcher;
@@ -71,7 +71,7 @@ class SearchState {
   /// The query, compiled pattern, error, options, filter mode, and saved
   /// pre-search expansion are kept; only the text cache is rebuilt and saved
   /// expansion ids that no longer exist (or are no longer collections) are
-  /// pruned. Match indices are left for `JsonTreeController._recompute` to
+  /// pruned. Match indices are left for `JsonTreeEngine._recompute` to
   /// recompute against the new document.
   void updateDocument(JsonDocument document) {
     _document = document;

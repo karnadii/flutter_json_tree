@@ -3,9 +3,9 @@ import 'package:material_ui/material_ui.dart';
 /// Configurable icon set used across `JsonTree`, its search bar, footer,
 /// selection checkboxes, and context menus.
 @immutable
-class JsonTreeIcons {
+class JsonEditorIcons {
   /// Creates an icon set with Material defaults.
-  const JsonTreeIcons({
+  const JsonEditorIcons({
     this.expanded = Icons.expand_more,
     this.collapsed = Icons.chevron_right,
     this.copyValue = Icons.copy_rounded,
@@ -213,10 +213,10 @@ class JsonTreeIcons {
   final IconData warning;
 
   /// The default Material icon set.
-  static const JsonTreeIcons defaults = JsonTreeIcons();
+  static const JsonEditorIcons defaults = JsonEditorIcons();
 
   /// Returns a copy with selected icons replaced.
-  JsonTreeIcons copyWith({
+  JsonEditorIcons copyWith({
     IconData? expanded,
     IconData? collapsed,
     IconData? copyValue,
@@ -269,7 +269,7 @@ class JsonTreeIcons {
     IconData? error,
     IconData? warning,
   }) {
-    return JsonTreeIcons(
+    return JsonEditorIcons(
       expanded: expanded ?? this.expanded,
       collapsed: collapsed ?? this.collapsed,
       copyValue: copyValue ?? this.copyValue,
@@ -328,7 +328,7 @@ class JsonTreeIcons {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeIcons &&
+      other is JsonEditorIcons &&
           expanded == other.expanded &&
           collapsed == other.collapsed &&
           copyValue == other.copyValue &&

@@ -17,19 +17,26 @@ const _saveButton = ValueKey('jsonTreeNodeEditorSave');
 const _hexField = ValueKey('jsonTreeColorPickerHexField');
 const _pickerApply = ValueKey('jsonTreeColorPickerApply');
 
-Future<JsonTreeController> _pumpTree(WidgetTester tester, Object? data) async {
+Future<JsonTreeSession> _pumpTree(WidgetTester tester, Object? data) async {
   tester.view.physicalSize = const Size(1200, 2000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final controller = JsonTreeController()..load(data);
-  addTearDown(controller.dispose);
+  final document = JsonDocumentController()..load(data);
+  final controller = JsonTreeSession(document: document);
+  addTearDown(() {
+    controller.dispose();
+    document.dispose();
+  });
   await tester.pumpWidget(
     _wrap(
       JsonTree.controlled(
-        controller: controller,
+        document: controller.documentController,
+        session: controller,
         readOnly: false,
-        editorPresentation: JsonTreeEditorPresentation.modal,
+        options: JsonTreeOptions(
+          editorPresentation: JsonTreeEditorPresentation.modal,
+        ),
       ),
     ),
   );
@@ -39,7 +46,7 @@ Future<JsonTreeController> _pumpTree(WidgetTester tester, Object? data) async {
 
 Future<void> _openEditor(
   WidgetTester tester,
-  JsonTreeController controller,
+  JsonTreeSession controller,
 ) async {
   final node = controller.document.nodes.firstWhere((n) => n.key != null);
   await tester.tap(find.byKey(ValueKey(node.id)));

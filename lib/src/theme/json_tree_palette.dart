@@ -7,9 +7,9 @@ import 'color_contrast.dart';
 /// Defaults are contrast-checked for both light and dark surfaces and are
 /// deliberately independent of raw Material primary swatches.
 @immutable
-class JsonTreePalette {
+class JsonEditorPalette {
   /// Creates a palette with explicit colors.
-  const JsonTreePalette({
+  const JsonEditorPalette({
     this.background,
     this.foreground,
     required this.key,
@@ -34,7 +34,7 @@ class JsonTreePalette {
   });
 
   /// Builds a palette from a Material [ColorScheme], honoring overrides.
-  factory JsonTreePalette.fromColorScheme(
+  factory JsonEditorPalette.fromColorScheme(
     ColorScheme scheme, {
     Color? background,
     Color? foreground,
@@ -59,7 +59,7 @@ class JsonTreePalette {
     Color? circularReference,
   }) {
     final isDark = scheme.brightness == Brightness.dark;
-    return JsonTreePalette(
+    return JsonEditorPalette(
       background: background ?? scheme.surface,
       foreground: foreground ?? scheme.onSurface,
       key: key ?? scheme.primary,
@@ -94,7 +94,7 @@ class JsonTreePalette {
   /// against [background]; when none does, white or black is picked by
   /// measured contrast. Selection fill, active-match contrast, hover fill, and
   /// error tones adapt to whether the highlight background is light or dark.
-  factory JsonTreePalette.fromHighlightTheme(
+  factory JsonEditorPalette.fromHighlightTheme(
     Map<String, TextStyle> theme, {
     Color? background,
     Color? foreground,
@@ -148,7 +148,7 @@ class JsonTreePalette {
             : defaults.matchText);
     final resolvedActiveMatch = currentMatchFill ?? resolvedRing;
 
-    return JsonTreePalette(
+    return JsonEditorPalette(
       background: surface,
       foreground:
           foreground ??
@@ -269,7 +269,7 @@ class JsonTreePalette {
   final Color? circularReference;
 
   /// Accessible standalone defaults.
-  static const JsonTreePalette defaults = JsonTreePalette(
+  static const JsonEditorPalette defaults = JsonEditorPalette(
     foreground: Color(0xFF424242),
     key: Color(0xFF8E24AA),
     string: Color(0xFF00796B),
@@ -286,7 +286,7 @@ class JsonTreePalette {
   ///
   /// Nullable colors can be reset to `null` by setting the matching
   /// `clear…` flag; without a flag, passing `null` leaves the color unchanged.
-  JsonTreePalette copyWith({
+  JsonEditorPalette copyWith({
     Color? background,
     Color? foreground,
     Color? key,
@@ -322,7 +322,7 @@ class JsonTreePalette {
     bool clearError = false,
     bool clearCircularReference = false,
   }) {
-    return JsonTreePalette(
+    return JsonEditorPalette(
       background: clearBackground ? null : background ?? this.background,
       foreground: clearForeground ? null : foreground ?? this.foreground,
       key: key ?? this.key,
@@ -358,9 +358,9 @@ class JsonTreePalette {
   }
 
   /// Linearly interpolates between two palettes.
-  static JsonTreePalette? lerp(
-    JsonTreePalette? a,
-    JsonTreePalette? b,
+  static JsonEditorPalette? lerp(
+    JsonEditorPalette? a,
+    JsonEditorPalette? b,
     double t,
   ) {
     if (a == null) return b;
@@ -368,7 +368,7 @@ class JsonTreePalette {
     if (t <= 0) return a;
     if (t >= 1) return b;
     Color? mix(Color? x, Color? y) => Color.lerp(x, y, t);
-    return JsonTreePalette(
+    return JsonEditorPalette(
       background: mix(a.background, b.background),
       foreground: mix(a.foreground, b.foreground),
       key: Color.lerp(a.key, b.key, t)!,
@@ -457,7 +457,7 @@ class JsonTreePalette {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreePalette &&
+      other is JsonEditorPalette &&
           background == other.background &&
           foreground == other.foreground &&
           key == other.key &&

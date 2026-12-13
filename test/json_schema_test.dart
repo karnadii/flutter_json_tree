@@ -345,7 +345,7 @@ void main() {
     expect(diags.single.nodeId, doc.nodeAtPath(['age'])!.id);
   });
 
-  group('JsonTreeController schema validation', () {
+  group('JsonTreeSession schema validation', () {
     final schema = {
       'type': 'object',
       'properties': {
@@ -356,37 +356,50 @@ void main() {
     };
 
     test('diagnostics computed on load and cleared by fixes', () {
-      final controller = JsonTreeController(schema: schema)..load({'age': -1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController(schema: schema)
+        ..load({'age': -1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(controller.hasDiagnostics, isTrue);
       expect(controller.errorCount, 2); // required name + age minimum
       final age = controller.document.nodeAtPath(['age'])!;
       expect(controller.diagnosticsForNode(age).single.code, 'minimum');
 
-      controller.setValue(age.id, 5);
+      document.setValue(age.id, 5);
       expect(controller.errorCount, 1);
 
-      expect(controller.undo(), isTrue);
+      expect(document.undo(), isTrue);
       expect(controller.errorCount, 2);
     });
 
     test('setting and clearing schema revalidates', () {
-      final controller = JsonTreeController()..load({'age': -1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'age': -1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(controller.diagnostics, isEmpty);
 
-      controller.schema = schema;
+      document.schema = schema;
       expect(controller.errorCount, 2);
 
-      controller.schema = null;
+      document.schema = null;
       expect(controller.diagnostics, isEmpty);
       expect(controller.errorCount, 0);
     });
 
     test('next/previous diagnostic cycles through errors', () {
-      final controller = JsonTreeController(schema: schema)
+      final document = JsonDocumentController(schema: schema)
         ..load({'age': -1, 'name': 3});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       // Errors: minimum on age, then type on name (document order).
       expect(controller.errorCount, 2);
 
@@ -407,15 +420,19 @@ void main() {
     });
 
     test('warnings are skipped unless errorsOnly is false', () {
-      final controller =
-          JsonTreeController(
+      final document =
+          JsonDocumentController(
             schema: {
               'items': {r'$ref': '#/missing'},
             },
           )..load([
             {'a': 1},
           ]);
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(controller.warningCount, 1);
       expect(controller.errorCount, 0);
       expect(controller.nextDiagnostic(), isFalse);
@@ -432,17 +449,26 @@ void main() {
       'required': ['name'],
     };
 
-    Future<JsonTreeController> pumpTree(WidgetTester tester) async {
+    Future<JsonTreeSession> pumpTree(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1200, 2000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = JsonTreeController(schema: schema)
+      final document = JsonDocumentController(schema: schema)
         ..load({'age': -1, 'name': 'Ada'});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+          home: Scaffold(
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -478,16 +504,25 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = JsonTreeController(
+      final document = JsonDocumentController(
         schema: {
           'type': 'object',
           'required': ['email'],
         },
       )..load({'name': 'Ada'});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+          home: Scaffold(
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -503,17 +538,25 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = JsonTreeController(
+      final document = JsonDocumentController(
         schema: {
           'type': 'object',
           'required': ['email'],
         },
       )..load({'name': 'Ada'});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: JsonTree.controlled(controller: controller, readOnly: false),
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+              readOnly: false,
+            ),
           ),
         ),
       );
@@ -539,16 +582,25 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = JsonTreeController(
+      final document = JsonDocumentController(
         schema: {
           'type': 'object',
           'required': ['email'],
         },
       )..load({'name': 'Ada'});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+          home: Scaffold(
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -595,13 +647,13 @@ void main() {
 
     // Deep-document navigation: the only error sits far below the fold, so
     // reaching it proves reveal/scroll worked.
-    Future<JsonTreeController> pumpDeepTree(WidgetTester tester) async {
+    Future<JsonTreeSession> pumpDeepTree(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1200, 600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller =
-          JsonTreeController(
+      final document =
+          JsonDocumentController(
             schema: {
               'type': 'object',
               'properties': {
@@ -621,10 +673,19 @@ void main() {
               for (var i = 0; i < 100; i++) {'age': i == 90 ? -1 : i},
             ],
           });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: JsonTree.controlled(controller: controller)),
+          home: Scaffold(
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -660,7 +721,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = JsonTreeController(
+      final document = JsonDocumentController(
         schema: {
           'properties': {
             'role': {
@@ -669,14 +730,21 @@ void main() {
           },
         },
       )..load({'role': 'user'});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: JsonTree.controlled(
-              controller: controller,
+              document: controller.documentController,
+              session: controller,
               readOnly: false,
-              editorPresentation: JsonTreeEditorPresentation.modal,
+              options: JsonTreeOptions(
+                editorPresentation: JsonTreeEditorPresentation.modal,
+              ),
             ),
           ),
         ),
@@ -705,7 +773,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = JsonTreeController(
+      final document = JsonDocumentController(
         schema: {
           'properties': {
             'role': {
@@ -714,11 +782,19 @@ void main() {
           },
         },
       )..load({'role': 'user'});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: JsonTree.controlled(controller: controller, readOnly: false),
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+              readOnly: false,
+            ),
           ),
         ),
       );
@@ -746,7 +822,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = JsonTreeController(
+      final document = JsonDocumentController(
         schema: {
           'type': 'object',
           'required': ['name', 'email'],
@@ -756,14 +832,21 @@ void main() {
           },
         },
       )..load({'name': 'Ada'});
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: JsonTree.controlled(
-              controller: controller,
+              document: controller.documentController,
+              session: controller,
               readOnly: false,
-              editorPresentation: JsonTreeEditorPresentation.modal,
+              options: JsonTreeOptions(
+                editorPresentation: JsonTreeEditorPresentation.modal,
+              ),
             ),
           ),
         ),

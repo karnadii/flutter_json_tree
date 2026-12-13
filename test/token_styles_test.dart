@@ -5,9 +5,9 @@ import 'package:material_ui/material_ui.dart';
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
 void main() {
-  group('JsonTreeTokenStyles', () {
+  group('JsonEditorTokenStyles', () {
     test('copyWith keeps unset fields and replaces set ones', () {
-      const base = JsonTreeTokenStyles(
+      const base = JsonEditorTokenStyles(
         key: TextStyle(color: Colors.red),
         string: TextStyle(fontStyle: FontStyle.italic),
       );
@@ -21,41 +21,41 @@ void main() {
     });
 
     test('lerp interpolates each token and clamps at the ends', () {
-      const a = JsonTreeTokenStyles(
+      const a = JsonEditorTokenStyles(
         key: TextStyle(color: Colors.red),
         string: TextStyle(fontWeight: FontWeight.w400),
       );
-      const b = JsonTreeTokenStyles(
+      const b = JsonEditorTokenStyles(
         key: TextStyle(color: Colors.blue),
         string: TextStyle(fontWeight: FontWeight.w800),
       );
 
-      final mid = JsonTreeTokenStyles.lerp(a, b, 0.5)!;
+      final mid = JsonEditorTokenStyles.lerp(a, b, 0.5)!;
       expect(mid.key!.color, Color.lerp(Colors.red, Colors.blue, 0.5));
       expect(mid.string!.fontWeight, FontWeight.w600);
-      expect(JsonTreeTokenStyles.lerp(a, b, 0), a);
-      expect(JsonTreeTokenStyles.lerp(a, b, 1), b);
-      expect(JsonTreeTokenStyles.lerp(null, b, 0.5), b);
-      expect(JsonTreeTokenStyles.lerp(a, null, 0.5), a);
+      expect(JsonEditorTokenStyles.lerp(a, b, 0), a);
+      expect(JsonEditorTokenStyles.lerp(a, b, 1), b);
+      expect(JsonEditorTokenStyles.lerp(null, b, 0.5), b);
+      expect(JsonEditorTokenStyles.lerp(a, null, 0.5), a);
     });
 
     test('equality and hashCode follow the token styles', () {
-      const a = JsonTreeTokenStyles(key: TextStyle(color: Colors.red));
-      const b = JsonTreeTokenStyles(key: TextStyle(color: Colors.red));
-      const c = JsonTreeTokenStyles(key: TextStyle(color: Colors.blue));
+      const a = JsonEditorTokenStyles(key: TextStyle(color: Colors.red));
+      const b = JsonEditorTokenStyles(key: TextStyle(color: Colors.red));
+      const c = JsonEditorTokenStyles(key: TextStyle(color: Colors.blue));
 
       expect(a, b);
       expect(a.hashCode, b.hashCode);
       expect(a, isNot(c));
-      expect(JsonTreeTokenStyles.defaults, const JsonTreeTokenStyles());
+      expect(JsonEditorTokenStyles.defaults, const JsonEditorTokenStyles());
     });
   });
 
-  group('JsonTreeStyle token styles', () {
+  group('JsonEditorStyle token styles', () {
     test('token styles merge over palette styles', () {
-      final base = JsonTreeStyle.defaults;
+      final base = JsonEditorStyle.defaults;
       final styled = base.copyWith(
-        tokenStyles: const JsonTreeTokenStyles(
+        tokenStyles: const JsonEditorTokenStyles(
           key: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
         ),
       );
@@ -67,9 +67,9 @@ void main() {
     });
 
     test('partial token style keeps the palette color', () {
-      final base = JsonTreeStyle.defaults;
+      final base = JsonEditorStyle.defaults;
       final styled = base.copyWith(
-        tokenStyles: const JsonTreeTokenStyles(
+        tokenStyles: const JsonEditorTokenStyles(
           number: TextStyle(fontWeight: FontWeight.w700),
         ),
       );
@@ -79,11 +79,11 @@ void main() {
     });
 
     test('circular references stay italic unless overridden', () {
-      final base = JsonTreeStyle.defaults;
+      final base = JsonEditorStyle.defaults;
       expect(base.circularReferenceTextStyle.fontStyle, FontStyle.italic);
 
       final normal = base.copyWith(
-        tokenStyles: const JsonTreeTokenStyles(
+        tokenStyles: const JsonEditorTokenStyles(
           circularReference: TextStyle(fontStyle: FontStyle.normal),
         ),
       );
@@ -91,32 +91,39 @@ void main() {
     });
 
     test('copyWith, lerp, equality, and hashCode include token styles', () {
-      const tokens = JsonTreeTokenStyles(key: TextStyle(color: Colors.red));
-      final styled = JsonTreeStyle.defaults.copyWith(tokenStyles: tokens);
+      const tokens = JsonEditorTokenStyles(key: TextStyle(color: Colors.red));
+      final styled = JsonEditorStyle.defaults.copyWith(tokenStyles: tokens);
 
       expect(styled.tokenStyles, tokens);
-      expect(styled, isNot(JsonTreeStyle.defaults));
-      expect(styled.hashCode, isNot(JsonTreeStyle.defaults.hashCode));
+      expect(styled, isNot(JsonEditorStyle.defaults));
+      expect(styled.hashCode, isNot(JsonEditorStyle.defaults.hashCode));
 
-      final lerped = JsonTreeStyle.lerp(JsonTreeStyle.defaults, styled, 0.5)!;
+      final lerped = JsonEditorStyle.lerp(
+        JsonEditorStyle.defaults,
+        styled,
+        0.5,
+      )!;
       expect(
         lerped.tokenStyles,
-        JsonTreeTokenStyles.lerp(JsonTreeTokenStyles.defaults, tokens, 0.5),
+        JsonEditorTokenStyles.lerp(JsonEditorTokenStyles.defaults, tokens, 0.5),
       );
     });
 
     test('factories carry token styles', () {
-      const tokens = JsonTreeTokenStyles(
+      const tokens = JsonEditorTokenStyles(
         number: TextStyle(fontWeight: FontWeight.w700),
       );
       final scheme = ColorScheme.fromSeed(seedColor: Colors.indigo);
 
       expect(
-        JsonTreeStyle.fromColorScheme(scheme, tokenStyles: tokens).tokenStyles,
+        JsonEditorStyle.fromColorScheme(
+          scheme,
+          tokenStyles: tokens,
+        ).tokenStyles,
         tokens,
       );
       expect(
-        JsonTreeStyle.fromHighlightTheme(const {
+        JsonEditorStyle.fromHighlightTheme(const {
           'root': TextStyle(color: Colors.white),
         }, tokenStyles: tokens).tokenStyles,
         tokens,
@@ -124,15 +131,15 @@ void main() {
     });
 
     testWidgets('adaptive factory carries token styles', (tester) async {
-      const tokens = JsonTreeTokenStyles(
+      const tokens = JsonEditorTokenStyles(
         number: TextStyle(fontWeight: FontWeight.w700),
       );
-      late JsonTreeStyle style;
+      late JsonEditorStyle style;
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (context) {
-              style = JsonTreeStyle.adaptive(context, tokenStyles: tokens);
+              style = JsonEditorStyle.adaptive(context, tokenStyles: tokens);
               return const SizedBox();
             },
           ),
@@ -145,7 +152,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        _wrap(const JsonTree(data: {'a': 1}, style: JsonTreeStyle.defaults)),
+        _wrap(const JsonTree(data: {'a': 1}, style: JsonEditorStyle.defaults)),
       );
       await tester.pumpAndSettle();
       final baseExtent = tester
@@ -156,8 +163,8 @@ void main() {
         _wrap(
           JsonTree(
             data: {'a': 1},
-            style: JsonTreeStyle.defaults.copyWith(
-              tokenStyles: const JsonTreeTokenStyles(
+            style: JsonEditorStyle.defaults.copyWith(
+              tokenStyles: const JsonEditorTokenStyles(
                 key: TextStyle(fontWeight: FontWeight.w900, fontSize: 40),
               ),
             ),

@@ -55,35 +55,43 @@ void main() {
     });
   });
 
-  group('JsonTreeController.extractSubtree', () {
+  group('JsonTreeSession.extractSubtree', () {
     test('is a single undo step', () {
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({
           'a': {'b': 2},
           'c': 3,
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       final inner = controller.document.nodeAtPath(['a'])!;
 
-      final result = controller.extractSubtree(inner.id);
+      final result = document.extractSubtree(inner.id);
       expect(result.applied, isTrue);
-      expect(controller.undoCount, 1);
-      expect(controller.encode(), '{"b":2}');
+      expect(document.undoCount, 1);
+      expect(document.encode(), '{"b":2}');
 
-      expect(controller.undo(), isTrue);
-      expect(controller.encode(), '{"a":{"b":2},"c":3}');
-      expect(controller.redo(), isTrue);
-      expect(controller.encode(), '{"b":2}');
+      expect(document.undo(), isTrue);
+      expect(document.encode(), '{"a":{"b":2},"c":3}');
+      expect(document.redo(), isTrue);
+      expect(document.encode(), '{"b":2}');
     });
 
     test('rejects extracting the root through the controller', () {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
-      final result = controller.extractSubtree(controller.document.root!.id);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      final result = document.extractSubtree(controller.document.root!.id);
       expect(result.applied, isFalse);
       expect(result.validation.code, JsonEditErrorCode.cannotExtractRoot);
-      expect(controller.undoCount, 0);
-      expect(controller.encode(), '{"a":1}');
+      expect(document.undoCount, 0);
+      expect(document.encode(), '{"a":1}');
     });
   });
 
@@ -92,16 +100,24 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final controller = JsonTreeController()
+    final document = JsonDocumentController()
       ..load({
         'keep': {'x': 1},
         'drop': 2,
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: JsonTree.controlled(controller: controller, readOnly: false),
+          body: JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
         ),
       ),
     );
@@ -118,8 +134,8 @@ void main() {
 
     await tester.tap(find.text('Extract as document'));
     await tester.pumpAndSettle();
-    expect(controller.encode(), '{"x":1}');
-    expect(controller.undo(), isTrue);
-    expect(controller.encode(), '{"keep":{"x":1},"drop":2}');
+    expect(document.encode(), '{"x":1}');
+    expect(document.undo(), isTrue);
+    expect(document.encode(), '{"keep":{"x":1},"drop":2}');
   });
 }

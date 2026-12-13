@@ -371,8 +371,12 @@ void main() {
 
   group('controller replace', () {
     test('replaceAll is one undo step and preserves the query', () {
-      final controller = JsonTreeController()..load({'a': 'foo', 'b': 'foo'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'foo', 'b': 'foo'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       controller.search('foo');
 
       final result = controller.replaceAll('bar');
@@ -380,23 +384,27 @@ void main() {
       expect(result.affectedNodeCount, 2);
       expect(result.skippedCount, 0);
       expect(result.editResult?.applied, isTrue);
-      expect(controller.encode(), '{"a":"bar","b":"bar"}');
+      expect(document.encode(), '{"a":"bar","b":"bar"}');
       expect(controller.searchQuery, 'foo');
       expect(controller.visibleMatchCount, 0);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
 
-      expect(controller.undo(), isTrue);
-      expect(controller.encode(), '{"a":"foo","b":"foo"}');
+      expect(document.undo(), isTrue);
+      expect(document.encode(), '{"a":"foo","b":"foo"}');
       expect(controller.searchQuery, 'foo');
       expect(controller.visibleMatchCount, 2);
 
-      expect(controller.redo(), isTrue);
-      expect(controller.encode(), '{"a":"bar","b":"bar"}');
+      expect(document.redo(), isTrue);
+      expect(document.encode(), '{"a":"bar","b":"bar"}');
     });
 
     test('replaceCurrent advances to the next remaining match', () {
-      final controller = JsonTreeController()..load(['aaa', 'aaa', 'aaa']);
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load(['aaa', 'aaa', 'aaa']);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       controller.search('aaa');
       expect(controller.visibleMatchCount, 3);
       expect(controller.currentMatchIndex, 0);
@@ -405,29 +413,37 @@ void main() {
       expect(first.replacedCount, 1);
       expect(controller.visibleMatchCount, 2);
       expect(controller.currentMatchIndex, 0);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
 
       controller.replaceCurrent('bbb');
       controller.replaceCurrent('bbb');
       expect(controller.visibleMatchCount, 0);
-      expect(controller.encode(), '["bbb","bbb","bbb"]');
+      expect(document.encode(), '["bbb","bbb","bbb"]');
     });
 
     test('replaceCurrent batches a matching key and value on one node', () {
-      final controller = JsonTreeController()..load({'foo': 'foo'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'foo': 'foo'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       controller.search('foo');
 
       final result = controller.replaceCurrent('bar');
       expect(result.replacedCount, 2);
       expect(result.affectedNodeCount, 1);
-      expect(controller.encode(), '{"bar":"bar"}');
-      expect(controller.undoCount, 1);
+      expect(document.encode(), '{"bar":"bar"}');
+      expect(document.undoCount, 1);
     });
 
     test('canReplaceCurrent and hasReplaceableMatches track the query', () {
-      final controller = JsonTreeController()..load({'x': 'y'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'x': 'y'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(controller.hasReplaceableMatches(), isFalse);
 
       controller.search('x');
@@ -442,8 +458,12 @@ void main() {
     });
 
     test('validator rejection applies nothing and reports skips', () {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       controller.search('x');
 
       final result = controller.replaceAll(
@@ -454,13 +474,17 @@ void main() {
       expect(result.replacedCount, 0);
       expect(result.skippedCount, 1);
       expect(result.editResult, isNull);
-      expect(controller.encode(), '{"a":"x"}');
-      expect(controller.undoCount, 0);
+      expect(document.encode(), '{"a":"x"}');
+      expect(document.undoCount, 0);
     });
 
     test('canReplace callback gates replacements', () {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       controller.search('x');
 
       final result = controller.replaceAll(
@@ -469,18 +493,23 @@ void main() {
       );
       expect(result.replacedCount, 0);
       expect(result.skippedCount, 1);
-      expect(controller.encode(), '{"a":"x"}');
+      expect(document.encode(), '{"a":"x"}');
     });
   });
 
   group('search bar widget', () {
     testWidgets('chevron reveals and hides the replace row', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
           ),
@@ -502,10 +531,20 @@ void main() {
     testWidgets('readOnly hides replace controls and ignores the shortcut', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, showSearchBar: true)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            showSearchBar: true,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -519,11 +558,19 @@ void main() {
     testWidgets('Ctrl+H opens replace expanded and focuses the field', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, readOnly: false),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
           platform: TargetPlatform.linux,
         ),
       );
@@ -549,12 +596,17 @@ void main() {
 
     testWidgets('Ctrl+H from the search field opens replace without clearing '
         'the query', (tester) async {
-      final controller = JsonTreeController()..load({'needle': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'needle': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
           ),
@@ -574,11 +626,19 @@ void main() {
     testWidgets('Cmd+Option+F opens replace expanded on Apple platforms', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, readOnly: false),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
           platform: TargetPlatform.macOS,
         ),
       );
@@ -593,12 +653,17 @@ void main() {
     testWidgets('the shortcut is ignored when enableSearchShortcut is false', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             enableSearchShortcut: false,
           ),
@@ -616,12 +681,17 @@ void main() {
     testWidgets('Replace and Replace All apply edits and announce counts', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x', 'b': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x', 'b': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
           ),
@@ -636,21 +706,26 @@ void main() {
       await tester.tap(find.byTooltip('Replace'));
       await tester.pumpAndSettle();
       expect(find.text('Replaced 1'), findsOneWidget);
-      expect(controller.encode(), contains('"y"'));
+      expect(document.encode(), contains('"y"'));
 
       await tester.tap(find.byTooltip('Replace all'));
       await tester.pumpAndSettle();
       expect(find.text('Replaced 1'), findsOneWidget);
-      expect(controller.encode(), '{"a":"y","b":"y"}');
+      expect(document.encode(), '{"a":"y","b":"y"}');
     });
 
     testWidgets('scope toggle limits Replace All to keys', (tester) async {
-      final controller = JsonTreeController()..load({'x': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'x': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
           ),
@@ -675,17 +750,24 @@ void main() {
     });
 
     testWidgets('canEdit disables the replace actions', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
-            canEdit: (node, action) =>
-                action != JsonTreeEditAction.editKey &&
-                action != JsonTreeEditAction.editValue,
+            options: JsonTreeOptions(
+              canEdit: (node, action) =>
+                  action != JsonTreeEditAction.editKey &&
+                  action != JsonTreeEditAction.editValue,
+            ),
           ),
         ),
       );
@@ -712,12 +794,17 @@ void main() {
     });
 
     testWidgets('Enter replaces only the current match', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x', 'b': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x', 'b': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
           ),
@@ -736,18 +823,23 @@ void main() {
           .map((node) => node.value)
           .toList();
       expect(values, ['y', 'x']);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
     });
 
     testWidgets('Enter replaces and Escape clears then collapses', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
           ),
@@ -761,7 +853,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(controller.encode(), '{"a":"y"}');
+      expect(document.encode(), '{"a":"y"}');
 
       await tester.enterText(_replaceField, 'z');
       await tester.pumpAndSettle();
@@ -778,19 +870,24 @@ void main() {
     testWidgets('renders without overflow on wide, narrow, and RTL layouts', (
       tester,
     ) async {
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({
           'a': 'x',
           'b': [1, 2],
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       for (final direction in TextDirection.values) {
         for (final width in [320.0, 500.0, 900.0]) {
           await tester.pumpWidget(
             _wrap(
               JsonTree.controlled(
                 key: ValueKey('tree-$direction-$width'),
-                controller: controller,
+                document: controller.documentController,
+                session: controller,
                 readOnly: false,
                 showSearchBar: true,
               ),
@@ -809,13 +906,18 @@ void main() {
     });
 
     testWidgets('replace status is exposed as a live region', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       final semantics = tester.ensureSemantics();
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
           ),

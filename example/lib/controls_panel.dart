@@ -9,11 +9,11 @@ class ExampleConfig {
   const ExampleConfig({
     this.datasetIndex = 0,
     this.themeName = 'System (Adaptive)',
-    this.size = JsonTreeSize.adaptive,
+    this.size = JsonEditorSize.adaptive,
     this.fontSize = 14,
     this.guidePattern = JsonTreeGuidePattern.dashed,
     this.guideLayout = JsonTreeGuideLayout.code,
-    this.selectionIndicator = JsonTreeSelectionIndicator.highlight,
+    this.selectionIndicator = JsonEditorSelectionIndicator.highlight,
     this.selectionBarPlacement = JsonTreeSelectionBarPlacement.docked,
     this.showGuides = true,
     this.showBrackets = true,
@@ -42,6 +42,9 @@ class ExampleConfig {
     this.nestedJsonStrings = false,
     this.chunkedRows = false,
     this.validateSchema = false,
+    this.codeIndentSpaces = 4,
+    this.flattenNested = true,
+    this.treeIndentWidth = 0,
   });
 
   /// Selected index in [exampleDatasets].
@@ -51,7 +54,7 @@ class ExampleConfig {
   final String themeName;
 
   /// Overall size preset.
-  final JsonTreeSize size;
+  final JsonEditorSize size;
 
   /// Base tree font size.
   final double fontSize;
@@ -63,7 +66,7 @@ class ExampleConfig {
   final JsonTreeGuideLayout guideLayout;
 
   /// Visual indicator style used for selected rows.
-  final JsonTreeSelectionIndicator selectionIndicator;
+  final JsonEditorSelectionIndicator selectionIndicator;
 
   /// Placement of the built-in selection action bar.
   final JsonTreeSelectionBarPlacement selectionBarPlacement;
@@ -108,7 +111,7 @@ class ExampleConfig {
   /// `valueBuilder`.
   final bool enableValueDisplay;
 
-  /// Whether object keys render in bold via `JsonTreeTokenStyles`.
+  /// Whether object keys render in bold via `JsonEditorTokenStyles`.
   final bool boldKeys;
 
   /// Whether dataset loads run in a background isolate.
@@ -150,6 +153,15 @@ class ExampleConfig {
   /// Whether the document is validated against the demo schema.
   final bool validateSchema;
 
+  /// Spaces per indent level in Code mode (2 or 4 quick choices).
+  final int codeIndentSpaces;
+
+  /// Whether nested objects/arrays flatten into leaf columns in Table mode.
+  final bool flattenNested;
+
+  /// Tree indent width in logical pixels; 0 means the size preset.
+  final double treeIndentWidth;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -163,11 +175,11 @@ class ExampleConfig {
   ExampleConfig copyWith({
     int? datasetIndex,
     String? themeName,
-    JsonTreeSize? size,
+    JsonEditorSize? size,
     double? fontSize,
     JsonTreeGuidePattern? guidePattern,
     JsonTreeGuideLayout? guideLayout,
-    JsonTreeSelectionIndicator? selectionIndicator,
+    JsonEditorSelectionIndicator? selectionIndicator,
     JsonTreeSelectionBarPlacement? selectionBarPlacement,
     bool? showGuides,
     bool? showBrackets,
@@ -196,6 +208,9 @@ class ExampleConfig {
     bool? nestedJsonStrings,
     bool? chunkedRows,
     bool? validateSchema,
+    int? codeIndentSpaces,
+    bool? flattenNested,
+    double? treeIndentWidth,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -234,6 +249,9 @@ class ExampleConfig {
       nestedJsonStrings: nestedJsonStrings ?? this.nestedJsonStrings,
       chunkedRows: chunkedRows ?? this.chunkedRows,
       validateSchema: validateSchema ?? this.validateSchema,
+      codeIndentSpaces: codeIndentSpaces ?? this.codeIndentSpaces,
+      flattenNested: flattenNested ?? this.flattenNested,
+      treeIndentWidth: treeIndentWidth ?? this.treeIndentWidth,
     );
   }
 }
@@ -256,6 +274,7 @@ class ControlsPanel extends StatelessWidget {
     required this.onDatasetSelected,
     required this.onEditCustomJson,
     required this.onRunJsonPath,
+    required this.mode,
     this.scrollController,
   });
 
@@ -266,7 +285,7 @@ class ControlsPanel extends StatelessWidget {
   final List<String> themeNames;
 
   /// Tree controller for expansion and node counts.
-  final JsonTreeController controller;
+  final JsonTreeSession controller;
 
   /// Text controller for JSONPath input.
   final TextEditingController jsonPathController;
@@ -297,6 +316,9 @@ class ControlsPanel extends StatelessWidget {
 
   /// Optional scroll controller (used inside modal bottom sheets).
   final ScrollController? scrollController;
+
+  /// The active editor mode; only controls affecting it are shown.
+  final JsonEditorMode mode;
 
   @override
   Widget build(BuildContext context) {
@@ -468,12 +490,12 @@ class ControlsPanel extends StatelessWidget {
           spacing: 6,
           runSpacing: 6,
           children: [
-            for (final option in const <(JsonTreeSize, String)>[
-              (JsonTreeSize.adaptive, 'Auto'),
-              (JsonTreeSize.xs, 'XS'),
-              (JsonTreeSize.sm, 'SM'),
-              (JsonTreeSize.md, 'MD'),
-              (JsonTreeSize.lg, 'LG'),
+            for (final option in const <(JsonEditorSize, String)>[
+              (JsonEditorSize.adaptive, 'Auto'),
+              (JsonEditorSize.xs, 'XS'),
+              (JsonEditorSize.sm, 'SM'),
+              (JsonEditorSize.md, 'MD'),
+              (JsonEditorSize.lg, 'LG'),
             ])
               ChoiceChip(
                 label: Text(option.$2),
@@ -503,50 +525,109 @@ class ControlsPanel extends StatelessWidget {
             ),
           ],
         ),
-        const Divider(height: 24),
-        _SectionTitle(label: 'Navigation', icon: Icons.account_tree_outlined),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final depth in [1, 2, 3])
+        if (mode == JsonEditorMode.tree) ...[
+          const Divider(height: 24),
+          _SectionTitle(label: 'Navigation', icon: Icons.account_tree_outlined),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final depth in [1, 2, 3])
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => controller.collapseToDepth(depth),
+                  child: Text('Depth $depth'),
+                ),
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
-                onPressed: () => controller.collapseToDepth(depth),
-                child: Text('Depth $depth'),
+                onPressed: controller.expandAll,
+                child: const Text('Expand All'),
               ),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: controller.collapseAll,
+                child: const Text('Collapse All'),
               ),
-              onPressed: controller.expandAll,
-              child: const Text('Expand All'),
-            ),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
+            ],
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel(context, 'Tree indent width'),
+          _segmented<double>(
+            const [(0, 'Auto'), (12, '12'), (16, '16'), (24, '24')],
+            config.treeIndentWidth,
+            (v) => onConfigChanged(config.copyWith(treeIndentWidth: v)),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (mode == JsonEditorMode.code) ...[
+          _controlCard(
+            context,
+            title: 'Code',
+            icon: Icons.code_rounded,
+            children: [
+              _fieldLabel(context, 'Indent spaces'),
+              _segmented<int>(
+                const [(2, '2 spaces'), (4, '4 spaces')],
+                config.codeIndentSpaces,
+                (v) => onConfigChanged(config.copyWith(codeIndentSpaces: v)),
               ),
-              onPressed: controller.collapseAll,
-              child: const Text('Collapse All'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
+              const SizedBox(height: 8),
+              Text(
+                'Code indentation is independent of tree spacing and of '
+                'structured-copy indentation.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (mode == JsonEditorMode.table) ...[
+          _controlCard(
+            context,
+            title: 'Table',
+            icon: Icons.table_chart_outlined,
+            children: [
+              _switchRow(
+                context,
+                'Flatten nested values',
+                'Expand nested objects/arrays into leaf columns',
+                config.flattenNested,
+                (v) => onConfigChanged(config.copyWith(flattenNested: v)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Pick the target array in the table toolbar when a '
+                'document has several arrays of objects.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         _controlCard(
           context,
           title: 'Display',
           icon: Icons.visibility_outlined,
           children: [
-            _switchRow(
-              context,
-              'Indent guides',
-              'Vertical lines showing nesting structure',
-              config.showGuides,
-              (v) => onConfigChanged(config.copyWith(showGuides: v)),
-            ),
+            if (mode == JsonEditorMode.tree)
+              _switchRow(
+                context,
+                'Indent guides',
+                'Vertical lines showing nesting structure',
+                config.showGuides,
+                (v) => onConfigChanged(config.copyWith(showGuides: v)),
+              ),
             if (config.showGuides) ...[
               _fieldLabel(context, 'Guide style'),
               _segmented<JsonTreeGuidePattern>(
@@ -568,34 +649,38 @@ class ControlsPanel extends StatelessWidget {
                 (v) => onConfigChanged(config.copyWith(guideLayout: v)),
               ),
             ],
-            _switchRow(
-              context,
-              'Brackets',
-              'Show { } and [ ] rows',
-              config.showBrackets,
-              (v) => onConfigChanged(config.copyWith(showBrackets: v)),
-            ),
-            _switchRow(
-              context,
-              'Array indices',
-              'Prefix elements with their [i] index',
-              config.showArrayIndices,
-              (v) => onConfigChanged(config.copyWith(showArrayIndices: v)),
-            ),
-            _switchRow(
-              context,
-              'Quoted keys',
-              'Wrap object keys in double quotes',
-              config.quoteKeys,
-              (v) => onConfigChanged(config.copyWith(quoteKeys: v)),
-            ),
-            _switchRow(
-              context,
-              'Root label',
-              'Show a label on the root row',
-              config.showRootLabel,
-              (v) => onConfigChanged(config.copyWith(showRootLabel: v)),
-            ),
+            if (mode == JsonEditorMode.tree)
+              _switchRow(
+                context,
+                'Brackets',
+                'Show { } and [ ] rows',
+                config.showBrackets,
+                (v) => onConfigChanged(config.copyWith(showBrackets: v)),
+              ),
+            if (mode == JsonEditorMode.tree)
+              _switchRow(
+                context,
+                'Array indices',
+                'Prefix elements with their [i] index',
+                config.showArrayIndices,
+                (v) => onConfigChanged(config.copyWith(showArrayIndices: v)),
+              ),
+            if (mode == JsonEditorMode.tree)
+              _switchRow(
+                context,
+                'Quoted keys',
+                'Wrap object keys in double quotes',
+                config.quoteKeys,
+                (v) => onConfigChanged(config.copyWith(quoteKeys: v)),
+              ),
+            if (mode == JsonEditorMode.tree)
+              _switchRow(
+                context,
+                'Root label',
+                'Show a label on the root row',
+                config.showRootLabel,
+                (v) => onConfigChanged(config.copyWith(showRootLabel: v)),
+              ),
             _switchRow(
               context,
               'Rich values',
@@ -610,13 +695,14 @@ class ControlsPanel extends StatelessWidget {
               config.boldKeys,
               (v) => onConfigChanged(config.copyWith(boldKeys: v)),
             ),
-            _switchRow(
-              context,
-              'Scroll long values',
-              'Let long values scroll sideways instead of truncating',
-              config.scrollValues,
-              (v) => onConfigChanged(config.copyWith(scrollValues: v)),
-            ),
+            if (mode == JsonEditorMode.tree)
+              _switchRow(
+                context,
+                'Scroll long values',
+                'Let long values scroll sideways instead of truncating',
+                config.scrollValues,
+                (v) => onConfigChanged(config.copyWith(scrollValues: v)),
+              ),
             _switchRow(
               context,
               'Right-to-left',
@@ -626,128 +712,134 @@ class ControlsPanel extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        _controlCard(
-          context,
-          title: 'Selection & taps',
-          icon: Icons.check_box_outlined,
-          children: [
-            _switchRow(
-              context,
-              'Selection',
-              'Multi-row selection with copy actions',
-              config.enableSelection,
-              (v) => onConfigChanged(config.copyWith(enableSelection: v)),
-            ),
-            if (config.enableSelection) ...[
-              _fieldLabel(context, 'Selection style'),
-              _segmented<JsonTreeSelectionIndicator>(
-                const [
-                  (JsonTreeSelectionIndicator.highlight, 'Highlight'),
-                  (JsonTreeSelectionIndicator.checkbox, 'Checkbox'),
-                ],
-                config.selectionIndicator,
-                (v) => onConfigChanged(config.copyWith(selectionIndicator: v)),
+        if (mode == JsonEditorMode.tree) ...[
+          const SizedBox(height: 12),
+          _controlCard(
+            context,
+            title: 'Selection & taps',
+            icon: Icons.check_box_outlined,
+            children: [
+              _switchRow(
+                context,
+                'Selection',
+                'Multi-row selection with copy actions',
+                config.enableSelection,
+                (v) => onConfigChanged(config.copyWith(enableSelection: v)),
               ),
-              const SizedBox(height: 8),
-              _fieldLabel(context, 'Selection bar'),
-              _segmented<JsonTreeSelectionBarPlacement>(
-                const [
-                  (JsonTreeSelectionBarPlacement.docked, 'Docked'),
-                  (JsonTreeSelectionBarPlacement.floating, 'Floating'),
-                ],
-                config.selectionBarPlacement,
-                (v) =>
-                    onConfigChanged(config.copyWith(selectionBarPlacement: v)),
+              if (config.enableSelection) ...[
+                _fieldLabel(context, 'Selection style'),
+                _segmented<JsonEditorSelectionIndicator>(
+                  const [
+                    (JsonEditorSelectionIndicator.highlight, 'Highlight'),
+                    (JsonEditorSelectionIndicator.checkbox, 'Checkbox'),
+                  ],
+                  config.selectionIndicator,
+                  (v) =>
+                      onConfigChanged(config.copyWith(selectionIndicator: v)),
+                ),
+                const SizedBox(height: 8),
+                _fieldLabel(context, 'Selection bar'),
+                _segmented<JsonTreeSelectionBarPlacement>(
+                  const [
+                    (JsonTreeSelectionBarPlacement.docked, 'Docked'),
+                    (JsonTreeSelectionBarPlacement.floating, 'Floating'),
+                  ],
+                  config.selectionBarPlacement,
+                  (v) => onConfigChanged(
+                    config.copyWith(selectionBarPlacement: v),
+                  ),
+                ),
+              ],
+              _switchRow(
+                context,
+                'Text selection',
+                'Allow copying partial row text',
+                config.enableTextSelection,
+                (v) => onConfigChanged(config.copyWith(enableTextSelection: v)),
               ),
-            ],
-            _switchRow(
-              context,
-              'Text selection',
-              'Allow copying partial row text',
-              config.enableTextSelection,
-              (v) => onConfigChanged(config.copyWith(enableTextSelection: v)),
-            ),
-            _switchRow(
-              context,
-              'Tap row to select',
-              'Tapping a row toggles selection instead of expanding it',
-              config.selectOnRowTap,
-              (v) => onConfigChanged(config.copyWith(selectOnRowTap: v)),
-            ),
-            _switchRow(
-              context,
-              'Always show row actions',
-              'Keep edit/more buttons visible (touch screens)',
-              config.rowActionsVisibility ==
-                  JsonTreeRowActionsVisibility.always,
-              (v) => onConfigChanged(
-                config.copyWith(
-                  rowActionsVisibility: v
-                      ? JsonTreeRowActionsVisibility.always
-                      : JsonTreeRowActionsVisibility.hoverOrFocus,
+              _switchRow(
+                context,
+                'Tap row to select',
+                'Tapping a row toggles selection instead of expanding it',
+                config.selectOnRowTap,
+                (v) => onConfigChanged(config.copyWith(selectOnRowTap: v)),
+              ),
+              _switchRow(
+                context,
+                'Always show row actions',
+                'Keep edit/more buttons visible (touch screens)',
+                config.rowActionsVisibility ==
+                    JsonTreeRowActionsVisibility.always,
+                (v) => onConfigChanged(
+                  config.copyWith(
+                    rowActionsVisibility: v
+                        ? JsonTreeRowActionsVisibility.always
+                        : JsonTreeRowActionsVisibility.hoverOrFocus,
+                  ),
                 ),
               ),
-            ),
-            _switchRow(
-              context,
-              'Sticky parents',
-              'Pin ancestor rows while scrolling deep trees',
-              config.showStickyParents,
-              (v) => onConfigChanged(config.copyWith(showStickyParents: v)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        _controlCard(
-          context,
-          title: 'Bars, search & copying',
-          icon: Icons.web_asset_outlined,
-          children: [
-            _switchRow(
-              context,
-              'Built-in search bar',
-              'Show the find bar inside the tree',
-              config.useBuiltInSearchBar,
-              (v) => onConfigChanged(config.copyWith(useBuiltInSearchBar: v)),
-            ),
-            _switchRow(
-              context,
-              'Search markers',
-              'Dots on the scrollbar for match positions',
-              config.showMarkers,
-              (v) => onConfigChanged(config.copyWith(showMarkers: v)),
-            ),
-            _switchRow(
-              context,
-              'Footer',
-              'Focused-node info and path along the bottom',
-              config.showFooter,
-              (v) => onConfigChanged(config.copyWith(showFooter: v)),
-            ),
-            _switchRow(
-              context,
-              'Pretty-print copies',
-              'Indent copied JSON with two spaces',
-              config.prettyPrintCopy,
-              (v) => onConfigChanged(config.copyWith(prettyPrintCopy: v)),
-            ),
-            _switchRow(
-              context,
-              'JavaScript paths',
-              'Also offer data.user.name when copying paths',
-              config.copyPathJavaScript,
-              (v) => onConfigChanged(config.copyWith(copyPathJavaScript: v)),
-            ),
-            _switchRow(
-              context,
-              'jq paths',
-              'Also offer .user.name when copying paths',
-              config.copyPathJq,
-              (v) => onConfigChanged(config.copyWith(copyPathJq: v)),
-            ),
-          ],
-        ),
+              _switchRow(
+                context,
+                'Sticky parents',
+                'Pin ancestor rows while scrolling deep trees',
+                config.showStickyParents,
+                (v) => onConfigChanged(config.copyWith(showStickyParents: v)),
+              ),
+            ],
+          ),
+        ],
+        if (mode == JsonEditorMode.tree) ...[
+          const SizedBox(height: 12),
+          _controlCard(
+            context,
+            title: 'Bars, search & copying',
+            icon: Icons.web_asset_outlined,
+            children: [
+              _switchRow(
+                context,
+                'Built-in search bar',
+                'Show the find bar inside the tree',
+                config.useBuiltInSearchBar,
+                (v) => onConfigChanged(config.copyWith(useBuiltInSearchBar: v)),
+              ),
+              _switchRow(
+                context,
+                'Search markers',
+                'Dots on the scrollbar for match positions',
+                config.showMarkers,
+                (v) => onConfigChanged(config.copyWith(showMarkers: v)),
+              ),
+              _switchRow(
+                context,
+                'Footer',
+                'Focused-node info and path along the bottom',
+                config.showFooter,
+                (v) => onConfigChanged(config.copyWith(showFooter: v)),
+              ),
+              _switchRow(
+                context,
+                'Pretty-print copies',
+                'Indent copied JSON with two spaces',
+                config.prettyPrintCopy,
+                (v) => onConfigChanged(config.copyWith(prettyPrintCopy: v)),
+              ),
+              _switchRow(
+                context,
+                'JavaScript paths',
+                'Also offer data.user.name when copying paths',
+                config.copyPathJavaScript,
+                (v) => onConfigChanged(config.copyWith(copyPathJavaScript: v)),
+              ),
+              _switchRow(
+                context,
+                'jq paths',
+                'Also offer .user.name when copying paths',
+                config.copyPathJq,
+                (v) => onConfigChanged(config.copyWith(copyPathJq: v)),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
         _controlCard(
           context,
@@ -791,17 +883,20 @@ class ControlsPanel extends StatelessWidget {
                 config.valueTyping,
                 (v) => onConfigChanged(config.copyWith(valueTyping: v)),
               ),
-              const SizedBox(height: 8),
-              _fieldLabel(context, 'Editor style'),
-              _segmented<JsonTreeEditorPresentation>(
-                const [
-                  (JsonTreeEditorPresentation.auto, 'Auto'),
-                  (JsonTreeEditorPresentation.inline, 'Inline'),
-                  (JsonTreeEditorPresentation.modal, 'Modal'),
-                ],
-                config.editorPresentation,
-                (v) => onConfigChanged(config.copyWith(editorPresentation: v)),
-              ),
+              if (mode == JsonEditorMode.tree) ...[
+                const SizedBox(height: 8),
+                _fieldLabel(context, 'Editor style'),
+                _segmented<JsonTreeEditorPresentation>(
+                  const [
+                    (JsonTreeEditorPresentation.auto, 'Auto'),
+                    (JsonTreeEditorPresentation.inline, 'Inline'),
+                    (JsonTreeEditorPresentation.modal, 'Modal'),
+                  ],
+                  config.editorPresentation,
+                  (v) =>
+                      onConfigChanged(config.copyWith(editorPresentation: v)),
+                ),
+              ],
             ],
           ],
         ),

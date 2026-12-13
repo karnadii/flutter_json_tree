@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_tree_engine.dart';
 import '../core/json_node.dart';
 
 /// A pinned ancestor row rendered above the viewport.
@@ -33,7 +33,7 @@ class JsonTreeStickyParent {
 /// offset by exactly the sticky region that will cover them.
 @internal
 int stickyAncestorCount({
-  required JsonTreeController controller,
+  required JsonTreeEngine controller,
   required JsonNode node,
   required int maxParents,
 }) {
@@ -60,7 +60,7 @@ int stickyAncestorCount({
 /// per scroll frame.
 @internal
 List<JsonTreeStickyParent> computeStickyParents({
-  required JsonTreeController controller,
+  required JsonTreeEngine controller,
   required double scrollOffset,
   required double rowHeight,
   required int maxParents,
@@ -124,7 +124,7 @@ List<JsonTreeStickyParent> computeStickyParents({
 }
 
 /// Visible collection ancestors of [node], innermost first.
-List<JsonNode> _visibleAncestors(JsonTreeController controller, JsonNode node) {
+List<JsonNode> _visibleAncestors(JsonTreeEngine controller, JsonNode node) {
   final ancestors = <JsonNode>[];
   var parent = controller.document.parentOf(node);
   while (parent != null) {

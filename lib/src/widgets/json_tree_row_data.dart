@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/json_node.dart';
+import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'json_tree_value_display.dart';
@@ -24,6 +25,7 @@ class JsonTreeRowData {
     required this.matchTextColor,
     required this.style,
     required this.strings,
+    this.format = JsonTreeFormat.defaults,
     this.valueDisplay,
   });
 
@@ -61,10 +63,13 @@ class JsonTreeRowData {
   final Color? matchTextColor;
 
   /// The resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// The resolved strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
+
+  /// Tree label formatting (brackets, indices, quoted keys, root label).
+  final JsonTreeFormat format;
 
   /// The custom value display resolved for this row, if any.
   ///
@@ -100,6 +105,7 @@ class JsonTreeRowData {
     return buildRowSpans(
       node: node,
       style: style,
+      format: format,
       strings: strings,
       isExpanded: isExpanded,
       searchRegExp: searchRegExp,

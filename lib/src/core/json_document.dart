@@ -448,7 +448,7 @@ class JsonDocument {
 
   /// Like [applyEdit], but node ids created by the edit start at [minNextId].
   ///
-  /// Used by `JsonTreeController` to keep ids monotonic across undo/redo:
+  /// Used by `JsonTreeEngine` to keep ids monotonic across undo/redo:
   /// after undoing an insert, applying another insert must not reuse the id
   /// the undone edit handed out.
   @internal

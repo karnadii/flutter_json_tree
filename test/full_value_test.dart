@@ -91,8 +91,10 @@ void main() {
     Widget build(double maxRowWidth) => _wrap(
       JsonTree(
         data: {'long': longValue},
-        valueOverflow: JsonTreeValueOverflow.scroll,
-        maxRowWidth: maxRowWidth,
+        options: JsonTreeOptions(
+          valueOverflow: JsonTreeValueOverflow.scroll,
+          maxRowWidth: maxRowWidth,
+        ),
       ),
     );
 
@@ -194,11 +196,13 @@ void main() {
       _wrap(
         JsonTree(
           data: {'key': 'custom'},
-          fullValueBuilder: (context, details) => Column(
-            children: [
-              Text('CUSTOM ${details.valueText}'),
-              TextButton(onPressed: details.close, child: const Text('DONE')),
-            ],
+          options: JsonTreeOptions(
+            fullValueBuilder: (context, details) => Column(
+              children: [
+                Text('CUSTOM ${details.valueText}'),
+                TextButton(onPressed: details.close, child: const Text('DONE')),
+              ],
+            ),
           ),
         ),
       ),

@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 double _estimate(JsonDocument document, {double maxWidth = double.infinity}) =>
     estimateWidestRowWidth(
       document: document,
-      style: JsonTreeStyle.defaults,
-      strings: JsonTreeStrings.defaults,
+      style: JsonEditorStyle.defaults,
+      strings: JsonEditorStrings.defaults,
       textScaler: TextScaler.noScaling,
       textDirection: TextDirection.ltr,
       enableSelection: false,
@@ -23,7 +23,7 @@ void main() {
       deep = {'k': deep};
     }
     final document = JsonDocument.parse({'shallow': 'a' * 40, 'deep': deep});
-    final indentWidth = JsonTreeStyle.defaults.metrics.indentWidth;
+    final indentWidth = JsonEditorStyle.defaults.metrics.indentWidth;
 
     // The deepest leaf alone needs at least 61 indent columns.
     expect(_estimate(document), greaterThan(61 * indentWidth));

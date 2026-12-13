@@ -4,12 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'json_tree_metrics.dart';
 
-/// Derived layout measurements for tree chrome widgets (`JsonTreeSearchBar`,
-/// `JsonTreeSelectionBar`, `JsonTreeEditBar`, `JsonTreeFooter`, and context
-/// menus) and adaptive row controls scaled from [JsonTreeMetrics].
+/// Derived layout measurements for chrome widgets (`JsonTreeSearchBar`,
+/// `JsonTreeSelectionBar`, `JsonEditorToolbar`, `JsonTreeFooter`, and context
+/// menus) and adaptive row controls scaled from [JsonEditorMetrics].
 @immutable
-class JsonTreeChromeMetrics {
-  const JsonTreeChromeMetrics._({
+class JsonEditorChromeMetrics {
+  const JsonEditorChromeMetrics._({
     required this.fontSize,
     required this.secondaryFontSize,
     required this.barPadding,
@@ -29,7 +29,7 @@ class JsonTreeChromeMetrics {
   });
 
   /// Computes chrome measurements derived from [metrics].
-  factory JsonTreeChromeMetrics.from(JsonTreeMetrics metrics) {
+  factory JsonEditorChromeMetrics.from(JsonEditorMetrics metrics) {
     final fontSize = (metrics.fontSize - 1).clamp(11.5, 15.0).toDouble();
     final secondaryFontSize = (fontSize - 0.5).clamp(11.0, 14.0).toDouble();
     final verticalPadding = (metrics.verticalPadding * 0.75 + 1.5)
@@ -72,7 +72,7 @@ class JsonTreeChromeMetrics {
         .clamp(8.0, 16.0)
         .toDouble();
 
-    return JsonTreeChromeMetrics._(
+    return JsonEditorChromeMetrics._(
       fontSize: fontSize,
       secondaryFontSize: secondaryFontSize,
       barPadding: EdgeInsets.symmetric(
@@ -96,7 +96,7 @@ class JsonTreeChromeMetrics {
   }
 
   /// Resolves checkbox hit-box extent from [metrics].
-  static double selectionExtentFor(JsonTreeMetrics metrics) =>
+  static double selectionExtentFor(JsonEditorMetrics metrics) =>
       math.max(metrics.actionExtent, 16.0);
 
   /// Resolves adaptive checkbox glyph size from [scaledFontSize] and

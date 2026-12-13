@@ -56,10 +56,10 @@ class JsonTreeActionSheet extends StatelessWidget {
   final String? subtitle;
 
   /// Resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Main edit actions (edit, insert, duplicate).
   final List<JsonTreeActionSheetAction> actions;

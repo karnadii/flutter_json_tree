@@ -34,15 +34,15 @@ import 'selection_state.dart';
 ///
 /// A controller must not be shared by multiple trees at once; its owner
 /// disposes it.
-class JsonTreeController extends ChangeNotifier {
+class JsonTreeEngine extends ChangeNotifier {
   /// Creates a controller with an empty document.
   ///
   /// [validator] runs after built-in structural validation for every edit
   /// applied through this controller; [onChanged] is notified after each
   /// applied edit, undo, or redo; and [maxHistoryEntries] bounds the undo
   /// history (zero disables undo while keeping change notifications).
-  JsonTreeController({
-    JsonTreeStrings? strings,
+  JsonTreeEngine({
+    JsonEditorStrings? strings,
     JsonTreeFormat format = JsonTreeFormat.defaults,
     JsonEditValidator? validator,
     ValueChanged<JsonDocumentChange>? onChanged,
@@ -57,18 +57,18 @@ class JsonTreeController extends ChangeNotifier {
          'chunkSize must be positive when set',
        ),
        _chunkSize = chunkSize,
-       _strings = strings ?? JsonTreeStrings.defaults,
+       _strings = strings ?? JsonEditorStrings.defaults,
        _format = format,
        // ignore: prefer_initializing_formals
        _validator = validator,
        // ignore: prefer_initializing_formals
        _onChanged = onChanged,
-       _maxHistoryEntries = maxHistoryEntries,
+       _history = JsonEditHistory(maxEntries: maxHistoryEntries),
        _expansion = ExpansionState(JsonDocument(const [])),
        _selection = SelectionState(),
        _search = SearchState(
          SearchMatcher(
-           strings: strings ?? JsonTreeStrings.defaults,
+           strings: strings ?? JsonEditorStrings.defaults,
            showBrackets: format.showBrackets,
            showArrayIndices: format.showArrayIndices,
            quoteKeys: format.quoteKeys,
@@ -76,7 +76,7 @@ class JsonTreeController extends ChangeNotifier {
          ),
        );
 
-  JsonTreeStrings _strings;
+  JsonEditorStrings _strings;
   JsonTreeFormat _format;
   final ExpansionState _expansion;
   final SelectionState _selection;
@@ -96,8 +96,7 @@ class JsonTreeController extends ChangeNotifier {
 
   JsonEditValidator? _validator;
   ValueChanged<JsonDocumentChange>? _onChanged;
-  final int _maxHistoryEntries;
-  JsonEditHistory? _history;
+  JsonEditHistory _history;
   int _maxDepth = kMaxJsonDepth;
   int _maxNodes = kMaxJsonNodes;
 
@@ -299,6 +298,62 @@ class JsonTreeController extends ChangeNotifier {
   @internal
   int get loadGeneration => _loadGeneration;
 
+  /// Fires document listeners without changing the document.
+  ///
+  /// Used to propagate metadata-only changes (markClean, clearHistory)
+  /// from a bound document engine into session engines.
+  @internal
+  void notifyDocumentChanged() {
+    _documentVersion.value++;
+    notifyListeners();
+  }
+
+  /// Shares this engine's undo history with [other].
+  ///
+  /// Document and session engines bound to the same document record into one
+  /// history object, so undo/redo availability is identical from every pane.
+  @internal
+  void shareHistoryWith(JsonTreeEngine other) => _history = other._history;
+
+  /// Whether a provisional insert is currently installed (uncommitted).
+  @internal
+  bool get hasProvisionalInsert => _provisionalBaseDocument != null;
+
+  /// Limits remembered from the last load, for session synchronization.
+  @internal
+  int get rememberedMaxDepth => _maxDepth;
+
+  /// Limits remembered from the last load, for session synchronization.
+  @internal
+  int get rememberedMaxNodes => _maxNodes;
+
+  /// Installs [next] synchronized from a bound document/session engine.
+  ///
+  /// With [resetView], the document is installed as a fresh load (view state
+  /// resets, matching [setDocument]); otherwise expansion, selection, and
+  /// search are preserved by stable node id like an ordinary edit. History
+  /// is never recorded by synchronization itself.
+  @internal
+  void syncDocument(
+    JsonDocument next, {
+    required bool resetView,
+    required int maxDepth,
+    required int maxNodes,
+  }) {
+    if (identical(next, _document)) return;
+    _maxDepth = maxDepth;
+    _maxNodes = maxNodes;
+    if (resetView) {
+      // Fresh-load install without clearing the shared history: the owning
+      // document engine already cleared it for a genuine load, and a
+      // session attaching after edits must not erase recorded undo steps.
+      _installFreshLoad(next, clearHistory: false);
+    } else {
+      if (next.nextId > _nextNodeId) _nextNodeId = next.nextId;
+      _installDocument(next);
+    }
+  }
+
   /// All nodes as a cached unmodifiable view.
   List<JsonNode> get allNodes =>
       _allNodesView ??= UnmodifiableListView(_document.nodes);
@@ -334,7 +389,10 @@ class JsonTreeController extends ChangeNotifier {
   /// localized strings change. New settings are retained so later document
   /// loads do not revert to defaults.
   @internal
-  void updatePresentation({JsonTreeStrings? strings, JsonTreeFormat? format}) {
+  void updatePresentation({
+    JsonEditorStrings? strings,
+    JsonTreeFormat? format,
+  }) {
     final nextStrings = strings ?? _strings;
     final nextFormat = format ?? _format;
 
@@ -370,13 +428,26 @@ class JsonTreeController extends ChangeNotifier {
   /// level 0 shows only the root row. Installing a document resets the edit
   /// history and notifies [documentListenable].
   void setDocument(JsonDocument document, {int? initialExpandDepth}) {
+    _installFreshLoad(
+      document,
+      initialExpandDepth: initialExpandDepth,
+      clearHistory: true,
+    );
+  }
+
+  /// Shared fresh-load install path for [setDocument] (which clears
+  /// history) and session synchronization (which must not).
+  void _installFreshLoad(
+    JsonDocument document, {
+    int? initialExpandDepth,
+    required bool clearHistory,
+  }) {
     discardProvisionalInsert();
     _editingTarget.value = null;
     _loadGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;
-    _history?.clear();
-    _history = null;
+    if (clearHistory) _history.clear();
     _document = document;
     _nextNodeId = document.nextId;
     _allNodesView = null;
@@ -1518,30 +1589,33 @@ class JsonTreeController extends ChangeNotifier {
 
   set onChanged(ValueChanged<JsonDocumentChange>? value) => _onChanged = value;
 
+  /// Maximum undo entries retained (0 disables undo history).
+  @internal
+  int get historyMaxEntries => _history.maxEntries;
+
   /// Whether there is an edit to undo. Always `false` for read-only trees.
-  bool get canUndo => _history?.canUndo ?? false;
+  bool get canUndo => _history.canUndo;
 
   /// Whether there is an undone edit to redo.
-  bool get canRedo => _history?.canRedo ?? false;
+  bool get canRedo => _history.canRedo;
 
   /// Number of undoable edits.
-  int get undoCount => _history?.undoCount ?? 0;
+  int get undoCount => _history.undoCount;
 
   /// Number of redoable edits.
-  int get redoCount => _history?.redoCount ?? 0;
+  int get redoCount => _history.redoCount;
 
   /// Whether edits were made since the last [markClean] (or document load).
-  bool get isDirty => _history?.isDirty ?? false;
+  bool get isDirty => _history.isDirty;
 
   /// Marks the current document as the clean baseline for [isDirty].
   ///
   /// Notifies listeners (and [documentListenable]) when this actually clears
-  /// a dirty state, so dirty indicators such as `JsonTreeEditBar` update
+  /// a dirty state, so dirty indicators such as the shared editor toolbar update
   /// immediately.
   void markClean() {
-    final history = _history;
-    if (history == null || !history.isDirty) return;
-    history.markClean();
+    if (!_history.isDirty) return;
+    _history.markClean();
     _documentVersion.value++;
     notifyListeners();
   }
@@ -1551,11 +1625,8 @@ class JsonTreeController extends ChangeNotifier {
   /// A history that is already empty and clean is left untouched, and a
   /// controller that never applied an edit has nothing to clear.
   void clearHistory() {
-    final history = _history;
-    if (history == null) return;
-    if (!history.canUndo && !history.canRedo && !history.isDirty) return;
-    history.clear();
-    _history = null;
+    if (!_history.canUndo && !_history.canRedo && !_history.isDirty) return;
+    _history.clear();
     _documentVersion.value++;
     notifyListeners();
   }
@@ -1668,9 +1739,11 @@ class JsonTreeController extends ChangeNotifier {
         : JsonBatchEdit(<JsonEdit>[insert, ...followUpEdits]);
     final affected = followUp.affectedNodeId ?? _provisionalNodeId;
     _clearProvisional();
-    (_history ??= JsonEditHistory(
-      maxEntries: _maxHistoryEntries,
-    )).record(previous: base, edit: committedEdit, affectedNodeId: affected);
+    _history.record(
+      previous: base,
+      edit: committedEdit,
+      affectedNodeId: affected,
+    );
     _applyEditedDocument(
       previous: base,
       next: next,
@@ -1733,7 +1806,7 @@ class JsonTreeController extends ChangeNotifier {
     );
     if (!result.applied) return result;
     _nextNodeId = math.max(_nextNodeId, result.document.nextId);
-    (_history ??= JsonEditHistory(maxEntries: _maxHistoryEntries)).record(
+    _history.record(
       previous: previous,
       edit: edit,
       affectedNodeId: result.affectedNodeId,
@@ -1975,10 +2048,8 @@ class JsonTreeController extends ChangeNotifier {
   /// An active provisional insert is discarded first.
   bool undo() {
     discardProvisionalInsert();
-    final history = _history;
-    if (history == null) return false;
     final previous = _document;
-    final entry = history.undo(previous);
+    final entry = _history.undo(previous);
     if (entry == null) return false;
     _applyEditedDocument(
       previous: previous,
@@ -1995,10 +2066,8 @@ class JsonTreeController extends ChangeNotifier {
   /// An active provisional insert is discarded first.
   bool redo() {
     discardProvisionalInsert();
-    final history = _history;
-    if (history == null) return false;
     final previous = _document;
-    final entry = history.redo(previous);
+    final entry = _history.redo(previous);
     if (entry == null) return false;
     _applyEditedDocument(
       previous: previous,

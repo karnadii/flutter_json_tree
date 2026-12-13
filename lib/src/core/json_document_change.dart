@@ -18,7 +18,7 @@ enum JsonChangeSource {
 
 /// Immutable notification payload describing a document transition.
 ///
-/// Emitted by `JsonTreeController.onChanged` after an edit has been applied,
+/// Emitted by `JsonTreeEngine.onChanged` after an edit has been applied,
 /// undone, or redone, once the controller's internal state is fully consistent:
 /// callbacks can safely read `controller.document`, `controller.toJson()`, or
 /// `controller.visibleNodes`.

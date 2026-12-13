@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_tree_session.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
@@ -21,14 +21,14 @@ enum JsonTreeSelectionBarPlacement {
 
 /// Built-in contextual action bar shown when one or more rows are selected.
 ///
-/// Matches the tree's [JsonTreeStyle] automatically, adapts between labeled
+/// Matches the tree's [JsonEditorStyle] automatically, adapts between labeled
 /// buttons on wide layouts and icon buttons on narrow viewports, and collapses
 /// to an empty box when nothing is selected.
 class JsonTreeSelectionBar extends StatefulWidget {
-  /// Creates a selection action bar bound to [controller].
+  /// Creates a selection action bar bound to [session].
   const JsonTreeSelectionBar({
     super.key,
-    required this.controller,
+    required this.session,
     this.style,
     this.strings,
     required this.onCopySelection,
@@ -43,14 +43,14 @@ class JsonTreeSelectionBar extends StatefulWidget {
     this.narrowLayoutBreakpoint = 380,
   });
 
-  /// Controller supplying live selection state.
-  final JsonTreeController controller;
+  /// Session supplying live selection state.
+  final JsonTreeSession session;
 
-  /// Visual style override; resolves via [JsonTreeTheme.resolve] when omitted.
-  final JsonTreeStyle? style;
+  /// Visual style override; resolves via [JsonEditorTheme.resolve] when omitted.
+  final JsonEditorStyle? style;
 
   /// Localized action labels and count template.
-  final JsonTreeStrings? strings;
+  final JsonEditorStrings? strings;
 
   /// Copies the current selection to the clipboard.
   final VoidCallback onCopySelection;
@@ -112,20 +112,20 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
 
   @override
   Widget build(BuildContext context) {
-    final style = JsonTreeTheme.resolve(context, style: widget.style);
-    final chrome = JsonTreeChromeMetrics.from(style.metrics);
+    final style = JsonEditorTheme.resolve(context, style: widget.style);
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final strings =
         widget.strings ??
-        Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
-        JsonTreeStrings.defaults;
+        Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
+        JsonEditorStrings.defaults;
 
     return ListenableBuilder(
-      listenable: widget.controller.selectionListenable,
+      listenable: widget.session.selectionListenable,
       builder: (context, _) {
-        if (!widget.controller.hasSelection) {
+        if (!widget.session.hasSelection) {
           return const SizedBox.shrink();
         }
-        final count = widget.controller.selectionCount;
+        final count = widget.session.selectionCount;
         final paletteBg = style.palette.background;
         final surface = paletteBg != null && paletteBg.a > 0
             ? paletteBg

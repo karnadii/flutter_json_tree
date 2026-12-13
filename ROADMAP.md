@@ -111,6 +111,22 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Table mode for arrays of objects (sortable columns, inline cell editing,
   toggle back to tree mode)
 
+## Proposed breaking release — Independent widgets and consistent controls
+
+See the [widget split plan](docs/widget-split-plan.md) for the proposed API,
+option ownership, toolbar layouts, migration steps, and acceptance tests.
+Replace superseded APIs directly and migrate package callers in the same release.
+
+- ✅ Standalone `JsonTree`, `JsonCode`, and `JsonTable` with a shared `JsonEditor` host
+- ✅ Separate document history, guarded mode switching and per-mode sessions
+- ✅ Typed widget options, configurable Code indentation and draft conflict recovery
+- ✅ Consistent toolbars, buttons, shortcuts, and mode-specific showcase settings
+
+### Follow-up features
+
+- ⬜ Code guides, auto-indent and indent/outdent commands
+- ⬜ Code and Table find/replace, Table filtering and row selection
+
 ## 0.8.0 — Structural Diff view
 
 - ⬜ Pure-Dart structural JSON diff engine (added, removed, changed, moved)

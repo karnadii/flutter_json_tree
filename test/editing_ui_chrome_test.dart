@@ -46,7 +46,7 @@ void _useTallSurface(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-JsonNode _node(JsonTreeController controller, String key) =>
+JsonNode _node(JsonTreeSession controller, String key) =>
     controller.document.nodes.firstWhere((node) => node.key == key);
 
 Finder _row(JsonNode node) => find.byKey(ValueKey(node.id));
@@ -91,21 +91,28 @@ void main() {
     testWidgets('defaults hide edit chrome and ignore editing input', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
-      final before = controller.encode();
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      final before = document.encode();
 
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            document: controller.documentController,
+            session: controller,
+            options: const JsonTreeOptions(
+              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(JsonTreeEditBar), findsNothing);
+      expect(find.byType(JsonEditorToolbar), findsOneWidget);
       expect(find.byTooltip('Edit'), findsNothing);
       expect(find.byTooltip('Insert'), findsNothing);
       expect(find.byTooltip('More actions'), findsNothing);
@@ -116,7 +123,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await _sendCtrl(tester, LogicalKeyboardKey.keyD);
-      expect(controller.encode(), before);
+      expect(document.encode(), before);
 
       await _openMenu(tester, find.textContaining('a :'));
       expect(find.text('Edit value'), findsNothing);
@@ -129,14 +136,24 @@ void main() {
   group('edit bar', () {
     testWidgets('undo and redo enable reactively and dirty state tracks '
         'history', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(JsonTreeEditBar), findsOneWidget);
+      expect(find.byType(JsonEditorToolbar), findsOneWidget);
       IconButton undoButton() => tester.widget<IconButton>(
         find.widgetWithIcon(IconButton, Icons.undo_rounded),
       );
@@ -147,7 +164,7 @@ void main() {
       expect(redoButton().onPressed, isNull);
 
       final a = _node(controller, 'a');
-      expect(controller.setValue(a.id, 2).applied, isTrue);
+      expect(document.setValue(a.id, 2).applied, isTrue);
       await tester.pumpAndSettle();
       expect(undoButton().onPressed, isNotNull);
       expect(find.text('Unsaved changes'), findsOneWidget);
@@ -169,43 +186,58 @@ void main() {
     testWidgets('markClean notifies listeners and hides the unsaved badge', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       var notifications = 0;
       controller.addListener(() => notifications++);
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
       final a = _node(controller, 'a');
-      expect(controller.setValue(a.id, 2).applied, isTrue);
+      expect(document.setValue(a.id, 2).applied, isTrue);
       await tester.pumpAndSettle();
       expect(find.text('Unsaved changes'), findsOneWidget);
 
       final before = notifications;
-      controller.markClean();
+      document.markClean();
       await tester.pumpAndSettle();
 
       expect(notifications, greaterThan(before));
-      expect(controller.isDirty, isFalse);
+      expect(document.isDirty, isFalse);
       expect(find.text('Unsaved changes'), findsNothing);
     });
 
     testWidgets('narrow layouts show a dot, builders can wrap the bar, and '
         'showEditBar hides it', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       final a = _node(controller, 'a');
-      controller.setValue(a.id, 2);
+      document.setValue(a.id, 2);
 
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             narrowLayoutBreakpoint: 1000,
-            editBarBuilder: (context, details, defaultEditBar) => Row(
+            toolbarBuilder: (context, details, defaultEditBar) => Row(
               children: [
                 Expanded(child: defaultEditBar),
                 IconButton(
@@ -220,9 +252,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(JsonTreeEditBar), findsOneWidget);
+      expect(find.byType(JsonEditorToolbar), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('jsonTreeEditBarDirtyDot')),
+        find.byKey(const ValueKey('jsonEditorToolbarDirtyDot')),
         findsOneWidget,
       );
       expect(find.text('Unsaved changes'), findsNothing);
@@ -230,21 +262,22 @@ void main() {
       await tester.tap(find.byKey(const Key('mark-clean')));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('jsonTreeEditBarDirtyDot')),
+        find.byKey(const ValueKey('jsonEditorToolbarDirtyDot')),
         findsNothing,
       );
 
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            showEditBar: false,
+            showToolbar: false,
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(JsonTreeEditBar), findsNothing);
+      expect(find.byType(JsonEditorToolbar), findsNothing);
     });
   });
 
@@ -252,14 +285,21 @@ void main() {
     testWidgets('fixed slots on wide rows and only more on narrow rows', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            options: const JsonTreeOptions(
+              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            ),
           ),
         ),
       );
@@ -311,10 +351,13 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
             narrowLayoutBreakpoint: 1000,
+            options: const JsonTreeOptions(
+              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            ),
           ),
         ),
       );
@@ -325,17 +368,24 @@ void main() {
     });
 
     testWidgets('canEdit gates row actions and menu entries', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
-            canEdit: (node, action) =>
-                action != JsonTreeEditAction.editValue &&
-                action != JsonTreeEditAction.remove,
+            options: JsonTreeOptions(
+              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+              canEdit: (node, action) =>
+                  action != JsonTreeEditAction.editValue &&
+                  action != JsonTreeEditAction.remove,
+            ),
           ),
         ),
       );
@@ -356,14 +406,24 @@ void main() {
   group('context menu editing', () {
     testWidgets('change type uses smart conversions', (tester) async {
       _useTallSurface(tester);
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({
           's': '42',
           'c': {'x': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -386,10 +446,20 @@ void main() {
 
     testWidgets('insert before, after, and inside', (tester) async {
       _useTallSurface(tester);
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -430,10 +500,20 @@ void main() {
       tester,
     ) async {
       _useTallSurface(tester);
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -460,14 +540,22 @@ void main() {
     testWidgets('an empty contextMenuBuilder list suppresses the whole menu', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            contextMenuBuilder: (context, node, data, defaultItems) => const [],
+            options: JsonTreeOptions(
+              contextMenuBuilder: (context, node, data, defaultItems) =>
+                  const [],
+            ),
           ),
         ),
       );
@@ -481,25 +569,35 @@ void main() {
 
     testWidgets('duplicate and remove are single undo steps', (tester) async {
       _useTallSurface(tester);
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
       await _openMenu(tester, find.textContaining('a :'));
       await _tapMenu(tester, 'Duplicate');
       expect(controller.document.root!.childCount, 2);
-      expect(controller.undoCount, 1);
-      controller.undo();
+      expect(document.undoCount, 1);
+      document.undo();
       await tester.pumpAndSettle();
       expect(controller.document.root!.childCount, 1);
 
       await _openMenu(tester, find.textContaining('a :'));
       await _tapMenu(tester, 'Remove');
       expect(controller.document.root!.childCount, 0);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
       expect(find.text('Removed'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
@@ -510,14 +608,19 @@ void main() {
       tester,
     ) async {
       _useTallSurface(tester);
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            enableSelection: true,
+            options: const JsonTreeOptions(enableSelection: true),
           ),
         ),
       );
@@ -535,9 +638,9 @@ void main() {
       expect(find.text('Duplicate 2'), findsOneWidget);
       await _tapMenu(tester, 'Remove 2');
       expect(controller.document.root!.childCount, 1);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
 
-      controller.undo();
+      document.undo();
       await tester.pumpAndSettle();
       expect(controller.document.root!.childCount, 3);
 
@@ -548,21 +651,31 @@ void main() {
       await _openMenu(tester, find.textContaining('a :'));
       await _tapMenu(tester, 'Duplicate 2');
       expect(controller.document.root!.childCount, 5);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
     });
 
     testWidgets('cut, copy, and paste use the clipboard', (tester) async {
       _useTallSurface(tester);
       final clipboard = <String>[];
       _mockClipboard(clipboard);
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({
           'a': {'x': 1},
           'b': 2,
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -574,8 +687,8 @@ void main() {
       await _tapMenu(tester, 'Cut');
       expect(clipboard.last, '2');
       expect(controller.document.root!.childCount, 1);
-      expect(controller.undoCount, 1);
-      controller.undo();
+      expect(document.undoCount, 1);
+      document.undo();
       await tester.pumpAndSettle();
       expect(controller.document.root!.childCount, 2);
 
@@ -594,16 +707,21 @@ void main() {
         'onEditRejected', (tester) async {
       _useTallSurface(tester);
       final rejected = <JsonEditResult>[];
-      final controller = JsonTreeController()..load({'a': 1});
-      controller.validator = (document, edit) =>
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      document.validator = (document, edit) =>
           const JsonEditValidationResult.invalid('Blocked by host');
-      addTearDown(controller.dispose);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            onEditRejected: rejected.add,
+            options: JsonTreeOptions(onEditRejected: rejected.add),
           ),
         ),
       );
@@ -622,10 +740,20 @@ void main() {
     testWidgets('undo, redo, duplicate, delete and boolean toggle', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1, 'flag': true});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1, 'flag': true});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -652,18 +780,25 @@ void main() {
 
     testWidgets('multi-selection delete and duplicate respect canEdit on '
         'every selected node', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            enableSelection: true,
-            canEdit: (node, action) =>
-                node.key != 'b' ||
-                (action != JsonTreeEditAction.remove &&
-                    action != JsonTreeEditAction.duplicate),
+            options: JsonTreeOptions(
+              enableSelection: true,
+              canEdit: (node, action) =>
+                  node.key != 'b' ||
+                  (action != JsonTreeEditAction.remove &&
+                      action != JsonTreeEditAction.duplicate),
+            ),
           ),
         ),
       );
@@ -695,8 +830,12 @@ void main() {
 
     testWidgets('disallowed edit shortcuts fall through instead of being '
         'swallowed', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       final seen = <LogicalKeyboardKey>[];
       await tester.pumpWidget(
         _wrap(
@@ -706,9 +845,10 @@ void main() {
               return KeyEventResult.ignored;
             },
             child: JsonTree.controlled(
-              controller: controller,
+              document: controller.documentController,
+              session: controller,
               readOnly: false,
-              canEdit: (node, action) => false,
+              options: JsonTreeOptions(canEdit: (node, action) => false),
             ),
           ),
         ),
@@ -736,10 +876,20 @@ void main() {
     testWidgets('Delete restores focus to next, previous, then parent', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load([0, 1, 2]);
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load([0, 1, 2]);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -764,14 +914,19 @@ void main() {
     testWidgets('shortcuts are ignored while editing or when disabled', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            enableEditShortcuts: false,
+            options: const JsonTreeOptions(enableEditShortcuts: false),
           ),
         ),
       );
@@ -784,7 +939,13 @@ void main() {
       expect(controller.document.root!.childCount, 1);
 
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       final a = _node(controller, 'a');
@@ -839,16 +1000,24 @@ void main() {
   ) async {
     _useTallSurface(tester);
     final semantics = tester.ensureSemantics();
-    final controller = JsonTreeController()..load({'a': 1});
-    addTearDown(controller.dispose);
+    final document = JsonDocumentController()..load({'a': 1});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       _wrap(
-        JsonTree.controlled(controller: controller, readOnly: false),
+        JsonTree.controlled(
+          document: controller.documentController,
+          session: controller,
+          readOnly: false,
+        ),
         direction: TextDirection.rtl,
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(JsonTreeEditBar), findsOneWidget);
+    expect(find.byType(JsonEditorToolbar), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     final a = _node(controller, 'a');
@@ -875,10 +1044,20 @@ void main() {
     'context menu highlights triggering row and restores focus on dismiss',
     (tester) async {
       _useTallSurface(tester);
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, readOnly: false)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -905,15 +1084,22 @@ void main() {
     'selection bar exposes bulk duplicate, cut, remove and floating placement',
     (tester) async {
       _useTallSurface(tester);
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
-            enableSelection: true,
-            selectionBarPlacement: JsonTreeSelectionBarPlacement.floating,
+            options: const JsonTreeOptions(
+              enableSelection: true,
+              selectionBarPlacement: JsonTreeSelectionBarPlacement.floating,
+            ),
           ),
         ),
       );
@@ -935,9 +1121,9 @@ void main() {
       await tester.tap(find.byTooltip('Duplicate'));
       await tester.pumpAndSettle();
       expect(controller.document.root!.childCount, 5);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
 
-      controller.undo();
+      document.undo();
       await tester.pumpAndSettle();
       expect(controller.selectionCount, 2);
 

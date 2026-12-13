@@ -19,7 +19,7 @@ void main() {
     expect(find.byTooltip('Hide Search (Ctrl+F)'), findsNothing);
     await tester.tap(find.text('Code'));
     await tester.pumpAndSettle();
-    expect(find.byType(JsonTreeCodeView), findsOneWidget);
+    expect(find.byType(JsonCode), findsOneWidget);
     await tester.tap(find.text('Tree'));
     await tester.pumpAndSettle();
     expect(find.byType(JsonTreeSearchBar), findsOneWidget);
@@ -136,7 +136,9 @@ void main() {
     JsonTree tree() => tester.widget<JsonTree>(find.byType(JsonTree));
 
     expect(tree().readOnly, isTrue);
-    expect(find.byType(JsonTreeEditBar), findsNothing);
+    // The shared toolbar is present in read-only mode (history hidden).
+    expect(find.byType(JsonEditorToolbar), findsOneWidget);
+    expect(find.byTooltip('Undo'), findsNothing);
 
     final panelScrollable = find
         .descendant(
@@ -158,7 +160,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tree().readOnly, isFalse);
-    expect(find.byType(JsonTreeEditBar), findsOneWidget);
+    expect(find.byType(JsonEditorToolbar), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.textContaining('Infer'),
@@ -167,11 +169,14 @@ void main() {
     );
     await tester.tap(find.textContaining('Infer'));
     await tester.pumpAndSettle();
-    expect(tree().valueTyping, JsonTreeValueTyping.infer);
+    expect(tree().options.valueTyping, JsonTreeValueTyping.infer);
 
     await tester.tap(find.text('Inline'));
     await tester.pumpAndSettle();
-    expect(tree().editorPresentation, JsonTreeEditorPresentation.inline);
+    expect(
+      tree().options.editorPresentation,
+      JsonTreeEditorPresentation.inline,
+    );
     expect(tester.takeException(), isNull);
   });
 

@@ -259,7 +259,7 @@ void main() {
 
   group('SearchMatcher', () {
     const matcher = SearchMatcher(
-      strings: JsonTreeStrings.defaults,
+      strings: JsonEditorStrings.defaults,
       showBrackets: true,
     );
     final document = JsonDocument.parse({
@@ -304,14 +304,14 @@ void main() {
 
     test('honors formatting options and value equality', () {
       const a = SearchMatcher(
-        strings: JsonTreeStrings.defaults,
+        strings: JsonEditorStrings.defaults,
         showBrackets: true,
         showArrayIndices: false,
         quoteKeys: true,
         keyValueSeparator: ': ',
       );
       const b = SearchMatcher(
-        strings: JsonTreeStrings.defaults,
+        strings: JsonEditorStrings.defaults,
         showBrackets: true,
         showArrayIndices: false,
         quoteKeys: true,

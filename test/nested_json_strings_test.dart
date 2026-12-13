@@ -149,14 +149,18 @@ void main() {
     });
 
     test('controller undo restores the nested string', () {
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({'cfg': '{"a": 1}'}, parseNestedJsonStrings: true);
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       final a = controller.document.nodeAtPath(['cfg', 'a'])!;
-      controller.setValue(a.id, 9);
-      expect(controller.encode(), '{"cfg":"{\\"a\\":9}"}');
-      expect(controller.undo(), isTrue);
-      expect(controller.encode(), '{"cfg":"{\\"a\\":1}"}');
+      document.setValue(a.id, 9);
+      expect(document.encode(), '{"cfg":"{\\"a\\":9}"}');
+      expect(document.undo(), isTrue);
+      expect(document.encode(), '{"cfg":"{\\"a\\":1}"}');
     });
   });
 
@@ -165,12 +169,21 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final controller = JsonTreeController()
+    final document = JsonDocumentController()
       ..load({'cfg': '{"a": 1}'}, parseNestedJsonStrings: true);
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: JsonTree.controlled(controller: controller)),
+        home: Scaffold(
+          body: JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();

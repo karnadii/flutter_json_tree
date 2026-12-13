@@ -11,7 +11,10 @@ Widget _tree({bool enableContextMenu = true}) {
   return SizedBox(
     width: 400,
     height: 300,
-    child: JsonTree(data: const {'a': 1}, enableContextMenu: enableContextMenu),
+    child: JsonTree(
+      data: const {'a': 1},
+      options: JsonTreeOptions(enableContextMenu: enableContextMenu),
+    ),
   );
 }
 

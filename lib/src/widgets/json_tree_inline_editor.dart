@@ -59,10 +59,10 @@ class JsonTreeInlineEditor extends StatefulWidget {
   final bool isProvisional;
 
   /// Resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// How typed text maps to JSON values.
   final JsonTreeValueTyping valueTyping;

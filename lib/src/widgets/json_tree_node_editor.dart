@@ -44,8 +44,8 @@ Future<void> showJsonTreeNodeEditor({
   required JsonTreeEditDraft initial,
   required String? Function(JsonTreeEditDraft draft) validate,
   required String? Function(JsonTreeEditDraft draft) submit,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
   required bool bottomSheet,
   JsonTreeValueEditorBuilder? valueEditorBuilder,
   bool showKeyField = false,
@@ -208,9 +208,9 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   String? _valueError;
   String? _error;
 
-  JsonTreeEditStrings get _edit => widget.details.strings.edit;
+  JsonEditorEditStrings get _edit => widget.details.strings.edit;
 
-  JsonTreeStyle get _style => widget.details.style;
+  JsonEditorStyle get _style => widget.details.style;
 
   @override
   void initState() {
@@ -395,16 +395,17 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     if (error != null) _showError(draft, error);
   }
 
-  IconData _kindIcon(JsonTreeIcons icons, JsonNodeKind kind) => switch (kind) {
-    JsonNodeKind.string => icons.typeString,
-    JsonNodeKind.number => icons.typeNumber,
-    JsonNodeKind.boolean => icons.typeBoolean,
-    JsonNodeKind.nullValue => icons.typeNull,
-    JsonNodeKind.object => icons.typeObject,
-    JsonNodeKind.array => icons.typeArray,
-    JsonNodeKind.circularReference => icons.typeObject,
-    JsonNodeKind.closingBracket => icons.typeNull,
-  };
+  IconData _kindIcon(JsonEditorIcons icons, JsonNodeKind kind) =>
+      switch (kind) {
+        JsonNodeKind.string => icons.typeString,
+        JsonNodeKind.number => icons.typeNumber,
+        JsonNodeKind.boolean => icons.typeBoolean,
+        JsonNodeKind.nullValue => icons.typeNull,
+        JsonNodeKind.object => icons.typeObject,
+        JsonNodeKind.array => icons.typeArray,
+        JsonNodeKind.circularReference => icons.typeObject,
+        JsonNodeKind.closingBracket => icons.typeNull,
+      };
 
   @override
   Widget build(BuildContext context) {

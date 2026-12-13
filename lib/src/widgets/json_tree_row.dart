@@ -7,11 +7,12 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
 import '../core/json_edit.dart';
 import '../core/json_node.dart';
 import '../core/json_schema.dart';
+import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/indent_guide_painter.dart';
 import '../painters/selection_highlight_painter.dart';
@@ -56,7 +57,8 @@ class JsonTreeRow extends StatefulWidget {
     required this.fontSize,
     required this.style,
     required this.strings,
-    required this.controller,
+    this.format = JsonTreeFormat.defaults,
+    required this.session,
     required this.document,
     this.focusNode,
     required this.onFocused,
@@ -157,13 +159,16 @@ class JsonTreeRow extends StatefulWidget {
   final double fontSize;
 
   /// Resolved style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
-  /// Tree controller.
-  final JsonTreeController controller;
+  /// Tree label formatting (brackets, indices, quoted keys, root label).
+  final JsonTreeFormat format;
+
+  /// Tree session supplying expansion, selection, and search state.
+  final JsonTreeSession session;
 
   /// Parsed document (for ancestor lookup).
   final JsonDocument document;
@@ -538,7 +543,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     // Its own focus node handles Enter, Escape, Tab, and Shift+Tab first; the
     // remaining keys (Delete, Ctrl+Z, Space, arrows, ...) must reach the field
     // untouched instead of triggering tree shortcuts.
-    if (!widget.readOnly && widget.controller.isEditing) {
+    if (!widget.readOnly && widget.session.isEditing) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -566,7 +571,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     if (!widget.readOnly &&
         widget.enableEditShortcuts &&
         widget.onEditKey != null &&
-        !widget.controller.isEditing) {
+        !widget.session.isEditing) {
       final result = widget.onEditKey!(widget.node, event);
       if (result == KeyEventResult.handled) return result;
     }
@@ -644,19 +649,19 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       if (widget.onDismissContextMenu?.call() ?? false) {
         return KeyEventResult.handled;
       }
-      if (widget.controller.hasSearchQuery) {
+      if (widget.session.hasSearchQuery) {
         widget.onClearSearch();
         return KeyEventResult.handled;
       }
-      if (widget.enableSelection && widget.controller.hasSelection) {
-        widget.controller.clearSelection();
+      if (widget.enableSelection && widget.session.hasSelection) {
+        widget.session.clearSelection();
         return KeyEventResult.handled;
       }
     }
     if (key == LogicalKeyboardKey.arrowRight) {
       if (widget.node.isCollection) {
-        if (!widget.controller.isExpanded(widget.node)) {
-          widget.controller.setExpanded(widget.node, true);
+        if (!widget.session.isExpanded(widget.node)) {
+          widget.session.setExpanded(widget.node, true);
         } else {
           widget.onNavigate(widget.node, LogicalKeyboardKey.arrowRight);
         }
@@ -694,9 +699,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         setState(() => _focusedField = prevField);
         return KeyEventResult.handled;
       }
-      if (widget.node.isCollection &&
-          widget.controller.isExpanded(widget.node)) {
-        widget.controller.setExpanded(widget.node, false);
+      if (widget.node.isCollection && widget.session.isExpanded(widget.node)) {
+        widget.session.setExpanded(widget.node, false);
       } else {
         widget.onNavigate(widget.node, LogicalKeyboardKey.arrowLeft);
       }
@@ -705,7 +709,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     if (key == LogicalKeyboardKey.asterisk ||
         key == LogicalKeyboardKey.numpadMultiply) {
       if (widget.node.isCollection) {
-        widget.controller.expandSubtree(widget.node);
+        widget.session.expandSubtree(widget.node);
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
@@ -792,7 +796,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final node = widget.node;
     final problems = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
-        : widget.controller.diagnosticsForNode(node);
+        : widget.session.diagnosticsForNode(node);
     // One tooltip system, partitioned by hover target: the badge shows
     // badge-rendered problems; the row shows squiggle-rendered problems
     // plus any truncated full value. The two never stack.
@@ -861,7 +865,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     painter.dispose();
     if (advance <= 0) return false;
     final node = widget.node;
-    final expanded = widget.controller.isExpanded(node);
+    final expanded = widget.session.isExpanded(node);
     final valueDisplay = _resolveValueDisplay(context, node, expanded);
     final displayText = valueDisplay?.text;
     if (displayText != null && displayText.length * advance > available + 1) {
@@ -875,6 +879,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final spans = buildRowSpans(
       node: node,
       style: widget.style,
+      format: widget.format,
       strings: widget.strings,
       isExpanded: expanded,
       searchRegExp: null,
@@ -971,9 +976,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       parts.add('[${node.arrayIndex}]');
     } else if (node.depth == 0 &&
         !node.isClosingBracket &&
-        widget.style.format.rootLabel != null &&
-        widget.style.format.rootLabel!.isNotEmpty) {
-      parts.add(widget.style.format.rootLabel!);
+        widget.format.rootLabel != null &&
+        widget.format.rootLabel!.isNotEmpty) {
+      parts.add(widget.format.rootLabel!);
     }
     switch (node.kind) {
       case JsonNodeKind.circularReference:
@@ -987,7 +992,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.object:
       case JsonNodeKind.array:
         final kind = node.isObject ? strings.object : strings.array;
-        final state = widget.controller.isExpanded(node)
+        final state = widget.session.isExpanded(node)
             ? strings.expanded
             : strings.collapsed;
         final label = strings.childrenLabel(
@@ -999,7 +1004,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         parts.add('${strings.closingBracket} ${node.closeBracket}');
     }
     if (!widget.isSticky) {
-      for (final diagnostic in widget.controller.diagnosticsForNode(node)) {
+      for (final diagnostic in widget.session.diagnosticsForNode(node)) {
         parts.add(diagnostic.message);
       }
     }
@@ -1028,6 +1033,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         defaultText: defaultRowValueText(
           node: node,
           style: widget.style,
+          format: widget.format,
           strings: widget.strings,
           isExpanded: expanded,
         ),
@@ -1043,13 +1049,13 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final node = widget.node;
     if (node.depth == 0) return const [];
     if (widget.style.guides.layout == JsonTreeGuideLayout.code ||
-        widget.style.format.showBrackets) {
+        widget.format.showBrackets) {
       // In code-guide layout every expanded ancestor scope encloses this row;
       // when closing brackets are shown every expanded ancestor also closes
       // strictly below this row.
       return List<bool>.filled(node.depth, true);
     }
-    return widget.controller.treeGuideFlagsAt(widget.visibleIndex);
+    return widget.session.treeGuideFlagsAt(widget.visibleIndex);
   }
 
   Color _guideColor(BuildContext context) {
@@ -1157,15 +1163,16 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     super.build(context);
     final node = widget.node;
     final scheme = Theme.of(context).colorScheme;
-    final selectionExtent = JsonTreeChromeMetrics.selectionExtentFor(
+    final selectionExtent = JsonEditorChromeMetrics.selectionExtentFor(
       widget.style.metrics,
     );
     final hasCheckbox =
         widget.enableSelection &&
-        widget.style.selectionIndicator == JsonTreeSelectionIndicator.checkbox;
+        widget.style.selectionIndicator ==
+            JsonEditorSelectionIndicator.checkbox;
     final diagnostics = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
-        : widget.controller.diagnosticsForNode(node);
+        : widget.session.diagnosticsForNode(node);
     // Leaf-value problems squiggle the value token; everything else (missing
     // required keys, size limits, misplaced items) gets the trailing badge.
     final isLeafValue =
@@ -1202,15 +1209,15 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final matchTextColor = widget.isCurrentMatch
         ? widget.style.palette.currentMatchText
         : widget.style.palette.matchText;
-    final isSelected = widget.controller.isSelected(node);
+    final isSelected = widget.session.isSelected(node);
     final isPartiallySelected =
-        !isSelected && widget.controller.isPartiallySelected(node);
+        !isSelected && widget.session.isPartiallySelected(node);
     final visuallySelected = widget.isRowSelected || isSelected;
     final showRowActions =
         _isHovered ||
         _hasKeyboardFocus ||
         widget.rowActionsVisibility == JsonTreeRowActionsVisibility.always;
-    final expanded = widget.controller.isExpanded(node);
+    final expanded = widget.session.isExpanded(node);
     final valueDisplay = _resolveValueDisplay(context, node, expanded);
     final leadingOffset = widget.style.metrics.horizontalPadding;
     final checkboxInactiveColor =
@@ -1229,9 +1236,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         : buildRowSpansDetailed(
             node: node,
             style: widget.style,
+            format: widget.format,
             strings: widget.strings,
             isExpanded: expanded,
-            searchRegExp: widget.controller.searchRegExp,
+            searchRegExp: widget.session.searchRegExp,
             matchColor: matchColor,
             matchTextColor: matchTextColor,
             linkUrl: _currentLinkUrl,
@@ -1256,9 +1264,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         buildRowSpans(
           node: node,
           style: widget.style,
+          format: widget.format,
           strings: widget.strings,
           isExpanded: expanded,
-          searchRegExp: widget.controller.searchRegExp,
+          searchRegExp: widget.session.searchRegExp,
           matchColor: matchColor,
           matchTextColor: matchTextColor,
           linkUrl: _currentLinkUrl,
@@ -1278,8 +1287,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         isPartiallySelected: isPartiallySelected,
         hasKeyboardFocus: _hasKeyboardFocus,
         isHovered: _isHovered,
-        hasSearchQuery: widget.controller.hasSearchQuery,
-        searchRegExp: widget.controller.searchRegExp,
+        hasSearchQuery: widget.session.hasSearchQuery,
+        searchRegExp: widget.session.searchRegExp,
         matchColor: matchColor,
         matchTextColor: matchTextColor,
         style: widget.style,
@@ -1805,7 +1814,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         widget.enableSelection &&
         !node.isClosingBracket;
     if (widget.enableSelection && !node.isClosingBracket && !selectOnTap) {
-      widget.controller.setSelectionAnchor(node);
+      widget.session.setSelectionAnchor(node);
     }
     if (selectOnTap) {
       widget.onToggleSelection(node, range: false, replace: false);
@@ -1875,7 +1884,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
               : isPartiallySelected
               ? widget.style.icons.checkboxIndeterminate
               : widget.style.icons.checkboxUnchecked,
-          size: JsonTreeChromeMetrics.checkboxIconSizeFor(
+          size: JsonEditorChromeMetrics.checkboxIconSizeFor(
             scaledFontSize: widget.fontSize,
             selectionExtent: selectionExtent,
           ),

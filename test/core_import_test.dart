@@ -30,7 +30,7 @@ void main() {
     expect(document.queryJsonPath(r'$.a.b').single.value, 1);
     expect(kMaxJsonDepth, greaterThan(0));
     expect(kMaxJsonNodes, greaterThan(0));
-    expect(JsonTreeStrings.defaults.regex, isNotEmpty);
+    expect(JsonEditorStrings.defaults.regex, isNotEmpty);
   });
 
   test('core barrel exposes editing, validation, and history', () {
@@ -184,7 +184,7 @@ void main() {
       JsonEditValidationSource.builtIn,
     );
 
-    final strings = JsonTreeStrings.defaults.edit;
+    final strings = JsonEditorStrings.defaults.edit;
     expect(strings.typeName(JsonNodeKind.object), strings.typeObject);
     expect(strings.errorMessage(JsonEditErrorCode.nodeNotFound), isNotEmpty);
     expect(strings.valuePlaceholderHint, 'value, {} or []');
@@ -214,7 +214,7 @@ void main() {
     expect(result.toString(), contains('skippedCount: 1'));
     expect(const JsonTreeReplaceResult().isEmpty, isTrue);
 
-    final strings = JsonTreeStrings.defaults.edit;
+    final strings = JsonEditorStrings.defaults.edit;
     expect(strings.replacedAnnouncement(3), 'Replaced 3');
     expect(
       strings.replacedWithSkippedAnnouncement(replaced: 3, skipped: 1),

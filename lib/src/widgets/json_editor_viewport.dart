@@ -3,9 +3,9 @@ import 'package:meta/meta.dart';
 
 /// Shared scrolling surface for a fixed header and virtualized rows.
 @internal
-class JsonTreeModeViewport extends StatefulWidget {
+class JsonEditorViewport extends StatefulWidget {
   /// Creates a two-axis viewport with one horizontal position for all rows.
-  const JsonTreeModeViewport({
+  const JsonEditorViewport({
     super.key,
     required this.width,
     required this.rowHeight,
@@ -42,10 +42,10 @@ class JsonTreeModeViewport extends StatefulWidget {
   final bool? thumbVisibility;
 
   @override
-  State<JsonTreeModeViewport> createState() => _JsonTreeModeViewportState();
+  State<JsonEditorViewport> createState() => _JsonEditorViewportState();
 }
 
-class _JsonTreeModeViewportState extends State<JsonTreeModeViewport> {
+class _JsonEditorViewportState extends State<JsonEditorViewport> {
   final _horizontal = ScrollController(keepScrollOffset: false);
   final _vertical = ScrollController();
 

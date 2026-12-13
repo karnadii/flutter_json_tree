@@ -4,7 +4,7 @@ import 'color_contrast.dart';
 import 'json_tree_style.dart';
 
 /// Material controls used inside a tree share its resolved palette.
-ThemeData jsonTreeMaterialTheme(BuildContext context, JsonTreeStyle style) {
+ThemeData jsonEditorMaterialTheme(BuildContext context, JsonEditorStyle style) {
   final base = Theme.of(context);
   final palette = style.palette;
   final surface = palette.background ?? base.colorScheme.surface;

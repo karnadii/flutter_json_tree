@@ -6,11 +6,11 @@ import 'json_tree_edit_strings.dart';
 ///
 /// This is a pure data class with no Flutter dependency so the core search
 /// matcher can build searchable text from localized labels. To integrate with
-/// Flutter's `Localizations` lookup, use `JsonTreeStringsDelegate`.
+/// Flutter's `Localizations` lookup, use `JsonEditorStringsDelegate`.
 @immutable
-class JsonTreeStrings {
-  /// Creates a [JsonTreeStrings] with the given labels.
-  const JsonTreeStrings({
+class JsonEditorStrings {
+  /// Creates a [JsonEditorStrings] with the given labels.
+  const JsonEditorStrings({
     this.copyValue = 'Copy Value',
     this.copyJson = 'Copy JSON',
     this.copyPath = 'Copy JSON Path',
@@ -73,18 +73,22 @@ class JsonTreeStrings {
     this.tableEmpty = 'No rows to display',
     this.tableMissing = 'Missing value',
     this.copyFailed = 'Copy failed',
-    this.draftOutdated =
-        'Document changed. Copy your draft before reopening the editor.',
+    this.draftOutdated = 'Document changed since this draft began.',
     this.expandEditor = 'Expand editor',
     this.collapseEditor = 'Collapse editor',
     this.tableMode = 'Table',
     this.tableUnavailable = 'Table view needs an array of objects.',
     this.tableRowIndexHeader = '#',
-    this.editText = 'Edit text',
     this.formatJson = 'Format',
     this.minifyJson = 'Minify',
     this.invalidJson = 'Invalid JSON',
-    this.edit = JsonTreeEditStrings.defaults,
+    this.find = 'Find',
+    this.undoTyping = 'Undo typing',
+    this.undoDocumentChange = 'Undo document change',
+    this.pendingDraft = 'Pending draft',
+    this.replaceWithDraft = 'Replace document with draft',
+    this.replaceWithDraftMessage = 'The document changed since this draft began. Replacing it discards those changes.',
+    this.edit = JsonEditorEditStrings.defaults,
   });
 
   /// Tooltip for the action that copies a primitive value.
@@ -286,11 +290,7 @@ class JsonTreeStrings {
   /// Header label of the table's leading row-number column.
   final String tableRowIndexHeader;
 
-  /// Former label of the button that entered text editing in code mode.
   ///
-  /// Code mode now opens directly in the editor, so this is no longer
-  /// shown; the field is retained for API compatibility.
-  final String editText;
 
   /// Button pretty-printing JSON in code mode.
   final String formatJson;
@@ -301,11 +301,29 @@ class JsonTreeStrings {
   /// Prefix for invalid-JSON errors in code mode.
   final String invalidJson;
 
+  /// Label for opening Find where it is supported.
+  final String find;
+
+  /// Label for undoing local typing in a code draft.
+  final String undoTyping;
+
+  /// Label for undoing a committed document change.
+  final String undoDocumentChange;
+
+  /// Indicator shown when a code draft has not been applied.
+  final String pendingDraft;
+
+  /// Action replacing a stale but valid code draft over the document.
+  final String replaceWithDraft;
+
+  /// Confirmation message for [replaceWithDraft].
+  final String replaceWithDraftMessage;
+
   /// Labels for the editing UI.
-  final JsonTreeEditStrings edit;
+  final JsonEditorEditStrings edit;
 
   /// The default English labels.
-  static const JsonTreeStrings defaults = JsonTreeStrings();
+  static const JsonEditorStrings defaults = JsonEditorStrings();
 
   /// Returns the label for a chunked range row (for example `[0 … 99]` for
   /// arrays or `{entries 100 … 199}` for objects).
@@ -350,7 +368,7 @@ class JsonTreeStrings {
           .replaceAll('{total}', '$total');
 
   /// Creates a copy with selected fields replaced.
-  JsonTreeStrings copyWith({
+  JsonEditorStrings copyWith({
     String? copyValue,
     String? copyJson,
     String? copyPath,
@@ -417,13 +435,18 @@ class JsonTreeStrings {
     String? tableMode,
     String? tableUnavailable,
     String? tableRowIndexHeader,
-    String? editText,
     String? formatJson,
     String? minifyJson,
     String? invalidJson,
-    JsonTreeEditStrings? edit,
+    String? find,
+    String? undoTyping,
+    String? undoDocumentChange,
+    String? pendingDraft,
+    String? replaceWithDraft,
+    String? replaceWithDraftMessage,
+    JsonEditorEditStrings? edit,
   }) {
-    return JsonTreeStrings(
+    return JsonEditorStrings(
       copyValue: copyValue ?? this.copyValue,
       copyJson: copyJson ?? this.copyJson,
       copyPath: copyPath ?? this.copyPath,
@@ -493,10 +516,16 @@ class JsonTreeStrings {
       tableMode: tableMode ?? this.tableMode,
       tableUnavailable: tableUnavailable ?? this.tableUnavailable,
       tableRowIndexHeader: tableRowIndexHeader ?? this.tableRowIndexHeader,
-      editText: editText ?? this.editText,
       formatJson: formatJson ?? this.formatJson,
       minifyJson: minifyJson ?? this.minifyJson,
       invalidJson: invalidJson ?? this.invalidJson,
+      find: find ?? this.find,
+      undoTyping: undoTyping ?? this.undoTyping,
+      undoDocumentChange: undoDocumentChange ?? this.undoDocumentChange,
+      pendingDraft: pendingDraft ?? this.pendingDraft,
+      replaceWithDraft: replaceWithDraft ?? this.replaceWithDraft,
+      replaceWithDraftMessage:
+          replaceWithDraftMessage ?? this.replaceWithDraftMessage,
       edit: edit ?? this.edit,
     );
   }
@@ -504,7 +533,7 @@ class JsonTreeStrings {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeStrings &&
+      other is JsonEditorStrings &&
           copyValue == other.copyValue &&
           copyJson == other.copyJson &&
           copyPath == other.copyPath &&
@@ -571,10 +600,15 @@ class JsonTreeStrings {
           tableMode == other.tableMode &&
           tableUnavailable == other.tableUnavailable &&
           tableRowIndexHeader == other.tableRowIndexHeader &&
-          editText == other.editText &&
           formatJson == other.formatJson &&
           minifyJson == other.minifyJson &&
           invalidJson == other.invalidJson &&
+          find == other.find &&
+          undoTyping == other.undoTyping &&
+          undoDocumentChange == other.undoDocumentChange &&
+          pendingDraft == other.pendingDraft &&
+          replaceWithDraft == other.replaceWithDraft &&
+          replaceWithDraftMessage == other.replaceWithDraftMessage &&
           edit == other.edit;
 
   @override
@@ -645,10 +679,15 @@ class JsonTreeStrings {
     tableMode,
     tableUnavailable,
     tableRowIndexHeader,
-    editText,
     formatJson,
     minifyJson,
     invalidJson,
+    find,
+    undoTyping,
+    undoDocumentChange,
+    pendingDraft,
+    replaceWithDraft,
+    replaceWithDraftMessage,
     edit,
   ]);
 }

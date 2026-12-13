@@ -112,47 +112,59 @@ void main() {
 
   group('controller JSONPath operations', () {
     test('transform is a single undo step', () {
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({
           'users': [
             {'age': 1},
             {'age': 2},
           ],
         });
-      addTearDown(controller.dispose);
-      final result = controller.transformJsonPath(
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      final result = document.transformJsonPath(
         r'$.users[*].age',
         (value) => (value as num) * 10,
       );
       expect(result.applied, isTrue);
-      expect(controller.undoCount, 1);
-      expect(controller.encode(), '{"users":[{"age":10},{"age":20}]}');
-      expect(controller.undo(), isTrue);
-      expect(controller.encode(), '{"users":[{"age":1},{"age":2}]}');
+      expect(document.undoCount, 1);
+      expect(document.encode(), '{"users":[{"age":10},{"age":20}]}');
+      expect(document.undo(), isTrue);
+      expect(document.encode(), '{"users":[{"age":1},{"age":2}]}');
     });
 
     test('filter is a single undo step; no-match records no history', () {
-      final controller = JsonTreeController()..load({'keep': 1, 'drop': 2});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'keep': 1, 'drop': 2});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
 
-      final noop = controller.filterJsonPath(r'$.missing');
+      final noop = document.filterJsonPath(r'$.missing');
       expect(noop.applied, isTrue);
-      expect(controller.undoCount, 0);
+      expect(document.undoCount, 0);
 
-      final result = controller.filterJsonPath(r'$.keep');
+      final result = document.filterJsonPath(r'$.keep');
       expect(result.applied, isTrue);
-      expect(controller.undoCount, 1);
-      expect(controller.encode(), '{"keep":1}');
-      expect(controller.undo(), isTrue);
-      expect(controller.encode(), '{"keep":1,"drop":2}');
+      expect(document.undoCount, 1);
+      expect(document.encode(), '{"keep":1}');
+      expect(document.undo(), isTrue);
+      expect(document.encode(), '{"keep":1,"drop":2}');
     });
 
     test('transform with no matches records no history', () {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
-      final result = controller.transformJsonPath(r'$.missing', (_) => 0);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      final result = document.transformJsonPath(r'$.missing', (_) => 0);
       expect(result.applied, isTrue);
-      expect(controller.undoCount, 0);
+      expect(document.undoCount, 0);
     });
   });
 }

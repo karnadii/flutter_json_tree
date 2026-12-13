@@ -123,8 +123,8 @@ Future<Color?> showJsonTreeColorPicker(
   BuildContext context, {
   required Color initialColor,
   required bool hasAlpha,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
 }) {
   final scheme = Theme.of(context).colorScheme;
   final background = style.palette.background ?? scheme.surface;
@@ -173,8 +173,8 @@ class _JsonTreeColorPickerDialog extends StatefulWidget {
 
   final Color initialColor;
   final bool hasAlpha;
-  final JsonTreeStyle style;
-  final JsonTreeStrings strings;
+  final JsonEditorStyle style;
+  final JsonEditorStrings strings;
 
   @override
   State<_JsonTreeColorPickerDialog> createState() =>
@@ -187,7 +187,7 @@ class _JsonTreeColorPickerDialogState
   late final TextEditingController _hexController;
   String? _hexError;
 
-  JsonTreeStyle get _style => widget.style;
+  JsonEditorStyle get _style => widget.style;
 
   @override
   void initState() {

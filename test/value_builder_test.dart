@@ -30,24 +30,30 @@ void main() {
     ) async {
       final cyclic = <String, Object?>{'a': 1};
       cyclic['self'] = cyclic;
-      final controller = JsonTreeController()
-        ..load(cyclic)
-        ..expandAll();
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load(cyclic);
+      final controller = JsonTreeSession(document: document);
+      controller.expandAll();
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
 
       final seen = <JsonNodeKind>[];
       String? collapsedDefaultText;
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            valueBuilder: (context, details) {
-              seen.add(details.node.kind);
-              if (details.node.depth == 0) {
-                collapsedDefaultText = details.defaultText;
-              }
-              return null;
-            },
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(
+              valueBuilder: (context, details) {
+                seen.add(details.node.kind);
+                if (details.node.depth == 0) {
+                  collapsedDefaultText = details.defaultText;
+                }
+                return null;
+              },
+            ),
           ),
         ),
       );
@@ -71,21 +77,23 @@ void main() {
         _wrap(
           JsonTree(
             data: {'s': 'hello'},
-            valueBuilder: (context, details) {
-              defaultText = details.defaultText;
-              isExpanded = details.isExpanded;
-              fontSize = details.fontSize;
-              rowHeight = details.rowHeight;
-              return const JsonTreeValueDisplay(
-                text: 'CUSTOM',
-                style: TextStyle(
-                  color: Colors.red,
-                  fontWeight: FontWeight.bold,
-                ),
-                leading: TextSpan(text: 'L'),
-                trailing: TextSpan(text: 'T'),
-              );
-            },
+            options: JsonTreeOptions(
+              valueBuilder: (context, details) {
+                defaultText = details.defaultText;
+                isExpanded = details.isExpanded;
+                fontSize = details.fontSize;
+                rowHeight = details.rowHeight;
+                return const JsonTreeValueDisplay(
+                  text: 'CUSTOM',
+                  style: TextStyle(
+                    color: Colors.red,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  leading: TextSpan(text: 'L'),
+                  trailing: TextSpan(text: 'T'),
+                );
+              },
+            ),
           ),
         ),
       );
@@ -112,7 +120,7 @@ void main() {
         _wrap(
           JsonTree(
             data: {'s': 'hello'},
-            valueBuilder: (context, details) => null,
+            options: JsonTreeOptions(valueBuilder: (context, details) => null),
           ),
         ),
       );
@@ -124,15 +132,22 @@ void main() {
     testWidgets('search highlighting applies to replacement text', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'n': 42});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'n': 42});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
 
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            valueBuilder: (context, details) =>
-                const JsonTreeValueDisplay(text: 'alpha beta'),
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(
+              valueBuilder: (context, details) =>
+                  const JsonTreeValueDisplay(text: 'alpha beta'),
+            ),
           ),
         ),
       );
@@ -153,16 +168,18 @@ void main() {
         _wrap(
           JsonTree(
             data: {'k': 1},
-            valueBuilder: (context, details) =>
-                const JsonTreeValueDisplay(text: 'VIA-DATA'),
-            rowBuilder: (context, node, data) {
-              if (node.isCollection) return null;
-              return Text.rich(
-                TextSpan(children: data.buildSpans()),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              );
-            },
+            options: JsonTreeOptions(
+              valueBuilder: (context, details) =>
+                  const JsonTreeValueDisplay(text: 'VIA-DATA'),
+              rowBuilder: (context, node, data) {
+                if (node.isCollection) return null;
+                return Text.rich(
+                  TextSpan(children: data.buildSpans()),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                );
+              },
+            ),
           ),
         ),
       );
@@ -179,9 +196,11 @@ void main() {
         _wrap(
           JsonTree(
             data: {'url': 'https://example.com'},
-            onLinkTap: (url) => tapped = url,
-            valueBuilder: (context, details) =>
-                const JsonTreeValueDisplay(text: 'CLICK'),
+            options: JsonTreeOptions(
+              onLinkTap: (url) => tapped = url,
+              valueBuilder: (context, details) =>
+                  const JsonTreeValueDisplay(text: 'CLICK'),
+            ),
           ),
         ),
       );

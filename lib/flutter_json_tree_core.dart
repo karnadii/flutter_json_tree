@@ -1,7 +1,7 @@
 /// Flutter-free core library for `flutter_json_tree`.
 ///
 /// Provides `JsonDocument`, `JsonNode`, `JsonTreeFormat`, `JsonTreePathFormat`,
-/// `JsonTreeSearchOptions`, `JsonTreeStrings`, the replace models
+/// `JsonTreeSearchOptions`, `JsonEditorStrings`, the replace models
 /// (`JsonTreeReplaceScope`, `JsonTreeReplaceResult`), and the editing models
 /// (`JsonEdit`, `JsonEditResult`, `JsonEditHistory`, `JsonDocumentChange`) with
 /// no Flutter widget imports.

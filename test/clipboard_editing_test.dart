@@ -46,44 +46,49 @@ void _mockClipboard(
   });
 }
 
-JsonTreeController _controller(Object? data) {
-  final controller = JsonTreeController()..load(data);
-  addTearDown(controller.dispose);
+JsonTreeSession _controller(Object? data) {
+  final document = JsonDocumentController()..load(data);
+  final controller = JsonTreeSession(document: document);
+  addTearDown(() {
+    controller.dispose();
+    controller.documentController.dispose();
+  });
   return controller;
 }
 
 Future<void> _pumpTree(
   WidgetTester tester,
-  JsonTreeController controller, {
+  JsonTreeSession controller, {
   bool enableSelection = false,
 }) async {
   await tester.pumpWidget(
     _wrap(
       JsonTree.controlled(
-        controller: controller,
+        document: controller.documentController,
+        session: controller,
         readOnly: false,
-        enableSelection: enableSelection,
+        options: JsonTreeOptions(enableSelection: enableSelection),
       ),
     ),
   );
   await tester.pumpAndSettle();
 }
 
-JsonNode _node(JsonTreeController controller, String key) => controller
+JsonNode _node(JsonTreeSession controller, String key) => controller
     .document
     .nodes
     .firstWhere((node) => node.key == key && !node.isClosingBracket);
 
 /// Re-resolves [node] after edits; old instances keep their old flat indices.
-JsonNode _fresh(JsonTreeController controller, JsonNode node) =>
+JsonNode _fresh(JsonTreeSession controller, JsonNode node) =>
     controller.document.nodeById(node.id)!;
 
-JsonNode _child(JsonTreeController controller, JsonNode parent, String key) =>
+JsonNode _child(JsonTreeSession controller, JsonNode parent, String key) =>
     controller.document
         .childrenOf(_fresh(controller, parent))
         .firstWhere((node) => node.key == key);
 
-JsonNode _closing(JsonTreeController controller, JsonNode collection) =>
+JsonNode _closing(JsonTreeSession controller, JsonNode collection) =>
     controller.document.nodes.firstWhere(
       (node) => node.isClosingBracket && node.parentId == collection.id,
     );
@@ -162,7 +167,7 @@ void main() {
           _child(controller, _node(controller, 'target'), 'a_copy2').value,
           1,
         );
-        expect(controller.undoCount, 3);
+        expect(controller.documentController.undoCount, 3);
       },
     );
 
@@ -182,22 +187,22 @@ void main() {
       await _sendCtrl(tester, LogicalKeyboardKey.keyX);
       expect(clipboard, ['{"x":1}']);
       expect(controller.document.root!.childCount, 1);
-      expect(controller.undoCount, 1);
+      expect(controller.documentController.undoCount, 1);
 
       await _tapRow(tester, _closing(controller, _node(controller, 'target')));
       await _sendCtrl(tester, LogicalKeyboardKey.keyV);
       final pasted = _child(controller, _node(controller, 'target'), 'a');
       expect(pasted.isObject, isTrue);
       expect(_child(controller, pasted, 'x').value, 1);
-      expect(controller.undoCount, 2);
+      expect(controller.documentController.undoCount, 2);
 
-      controller.undo();
+      controller.documentController.undo();
       await tester.pumpAndSettle();
       expect(
         controller.document.childrenOf(_node(controller, 'target')),
         isEmpty,
       );
-      controller.undo();
+      controller.documentController.undo();
       await tester.pumpAndSettle();
       expect(_node(controller, 'a').isObject, isTrue);
     });
@@ -339,7 +344,7 @@ void main() {
 
       await _tapRow(tester, _closing(controller, _node(controller, 'target')));
       await _sendCtrl(tester, LogicalKeyboardKey.keyV);
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
       expect(
         controller.document.childrenOf(_node(controller, 'target')),
         isEmpty,
@@ -370,7 +375,7 @@ void main() {
         ..toggleSelected(b);
       await tester.pumpAndSettle();
       await _sendCtrl(tester, LogicalKeyboardKey.keyC);
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
 
       await _tapRow(tester, _closing(controller, _node(controller, 'target')));
       await _sendCtrl(tester, LogicalKeyboardKey.keyV);
@@ -380,8 +385,8 @@ void main() {
         'a',
         'b',
       ]);
-      expect(controller.undoCount, 1);
-      controller.undo();
+      expect(controller.documentController.undoCount, 1);
+      controller.documentController.undo();
       await tester.pumpAndSettle();
       expect(
         controller.document.childrenOf(_node(controller, 'target')),
@@ -485,7 +490,7 @@ void main() {
       await _sendCtrl(tester, LogicalKeyboardKey.keyV);
 
       expect(root.value, 42);
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
     });
 
     testWidgets('explicit Paste inside appends to a collection', (
@@ -521,7 +526,7 @@ void main() {
             data: {'target': 1},
             readOnly: false,
             maxParseNodes: 3,
-            onEditRejected: rejected.add,
+            options: JsonTreeOptions(onEditRejected: rejected.add),
           ),
         ),
       );
@@ -568,7 +573,7 @@ void main() {
         controller.document.childrenOf(_node(controller, 'target')),
         isEmpty,
       );
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
     });
   });
 }

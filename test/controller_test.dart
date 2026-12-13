@@ -12,8 +12,9 @@ void main() {
   });
 
   test('load and setDocument install a document and reset state', () {
-    final controller = JsonTreeController();
-    controller.load({
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.load({
       'a': [1, 2],
     });
     expect(controller.document.length, 6);
@@ -24,27 +25,34 @@ void main() {
     expect(() => controller.visibleNodes.clear(), throwsUnsupportedError);
     expect(controller.nodeById(JsonNodeId(0)), same(controller.document.root));
     controller.dispose();
+    document.dispose();
   });
 
   test('initialExpandDepth collapses deep collections', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc(), initialExpandDepth: 1);
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
+    controller.collapseToDepth(1);
     expect(controller.areAllExpanded, isFalse);
     expect(controller.isExpanded(controller.document.nodes[1]), isFalse);
     controller.dispose();
+    document.dispose();
   });
 
   test('loadAsync installs parsed data on the controller', () async {
-    final controller = JsonTreeController();
-    await controller.loadAsync({'x': 1});
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    await document.loadAsync({'x': 1});
     expect(controller.document.length, 3);
     expect(controller.visibleMatchCount, 0);
     controller.dispose();
+    document.dispose();
   });
 
   test('expansion APIs update visible rows and granular listenable', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     var expansions = 0;
     controller.expansionListenable.addListener(() => expansions++);
 
@@ -76,11 +84,13 @@ void main() {
     controller.collapseToDepth(0);
     expect(controller.isExpanded(root), isFalse);
     controller.dispose();
+    document.dispose();
   });
 
   test('expandAncestors and revealNode expose an internal reveal id', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     controller.collapseAll();
     final idNode = controller.document.nodes.firstWhere(
       (node) => node.key == 'id',
@@ -90,11 +100,13 @@ void main() {
     expect(controller.takeRevealId(), isNull);
     expect(controller.isExpanded(controller.document.nodes[1]), isTrue);
     controller.dispose();
+    document.dispose();
   });
 
   test('selection supports toggle, range, anchor, selectAll and JSON', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     var selections = 0;
     controller.selectionListenable.addListener(() => selections++);
 
@@ -122,20 +134,24 @@ void main() {
     expect(controller.encodeSelection().startsWith('{'), isTrue);
     expect(selections, greaterThan(0));
     controller.dispose();
+    document.dispose();
   });
 
   test('selection skips closing brackets', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     final closing = controller.document.nodes.last;
     controller.toggleSelected(closing);
     expect(controller.hasSelection, isFalse);
     controller.dispose();
+    document.dispose();
   });
 
   test('search filters, counts, navigates, and clears', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     var searches = 0;
     controller.searchListenable.addListener(() => searches++);
 
@@ -168,11 +184,13 @@ void main() {
     expect(controller.visibleMatchCount, 0);
     expect(searches, greaterThan(0));
     controller.dispose();
+    document.dispose();
   });
 
   test('debounced search can be cancelled', () async {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     controller.searchDebounced('id', delay: const Duration(milliseconds: 5));
     expect(controller.hasPendingSearch, isTrue);
     controller.searchDebounced(
@@ -184,32 +202,38 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(controller.hasSearchQuery, isFalse);
     controller.dispose();
+    document.dispose();
   });
 
   test('JSONPath query, find, and reveal', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     expect(controller.queryJsonPath(r'$.meta.count').single.value, 2);
     expect(controller.queryFirstJsonPath(r'$.nope'), isNull);
     expect(controller.revealJsonPath(r'$.meta.count'), isTrue);
     expect(controller.takeRevealId(), isNotNull);
     expect(controller.revealJsonPath(r'$.nope'), isFalse);
     controller.dispose();
+    document.dispose();
   });
 
   test('showBrackets structurally changes visible rows', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     final withBrackets = controller.visibleNodes.length;
     controller.showBrackets = false;
     expect(controller.visibleNodes.length, lessThan(withBrackets));
-    controller.updatePresentation(strings: const JsonTreeStrings());
+    controller.updatePresentation(strings: const JsonEditorStrings());
     controller.dispose();
+    document.dispose();
   });
 
   test('showBrackets notifies expansion and controller listeners', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     var expansions = 0;
     var controllers = 0;
     controller.expansionListenable.addListener(() => expansions++);
@@ -222,11 +246,13 @@ void main() {
     expect(expansions, 1);
     expect(controllers, 1);
     controller.dispose();
+    document.dispose();
   });
 
   test('clearSearch restores expansion captured before searching', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     controller.collapseAll();
     expect(controller.areAllCollapsed, isTrue);
     controller.search('b');
@@ -234,11 +260,13 @@ void main() {
     controller.clearSearch();
     expect(controller.areAllCollapsed, isTrue);
     controller.dispose();
+    document.dispose();
   });
 
   test('multi-step search keeps the original expansion snapshot', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     controller.collapseAll();
     controller.search('b');
     controller.search('a');
@@ -246,26 +274,30 @@ void main() {
     controller.clearSearch();
     expect(controller.areAllCollapsed, isTrue);
     controller.dispose();
+    document.dispose();
   });
 
   test('setDocument while searching keeps matches visible in filter-to-matches mode', () {
-    final controller = JsonTreeController();
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
     controller.filterToMatches = true;
-    controller.search('x');
-    controller.setDocument(
+    document.setDocument(
       JsonDocument.parse({
         'a': {'x': 1},
       }),
-      initialExpandDepth: 0,
     );
+    controller.collapseToDepth(0);
+    controller.search('x');
     expect(controller.visibleNodes, isNotEmpty);
     expect(controller.visibleMatchCount, 1);
     controller.dispose();
+    document.dispose();
   });
 
   test('reveal channel fires for repeated reveals of the same node', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     final node = controller.document.nodes[1];
     var reveals = 0;
     controller.revealListenable.addListener(() => reveals++);
@@ -277,11 +309,13 @@ void main() {
     expect(controller.takeRevealId(), node.id);
     expect(controller.takeRevealId(), isNull);
     controller.dispose();
+    document.dispose();
   });
 
   test('revealNode clears a search that hides the target', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     controller.filterToMatches = true;
     controller.search('meta');
     final target = controller.document.nodes.firstWhere(
@@ -293,44 +327,50 @@ void main() {
     expect(controller.visibleIndexOf(target), greaterThanOrEqualTo(0));
     expect(controller.takeRevealId(), target.id);
     controller.dispose();
+    document.dispose();
   });
 
   test('expansion changes invalidate collection search text cache', () {
-    final first = JsonTreeController();
-    first.load({
+    final firstDocument = JsonDocumentController();
+    final first = JsonTreeSession(document: firstDocument);
+    firstDocument.load({
       'a': {'property': 1},
     });
     first.collapseAll();
     first.search('property');
     expect(first.visibleMatchCount, 1);
     first.dispose();
+    firstDocument.dispose();
 
-    final second = JsonTreeController();
-    second.load({
+    final secondDocument = JsonDocumentController();
+    final second = JsonTreeSession(document: secondDocument);
+    secondDocument.load({
       'a': {'property': 1},
     });
     second.search('property');
     second.collapseAll();
     expect(second.visibleMatchCount, 1);
     second.dispose();
+    secondDocument.dispose();
   });
 
   test(
     'updatePresentation persists localized strings across matcher rebuilds',
     () {
-      final controller = JsonTreeController();
-      controller.setDocument(
+      final document = JsonDocumentController();
+      final controller = JsonTreeSession(document: document);
+      document.setDocument(
         JsonDocument.parse({
           'a': {'x': 1, 'y': 2},
         }),
       );
       controller.updatePresentation(
-        strings: const JsonTreeStrings(
+        strings: const JsonEditorStrings(
           property: 'propiedades',
           properties: 'propiedades',
         ),
       );
-      controller.setDocument(
+      document.setDocument(
         JsonDocument.parse({
           'a': {'x': 1, 'y': 2},
         }),
@@ -340,7 +380,7 @@ void main() {
       expect(controller.visibleMatchCount, 1);
 
       // A further matcher rebuild must not revert to the English default.
-      controller.setDocument(
+      document.setDocument(
         JsonDocument.parse({
           'a': {'x': 1, 'y': 2},
         }),
@@ -348,12 +388,14 @@ void main() {
       controller.collapseAll();
       expect(controller.visibleMatchCount, 1);
       controller.dispose();
+      document.dispose();
     },
   );
 
   test('setDocument clears anchor and reveal and rejects stale nodes', () {
-    final controller = JsonTreeController();
-    controller.setDocument(
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(
       JsonDocument.parse({
         'a': {'b': 1},
         'c': 2,
@@ -365,7 +407,7 @@ void main() {
     controller.revealNode(stale);
     expect(controller.takeRevealId(), stale.id);
 
-    controller.setDocument(
+    document.setDocument(
       JsonDocument.parse({
         'a': {'b': 1},
         'c': 2,
@@ -392,11 +434,13 @@ void main() {
     controller.selectRangeTo(target);
     expect(controller.selectedNodes, [target]);
     controller.dispose();
+    document.dispose();
   });
 
   test('selectedNodes is flat-ordered regardless of selection order', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     final nodes = controller.document.nodes;
     final third = nodes.firstWhere((n) => n.key == 'count');
     final second = nodes.firstWhere((n) => n.key == 'name');
@@ -406,13 +450,15 @@ void main() {
     controller.toggleSelected(first);
     expect(controller.selectedNodes, [first, second, third]);
     controller.dispose();
+    document.dispose();
   });
 
   test(
     'regex length and nesting guards surface searchError without throwing',
     () {
-      final controller = JsonTreeController();
-      controller.setDocument(doc());
+      final document = JsonDocumentController();
+      final controller = JsonTreeSession(document: document);
+      document.setDocument(doc());
       const regex = JsonTreeSearchOptions(regex: true);
 
       final longPattern = 'a' * 600;
@@ -437,12 +483,14 @@ void main() {
       expect(controller.searchError, isNull);
       expect(controller.searchRegExp, isNotNull);
       controller.dispose();
+      document.dispose();
     },
   );
 
   test('maxPatternLength is configurable', () {
-    final controller = JsonTreeController();
-    controller.setDocument(doc());
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(doc());
     controller.search(
       'abcde',
       options: const JsonTreeSearchOptions(regex: true, maxPatternLength: 4),
@@ -450,11 +498,13 @@ void main() {
     expect(controller.searchError, contains('maximum length'));
     expect(controller.searchRegExp, isNull);
     controller.dispose();
+    document.dispose();
   });
 
   test('fast-path search reuses lowercased text after a cache fill', () {
-    final controller = JsonTreeController();
-    controller.setDocument(JsonDocument.parse({'Alpha': 1, 'alpha': 2}));
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(JsonDocument.parse({'Alpha': 1, 'alpha': 2}));
     // The first matching pass fills the text cache and the visible-row pass
     // reads it back; both hold lowercase text on the fast path.
     controller.search('ALPHA');
@@ -464,11 +514,13 @@ void main() {
     controller.search('alpha');
     expect(controller.visibleMatchCount, 2);
     controller.dispose();
+    document.dispose();
   });
 
   test('Turkish I variants match consistently with Dart case folding', () {
-    final controller = JsonTreeController();
-    controller.setDocument(JsonDocument.parse({'a': 'İ', 'b': 'ı', 'c': 'i'}));
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(JsonDocument.parse({'a': 'İ', 'b': 'ı', 'c': 'i'}));
     const whole = JsonTreeSearchOptions(wholeWord: true);
 
     // Whole-word matching uses Unicode RegExp case folding and must not
@@ -488,11 +540,13 @@ void main() {
     controller.search('İ', options: JsonTreeSearchOptions.defaults);
     expect(controller.visibleMatchCount, 2);
     controller.dispose();
+    document.dispose();
   });
 
   test('whole-word matching uses Unicode-aware boundaries', () {
-    final controller = JsonTreeController();
-    controller.setDocument(
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(
       JsonDocument.parse({
         'a': 'über',
         'b': 'übers',
@@ -513,11 +567,13 @@ void main() {
     );
     expect(controller.visibleMatchCount, 1);
     controller.dispose();
+    document.dispose();
   });
 
   test('selectAll(visibleOnly: true) replaces hidden selections', () {
-    final controller = JsonTreeController();
-    controller.setDocument(
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(
       JsonDocument.parse({
         'a': {'b': 1},
         'c': 2,
@@ -549,11 +605,13 @@ void main() {
     controller.selectAll(visibleOnly: true);
     expect(controller.selectedNodes, [controller.document.root]);
     controller.dispose();
+    document.dispose();
   });
 
   test('selectAll(visibleOnly: false) selects whole document subtree once', () {
-    final controller = JsonTreeController();
-    controller.setDocument(
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(
       JsonDocument.parse({
         'a': {'b': 1},
         'c': 2,
@@ -573,15 +631,20 @@ void main() {
     expect(controller.isSelected(hidden), isTrue);
     expect(controller.selectedNodes, [controller.document.root]);
     controller.dispose();
+    document.dispose();
   });
 
   test('hierarchical selection absorbs descendants and splits ancestors cleanly', () {
-    final controller = JsonTreeController()
+    final document = JsonDocumentController()
       ..load({
         'group': {'x': 1, 'y': 2},
         'other': 3,
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     final root = controller.document.root!;
     final group = controller.document.nodes.firstWhere((n) => n.key == 'group');
     final x = controller.document.nodes.firstWhere((n) => n.key == 'x');
@@ -628,9 +691,13 @@ void main() {
   });
 
   test('selectRangeTo supports replace and additive modes', () {
-    final controller = JsonTreeController()
+    final document = JsonDocumentController()
       ..load({'a': 1, 'b': 2, 'c': 3, 'd': 4});
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     final nodes = controller.document.nodes;
     final a = nodes.firstWhere((n) => n.key == 'a');
     final b = nodes.firstWhere((n) => n.key == 'b');
@@ -657,23 +724,28 @@ void main() {
       final shared = {'x': 1};
       final dag = {'a': shared, 'b': shared, 'c': shared};
 
-      final sync = JsonTreeController();
-      expect(() => sync.load(dag, maxNodes: 5), throwsFormatException);
+      final syncDocument = JsonDocumentController();
+      final sync = JsonTreeSession(document: syncDocument);
+      expect(() => syncDocument.load(dag, maxNodes: 5), throwsFormatException);
       sync.dispose();
+      syncDocument.dispose();
 
-      final asynchronous = JsonTreeController();
+      final asynchronousDocument = JsonDocumentController();
+      final asynchronous = JsonTreeSession(document: asynchronousDocument);
       await expectLater(
-        asynchronous.loadAsync(dag, maxNodes: 5),
+        asynchronousDocument.loadAsync(dag, maxNodes: 5),
         throwsFormatException,
       );
       asynchronous.dispose();
+      asynchronousDocument.dispose();
     },
   );
 
   test('a stale loadAsync result cannot overwrite a newer document', () async {
-    final controller = JsonTreeController();
-    final stale = controller.loadAsync({'stale': 1});
-    controller.load({'fresh': 2});
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    final stale = document.loadAsync({'stale': 1});
+    document.load({'fresh': 2});
     await stale;
 
     final keys = controller.document.nodes
@@ -683,11 +755,13 @@ void main() {
     expect(keys, contains('fresh'));
     expect(keys, isNot(contains('stale')));
     controller.dispose();
+    document.dispose();
   });
 
   test('bounded regex quantifiers do not trip the nesting guard', () {
-    final controller = JsonTreeController();
-    controller.setDocument(JsonDocument.parse({'x': 'aa'}));
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    document.setDocument(JsonDocument.parse({'x': 'aa'}));
     controller.search(
       'a{2}',
       options: const JsonTreeSearchOptions(regex: true, wholeWord: true),
@@ -695,24 +769,28 @@ void main() {
     expect(controller.searchError, isNull);
     expect(controller.visibleMatchCount, 1);
     controller.dispose();
+    document.dispose();
   });
 
   test('circular reference rows are searchable', () {
     final cycle = <String, Object?>{};
     cycle['self'] = cycle;
-    final controller = JsonTreeController()
+    final document = JsonDocumentController()
       ..setDocument(JsonDocument.parse(cycle));
+    final controller = JsonTreeSession(document: document);
     controller.search('Circular Reference');
     expect(controller.visibleMatchCount, greaterThan(0));
     controller.dispose();
+    document.dispose();
   });
 
   test('encodeNode and encodeSelection honor indent parameter', () {
-    final controller = JsonTreeController()
+    final document = JsonDocumentController()
       ..load({
         'a': {'x': 1},
         'b': 2,
       });
+    final controller = JsonTreeSession(document: document);
     final root = controller.document.root!;
     expect(
       controller.encodeNode(root, indent: '  '),
@@ -735,13 +813,15 @@ void main() {
       ']',
     );
     controller.dispose();
+    document.dispose();
   });
 
   test('updatePresentation updates key formatting in active searches', () {
-    final controller = JsonTreeController()
+    final document = JsonDocumentController()
       ..load({
         'alpha': [10, 20],
       });
+    final controller = JsonTreeSession(document: document);
     controller.search('"alpha":');
     expect(controller.visibleMatchCount, 0);
 
@@ -762,5 +842,6 @@ void main() {
     );
     expect(controller.visibleMatchCount, 0);
     controller.dispose();
+    document.dispose();
   });
 }

@@ -89,8 +89,12 @@ void main() {
 
   test('controller ops benchmark at 100k nodes', () {
     final document = JsonDocument.parse(_buildData(10_000));
-    final controller = JsonTreeController()..setDocument(document);
-    addTearDown(controller.dispose);
+    final docController = JsonDocumentController()..setDocument(document);
+    final controller = JsonTreeSession(document: docController);
+    addTearDown(() {
+      controller.dispose();
+      docController.dispose();
+    });
 
     var watch = Stopwatch()..start();
     controller.expandAll();
@@ -114,8 +118,12 @@ void main() {
     );
 
     // Chunked: same document, chunkSize 100.
-    final chunked = JsonTreeController(chunkSize: 100)..setDocument(document);
-    addTearDown(chunked.dispose);
+    final chunkedDocument = JsonDocumentController()..setDocument(document);
+    final chunked = JsonTreeSession(document: chunkedDocument, chunkSize: 100);
+    addTearDown(() {
+      chunked.dispose();
+      chunkedDocument.dispose();
+    });
     watch = Stopwatch()..start();
     chunked.expandAll();
     final chunkedVisible = chunked.visibleNodes.length;
@@ -129,8 +137,12 @@ void main() {
 
     // Reveal a deep leaf inside a collapsed chunk (last record's needle) on
     // a fresh chunked controller where nothing was expanded yet.
-    final fresh = JsonTreeController(chunkSize: 100)..setDocument(document);
-    addTearDown(fresh.dispose);
+    final freshDocument = JsonDocumentController()..setDocument(document);
+    final fresh = JsonTreeSession(document: freshDocument, chunkSize: 100);
+    addTearDown(() {
+      fresh.dispose();
+      freshDocument.dispose();
+    });
     final lastRecord = document.nodes.lastWhere((n) => n.key == 'needle');
     watch = Stopwatch()..start();
     fresh.revealNode(lastRecord);
@@ -225,12 +237,16 @@ void main() {
     expect(diags, isEmpty);
 
     // Revalidation cost rides along with a single-leaf edit commit.
-    final controller = JsonTreeController(schema: schema)
+    final docController = JsonDocumentController(schema: schema)
       ..setDocument(document);
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: docController);
+    addTearDown(() {
+      controller.dispose();
+      docController.dispose();
+    });
     final leaf = document.nodeAtPath([5000, 'data', 'value'])!;
     watch = Stopwatch()..start();
-    controller.setValue(leaf.id, 500_001);
+    docController.setValue(leaf.id, 500_001);
     watch.stop();
     // ignore: avoid_print
     print(
@@ -266,11 +282,17 @@ void main() {
     }
 
     final doc = JsonDocument.parse(_buildData(2_500));
-    final controller = JsonTreeController()..setDocument(doc);
-    addTearDown(controller.dispose);
+    final docController = JsonDocumentController()..setDocument(doc);
+    final controller = JsonTreeSession(document: docController);
+    addTearDown(() {
+      controller.dispose();
+      docController.dispose();
+    });
 
     final watch = Stopwatch()..start();
-    await tester.pumpWidget(_wrap(JsonTreeCodeView(controller: controller)));
+    await tester.pumpWidget(
+      _wrap(JsonCode.controlled(document: controller.documentController)),
+    );
     await tester.pump();
     watch.stop();
     // ignore: avoid_print
@@ -279,7 +301,9 @@ void main() {
       'lines=${doc.length}',
     );
 
-    await tester.pumpWidget(_wrap(JsonTreeTableView(controller: controller)));
+    await tester.pumpWidget(
+      _wrap(JsonTable.controlled(document: controller.documentController)),
+    );
     await tester.pump();
     // ignore: avoid_print
     print('tableView ${await jumpScroll(tester)} rows=2500');
@@ -297,16 +321,23 @@ void main() {
     };
 
     Future<(int, int)> runCase({required bool chunked}) async {
-      final controller = JsonTreeController(chunkSize: chunked ? 100 : null)
-        ..load(bigData());
-      addTearDown(controller.dispose);
+      final docController = JsonDocumentController()..load(bigData());
+      final controller = JsonTreeSession(
+        document: docController,
+        chunkSize: chunked ? 100 : null,
+      );
+      addTearDown(() {
+        controller.dispose();
+        docController.dispose();
+      });
       final vertical = ScrollController();
       addTearDown(vertical.dispose);
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            scrollController: vertical,
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(scrollController: vertical),
           ),
         ),
       );

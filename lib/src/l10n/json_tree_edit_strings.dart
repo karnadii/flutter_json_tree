@@ -7,11 +7,11 @@ import '../core/json_node.dart';
 ///
 /// Pure Dart so the editing core can expose it from
 /// `flutter_json_tree_core.dart` without pulling in Flutter. Nested on
-/// `JsonTreeStrings` as its `edit` field.
+/// `JsonEditorStrings` as its `edit` field.
 @immutable
-class JsonTreeEditStrings {
+class JsonEditorEditStrings {
   /// Creates editing labels with English defaults.
-  const JsonTreeEditStrings({
+  const JsonEditorEditStrings({
     this.edit = 'Edit',
     this.editKey = 'Edit key',
     this.editValue = 'Edit value',
@@ -340,7 +340,7 @@ class JsonTreeEditStrings {
   final String allowedValues;
 
   /// The default English editing labels.
-  static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
+  static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
   /// Label for removing [count] selected nodes.
   String removeMultiple(int count) =>
@@ -411,7 +411,7 @@ class JsonTreeEditStrings {
   String editKeyOf(String key) => editKeyOfTemplate.replaceAll('{key}', key);
 
   /// Creates a copy with selected fields replaced.
-  JsonTreeEditStrings copyWith({
+  JsonEditorEditStrings copyWith({
     String? edit,
     String? editKey,
     String? editValue,
@@ -493,7 +493,7 @@ class JsonTreeEditStrings {
     String? errorCannotExtractRoot,
     String? allowedValues,
   }) {
-    return JsonTreeEditStrings(
+    return JsonEditorEditStrings(
       edit: edit ?? this.edit,
       editKey: editKey ?? this.editKey,
       editValue: editValue ?? this.editValue,
@@ -594,7 +594,7 @@ class JsonTreeEditStrings {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeEditStrings &&
+      other is JsonEditorEditStrings &&
           edit == other.edit &&
           editKey == other.editKey &&
           editValue == other.editValue &&

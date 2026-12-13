@@ -1,0 +1,1098 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../controller/json_code_session.dart';
+import '../controller/json_document_controller.dart';
+import '../core/json_parser.dart'
+    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
+import '../core/json_document.dart';
+import '../core/json_document_change.dart';
+import '../core/json_edit.dart';
+import '../core/json_edit_validation.dart';
+import '../l10n/json_tree_strings.dart';
+import '../theme/json_tree_style.dart';
+import '../theme/json_tree_material_theme.dart';
+import '../theme/json_tree_theme.dart';
+import 'json_document_host.dart';
+import 'json_editor_options.dart';
+import 'json_editor_toolbar.dart';
+import 'json_editor_viewport.dart';
+
+part 'json_code_editor.dart';
+
+/// JSON text presentation with syntax highlighting, folds, and draft editing.
+///
+/// Shows pretty-printed JSON. With editing enabled ([readOnly] set to
+/// `false`) the view opens directly in the editor — selecting editable Code
+/// is the single activation needed to start typing — while keeping token
+/// colors and folding in the draft. Format and Minify reformat the draft,
+/// Cancel (Revert) restores it from the document, and Apply parses it as
+/// one undoable edit (invalid JSON is reported inline and changes nothing).
+///
+/// Use [JsonCode] with `data` when the widget should own its controllers,
+/// or [JsonCode.controlled] with a caller-owned `JsonDocumentController`
+/// (and optionally a `JsonCodeSession` that preserves the draft across
+/// unmounts and mode switches). Editing defaults to off: the widget never
+/// takes focus on mount unless [autofocus] is set, so embedding it does not
+/// steal focus.
+///
+/// Pretty-print indentation is controlled by `JsonCodeOptions.indentSpaces`
+/// (four spaces by default) and affects only this pane.
+class JsonCode extends StatefulWidget {
+  /// Creates a code pane that parses [data] with internally owned
+  /// controllers.
+  const JsonCode({
+    super.key,
+    this.data,
+    this.readOnly = true,
+    this.style,
+    this.strings,
+    this.options = const JsonCodeOptions(),
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.showToolbar = true,
+    this.toolbarBuilder,
+    this.loadingBuilder,
+    this.errorBuilder,
+    this.emptyBuilder,
+    this.narrowLayoutBreakpoint = 520,
+    this.autofocus = false,
+    this.maxParseDepth = kMaxJsonDepth,
+    this.maxParseNodes = kMaxJsonNodes,
+    this.parseInIsolate = false,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.onChanged,
+    this.validator,
+    this.schema,
+  }) : document = null,
+       session = null;
+
+  /// Creates a code pane driven by externally owned controllers.
+  ///
+  /// [document] is expected to have data already loaded. When [session] is
+  /// omitted, the widget creates (and disposes) an internal session; draft
+  /// state then survives widget rebuilds but not unmount. The widget never
+  /// loads or disposes caller-owned controllers.
+  const JsonCode.controlled({
+    super.key,
+    required this.document,
+    this.session,
+    this.readOnly = true,
+    this.style,
+    this.strings,
+    this.options = const JsonCodeOptions(),
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.showToolbar = true,
+    this.toolbarBuilder,
+    this.loadingBuilder,
+    this.errorBuilder,
+    this.emptyBuilder,
+    this.narrowLayoutBreakpoint = 520,
+    this.autofocus = false,
+  }) : data = null,
+       maxParseDepth = kMaxJsonDepth,
+       maxParseNodes = kMaxJsonNodes,
+       parseInIsolate = false,
+       parseNestedJsonStrings = false,
+       nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+       onChanged = null,
+       validator = null,
+       schema = null;
+
+  /// JSON data to display (owned constructor only).
+  final Object? data;
+
+  /// Externally owned document controller (controlled constructor only).
+  final JsonDocumentController? document;
+
+  /// Externally owned code session, or `null` for an internal session.
+  final JsonCodeSession? session;
+
+  /// Whether text editing is disabled (viewing, folding, and copying still
+  /// work). Defaults to `true`.
+  final bool readOnly;
+
+  /// Visual style override; resolved from the theme when omitted.
+  final JsonEditorStyle? style;
+
+  /// Localized labels override.
+  final JsonEditorStrings? strings;
+
+  /// Code-specific behavior settings (indent spaces, rejection callback).
+  final JsonCodeOptions options;
+
+  /// Whether both axes can display scrollbars.
+  final bool showScrollbar;
+
+  /// Optional visibility override for the scrollbar thumbs.
+  final bool? scrollbarThumbVisibility;
+
+  /// Whether the shared toolbar slot is shown.
+  final bool showToolbar;
+
+  /// Builds custom content for the toolbar slot.
+  final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Loading state builder (owned async parses).
+  final WidgetBuilder? loadingBuilder;
+
+  /// Error state builder.
+  final JsonTreeErrorBuilder? errorBuilder;
+
+  /// Empty state builder.
+  final WidgetBuilder? emptyBuilder;
+
+  /// Width below which toolbar actions collapse to icons.
+  final double narrowLayoutBreakpoint;
+
+  /// Whether the editor takes focus when an editable pane mounts.
+  ///
+  /// Defaults to `false` so embedding a standalone `JsonCode` never steals
+  /// focus. `JsonEditor` passes `true` so selecting editable Code opens
+  /// and focuses the draft in one action.
+  final bool autofocus;
+
+  /// Maximum nesting depth when parsing [data] (owned constructor only).
+  final int maxParseDepth;
+
+  /// Maximum node count when parsing [data] (owned constructor only).
+  final int maxParseNodes;
+
+  /// Whether to parse [data] in a background isolate.
+  final bool parseInIsolate;
+
+  /// Whether nested JSON strings expand into inspectable children.
+  final bool parseNestedJsonStrings;
+
+  /// Size cap for nested JSON-string inspection.
+  final int nestedJsonStringMaxLength;
+
+  /// Called after an edit is applied, undone, or redone (owned only).
+  final ValueChanged<JsonDocumentChange>? onChanged;
+
+  /// Validator for edits (owned constructor only).
+  final JsonEditValidator? validator;
+
+  /// JSON Schema for the owned document (owned constructor only).
+  final Object? schema;
+
+  @override
+  State<JsonCode> createState() => _JsonCodeState();
+}
+
+class _JsonCodeState extends State<JsonCode> {
+  final _text = _CodeBuffer();
+  final _editorScroll = ScrollController(keepScrollOffset: false);
+  JsonDocument? _indexedDocument;
+  late _CodeLines _viewer;
+  int _scrollBlock = 0;
+  double _lineHeight = 1;
+
+  void _onEditorScroll() {
+    if (!_editing ||
+        !_editorScroll.hasClients ||
+        _text.lines.starts.length < 400) {
+      return;
+    }
+    final block = _editorScroll.offset ~/ (_lineHeight * 64);
+    if (_scrollBlock != block) setState(() => _scrollBlock = block);
+  }
+
+  JsonDocument? _draftSource;
+  bool get _editing => _draftSource != null;
+  bool _applying = false;
+  bool _draftRestartPending = false;
+  String? _error;
+  Timer? _copyTimer;
+  bool? _copySucceeded;
+  final _focus = FocusNode();
+
+  JsonDocumentController? _document;
+  JsonDocumentController? _listenedDocument;
+  late JsonCodeSession _session;
+  bool _ownsSession = true;
+  bool _bound = false;
+  int? _draftRevision;
+  int? _draftLoadGeneration;
+  TextEditingValue _lastTextValue = TextEditingValue.empty;
+  bool _programmaticTextChange = false;
+
+  /// The bound document controller (set by the document host builder).
+  JsonDocumentController get _doc => _document!;
+
+  /// Indentation for every pretty-print in this pane.
+  String get _codeIndent => widget.options.indent;
+
+  @override
+  void didUpdateWidget(JsonCode oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.session != oldWidget.session) {
+      if (_ownsSession) _session.dispose();
+      _ownsSession = widget.session == null;
+      _session = widget.session ?? JsonCodeSession();
+      _bound = false;
+    }
+    if (widget.readOnly) {
+      if (_draftSource != null) {
+        _draftSource = null;
+        _error = null;
+        _session.clearDraft();
+        _text.lines.collapsed.clear();
+      }
+      return;
+    }
+    if (oldWidget.options.indentSpaces != widget.options.indentSpaces &&
+        _editing &&
+        _draftSource != null &&
+        _isPristine(_draftSource!)) {
+      // Changing indent spaces refreshes generated text; a pristine draft
+      // follows immediately, a diverged draft stays untouched until
+      // Format or Revert.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.readOnly || !_editing) return;
+        setState(_revertDraft);
+        _saveDraft();
+      });
+      return;
+    }
+    if (oldWidget.readOnly) {
+      if (_draftRestartPending) return;
+      _draftRestartPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _draftRestartPending = false;
+        if (!mounted || widget.readOnly) return;
+        setState(_revertDraft);
+        _saveDraft();
+        _focus.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsSession = widget.session == null;
+    _session = widget.session ?? JsonCodeSession();
+    _editorScroll.addListener(_onEditorScroll);
+    _text.addListener(_onTextChanged);
+    _lastTextValue = _text.value;
+  }
+
+  /// Records typing-undo snapshots and mirrors the draft into the session.
+  void _onTextChanged() {
+    final value = _text.value;
+    if (_programmaticTextChange) {
+      _lastTextValue = value;
+      return;
+    }
+    if (value.text != _lastTextValue.text) {
+      _session.recordTypingUndo(_lastTextValue);
+    }
+    _lastTextValue = value;
+    final canUndoTyping = _session.canUndoTyping;
+    if (canUndoTyping != _lastCanUndoTyping) {
+      _lastCanUndoTyping = canUndoTyping;
+      if (mounted) setState(() {});
+    }
+    if (_error != null) {
+      setState(() => _error = null);
+    }
+    _saveDraft();
+  }
+
+  /// Sets the editor text without recording a typing-undo snapshot.
+  void _setTextValue(TextEditingValue value) {
+    _programmaticTextChange = true;
+    _text.value = value;
+    _programmaticTextChange = false;
+    _lastTextValue = _text.value;
+  }
+
+  /// Binds [document] from the host builder and initializes the draft once.
+  void _bindDocument(JsonDocumentController document) {
+    if (identical(_listenedDocument, document) && _bound) {
+      _document = document;
+      return;
+    }
+    final previous = _listenedDocument;
+    final swapped = previous != null && !identical(previous, document);
+    previous?.documentListenable.removeListener(_onDocumentChanged);
+    _listenedDocument = document;
+    _document = document;
+    document.documentListenable.addListener(_onDocumentChanged);
+    _indexedDocument = document.document;
+    if (!_bound) {
+      _bound = true;
+      _viewer = _CodeLines(_prettyText);
+      if (!widget.readOnly) {
+        _restoreOrStartDraft();
+      }
+      return;
+    }
+    if (swapped) {
+      _session.resetForNewLoad();
+      _draftSource = null;
+      _bound = true;
+      _viewer = _CodeLines(_prettyText);
+      _indexedDocument = document.document;
+      if (!widget.readOnly) _startDraft();
+    }
+  }
+
+  /// Restores a saved session draft from the same load, or starts fresh.
+  void _restoreOrStartDraft() {
+    final session = _session;
+    final saved = session.draft;
+    final baseline = session.baselineDocument;
+    if (saved != null &&
+        baseline != null &&
+        session.baselineLoadGeneration == _doc.loadGeneration) {
+      _draftSource = baseline;
+      _draftRevision = session.baselineRevision;
+      _draftLoadGeneration = session.baselineLoadGeneration;
+      _error = session.errorMessage;
+      _scrollBlock = 0;
+      _setTextValue(saved);
+      _text.lines.collapsed
+        ..clear()
+        ..addAll(session.collapsedFolds.where(_text.lines.folds.containsKey));
+      if (session.scrollOffset > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _editorScroll.hasClients) {
+            _editorScroll.jumpTo(
+              session.scrollOffset.clamp(
+                0.0,
+                _editorScroll.position.maxScrollExtent,
+              ),
+            );
+          }
+        });
+      }
+      return;
+    }
+    if (session.hasDraft) session.resetForNewLoad();
+    _startDraft();
+  }
+
+  /// Mirrors the current draft into the session (never route storage).
+  void _saveDraft() {
+    if (!_editing || _draftSource == null) {
+      _session.errorMessage = _error;
+      return;
+    }
+    _session.saveDraft(
+      _text.value,
+      baseline: _draftSource!,
+      baselineRevision: _draftRevision ?? _doc.contentRevision,
+      baselineLoadGeneration: _draftLoadGeneration ?? _doc.loadGeneration,
+    );
+    _session.errorMessage = _error;
+    _session.collapsedFolds
+      ..clear()
+      ..addAll(_text.lines.collapsed);
+    if (_editorScroll.hasClients) {
+      _session.scrollOffset = _editorScroll.offset;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_document != null) _saveDraft();
+    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+    _text.removeListener(_onTextChanged);
+    _editorScroll.removeListener(_onEditorScroll);
+    _editorScroll.dispose();
+    _focus.dispose();
+    _copyTimer?.cancel();
+    _text.dispose();
+    if (_ownsSession) _session.dispose();
+    super.dispose();
+  }
+
+  JsonEditorStrings _resolveStrings(BuildContext context) =>
+      widget.strings ??
+      Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
+      JsonEditorStrings.defaults;
+
+  String get _prettyText => _doc.encode(indent: _codeIndent);
+
+  /// Points the draft at the controller's current document, with the
+  /// selection at the start and every fold expanded. Plain field writes
+  /// only; callers wrap it in [setState] when a rebuild is needed.
+  void _startDraft() {
+    final document = _doc.document;
+    _draftSource = document;
+    _draftRevision = _doc.contentRevision;
+    _draftLoadGeneration = _doc.loadGeneration;
+    _scrollBlock = 0;
+    _session.clearTypingHistory();
+    _lastCanUndoTyping = false;
+    _setTextValue(
+      TextEditingValue(
+        text: document.encode(indent: _codeIndent),
+        selection: const TextSelection.collapsed(offset: 0),
+      ),
+    );
+    _text.lines.collapsed.clear();
+  }
+
+  void _revertDraft() {
+    _startDraft();
+    _error = null;
+  }
+
+  /// A draft still carrying the source document's JSON (formatting aside)
+  /// has no unsaved changes, so it may silently follow external edits
+  /// instead of going stale.
+  bool _isPristine(JsonDocument source) {
+    final draft = _text.text;
+    if (draft == source.encode(indent: _codeIndent)) return true;
+    try {
+      return jsonEncode(jsonDecode(draft)) == source.encode();
+    } on FormatException {
+      return false;
+    }
+  }
+
+  void _onDocumentChanged() {
+    if (!mounted || _applying || widget.readOnly) return;
+    final draftSource = _draftSource;
+    final document = _doc.document;
+    if (draftSource == null || identical(draftSource, document)) return;
+    // A fresh load is a new document identity: prior drafts and local
+    // history never carry across it (and are never overwrite candidates).
+    if (_draftLoadGeneration != null &&
+        _doc.loadGeneration != _draftLoadGeneration) {
+      _session.resetForNewLoad();
+      setState(_revertDraft);
+      _saveDraft();
+      return;
+    }
+    // A diverged draft stays stale/conflicting (see build); Revert or the
+    // confirmed overwrite resolves it. A pristine draft follows silently.
+    if (!_isPristine(draftSource)) return;
+    setState(_revertDraft);
+    _saveDraft();
+  }
+
+  void _processDraft({bool? pretty, bool overwrite = false}) {
+    final strings = _resolveStrings(context);
+    final doc = _doc;
+    if (widget.readOnly) return;
+    final freshLoad =
+        _draftLoadGeneration != null &&
+        doc.loadGeneration != _draftLoadGeneration;
+    if (freshLoad) return;
+    final stale = _draftSource != doc.document;
+    if (pretty == null && stale && !overwrite) return;
+    final Object? decoded;
+    final String encoded;
+    try {
+      decoded = jsonDecode(_text.text);
+      encoded = pretty == true
+          ? JsonEncoder.withIndent(_codeIndent).convert(decoded)
+          : jsonEncode(decoded);
+    } on FormatException catch (error) {
+      final offset = error.offset ?? 0;
+      final before = _text.text.substring(0, offset);
+      final line = '\n'.allMatches(before).length + 1;
+      final column = offset - before.lastIndexOf('\n');
+      _text.selection = TextSelection.collapsed(offset: offset);
+      _focus.requestFocus();
+      setState(() => _error = '${strings.invalidJson} ($line:$column)');
+      _saveDraft();
+      return;
+    } on JsonUnsupportedObjectError {
+      setState(() => _error = strings.edit.invalidNumber);
+      _saveDraft();
+      return;
+    }
+    if (pretty != null) {
+      // Format/Minify operate on local draft text only, including stale
+      // drafts; they never touch the document.
+      _session.recordTypingUndo(_text.value);
+      _scrollBlock = 0;
+      _text.lines.collapsed.clear();
+      _setTextValue(
+        TextEditingValue(
+          text: encoded,
+          selection: const TextSelection.collapsed(offset: 0),
+        ),
+      );
+      _saveDraft();
+      setState(() => _error = null);
+      _focus.requestFocus();
+      return;
+    }
+    final root = doc.document.root;
+    if (root == null) return;
+    if (doc.encode() == encoded) {
+      _cancel();
+      return;
+    }
+    _applying = true;
+    final JsonEditResult result;
+    try {
+      result = doc.applyEdit(
+        JsonSetValueEdit(targetId: root.id, value: decoded),
+      );
+    } finally {
+      _applying = false;
+    }
+    if (!result.applied) {
+      widget.options.onEditRejected?.call(result);
+      setState(
+        () => _error =
+            result.validation.message ?? strings.edit.errorInvalidValue,
+      );
+      _saveDraft();
+      return;
+    }
+    // Stay in the editor on the applied document, draft text as typed.
+    // Apply resets local typing history; document undo from here is the
+    // ordinary scoped fallback.
+    setState(() {
+      _draftSource = doc.document;
+      _draftRevision = doc.contentRevision;
+      _draftLoadGeneration = doc.loadGeneration;
+      _error = null;
+    });
+    _session.clearTypingHistory();
+    _lastCanUndoTyping = false;
+    _saveDraft();
+    _focus.requestFocus();
+  }
+
+  /// Asks before replacing a changed document with a stale valid draft.
+  ///
+  /// The overwrite is offered only for valid text in the same load with
+  /// history enabled. Revision, permissions, and validation are rechecked
+  /// at commit; a revision that moved again refreshes the warning instead
+  /// of applying.
+  Future<void> _confirmOverwrite() async {
+    final strings = _resolveStrings(context);
+    final revisionAtPrompt = _doc.contentRevision;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.replaceWithDraft),
+        content: Text(strings.replaceWithDraftMessage),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(strings.edit.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(strings.edit.apply),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || widget.readOnly) return;
+    if (_doc.contentRevision != revisionAtPrompt) {
+      setState(() => _error = strings.draftOutdated);
+      _saveDraft();
+      return;
+    }
+    _processDraft(overwrite: true);
+  }
+
+  /// Whether the current draft parses as JSON values.
+  bool get _draftIsValidJson {
+    try {
+      jsonDecode(_text.text);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  bool get _canUndoTyping => _editing && _session.canUndoTyping;
+
+  bool get _canRedoTyping => _editing && _session.canRedoTyping;
+
+  bool _lastCanUndoTyping = false;
+
+  void _undoTyping() {
+    final value = _session.undoTypingTo(_text.value);
+    if (value == null) return;
+    _setTextValue(value);
+    _saveDraft();
+    setState(() {});
+    _focus.requestFocus();
+  }
+
+  void _redoTyping() {
+    final value = _session.redoTypingTo(_text.value);
+    if (value == null) return;
+    _setTextValue(value);
+    _saveDraft();
+    setState(() {});
+    _focus.requestFocus();
+  }
+
+  /// Scoped undo: draft typing first while it diverges from its baseline,
+  /// otherwise document history. Never falls through in one command.
+  void _toolbarUndo() {
+    if (_canUndoTyping) {
+      _undoTyping();
+      return;
+    }
+    _doc.undo();
+  }
+
+  /// Scoped redo, mirroring [_toolbarUndo].
+  void _toolbarRedo() {
+    if (_canRedoTyping) {
+      _redoTyping();
+      return;
+    }
+    _doc.redo();
+  }
+
+  /// Discards draft changes and reverts to the current document, staying
+  /// in the editor.
+  void _cancel() {
+    setState(_revertDraft);
+    _saveDraft();
+    _focus.requestFocus();
+  }
+
+  Future<void> _copyJson() async {
+    var success = true;
+    try {
+      await Clipboard.setData(
+        ClipboardData(text: _editing ? _text.text : _prettyText),
+      );
+    } on PlatformException {
+      success = false;
+    }
+    if (!mounted) return;
+    _copyTimer?.cancel();
+    setState(() => _copySucceeded = success);
+    _copyTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copySucceeded = null);
+    });
+  }
+
+  Widget _toolbar(
+    BuildContext context,
+    JsonEditorStrings strings,
+    JsonEditorStyle style,
+    bool stale,
+  ) {
+    final doc = _doc;
+    final freshLoad =
+        _draftLoadGeneration != null &&
+        doc.loadGeneration != _draftLoadGeneration;
+    final showOverwrite =
+        _editing &&
+        stale &&
+        !freshLoad &&
+        !widget.readOnly &&
+        _draftIsValidJson &&
+        doc.maxHistoryEntries > 0;
+    final commands = <JsonEditorCommand>[
+      JsonEditorCommand(
+        id: 'copy',
+        label: switch (_copySucceeded) {
+          true => strings.copied,
+          false => strings.copyFailed,
+          null => strings.copyJson,
+        },
+        icon: switch (_copySucceeded) {
+          true => Icons.check_rounded,
+          false => Icons.error_outline,
+          null => Icons.copy_rounded,
+        },
+        onInvoke: _copyJson,
+      ),
+      if (_editing) ...[
+        JsonEditorCommand(
+          id: 'format',
+          label: strings.formatJson,
+          icon: Icons.format_align_left_rounded,
+          enabled: !freshLoad,
+          onInvoke: () => _processDraft(pretty: true),
+        ),
+        JsonEditorCommand(
+          id: 'minify',
+          label: strings.minifyJson,
+          icon: Icons.compress_rounded,
+          enabled: !freshLoad,
+          onInvoke: () => _processDraft(pretty: false),
+        ),
+        if (showOverwrite)
+          JsonEditorCommand(
+            id: 'replaceWithDraft',
+            label: strings.replaceWithDraft,
+            icon: Icons.warning_amber_rounded,
+            destructive: true,
+            onInvoke: _confirmOverwrite,
+          ),
+        JsonEditorCommand(
+          id: 'revert',
+          label: strings.edit.cancel,
+          icon: Icons.close_rounded,
+          onInvoke: _cancel,
+        ),
+        JsonEditorCommand(
+          id: 'apply',
+          label: strings.edit.apply,
+          icon: Icons.check_rounded,
+          primary: true,
+          enabled: !stale && !freshLoad,
+          onInvoke: () => _processDraft(),
+        ),
+      ],
+    ];
+    final diverged =
+        _editing && _draftSource != null && !_isPristine(_draftSource!);
+    final defaultToolbar = JsonEditorToolbar(
+      document: doc,
+      readOnly: widget.readOnly,
+      commands: commands,
+      canUndo: _canUndoTyping || doc.canUndo,
+      canRedo: _canRedoTyping || doc.canRedo,
+      onUndo: _toolbarUndo,
+      onRedo: _toolbarRedo,
+      undoTooltip: _canUndoTyping ? strings.undoTyping : null,
+      redoTooltip: _canRedoTyping ? strings.undoTyping : null,
+      isDirty: doc.isDirty,
+      statusMessage: diverged ? strings.pendingDraft : null,
+      style: style,
+      strings: strings,
+      narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
+    );
+    final builder = widget.toolbarBuilder;
+    if (builder == null) return defaultToolbar;
+    return builder(
+      context,
+      JsonEditorToolbarDetails(
+        document: doc,
+        readOnly: widget.readOnly,
+        undo: _toolbarUndo,
+        redo: _toolbarRedo,
+        canUndo: _canUndoTyping || doc.canUndo,
+        canRedo: _canRedoTyping || doc.canRedo,
+        isDirty: doc.isDirty,
+        markClean: doc.markClean,
+        statusMessage: diverged ? strings.pendingDraft : null,
+        commands: commands,
+        style: style,
+        strings: strings,
+      ),
+      defaultToolbar,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = JsonEditorTheme.resolve(context, style: widget.style);
+    return Theme(
+      data: jsonEditorMaterialTheme(context, style),
+      child: JsonDocumentHost(
+        document: widget.document,
+        data: widget.data,
+        maxParseDepth: widget.maxParseDepth,
+        maxParseNodes: widget.maxParseNodes,
+        parseInIsolate: widget.parseInIsolate,
+        parseNestedJsonStrings: widget.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+        onChanged: widget.onChanged,
+        validator: widget.validator,
+        schema: widget.schema,
+        strings: widget.strings,
+        loadingBuilder: widget.loadingBuilder,
+        errorBuilder: widget.errorBuilder,
+        builder: (context, document) {
+          _bindDocument(document);
+          return _buildThemed(context);
+        },
+      ),
+    );
+  }
+
+  Widget _buildThemed(BuildContext context) {
+    final style = JsonEditorTheme.resolve(context, style: widget.style);
+    final strings = _resolveStrings(context);
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final errorColor = style.palette.error ?? scheme.error;
+    final baseTextStyle = TextStyle(
+      fontFamily: style.metrics.fontFamily ?? 'monospace',
+      fontFamilyFallback: style.metrics.fontFamilyFallback,
+      fontSize: style.metrics.fontSize,
+      height: 1.65,
+      letterSpacing: 0,
+      color: foreground,
+    );
+
+    return ListenableBuilder(
+      listenable: _doc.documentListenable,
+      builder: (context, _) {
+        final document = _doc.document;
+        if (document.root == null) {
+          return widget.emptyBuilder?.call(context) ??
+              Center(
+                child: Text(
+                  strings.emptyTitle,
+                  style: TextStyle(color: foreground.withValues(alpha: 0.7)),
+                ),
+              );
+        }
+        _text.theme = style;
+        if (!_editing && _indexedDocument != document) {
+          _indexedDocument = document;
+          _viewer = _CodeLines(_prettyText);
+        }
+        final stale = _editing && _draftSource != document;
+        final error = stale ? strings.draftOutdated : _error;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.showToolbar) _toolbar(context, strings, style, stale),
+            if (error != null)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    error,
+                    key: const ValueKey('jsonCodeError'),
+                    style: TextStyle(color: errorColor),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: _editing
+                    ? ListenableBuilder(
+                        listenable: _text,
+                        builder: (context, _) => _buildLines(
+                          _text.lines,
+                          baseTextStyle,
+                          foreground,
+                          strings,
+                          style,
+                        ),
+                      )
+                    : _buildLines(
+                        _viewer,
+                        baseTextStyle,
+                        foreground,
+                        strings,
+                        style,
+                      ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildLines(
+    _CodeLines lines,
+    TextStyle base,
+    Color foreground,
+    JsonEditorStrings strings,
+    JsonEditorStyle theme,
+  ) {
+    final visible = lines.visible;
+    final strut = StrutStyle.fromTextStyle(base, forceStrutHeight: true);
+    final painter = TextPainter(
+      text: TextSpan(text: 'M', style: base),
+      strutStyle: strut,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final advance = painter.width;
+    final lineHeight = painter.height;
+    painter.dispose();
+    final gutter = lines.starts.length.toString().length * advance + 42;
+    final current = _editing ? lines.lineAt(_text.selection.extentOffset) : -1;
+    final muted = foreground.withValues(alpha: 0.62);
+    final border = foreground.withValues(alpha: 0.12);
+    var longest = 0;
+    for (final i in visible) {
+      final count = lines.collapsed.contains(i)
+          ? lines.lineText(i).length
+          : lines.endOf(i) - lines.starts[i];
+      longest = math.max(count, longest);
+    }
+
+    Widget marker(int line) {
+      final collapsed = lines.collapsed.contains(line);
+      final foldable = lines.folds.containsKey(line);
+      final number = Text(
+        '${line + 1}',
+        style: base.copyWith(color: current == line ? foreground : muted),
+      );
+      final body = Container(
+        width: gutter,
+        height: lineHeight,
+        decoration: BoxDecoration(
+          color: current == line ? foreground.withValues(alpha: 0.09) : null,
+          border: Border(right: BorderSide(color: border)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            ExcludeSemantics(child: number),
+            SizedBox(
+              width: 29,
+              child: foldable
+                  ? Icon(
+                      collapsed
+                          ? Icons.chevron_right_rounded
+                          : Icons.expand_more_rounded,
+                      size: 18,
+                      color: collapsed ? foreground : muted,
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      );
+      if (!foldable) return body;
+      return Tooltip(
+        message:
+            '${collapsed ? strings.expandSubtree : strings.collapseSubtree} · ${line + 1}',
+        child: InkWell(
+          key: ValueKey('jsonCodeFold-$line'),
+          onTap: () {
+            if (_editing) {
+              _text.toggle(line);
+              _focus.requestFocus();
+            } else {
+              setState(() {
+                if (!lines.collapsed.remove(line)) lines.collapsed.add(line);
+              });
+            }
+          },
+          child: body,
+        ),
+      );
+    }
+
+    final textWidth = longest * advance + 36;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!_editing) {
+          return JsonEditorViewport(
+            width: math.max(textWidth + gutter, constraints.maxWidth),
+            listKey: const ValueKey('jsonCodeList'),
+            showScrollbar: widget.showScrollbar,
+            thumbVisibility: widget.scrollbarThumbVisibility,
+            rowHeight: lineHeight.ceilToDouble(),
+            count: visible.length,
+            buildRow: (context, index) {
+              final line = visible[index];
+              return Row(
+                children: [
+                  marker(line),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: _highlight(lines.lineText(line), theme),
+                        style: base,
+                      ),
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        }
+        _lineHeight = lineHeight;
+        final first = (64 * (_scrollBlock - 1)).clamp(0, visible.length - 1);
+        final last = first + 192 + (constraints.maxHeight / lineHeight).ceil();
+        final windowed = visible.length >= 400;
+        _text.firstColored = windowed ? lines.starts[visible[first]] : 0;
+        _text.lastColored = windowed && last < visible.length
+            ? lines.starts[visible[last]]
+            : lines.source.length;
+        final field = TextField(
+          key: const ValueKey('jsonCodeField'),
+          controller: _text,
+          scrollController: _editorScroll,
+          focusNode: _focus,
+          autofocus: widget.autofocus,
+          autocorrect: false,
+          enableSuggestions: false,
+          smartQuotesType: SmartQuotesType.disabled,
+          smartDashesType: SmartDashesType.disabled,
+          expands: true,
+          maxLines: null,
+          minLines: null,
+          style: base,
+          strutStyle: strut,
+          keyboardType: TextInputType.multiline,
+          textAlignVertical: TextAlignVertical.top,
+          decoration: null,
+          onChanged: (_) {
+            _saveDraft();
+            if (_error != null) setState(() => _error = null);
+          },
+        );
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: gutter,
+              child: ListenableBuilder(
+                listenable: _editorScroll,
+                builder: (context, _) {
+                  final offset = _editorScroll.hasClients
+                      ? _editorScroll.offset
+                      : 0.0;
+                  final first = math.max(0, (offset / lineHeight).floor());
+                  final last = math.min(
+                    visible.length,
+                    ((offset + constraints.maxHeight) / lineHeight).ceil(),
+                  );
+                  return Stack(
+                    children: [
+                      for (var i = first; i < last; i++)
+                        Positioned(
+                          top: i * lineHeight - offset,
+                          child: marker(visible[i]),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: math.max(textWidth, constraints.maxWidth - gutter),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: field,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

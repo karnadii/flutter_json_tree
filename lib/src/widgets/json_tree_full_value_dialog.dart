@@ -17,8 +17,8 @@ Future<void> showJsonTreeFullValueDialog({
   required BuildContext context,
   required JsonNode node,
   required String valueText,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
   required VoidCallback onCopy,
   JsonTreeFullValueBuilder? builder,
 }) {
@@ -55,10 +55,10 @@ class JsonTreeFullValueDialog extends StatefulWidget {
   final String valueText;
 
   /// Resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Copies the complete value.
   final VoidCallback onCopy;

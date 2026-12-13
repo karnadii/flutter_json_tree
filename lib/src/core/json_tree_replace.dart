@@ -108,8 +108,8 @@ class JsonTreeReplacementPlan {
 
 /// Builds the key renames and value updates for a find-and-replace operation.
 ///
-/// This is the pure, iterative core behind `JsonTreeController.replaceCurrent`
-/// and `JsonTreeController.replaceAll`. It matches [query] against raw object
+/// This is the pure, iterative core behind `JsonTreeEngine.replaceCurrent`
+/// and `JsonTreeEngine.replaceAll`. It matches [query] against raw object
 /// keys and primitive values (never collection summaries, brackets, array
 /// indices, circular references, or closing rows) using the same rules as
 /// search ([options]); when [options] has `regex: true`, capture references

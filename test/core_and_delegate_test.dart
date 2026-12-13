@@ -5,8 +5,8 @@ import 'package:flutter_json_tree/src/core/search_matcher.dart';
 
 void main() {
   group('strings, format, and options', () {
-    test('all JsonTreeStrings fields are independently settable', () {
-      const a = JsonTreeStrings(
+    test('all JsonEditorStrings fields are independently settable', () {
+      const a = JsonEditorStrings(
         copyValue: 'v',
         copyJson: 'j',
         copyPath: 'p',
@@ -101,9 +101,9 @@ void main() {
       expect(a.wholeWord, 'ww');
       expect(a.searchError, 'se');
       expect(a.hashCode, isA<int>());
-      expect(a == JsonTreeStrings.defaults, isFalse);
+      expect(a == JsonEditorStrings.defaults, isFalse);
       expect(
-        JsonTreeStrings.defaults.copySelectedCount(2),
+        JsonEditorStrings.defaults.copySelectedCount(2),
         'Copy selected (2)',
       );
     });
@@ -158,16 +158,18 @@ void main() {
     });
 
     test('localization delegate', () {
-      const strings = JsonTreeStrings(copied: 'ok');
-      const delegate = JsonTreeStringsDelegate(strings);
+      const strings = JsonEditorStrings(copied: 'ok');
+      const delegate = JsonEditorStringsDelegate(strings);
       expect(delegate.isSupported(const Locale('id')), isTrue);
       expect(delegate.load(const Locale('id')), completion(strings));
       expect(
-        delegate.shouldReload(const JsonTreeStringsDelegate(strings)),
+        delegate.shouldReload(const JsonEditorStringsDelegate(strings)),
         isFalse,
       );
       expect(
-        delegate.shouldReload(const JsonTreeStringsDelegate(JsonTreeStrings())),
+        delegate.shouldReload(
+          const JsonEditorStringsDelegate(JsonEditorStrings()),
+        ),
         isTrue,
       );
     });
@@ -253,7 +255,7 @@ void main() {
   group('search matcher', () {
     test('honors an already-lowercased fast-path input', () {
       const matcher = SearchMatcher(
-        strings: JsonTreeStrings.defaults,
+        strings: JsonEditorStrings.defaults,
         showBrackets: true,
       );
       expect(

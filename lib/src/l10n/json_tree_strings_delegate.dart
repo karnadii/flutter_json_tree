@@ -5,16 +5,16 @@ import 'package:flutter/widgets.dart';
 
 import 'json_tree_strings.dart';
 
-/// Builds a localized [JsonTreeStrings] bundle for [locale].
-typedef JsonTreeStringsBuilder = JsonTreeStrings Function(Locale locale);
+/// Builds a localized [JsonEditorStrings] bundle for [locale].
+typedef JsonEditorStringsBuilder = JsonEditorStrings Function(Locale locale);
 
-/// Provides a [JsonTreeStrings] instance through [Localizations].
+/// Provides a [JsonEditorStrings] instance through [Localizations].
 ///
 /// Register a fixed instance:
 ///
 /// ```dart
 /// localizationsDelegates: [
-///   const JsonTreeStringsDelegate(spanishStrings),
+///   const JsonEditorStringsDelegate(spanishStrings),
 /// ],
 /// ```
 ///
@@ -22,31 +22,32 @@ typedef JsonTreeStringsBuilder = JsonTreeStrings Function(Locale locale);
 ///
 /// ```dart
 /// localizationsDelegates: [
-///   JsonTreeStringsDelegate.byLocale((locale) => switch (locale.languageCode) {
+///   JsonEditorStringsDelegate.byLocale((locale) => switch (locale.languageCode) {
 ///     'es' => spanishStrings,
-///     _ => JsonTreeStrings.defaults,
+///     _ => JsonEditorStrings.defaults,
 ///   }),
 /// ],
 /// ```
-class JsonTreeStringsDelegate extends LocalizationsDelegate<JsonTreeStrings> {
+class JsonEditorStringsDelegate
+    extends LocalizationsDelegate<JsonEditorStrings> {
   /// Creates a delegate that always returns [strings].
-  const JsonTreeStringsDelegate(JsonTreeStrings this.strings)
+  const JsonEditorStringsDelegate(JsonEditorStrings this.strings)
     : builder = null,
       supportedLocales = null;
 
-  /// Creates a delegate that resolves [JsonTreeStrings] dynamically for the
+  /// Creates a delegate that resolves [JsonEditorStrings] dynamically for the
   /// active [Locale] using [builder].
-  const JsonTreeStringsDelegate.byLocale(
-    JsonTreeStringsBuilder this.builder, {
+  const JsonEditorStringsDelegate.byLocale(
+    JsonEditorStringsBuilder this.builder, {
     this.supportedLocales,
   }) : strings = null;
 
   /// Fixed strings returned by [load], or `null` when [builder] is used.
-  final JsonTreeStrings? strings;
+  final JsonEditorStrings? strings;
 
   /// Locale-based resolver used when constructed via
-  /// [JsonTreeStringsDelegate.byLocale].
-  final JsonTreeStringsBuilder? builder;
+  /// [JsonEditorStringsDelegate.byLocale].
+  final JsonEditorStringsBuilder? builder;
 
   /// Optional list of locales accepted by [isSupported]; accepts every locale
   /// when `null`.
@@ -68,11 +69,11 @@ class JsonTreeStringsDelegate extends LocalizationsDelegate<JsonTreeStrings> {
   }
 
   @override
-  Future<JsonTreeStrings> load(Locale locale) =>
-      SynchronousFuture<JsonTreeStrings>(builder?.call(locale) ?? strings!);
+  Future<JsonEditorStrings> load(Locale locale) =>
+      SynchronousFuture<JsonEditorStrings>(builder?.call(locale) ?? strings!);
 
   @override
-  bool shouldReload(covariant JsonTreeStringsDelegate old) =>
+  bool shouldReload(covariant JsonEditorStringsDelegate old) =>
       old.strings != strings ||
       old.builder != builder ||
       old.supportedLocales != supportedLocales;

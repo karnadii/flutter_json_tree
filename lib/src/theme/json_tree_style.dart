@@ -3,7 +3,6 @@ import 'dart:ui' show lerpDouble;
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import '../core/json_tree_format.dart';
 import 'json_tree_guide_style.dart';
 import 'json_tree_icons.dart';
 import 'json_tree_metrics.dart';
@@ -11,7 +10,7 @@ import 'json_tree_palette.dart';
 import 'json_tree_token_styles.dart';
 
 /// Visual indicator used to show selected rows when multi-selection is enabled.
-enum JsonTreeSelectionIndicator {
+enum JsonEditorSelectionIndicator {
   /// Highlights selected rows with a tinted fill, border, and leading accent
   /// bar without adding a checkbox column.
   highlight,
@@ -24,40 +23,37 @@ enum JsonTreeSelectionIndicator {
 
 /// Composed styling configuration for a `JsonTree`.
 ///
-/// Colors live in [palette], sizing in [metrics], formatting options in
-/// [format], indentation guides in [guides], icons in [icons], and optional
+/// Colors live in [palette], sizing in [metrics], indentation guides in
+/// [guides], icons in [icons], and optional
 /// per-token text overrides in [tokenStyles].
 @immutable
-class JsonTreeStyle {
+class JsonEditorStyle {
   /// Creates a style from its composable parts.
-  const JsonTreeStyle({
-    this.palette = JsonTreePalette.defaults,
-    this.metrics = JsonTreeMetrics.defaults,
-    this.format = JsonTreeFormat.defaults,
+  const JsonEditorStyle({
+    this.palette = JsonEditorPalette.defaults,
+    this.metrics = JsonEditorMetrics.defaults,
     this.guides = JsonTreeGuideStyle.defaults,
-    this.icons = JsonTreeIcons.defaults,
-    this.tokenStyles = JsonTreeTokenStyles.defaults,
-    this.selectionIndicator = JsonTreeSelectionIndicator.highlight,
+    this.icons = JsonEditorIcons.defaults,
+    this.tokenStyles = JsonEditorTokenStyles.defaults,
+    this.selectionIndicator = JsonEditorSelectionIndicator.highlight,
     this.expandAnimationDuration = const Duration(milliseconds: 150),
   });
 
   /// Builds a style derived from a Material [ColorScheme].
-  factory JsonTreeStyle.fromColorScheme(
+  factory JsonEditorStyle.fromColorScheme(
     ColorScheme scheme, {
-    JsonTreePalette? palette,
-    JsonTreeMetrics metrics = JsonTreeMetrics.defaults,
-    JsonTreeFormat format = JsonTreeFormat.defaults,
+    JsonEditorPalette? palette,
+    JsonEditorMetrics metrics = JsonEditorMetrics.defaults,
     JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
-    JsonTreeIcons icons = JsonTreeIcons.defaults,
-    JsonTreeTokenStyles tokenStyles = JsonTreeTokenStyles.defaults,
-    JsonTreeSelectionIndicator selectionIndicator =
-        JsonTreeSelectionIndicator.highlight,
+    JsonEditorIcons icons = JsonEditorIcons.defaults,
+    JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
+    JsonEditorSelectionIndicator selectionIndicator =
+        JsonEditorSelectionIndicator.highlight,
     Duration expandAnimationDuration = const Duration(milliseconds: 150),
   }) {
-    return JsonTreeStyle(
-      palette: palette ?? JsonTreePalette.fromColorScheme(scheme),
+    return JsonEditorStyle(
+      palette: palette ?? JsonEditorPalette.fromColorScheme(scheme),
       metrics: metrics,
-      format: format,
       guides: guides,
       icons: icons,
       tokenStyles: tokenStyles,
@@ -67,22 +63,20 @@ class JsonTreeStyle {
   }
 
   /// Builds a style from a highlight.js theme map.
-  factory JsonTreeStyle.fromHighlightTheme(
+  factory JsonEditorStyle.fromHighlightTheme(
     Map<String, TextStyle> theme, {
-    JsonTreePalette? palette,
-    JsonTreeMetrics metrics = JsonTreeMetrics.defaults,
-    JsonTreeFormat format = JsonTreeFormat.defaults,
+    JsonEditorPalette? palette,
+    JsonEditorMetrics metrics = JsonEditorMetrics.defaults,
     JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
-    JsonTreeIcons icons = JsonTreeIcons.defaults,
-    JsonTreeTokenStyles tokenStyles = JsonTreeTokenStyles.defaults,
-    JsonTreeSelectionIndicator selectionIndicator =
-        JsonTreeSelectionIndicator.highlight,
+    JsonEditorIcons icons = JsonEditorIcons.defaults,
+    JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
+    JsonEditorSelectionIndicator selectionIndicator =
+        JsonEditorSelectionIndicator.highlight,
     Duration expandAnimationDuration = const Duration(milliseconds: 150),
   }) {
-    return JsonTreeStyle(
-      palette: palette ?? JsonTreePalette.fromHighlightTheme(theme),
+    return JsonEditorStyle(
+      palette: palette ?? JsonEditorPalette.fromHighlightTheme(theme),
       metrics: metrics,
-      format: format,
       guides: guides,
       icons: icons,
       tokenStyles: tokenStyles,
@@ -93,24 +87,22 @@ class JsonTreeStyle {
 
   /// Builds a style adapted to the current Material [ColorScheme], platform
   /// (touch vs pointer), and window width.
-  factory JsonTreeStyle.adaptive(
+  factory JsonEditorStyle.adaptive(
     BuildContext context, {
-    JsonTreePalette? palette,
-    JsonTreeMetrics? metrics,
-    JsonTreeFormat format = JsonTreeFormat.defaults,
+    JsonEditorPalette? palette,
+    JsonEditorMetrics? metrics,
     JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
-    JsonTreeIcons icons = JsonTreeIcons.defaults,
-    JsonTreeTokenStyles tokenStyles = JsonTreeTokenStyles.defaults,
-    JsonTreeSelectionIndicator selectionIndicator =
-        JsonTreeSelectionIndicator.highlight,
+    JsonEditorIcons icons = JsonEditorIcons.defaults,
+    JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
+    JsonEditorSelectionIndicator selectionIndicator =
+        JsonEditorSelectionIndicator.highlight,
     Duration expandAnimationDuration = const Duration(milliseconds: 150),
   }) {
-    return JsonTreeStyle(
+    return JsonEditorStyle(
       palette:
           palette ??
-          JsonTreePalette.fromColorScheme(Theme.of(context).colorScheme),
-      metrics: metrics ?? JsonTreeMetrics.adaptive(context),
-      format: format,
+          JsonEditorPalette.fromColorScheme(Theme.of(context).colorScheme),
+      metrics: metrics ?? JsonEditorMetrics.adaptive(context),
       guides: guides,
       icons: icons,
       tokenStyles: tokenStyles,
@@ -120,31 +112,28 @@ class JsonTreeStyle {
   }
 
   /// Default standalone style.
-  static const JsonTreeStyle defaults = JsonTreeStyle();
+  static const JsonEditorStyle defaults = JsonEditorStyle();
 
   /// Color palette.
-  final JsonTreePalette palette;
+  final JsonEditorPalette palette;
 
   /// Sizing, typography, and spacing measurements.
-  final JsonTreeMetrics metrics;
-
-  /// Text formatting and structural display options.
-  final JsonTreeFormat format;
+  final JsonEditorMetrics metrics;
 
   /// Indentation guide appearance.
   final JsonTreeGuideStyle guides;
 
   /// Customizable icon set.
-  final JsonTreeIcons icons;
+  final JsonEditorIcons icons;
 
   /// Optional per-token text style overrides.
   ///
   /// Each override is merged over the palette-derived style for its token, so
   /// it wins for every property it sets.
-  final JsonTreeTokenStyles tokenStyles;
+  final JsonEditorTokenStyles tokenStyles;
 
   /// Visual indicator mode used for selected rows.
-  final JsonTreeSelectionIndicator selectionIndicator;
+  final JsonEditorSelectionIndicator selectionIndicator;
 
   /// Chevron transition duration.
   final Duration expandAnimationDuration;
@@ -194,20 +183,18 @@ class JsonTreeStyle {
   TextStyle get measurementTextStyle => _textStyle(null);
 
   /// Returns a copy with selected sub-configurations replaced.
-  JsonTreeStyle copyWith({
-    JsonTreePalette? palette,
-    JsonTreeMetrics? metrics,
-    JsonTreeFormat? format,
+  JsonEditorStyle copyWith({
+    JsonEditorPalette? palette,
+    JsonEditorMetrics? metrics,
     JsonTreeGuideStyle? guides,
-    JsonTreeIcons? icons,
-    JsonTreeTokenStyles? tokenStyles,
-    JsonTreeSelectionIndicator? selectionIndicator,
+    JsonEditorIcons? icons,
+    JsonEditorTokenStyles? tokenStyles,
+    JsonEditorSelectionIndicator? selectionIndicator,
     Duration? expandAnimationDuration,
   }) {
-    return JsonTreeStyle(
+    return JsonEditorStyle(
       palette: palette ?? this.palette,
       metrics: metrics ?? this.metrics,
-      format: format ?? this.format,
       guides: guides ?? this.guides,
       icons: icons ?? this.icons,
       tokenStyles: tokenStyles ?? this.tokenStyles,
@@ -218,18 +205,21 @@ class JsonTreeStyle {
   }
 
   /// Linearly interpolates between two styles.
-  static JsonTreeStyle? lerp(JsonTreeStyle? a, JsonTreeStyle? b, double t) {
+  static JsonEditorStyle? lerp(
+    JsonEditorStyle? a,
+    JsonEditorStyle? b,
+    double t,
+  ) {
     if (a == null) return b;
     if (b == null) return a;
     if (t <= 0) return a;
     if (t >= 1) return b;
-    return JsonTreeStyle(
-      palette: JsonTreePalette.lerp(a.palette, b.palette, t)!,
-      metrics: JsonTreeMetrics.lerp(a.metrics, b.metrics, t)!,
-      format: JsonTreeFormat.lerp(a.format, b.format, t)!,
+    return JsonEditorStyle(
+      palette: JsonEditorPalette.lerp(a.palette, b.palette, t)!,
+      metrics: JsonEditorMetrics.lerp(a.metrics, b.metrics, t)!,
       guides: JsonTreeGuideStyle.lerp(a.guides, b.guides, t)!,
       icons: t < 0.5 ? a.icons : b.icons,
-      tokenStyles: JsonTreeTokenStyles.lerp(a.tokenStyles, b.tokenStyles, t)!,
+      tokenStyles: JsonEditorTokenStyles.lerp(a.tokenStyles, b.tokenStyles, t)!,
       selectionIndicator: t < 0.5 ? a.selectionIndicator : b.selectionIndicator,
       expandAnimationDuration: Duration(
         milliseconds: lerpDouble(
@@ -244,10 +234,9 @@ class JsonTreeStyle {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeStyle &&
+      other is JsonEditorStyle &&
           palette == other.palette &&
           metrics == other.metrics &&
-          format == other.format &&
           guides == other.guides &&
           icons == other.icons &&
           tokenStyles == other.tokenStyles &&
@@ -258,7 +247,6 @@ class JsonTreeStyle {
   int get hashCode => Object.hash(
     palette,
     metrics,
-    format,
     guides,
     icons,
     tokenStyles,

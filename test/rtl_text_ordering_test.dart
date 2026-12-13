@@ -83,8 +83,9 @@ List<InlineSpan> _spans(
 }) {
   return buildRowSpans(
     node: _nodeFor(data, key),
-    style: JsonTreeStyle(format: JsonTreeFormat(quoteKeys: quoteKeys)),
-    strings: JsonTreeStrings.defaults,
+    style: const JsonEditorStyle(),
+    format: JsonTreeFormat(quoteKeys: quoteKeys),
+    strings: JsonEditorStrings.defaults,
     isExpanded: false,
     searchRegExp: search,
     matchColor: const Color(0x33000000),
@@ -202,7 +203,7 @@ void main() {
       _expectKeyRightOfValue(
         row,
         '"parent"',
-        JsonTreeStrings.defaults.circularReference,
+        JsonEditorStrings.defaults.circularReference,
       );
     });
 
@@ -228,8 +229,8 @@ void main() {
       final node = _nodeFor({'id': 1}, 'id');
       final spans = buildRowSpans(
         node: node,
-        style: const JsonTreeStyle(),
-        strings: JsonTreeStrings.defaults,
+        style: const JsonEditorStyle(),
+        strings: JsonEditorStrings.defaults,
         isExpanded: false,
         searchRegExp: null,
         matchColor: const Color(0x00000000),
@@ -246,8 +247,8 @@ void main() {
       final node = document.nodes.firstWhere((n) => n.key == 'items');
       final spans = buildRowSpans(
         node: node,
-        style: const JsonTreeStyle(),
-        strings: JsonTreeStrings.defaults,
+        style: const JsonEditorStyle(),
+        strings: JsonEditorStrings.defaults,
         isExpanded: true,
         searchRegExp: null,
         matchColor: const Color(0x00000000),
@@ -309,7 +310,10 @@ void main() {
               'message': longValue,
               'nested': {'b': true},
             },
-            style: JsonTreeStyle(format: JsonTreeFormat(quoteKeys: quoteKeys)),
+            style: const JsonEditorStyle(),
+            options: JsonTreeOptions(
+              format: JsonTreeFormat(quoteKeys: quoteKeys),
+            ),
           ),
           direction: direction,
         ),
@@ -356,8 +360,9 @@ void main() {
       final node = _nodeFor({'reachable': true}, 'reachable');
       final spans = buildRowSpans(
         node: node,
-        style: const JsonTreeStyle(format: JsonTreeFormat(quoteKeys: true)),
-        strings: JsonTreeStrings.defaults,
+        style: const JsonEditorStyle(),
+        format: const JsonTreeFormat(quoteKeys: true),
+        strings: JsonEditorStrings.defaults,
         isExpanded: false,
         searchRegExp: null,
         matchColor: const Color(0x00000000),
@@ -430,7 +435,8 @@ void main() {
         _wrap(
           const JsonTree(
             data: {'message': longValue},
-            style: JsonTreeStyle(format: JsonTreeFormat(quoteKeys: true)),
+            style: JsonEditorStyle(),
+            options: JsonTreeOptions(format: JsonTreeFormat(quoteKeys: true)),
           ),
           direction: TextDirection.rtl,
         ),

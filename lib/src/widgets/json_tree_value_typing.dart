@@ -99,7 +99,7 @@ JsonTreeInlineValue parseJsonTreeInlineValue({
   required String text,
   required JsonNode? node,
   required JsonTreeValueTyping typing,
-  required JsonTreeStrings strings,
+  required JsonEditorStrings strings,
   bool alwaysInfer = false,
 }) {
   if (alwaysInfer ||

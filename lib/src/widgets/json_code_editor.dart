@@ -1,4 +1,4 @@
-part of 'json_tree_code_view.dart';
+part of 'json_code.dart';
 
 // Keep source offsets in UTF-16 units, as required by TextSelection.
 typedef _Fold = ({int start, int end, int lastLine});
@@ -133,7 +133,7 @@ final _tokens = RegExp(
   r'"(?:[^"\\\r\n]|\\[^\r\n])*"?(\s*:)?|[{}\[\],:]|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?',
 );
 
-List<InlineSpan> _highlight(String text, JsonTreeStyle theme) {
+List<InlineSpan> _highlight(String text, JsonEditorStyle theme) {
   final spans = <InlineSpan>[];
   var cursor = 0;
   for (final token in _tokens.allMatches(text)) {
@@ -164,7 +164,7 @@ List<InlineSpan> _highlight(String text, JsonTreeStyle theme) {
 }
 
 class _CodeBuffer extends TextEditingController {
-  late JsonTreeStyle theme;
+  late JsonEditorStyle theme;
   _CodeLines lines = _CodeLines('');
 
   // Keep a single platform text input and selection across the whole draft,

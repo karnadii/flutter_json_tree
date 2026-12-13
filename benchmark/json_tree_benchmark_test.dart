@@ -58,7 +58,7 @@ void _expectValidTree(JsonDocument document) {
   }
 }
 
-void _expectSortedVisible(JsonTreeController controller) {
+void _expectSortedVisible(JsonTreeSession controller) {
   for (var i = 1; i < controller.visibleNodes.length; i++) {
     expect(
       controller.visibleNodes[i].id.index,
@@ -81,8 +81,8 @@ void main() {
       final widthWatch = Stopwatch()..start();
       final widestRowWidth = estimateWidestRowWidth(
         document: document,
-        style: JsonTreeStyle.defaults,
-        strings: JsonTreeStrings.defaults,
+        style: JsonEditorStyle.defaults,
+        strings: JsonEditorStrings.defaults,
         textScaler: const TextScaler.linear(1),
         textDirection: TextDirection.ltr,
         enableSelection: true,
@@ -90,9 +90,10 @@ void main() {
       );
       widthWatch.stop();
 
-      final controller = JsonTreeController();
+      final docController = JsonDocumentController();
+      final controller = JsonTreeSession(document: docController);
       final loadWatch = Stopwatch()..start();
-      controller.setDocument(document);
+      docController.setDocument(document);
       loadWatch.stop();
 
       final collapseWatch = Stopwatch()..start();
@@ -148,7 +149,7 @@ void main() {
       for (var i = 0; i < stickyFrames; i++) {
         final offset = (document.length * 0.5 + i) * 20.0;
         stickyTotal += computeStickyParents(
-          controller: controller,
+          controller: controller.engine,
           scrollOffset: offset,
           rowHeight: 20,
           maxParents: 5,
@@ -186,6 +187,7 @@ void main() {
       _expectValidTree(document);
       _expectSortedVisible(controller);
       controller.dispose();
+      docController.dispose();
     }
   });
 
@@ -211,11 +213,13 @@ void main() {
     addTearDown(tester.view.reset);
 
     final document = JsonDocument.parse(_buildData(10_000));
-    final controller = JsonTreeController()..setDocument(document);
+    final docController = JsonDocumentController()..setDocument(document);
+    final controller = JsonTreeSession(document: docController);
     final vertical = ScrollController();
     final horizontal = ScrollController();
     addTearDown(() {
       controller.dispose();
+      docController.dispose();
       vertical.dispose();
       horizontal.dispose();
     });
@@ -225,12 +229,15 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: JsonTree.controlled(
-            controller: controller,
-            enableSelection: true,
-            scrollController: vertical,
-            horizontalScrollController: horizontal,
-            style: const JsonTreeStyle(
-              selectionIndicator: JsonTreeSelectionIndicator.checkbox,
+            document: controller.documentController,
+            session: controller,
+            style: const JsonEditorStyle(
+              selectionIndicator: JsonEditorSelectionIndicator.checkbox,
+            ),
+            options: JsonTreeOptions(
+              enableSelection: true,
+              scrollController: vertical,
+              horizontalScrollController: horizontal,
             ),
           ),
         ),

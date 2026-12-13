@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 
 import '../core/json_edit.dart';
 import '../core/json_node.dart';
+import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'json_tree_value_display.dart';
@@ -115,8 +116,9 @@ bool _isPlainAsciiLetters(String s) =>
 /// characters.
 List<InlineSpan> buildRowSpans({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
   required bool isExpanded,
   required RegExp? searchRegExp,
   required Color matchColor,
@@ -130,6 +132,7 @@ List<InlineSpan> buildRowSpans({
 }) => buildRowSpansDetailed(
   node: node,
   style: style,
+  format: format,
   strings: strings,
   isExpanded: isExpanded,
   searchRegExp: searchRegExp,
@@ -151,8 +154,9 @@ List<InlineSpan> buildRowSpans({
 @internal
 RowSpanDetails buildRowSpansDetailed({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
   required bool isExpanded,
   required RegExp? searchRegExp,
   required Color matchColor,
@@ -179,10 +183,10 @@ RowSpanDetails buildRowSpansDetailed({
       !node.isClosingBracket;
   final String? effectiveRootLabel;
   if (isRoot) {
-    final configured = style.format.rootLabel;
+    final configured = format.rootLabel;
     if (configured != null && configured.isNotEmpty) {
       effectiveRootLabel = configured;
-    } else if (!style.format.showBrackets && node.isCollection && isExpanded) {
+    } else if (!format.showBrackets && node.isCollection && isExpanded) {
       effectiveRootLabel = r'$';
     } else {
       effectiveRootLabel = null;
@@ -194,18 +198,18 @@ RowSpanDetails buildRowSpansDetailed({
   final String keyText;
   String? separatorText;
   if (node.key != null) {
-    keyText = style.format.quoteKeys ? '"${node.key}"' : node.key!;
-    separatorText = style.format.keyValueSeparator;
+    keyText = format.quoteKeys ? '"${node.key}"' : node.key!;
+    separatorText = format.keyValueSeparator;
   } else if (node.arrayIndex != null &&
-      style.format.showArrayIndices &&
+      format.showArrayIndices &&
       !node.isRangeChunk) {
     keyText = '[${node.arrayIndex}]';
-    separatorText = style.format.keyValueSeparator;
+    separatorText = format.keyValueSeparator;
   } else if (effectiveRootLabel != null) {
     final omitSeparator =
-        node.isCollection && isExpanded && !style.format.showBrackets;
+        node.isCollection && isExpanded && !format.showBrackets;
     keyText = effectiveRootLabel;
-    separatorText = omitSeparator ? null : style.format.keyValueSeparator;
+    separatorText = omitSeparator ? null : format.keyValueSeparator;
   } else {
     keyText = '';
     separatorText = null;
@@ -319,7 +323,7 @@ RowSpanDetails buildRowSpansDetailed({
       }
     case JsonNodeKind.object:
     case JsonNodeKind.array:
-      final showBrackets = style.format.showBrackets;
+      final showBrackets = format.showBrackets;
       if (node.rangeLabel != null) {
         segments.add(
           _withValueDisplay(
@@ -347,6 +351,7 @@ RowSpanDetails buildRowSpansDetailed({
               text: _collectionSummary(
                 node: node,
                 style: style,
+                format: format,
                 strings: strings,
               ),
               style: bracket,
@@ -358,7 +363,7 @@ RowSpanDetails buildRowSpansDetailed({
         );
       }
     case JsonNodeKind.closingBracket:
-      if (style.format.showBrackets) {
+      if (format.showBrackets) {
         segments.add(_RowSegment(text: node.closeBracket, style: bracket));
       }
   }
@@ -467,8 +472,9 @@ RowSpanDetails buildRowSpansDetailed({
 /// summary, and expanded collections render only their opening bracket.
 String defaultRowValueText({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
   required bool isExpanded,
 }) {
   switch (node.kind) {
@@ -484,27 +490,33 @@ String defaultRowValueText({
     case JsonNodeKind.array:
       if (node.rangeLabel != null) return node.rangeLabel!;
       if (isExpanded) {
-        return style.format.showBrackets ? node.openBracket : '';
+        return format.showBrackets ? node.openBracket : '';
       }
-      return _collectionSummary(node: node, style: style, strings: strings);
+      return _collectionSummary(
+        node: node,
+        style: style,
+        format: format,
+        strings: strings,
+      );
     case JsonNodeKind.closingBracket:
-      return style.format.showBrackets ? node.closeBracket : '';
+      return format.showBrackets ? node.closeBracket : '';
   }
 }
 
 String _collectionSummary({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  required JsonTreeFormat format,
+  required JsonEditorStrings strings,
 }) {
   final label = strings.childrenLabel(
     isObject: node.isObject,
     count: node.childCount,
   );
   final summary = StringBuffer();
-  if (style.format.showBrackets) summary.write('${node.openBracket} ');
+  if (format.showBrackets) summary.write('${node.openBracket} ');
   summary.write('${node.childCount} $label');
-  if (style.format.showBrackets) summary.write(' ${node.closeBracket}');
+  if (format.showBrackets) summary.write(' ${node.closeBracket}');
   return summary.toString();
 }
 
@@ -526,7 +538,7 @@ _RowSegment _withValueDisplay(
 
 _RowSegment _valueSegment(
   JsonNode node,
-  JsonTreeStyle style, {
+  JsonEditorStyle style, {
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
 }) {

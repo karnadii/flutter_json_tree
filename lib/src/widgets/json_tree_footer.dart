@@ -4,8 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_tree_session.dart';
 import '../core/json_node.dart';
+import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
@@ -14,13 +15,14 @@ import '../theme/json_tree_theme.dart';
 /// Interactive breadcrumb footer showing the focused node's JSONPath and
 /// optional multi-selection controls.
 class JsonTreeFooter extends StatefulWidget {
-  /// Creates an interactive breadcrumb footer bound to [controller].
+  /// Creates an interactive breadcrumb footer bound to [session].
   const JsonTreeFooter({
     super.key,
-    required this.controller,
+    required this.session,
     this.node,
     this.style,
     this.strings,
+    this.format = JsonTreeFormat.defaults,
     this.onCopyPath,
     this.enableSelection = false,
     this.onCopySelection,
@@ -29,18 +31,21 @@ class JsonTreeFooter extends StatefulWidget {
     this.trailing = const [],
   });
 
-  /// Controller used to resolve ancestors, reveal nodes, and read selection
+  /// Session used to resolve ancestors, reveal nodes, and read selection
   /// state.
-  final JsonTreeController controller;
+  final JsonTreeSession session;
 
   /// Node whose path is shown.
   final JsonNode? node;
 
-  /// Visual style override; resolves via [JsonTreeTheme.resolve] when omitted.
-  final JsonTreeStyle? style;
+  /// Visual style override; resolves via [JsonEditorTheme.resolve] when omitted.
+  final JsonEditorStyle? style;
 
   /// Localized labels override.
-  final JsonTreeStrings? strings;
+  final JsonEditorStrings? strings;
+
+  /// Tree label formatting (root label).
+  final JsonTreeFormat format;
 
   /// Copies [node]'s path through the tree's shared clipboard/callback path.
   ///
@@ -113,21 +118,21 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
 
   @override
   Widget build(BuildContext context) {
-    final style = JsonTreeTheme.resolve(context, style: widget.style);
-    final chrome = JsonTreeChromeMetrics.from(style.metrics);
+    final style = JsonEditorTheme.resolve(context, style: widget.style);
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final actionExtent = math.max(style.metrics.actionExtent, 18.0);
-    final actionIconSize = JsonTreeChromeMetrics.rowActionIconSizeFor(
+    final actionIconSize = JsonEditorChromeMetrics.rowActionIconSizeFor(
       actionExtent,
     ).clamp(13.0, 20.0).toDouble();
     final strings =
         widget.strings ??
-        Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
-        JsonTreeStrings.defaults;
+        Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
+        JsonEditorStrings.defaults;
     final baseColor = style.palette.foreground ?? style.palette.bracket;
     final textColor = baseColor.withValues(alpha: 0.8);
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final node = widget.node;
-    final document = widget.controller.document;
+    final document = widget.session.document;
 
     final ancestors = <JsonNode>[];
     // A closing bracket represents the end of its parent collection; its own
@@ -181,16 +186,19 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                       button: true,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(6),
-                        onTap: () => widget.controller.revealNode(ancestors[i]),
+                        onTap: () => widget.session.revealNode(ancestors[i]),
                         child: Padding(
                           padding: chrome.breadcrumbItemPadding,
                           child: Text(
                             ancestors[i].key ??
                                 (ancestors[i].arrayIndex != null
                                     ? '[${ancestors[i].arrayIndex}]'
-                                    : (style.format.rootLabel != null &&
-                                              style.format.rootLabel!.isNotEmpty
-                                          ? style.format.rootLabel!
+                                    : (widget.format.rootLabel != null &&
+                                              widget
+                                                  .format
+                                                  .rootLabel!
+                                                  .isNotEmpty
+                                          ? widget.format.rootLabel!
                                           : r'$')),
                             style: TextStyle(
                               color: textColor,
@@ -211,12 +219,12 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
           ],
           if (widget.enableSelection)
             ListenableBuilder(
-              listenable: widget.controller.selectionListenable,
+              listenable: widget.session.selectionListenable,
               builder: (context, _) {
-                if (!widget.controller.hasSelection) {
+                if (!widget.session.hasSelection) {
                   return const SizedBox.shrink();
                 }
-                final count = widget.controller.selectionCount;
+                final count = widget.session.selectionCount;
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

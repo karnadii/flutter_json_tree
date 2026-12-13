@@ -57,25 +57,33 @@ void main() {
     });
   });
 
-  group('JsonTreeController path lookup', () {
+  group('JsonTreeSession path lookup', () {
     test('nodeAtPath delegates to the document', () {
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({
           'x': [42],
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(controller.nodeAtPath(['x', 0])?.value, 42);
       expect(controller.nodeAtPath(['y']), isNull);
     });
 
     test('revealPath expands ancestors and makes node visible', () {
-      final controller = JsonTreeController()
+      final document = JsonDocumentController()
         ..load({
           'a': {
             'b': {'c': 7},
           },
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       controller.collapseAll();
 
       final target = controller.document.nodeAtPath(['a', 'b', 'c'])!;
@@ -90,8 +98,12 @@ void main() {
     });
 
     test('revealPath returns false for unresolved paths', () {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..load({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(controller.revealPath(['missing']), isFalse);
       expect(controller.revealPath(['a', 0]), isFalse);
     });

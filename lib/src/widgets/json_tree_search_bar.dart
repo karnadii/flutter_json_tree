@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_tree_session.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_tree_replace.dart';
@@ -37,10 +37,10 @@ typedef JsonTreeReplaceAction = JsonTreeReplaceResult Function(
 /// `Alt`+`Enter`) replaces all, and `Escape` clears the replacement, collapses
 /// the row, or closes the bar in that order.
 class JsonTreeSearchBar extends StatefulWidget {
-  /// Creates a search bar bound to [controller].
+  /// Creates a search bar bound to [session].
   const JsonTreeSearchBar({
     super.key,
-    required this.controller,
+    required this.session,
     this.style,
     this.strings,
     this.debounceDuration = const Duration(milliseconds: 150),
@@ -70,14 +70,14 @@ class JsonTreeSearchBar extends StatefulWidget {
     this.editValidator,
   });
 
-  /// Controller whose search state is edited.
-  final JsonTreeController controller;
+  /// Session whose search state is edited.
+  final JsonTreeSession session;
 
   /// Visual style, resolved like the tree when omitted.
-  final JsonTreeStyle? style;
+  final JsonEditorStyle? style;
 
   /// Localized labels.
-  final JsonTreeStrings? strings;
+  final JsonEditorStrings? strings;
 
   /// Debounce delay.
   final Duration debounceDuration;
@@ -158,13 +158,13 @@ class JsonTreeSearchBar extends StatefulWidget {
 
   /// Overrides the replace-current action.
   ///
-  /// When `null`, [JsonTreeController.replaceCurrent] runs with [canEdit] and
+  /// When `null`, [JsonTreeSession.replaceCurrent] runs with [canEdit] and
   /// [editValidator].
   final JsonTreeReplaceAction? onReplace;
 
   /// Overrides the replace-all action.
   ///
-  /// When `null`, [JsonTreeController.replaceAll] runs with [canEdit] and
+  /// When `null`, [JsonTreeSession.replaceAll] runs with [canEdit] and
   /// [editValidator].
   final JsonTreeReplaceAction? onReplaceAll;
 
@@ -205,7 +205,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     _ownsText = widget.textController == null;
     _text =
         widget.textController ??
-        TextEditingController(text: widget.controller.searchQuery);
+        TextEditingController(text: widget.session.searchQuery);
     _ownsFocus = widget.focusNode == null;
     _focus = widget.focusNode ?? FocusNode(debugLabel: 'JsonTreeSearchBar');
     _hasFocus = _focus.hasFocus;
@@ -222,15 +222,15 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     _replaceExpanded =
         widget.enableReplace &&
         (widget.replaceExpanded ?? widget.initialReplaceExpanded);
-    widget.controller.addListener(_onController);
+    widget.session.addListener(_onController);
   }
 
   @override
   void didUpdateWidget(covariant JsonTreeSearchBar old) {
     super.didUpdateWidget(old);
-    if (widget.controller != old.controller) {
-      old.controller.removeListener(_onController);
-      widget.controller.addListener(_onController);
+    if (widget.session != old.session) {
+      old.session.removeListener(_onController);
+      widget.session.addListener(_onController);
       _syncText();
     }
     if (widget.textController != old.textController) {
@@ -238,7 +238,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
       _ownsText = widget.textController == null;
       _text =
           widget.textController ??
-          TextEditingController(text: widget.controller.searchQuery);
+          TextEditingController(text: widget.session.searchQuery);
     }
     if (widget.focusNode != old.focusNode) {
       _focus.removeListener(_onFocusChanged);
@@ -274,7 +274,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   void dispose() {
     _replaceStatusTimer?.cancel();
     _replaceStatusTimer = null;
-    widget.controller.removeListener(_onController);
+    widget.session.removeListener(_onController);
     _focus.removeListener(_onFocusChanged);
     _replaceFocus.removeListener(_onReplaceFocusChanged);
     _replace.removeListener(_onReplaceTextChanged);
@@ -306,7 +306,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   }
 
   void _syncText() {
-    final query = widget.controller.searchQuery;
+    final query = widget.session.searchQuery;
     if (_text.text == query) return;
     _text.value = TextEditingValue(
       text: query,
@@ -314,26 +314,26 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     );
   }
 
-  JsonTreeStrings get _resolvedStrings =>
+  JsonEditorStrings get _resolvedStrings =>
       widget.strings ??
-      Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
-      JsonTreeStrings.defaults;
+      Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
+      JsonEditorStrings.defaults;
 
   bool get _isReplaceExpanded =>
       widget.enableReplace && (widget.replaceExpanded ?? _replaceExpanded);
 
   void _changed(String value) {
     widget.onChanged?.call(value);
-    widget.controller.searchDebounced(
+    widget.session.searchDebounced(
       value,
       delay: widget.debounceDuration,
-      options: widget.controller.searchOptions,
+      options: widget.session.searchOptions,
     );
   }
 
   void _clear() {
     _text.clear();
-    widget.controller.clearSearch();
+    widget.session.clearSearch();
   }
 
   bool _canReplace(JsonNode node, bool isKey) {
@@ -390,7 +390,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     final action = widget.onReplace;
     final result = action != null
         ? action(_replace.text, _replaceScope)
-        : widget.controller.replaceCurrent(
+        : widget.session.replaceCurrent(
             _replace.text,
             scope: _replaceScope,
             canReplace: _canReplace,
@@ -403,7 +403,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     final action = widget.onReplaceAll;
     final result = action != null
         ? action(_replace.text, _replaceScope)
-        : widget.controller.replaceAll(
+        : widget.session.replaceAll(
             _replace.text,
             scope: _replaceScope,
             canReplace: _canReplace,
@@ -418,9 +418,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     final shift = HardwareKeyboard.instance.isShiftPressed;
     if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.f3) {
       if (shift) {
-        widget.controller.previousMatch();
+        widget.session.previousMatch();
       } else {
-        widget.controller.nextMatch();
+        widget.session.nextMatch();
       }
       return KeyEventResult.handled;
     }
@@ -473,10 +473,10 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   }
 
   List<Widget> _buildToggles({
-    required JsonTreeController controller,
-    required JsonTreeStyle style,
-    required JsonTreeChromeMetrics chrome,
-    required JsonTreeStrings strings,
+    required JsonTreeSession controller,
+    required JsonEditorStyle style,
+    required JsonEditorChromeMetrics chrome,
+    required JsonEditorStrings strings,
     required Color foreground,
     required Color accent,
   }) {
@@ -551,8 +551,8 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   Widget _buildMatchStatus({
     required int total,
     required int current,
-    required JsonTreeChromeMetrics chrome,
-    required JsonTreeStrings strings,
+    required JsonEditorChromeMetrics chrome,
+    required JsonEditorStrings strings,
     required Color foreground,
     required Color errorColor,
   }) {
@@ -576,10 +576,10 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   }
 
   List<Widget> _buildMatchNavigation({
-    required JsonTreeController controller,
-    required JsonTreeStyle style,
-    required JsonTreeChromeMetrics chrome,
-    required JsonTreeStrings strings,
+    required JsonTreeSession controller,
+    required JsonEditorStyle style,
+    required JsonEditorChromeMetrics chrome,
+    required JsonEditorStrings strings,
     required Color foreground,
     required bool enabled,
   }) {
@@ -606,9 +606,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
 
   /// The `[chevron] [search input]` leading cluster of the find row.
   Widget _buildReplaceToggle({
-    required JsonTreeStyle style,
-    required JsonTreeChromeMetrics chrome,
-    required JsonTreeStrings strings,
+    required JsonEditorStyle style,
+    required JsonEditorChromeMetrics chrome,
+    required JsonEditorStrings strings,
     required Color foreground,
   }) {
     final expanded = _isReplaceExpanded;
@@ -632,8 +632,8 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   }
 
   Widget _buildReplaceScopeToggle({
-    required JsonTreeStrings strings,
-    required JsonTreeChromeMetrics chrome,
+    required JsonEditorStrings strings,
+    required JsonEditorChromeMetrics chrome,
     required Color foreground,
     required Color accent,
   }) {
@@ -672,9 +672,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
 
   Widget _buildReplaceRow({
     required bool isNarrow,
-    required JsonTreeStyle style,
-    required JsonTreeChromeMetrics chrome,
-    required JsonTreeStrings strings,
+    required JsonEditorStyle style,
+    required JsonEditorChromeMetrics chrome,
+    required JsonEditorStrings strings,
     required Color foreground,
     required Color accent,
     required Color surface,
@@ -762,7 +762,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
       foreground: foreground,
       accent: accent,
     );
-    const defaultIcons = JsonTreeIcons();
+    const defaultIcons = JsonEditorIcons();
     final replaceColor = canReplace
         ? foreground
         : foreground.withValues(alpha: 0.35);
@@ -837,12 +837,12 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
 
   @override
   Widget build(BuildContext context) {
-    final style = JsonTreeTheme.resolve(context, style: widget.style);
-    final chrome = JsonTreeChromeMetrics.from(style.metrics);
+    final style = JsonEditorTheme.resolve(context, style: widget.style);
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final strings =
         widget.strings ??
-        Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
-        JsonTreeStrings.defaults;
+        Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
+        JsonEditorStrings.defaults;
     final errorColor =
         style.palette.error ?? Theme.of(context).colorScheme.error;
 
@@ -850,9 +850,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < widget.narrowLayoutBreakpoint;
         return ListenableBuilder(
-          listenable: widget.controller,
+          listenable: widget.session,
           builder: (context, _) {
-            final controller = widget.controller;
+            final controller = widget.session;
             final total = controller.visibleMatchCount;
             final current = controller.currentMatchIndex;
             final paletteBg = style.palette.background;

@@ -20,9 +20,13 @@ Widget _wrap(
   ),
 );
 
-JsonTreeController _controller(Object? data) {
-  final controller = JsonTreeController()..load(data);
-  addTearDown(controller.dispose);
+JsonTreeSession _controller(Object? data) {
+  final document = JsonDocumentController()..load(data);
+  final controller = JsonTreeSession(document: document);
+  addTearDown(() {
+    controller.dispose();
+    controller.documentController.dispose();
+  });
   return controller;
 }
 
@@ -33,7 +37,7 @@ void _useTallSurface(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-JsonNode _node(JsonTreeController controller, String key) =>
+JsonNode _node(JsonTreeSession controller, String key) =>
     controller.document.nodes.firstWhere((node) => node.key == key);
 
 Finder _row(JsonNode node) => find.byKey(ValueKey(node.id));
@@ -54,7 +58,7 @@ Finder get _cancelButton =>
 
 Future<void> _pumpTree(
   WidgetTester tester,
-  JsonTreeController controller, {
+  JsonTreeSession controller, {
   double width = 900,
   double height = 700,
   bool readOnly = false,
@@ -69,13 +73,16 @@ Future<void> _pumpTree(
   await tester.pumpWidget(
     _wrap(
       JsonTree.controlled(
-        controller: controller,
+        document: controller.documentController,
+        session: controller,
         readOnly: readOnly,
-        editorPresentation: editorPresentation,
-        valueEditorBuilder: valueEditorBuilder,
         narrowLayoutBreakpoint: narrowLayoutBreakpoint,
-        enableSelection: enableSelection,
-        canEdit: canEdit,
+        options: JsonTreeOptions(
+          editorPresentation: editorPresentation,
+          valueEditorBuilder: valueEditorBuilder,
+          enableSelection: enableSelection,
+          canEdit: canEdit,
+        ),
       ),
       width: width,
       height: height,
@@ -308,8 +315,8 @@ void main() {
       final node = _node(controller, 'b');
       expect(node.kind, JsonNodeKind.string);
       expect(node.value, 'hello');
-      expect(controller.undoCount, 1);
-      expect(controller.undo(), isTrue);
+      expect(controller.documentController.undoCount, 1);
+      expect(controller.documentController.undo(), isTrue);
       await tester.pumpAndSettle();
       expect(_node(controller, 'a').value, 1);
     });
@@ -327,7 +334,7 @@ void main() {
 
       expect(_editor, findsNothing);
       expect(_node(controller, 'a').value, 'changed');
-      expect(controller.undoCount, 1);
+      expect(controller.documentController.undoCount, 1);
     });
 
     testWidgets('invalid numbers show an error and keep the editor open', (
@@ -347,7 +354,7 @@ void main() {
       expect(find.text('Enter a valid number'), findsOneWidget);
       expect(_editor, findsOneWidget);
       expect(_node(controller, 'n').value, 1);
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
     });
 
     testWidgets('duplicate keys show an error and keep the editor open', (
@@ -367,7 +374,7 @@ void main() {
       expect(find.text('A sibling already uses that key.'), findsOneWidget);
       expect(_editor, findsOneWidget);
       expect(_node(controller, 'a').key, 'a');
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
     });
 
     testWidgets('cancel makes zero changes', (tester) async {
@@ -385,7 +392,7 @@ void main() {
 
       expect(_editor, findsNothing);
       expect(_node(controller, 'a').value, 1);
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
     });
 
     testWidgets('type selector lists all six JSON kinds', (tester) async {
@@ -455,7 +462,7 @@ void main() {
     ) async {
       final controller = _controller({'a': 1});
       await _pumpTree(tester, controller, width: 400);
-      final before = controller.encode();
+      final before = controller.documentController.encode();
 
       await tester.longPress(find.textContaining('a :'));
       await tester.pumpAndSettle();
@@ -467,9 +474,9 @@ void main() {
       await tester.tap(_cancelButton);
       await tester.pumpAndSettle();
 
-      expect(controller.encode(), before);
-      expect(controller.undoCount, 0);
-      expect(controller.isDirty, isFalse);
+      expect(controller.documentController.encode(), before);
+      expect(controller.documentController.undoCount, 0);
+      expect(controller.documentController.isDirty, isFalse);
     });
 
     testWidgets('action sheet insert saves in one undo step', (tester) async {
@@ -489,7 +496,7 @@ void main() {
 
       expect(controller.document.root!.childCount, childrenBefore + 1);
       expect(_node(controller, 'b').value, 42);
-      expect(controller.undoCount, 1);
+      expect(controller.documentController.undoCount, 1);
     });
 
     testWidgets(
@@ -510,12 +517,12 @@ void main() {
         expect(_dialog, findsOneWidget);
         // No placeholder row exists while the modal is open.
         expect(controller.document.root!.childCount, childrenBefore);
-        expect(controller.undoCount, 0);
+        expect(controller.documentController.undoCount, 0);
 
         await tester.tap(_cancelButton);
         await tester.pumpAndSettle();
         expect(controller.document.root!.childCount, childrenBefore);
-        expect(controller.undoCount, 0);
+        expect(controller.documentController.undoCount, 0);
       },
     );
   });
@@ -560,7 +567,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_editor, findsNothing);
       expect(_node(controller, 'a').value, 'z');
-      expect(controller.undoCount, 1);
+      expect(controller.documentController.undoCount, 1);
     });
 
     testWidgets('cancel from details closes without changes', (tester) async {
@@ -581,7 +588,7 @@ void main() {
 
       expect(_editor, findsNothing);
       expect(_node(controller, 'a').value, 'x');
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
     });
   });
 
@@ -734,18 +741,25 @@ void main() {
 
   test('editorPresentation defaults to auto and is configurable', () {
     expect(
-      const JsonTree(data: {}).editorPresentation,
+      const JsonTree(data: {}).options.editorPresentation,
       JsonTreeEditorPresentation.auto,
     );
-    expect(const JsonTree(data: {}).valueEditorBuilder, isNull);
-    final controller = JsonTreeController();
-    addTearDown(controller.dispose);
+    expect(const JsonTree(data: {}).options.valueEditorBuilder, isNull);
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      controller.documentController.dispose();
+    });
     final tree = JsonTree.controlled(
-      controller: controller,
-      editorPresentation: JsonTreeEditorPresentation.modal,
-      valueEditorBuilder: (context, details, defaultEditor) => defaultEditor,
+      document: controller.documentController,
+      session: controller,
+      options: JsonTreeOptions(
+        editorPresentation: JsonTreeEditorPresentation.modal,
+        valueEditorBuilder: (context, details, defaultEditor) => defaultEditor,
+      ),
     );
-    expect(tree.editorPresentation, JsonTreeEditorPresentation.modal);
-    expect(tree.valueEditorBuilder, isNotNull);
+    expect(tree.options.editorPresentation, JsonTreeEditorPresentation.modal);
+    expect(tree.options.valueEditorBuilder, isNotNull);
   });
 }

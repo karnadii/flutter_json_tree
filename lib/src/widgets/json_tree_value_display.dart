@@ -42,10 +42,10 @@ class JsonTreeValueDetails {
   final String defaultText;
 
   /// The resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// The resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// The scaled font size used by the row.
   final double fontSize;

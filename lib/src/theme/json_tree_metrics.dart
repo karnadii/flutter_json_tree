@@ -3,24 +3,24 @@ import 'package:material_ui/material_ui.dart';
 
 /// Overall size presets for a `JsonTree`, scaling rows, typography,
 /// indentation, checkboxes, action buttons, and surrounding chrome.
-enum JsonTreeSize {
+enum JsonEditorSize {
   /// Adapts automatically to platform (touch vs pointer) and viewport width.
   adaptive,
 
   /// Extra-small code-editor preset (`0px` vertical padding, `18px` targets,
-  /// `12px` font, `12px` indent; [JsonTreeMetrics.xs]).
+  /// `12px` font, `12px` indent; [JsonEditorMetrics.xs]).
   xs,
 
   /// Small compact pointer preset (`1px` vertical padding, `22px` targets,
-  /// `13px` font, `14px` indent; [JsonTreeMetrics.sm]).
+  /// `13px` font, `14px` indent; [JsonEditorMetrics.sm]).
   sm,
 
   /// Medium default preset (`2px` vertical padding, `24px` targets,
-  /// `14px` font, `16px` indent; [JsonTreeMetrics.md]).
+  /// `14px` font, `16px` indent; [JsonEditorMetrics.md]).
   md,
 
   /// Large touch-oriented preset (`8px` vertical padding, `36px` targets,
-  /// `48px` menus, `14px` font; [JsonTreeMetrics.lg]).
+  /// `48px` menus, `14px` font; [JsonEditorMetrics.lg]).
   lg,
 }
 
@@ -28,12 +28,12 @@ enum JsonTreeSize {
 /// and menus.
 ///
 /// Structural text formatting lives in `JsonTreeFormat`, guide appearance in
-/// `JsonTreeGuideStyle`, icon customization in `JsonTreeIcons`, and colors in
-/// `JsonTreePalette`.
+/// `JsonTreeGuideStyle`, icon customization in `JsonEditorIcons`, and colors in
+/// `JsonEditorPalette`.
 @immutable
-class JsonTreeMetrics {
+class JsonEditorMetrics {
   /// Creates sizing and spacing measurements.
-  const JsonTreeMetrics({
+  const JsonEditorMetrics({
     this.fontSize = 14,
     this.fontFamily,
     this.fontFamilyFallback = defaultFontFamilyFallback,
@@ -46,14 +46,14 @@ class JsonTreeMetrics {
   });
 
   /// Adapts metrics to the current platform (touch vs pointer) and window width.
-  factory JsonTreeMetrics.adaptive(BuildContext context) {
+  factory JsonEditorMetrics.adaptive(BuildContext context) {
     final platform = Theme.of(context).platform;
     final touch =
         platform == TargetPlatform.android ||
         platform == TargetPlatform.iOS ||
         platform == TargetPlatform.fuchsia;
     final narrow = MediaQuery.sizeOf(context).width < 600;
-    return JsonTreeMetrics(
+    return JsonEditorMetrics(
       fontSize: narrow ? 13 : 14,
       verticalPadding: touch ? 6 : 2,
       actionExtent: touch ? 36 : 24,
@@ -62,14 +62,17 @@ class JsonTreeMetrics {
     );
   }
 
-  /// Resolves a [JsonTreeSize] preset for the current [context].
-  factory JsonTreeMetrics.fromSize(BuildContext context, JsonTreeSize size) {
+  /// Resolves a [JsonEditorSize] preset for the current [context].
+  factory JsonEditorMetrics.fromSize(
+    BuildContext context,
+    JsonEditorSize size,
+  ) {
     return switch (size) {
-      JsonTreeSize.adaptive => JsonTreeMetrics.adaptive(context),
-      JsonTreeSize.xs => xs,
-      JsonTreeSize.sm => sm,
-      JsonTreeSize.md => md,
-      JsonTreeSize.lg => lg,
+      JsonEditorSize.adaptive => JsonEditorMetrics.adaptive(context),
+      JsonEditorSize.xs => xs,
+      JsonEditorSize.sm => sm,
+      JsonEditorSize.md => md,
+      JsonEditorSize.lg => lg,
     };
   }
 
@@ -89,7 +92,7 @@ class JsonTreeMetrics {
   ];
 
   /// Extra-small code-editor preset with zero vertical line gap.
-  static const JsonTreeMetrics xs = JsonTreeMetrics(
+  static const JsonEditorMetrics xs = JsonEditorMetrics(
     fontSize: 12,
     verticalPadding: 0,
     horizontalPadding: 2,
@@ -100,7 +103,7 @@ class JsonTreeMetrics {
   );
 
   /// Small compact pointer-oriented preset.
-  static const JsonTreeMetrics sm = JsonTreeMetrics(
+  static const JsonEditorMetrics sm = JsonEditorMetrics(
     fontSize: 13,
     verticalPadding: 1,
     actionExtent: 22,
@@ -109,17 +112,17 @@ class JsonTreeMetrics {
   );
 
   /// Medium default standalone measurements.
-  static const JsonTreeMetrics md = JsonTreeMetrics();
+  static const JsonEditorMetrics md = JsonEditorMetrics();
 
   /// Large touch-oriented preset with 48px menu targets.
-  static const JsonTreeMetrics lg = JsonTreeMetrics(
+  static const JsonEditorMetrics lg = JsonEditorMetrics(
     verticalPadding: 8,
     actionExtent: 36,
     menuItemHeight: 48,
   );
 
   /// Default standalone measurements (identical to [md]).
-  static const JsonTreeMetrics defaults = md;
+  static const JsonEditorMetrics defaults = md;
 
   /// Base text size before [MediaQuery] text scaling.
   final double fontSize;
@@ -151,7 +154,7 @@ class JsonTreeMetrics {
   /// Returns a copy with the given fields replaced.
   ///
   /// Pass `clearFontFamily: true` to reset [fontFamily] to `null`.
-  JsonTreeMetrics copyWith({
+  JsonEditorMetrics copyWith({
     double? fontSize,
     String? fontFamily,
     bool clearFontFamily = false,
@@ -163,7 +166,7 @@ class JsonTreeMetrics {
     double? indentWidth,
     double? borderRadius,
   }) {
-    return JsonTreeMetrics(
+    return JsonEditorMetrics(
       fontSize: fontSize ?? this.fontSize,
       fontFamily: clearFontFamily ? null : fontFamily ?? this.fontFamily,
       fontFamilyFallback: fontFamilyFallback ?? this.fontFamilyFallback,
@@ -177,9 +180,9 @@ class JsonTreeMetrics {
   }
 
   /// Linearly interpolates between two metrics values.
-  static JsonTreeMetrics? lerp(
-    JsonTreeMetrics? a,
-    JsonTreeMetrics? b,
+  static JsonEditorMetrics? lerp(
+    JsonEditorMetrics? a,
+    JsonEditorMetrics? b,
     double t,
   ) {
     if (a == null) return b;
@@ -188,7 +191,7 @@ class JsonTreeMetrics {
     if (t >= 1) return b;
     T discrete<T>(T x, T y) => t < 0.5 ? x : y;
     double mix(double x, double y) => x + (y - x) * t;
-    return JsonTreeMetrics(
+    return JsonEditorMetrics(
       fontSize: mix(a.fontSize, b.fontSize),
       fontFamily: discrete(a.fontFamily, b.fontFamily),
       fontFamilyFallback: discrete(a.fontFamilyFallback, b.fontFamilyFallback),
@@ -204,7 +207,7 @@ class JsonTreeMetrics {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeMetrics &&
+      other is JsonEditorMetrics &&
           fontSize == other.fontSize &&
           fontFamily == other.fontFamily &&
           listEquals(fontFamilyFallback, other.fontFamilyFallback) &&

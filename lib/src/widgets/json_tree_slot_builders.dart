@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_tree_session.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
@@ -156,7 +156,7 @@ typedef JsonTreeCanEdit = bool Function(
 /// ```dart
 /// searchBarBuilder: (context, details, defaultSearchBar) =>
 ///     JsonTreeSearchBar(
-///       controller: details.controller,
+///       session: details.session,
 ///       focusNode: details.focusNode,
 ///       onClose: details.close,
 ///       style: details.style,
@@ -171,7 +171,7 @@ typedef JsonTreeCanEdit = bool Function(
 /// ```dart
 /// searchBarBuilder: (context, details, defaultSearchBar) => TextField(
 ///   focusNode: details.focusNode,
-///   onChanged: (value) => details.controller.searchDebounced(value),
+///   onChanged: (value) => details.session.searchDebounced(value),
 /// ),
 /// ```
 ///
@@ -208,7 +208,7 @@ typedef JsonTreeSearchBarBuilder = Widget Function(
 /// ```dart
 /// selectionBarBuilder: (context, details, defaultSelectionBar) =>
 ///     JsonTreeSelectionBar(
-///       controller: details.controller,
+///       session: details.session,
 ///       style: details.style,
 ///       strings: details.strings,
 ///       onCopySelection: details.copySelection,
@@ -229,50 +229,6 @@ typedef JsonTreeSelectionBarBuilder = Widget Function(
   BuildContext context,
   JsonTreeSelectionBarDetails details,
   Widget defaultSelectionBar,
-);
-
-/// Builds the edit bar slot shown while editing is enabled.
-///
-/// The slot is shown only when `JsonTree.readOnly` is `false` and
-/// `JsonTree.showEditBar` is `true`. The builder is never called while the
-/// slot is hidden.
-///
-/// Three common patterns:
-///
-/// 1. Wrap the default bar to add an action:
-///
-/// ```dart
-/// editBarBuilder: (context, details, defaultEditBar) => Row(
-///   children: [
-///     Expanded(child: defaultEditBar),
-///     IconButton(icon: const Icon(Icons.save), onPressed: details.markClean),
-///   ],
-/// ),
-/// ```
-///
-/// 2. Rebuild the built-in `JsonTreeEditBar` with different parameters:
-///
-/// ```dart
-/// editBarBuilder: (context, details, defaultEditBar) => JsonTreeEditBar(
-///   controller: details.controller,
-///   style: details.style,
-///   strings: details.strings,
-///   statusMessage: details.statusMessage,
-///   trailing: [IconButton(...)],
-/// ),
-/// ```
-///
-/// 3. Return a fully custom widget:
-///
-/// ```dart
-/// editBarBuilder: (context, details, defaultEditBar) => Text(
-///   details.isDirty ? 'Unsaved' : 'Saved',
-/// ),
-/// ```
-typedef JsonTreeEditBarBuilder = Widget Function(
-  BuildContext context,
-  JsonTreeEditBarDetails details,
-  Widget defaultEditBar,
 );
 
 /// Builds the body of the modal node editor.
@@ -326,7 +282,7 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 ///
 /// ```dart
 /// footerBuilder: (context, details, defaultFooter) => JsonTreeFooter(
-///   controller: details.controller,
+///   session: details.session,
 ///   node: details.focusedNode,
 ///   onCopyPath: details.copyPath,
 ///   enableSelection: details.showSelectionControls,
@@ -384,7 +340,7 @@ typedef JsonTreeFullValueBuilder = Widget Function(
 class JsonTreeSearchBarDetails {
   /// Creates search bar details.
   const JsonTreeSearchBarDetails({
-    required this.controller,
+    required this.session,
     required this.focusNode,
     required this.close,
     required this.style,
@@ -394,8 +350,8 @@ class JsonTreeSearchBarDetails {
     this.setReplaceExpanded,
   });
 
-  /// Controller whose search state the bar edits.
-  final JsonTreeController controller;
+  /// Session whose search state the bar edits.
+  final JsonTreeSession session;
 
   /// The tree's search focus node.
   ///
@@ -408,10 +364,10 @@ class JsonTreeSearchBarDetails {
   final VoidCallback? close;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Whether the tree allows find-and-replace in this build.
   ///
@@ -435,7 +391,7 @@ class JsonTreeSearchBarDetails {
 class JsonTreeSelectionBarDetails {
   /// Creates selection bar details.
   const JsonTreeSelectionBarDetails({
-    required this.controller,
+    required this.session,
     required this.selectionCount,
     required this.copySelection,
     required this.selectAll,
@@ -448,8 +404,8 @@ class JsonTreeSelectionBarDetails {
     required this.strings,
   });
 
-  /// Controller supplying live selection state.
-  final JsonTreeController controller;
+  /// Session supplying live selection state.
+  final JsonTreeSession session;
 
   /// Number of selected nodes at the time of this build.
   final int selectionCount;
@@ -476,59 +432,10 @@ class JsonTreeSelectionBarDetails {
   final JsonTreeSelectionBarPlacement placement;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
-}
-
-/// Context passed to a [JsonTreeEditBarBuilder].
-@immutable
-class JsonTreeEditBarDetails {
-  /// Creates edit bar details.
-  const JsonTreeEditBarDetails({
-    required this.controller,
-    required this.undo,
-    required this.redo,
-    required this.canUndo,
-    required this.canRedo,
-    required this.isDirty,
-    required this.markClean,
-    required this.statusMessage,
-    required this.style,
-    required this.strings,
-  });
-
-  /// Controller supplying the document and edit history state.
-  final JsonTreeController controller;
-
-  /// Undoes the last edit.
-  final VoidCallback undo;
-
-  /// Redoes the last undone edit.
-  final VoidCallback redo;
-
-  /// Whether there is an edit to undo at the time of this build.
-  final bool canUndo;
-
-  /// Whether there is an undone edit to redo at the time of this build.
-  final bool canRedo;
-
-  /// Whether edits were made since the last clean baseline.
-  final bool isDirty;
-
-  /// Marks the current document as the clean baseline.
-  final VoidCallback markClean;
-
-  /// Transient status text (a rejected edit message or an edit
-  /// announcement), or `null` when the status area is empty.
-  final String? statusMessage;
-
-  /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
-
-  /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }
 
 /// Context passed to a [JsonTreeValueEditorBuilder].
@@ -571,10 +478,10 @@ class JsonTreeValueEditorDetails {
   final VoidCallback cancel;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }
 
 /// Context passed to a [JsonTreeFooterBuilder].
@@ -582,7 +489,7 @@ class JsonTreeValueEditorDetails {
 class JsonTreeFooterDetails {
   /// Creates footer details.
   const JsonTreeFooterDetails({
-    required this.controller,
+    required this.session,
     required this.focusedNode,
     required this.copyPath,
     required this.showSelectionControls,
@@ -592,8 +499,8 @@ class JsonTreeFooterDetails {
     required this.strings,
   });
 
-  /// Controller used to resolve ancestors and reveal nodes.
-  final JsonTreeController controller;
+  /// Session used to resolve ancestors and reveal nodes.
+  final JsonTreeSession session;
 
   /// Node currently focused in the tree, or `null` when no row is focused.
   final JsonNode? focusedNode;
@@ -614,10 +521,10 @@ class JsonTreeFooterDetails {
   final VoidCallback clearSelection;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }
 
 /// Maximum number of characters the default "Show full value" dialog lays
@@ -656,8 +563,8 @@ class JsonTreeFullValueDetails {
   final VoidCallback close;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }

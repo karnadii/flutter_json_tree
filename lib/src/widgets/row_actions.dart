@@ -55,10 +55,10 @@ class JsonTreeRowActions extends StatelessWidget {
   final JsonNode node;
 
   /// Resolved style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Localized labels.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Ambient tree background color kept for caller context.
   final Color backgroundColor;
@@ -104,10 +104,10 @@ class JsonTreeRowActions extends StatelessWidget {
     final iconColor =
         style.palette.actionIcon ??
         style.palette.bracket.withValues(alpha: 0.8);
-    final extent = JsonTreeChromeMetrics.selectionExtentFor(style.metrics);
+    final extent = JsonEditorChromeMetrics.selectionExtentFor(style.metrics);
     final buttonHeight = math.min(extent, height);
     final iconSize = math.min(
-      JsonTreeChromeMetrics.rowActionIconSizeFor(extent),
+      JsonEditorChromeMetrics.rowActionIconSizeFor(extent),
       buttonHeight * 0.78,
     );
     final gap = style.metrics.verticalPadding <= 0 ? 1.0 : 2.0;

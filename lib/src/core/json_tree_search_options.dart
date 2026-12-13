@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-/// Options controlling how `JsonTreeController.search` matches nodes.
+/// Options controlling how `JsonTreeEngine.search` matches nodes.
 @immutable
 class JsonTreeSearchOptions {
   /// Creates search options.
@@ -14,7 +14,7 @@ class JsonTreeSearchOptions {
   /// Whether matching distinguishes uppercase and lowercase letters.
   final bool caseSensitive;
 
-  /// Whether `JsonTreeController.search` treats the query as a regular
+  /// Whether `JsonTreeEngine.search` treats the query as a regular
   /// expression instead of a literal string.
   final bool regex;
 
