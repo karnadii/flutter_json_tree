@@ -33,6 +33,20 @@ void main() {
     expect(JsonEditorStrings.defaults.regex, isNotEmpty);
   });
 
+  test('core barrel exposes JsonTextMatch with UTF-16 offsets', () {
+    const match = JsonTextMatch(2, 3);
+    expect(match.start, 2);
+    expect(match.end, 3);
+    expect(match, const JsonTextMatch(2, 3));
+    expect(match.hashCode, const JsonTextMatch(2, 3).hashCode);
+    expect(match == const JsonTextMatch(2, 4), isFalse);
+    expect(match.toString(), 'JsonTextMatch(2, 3)');
+    // Zero-width matches have equal start/end.
+    expect(const JsonTextMatch(5, 5).start, const JsonTextMatch(5, 5).end);
+    expect(JsonEditorStrings.defaults.revert, 'Revert');
+    expect(JsonEditorStrings.defaults.copyRow, 'Copy row');
+  });
+
   test('core barrel exposes editing, validation, and history', () {
     final document = JsonDocument.parse({'a': 1});
     final target = document.queryJsonPath(r'$.a').single;

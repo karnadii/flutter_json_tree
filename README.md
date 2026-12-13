@@ -21,7 +21,7 @@ The tree view itself, in light and dark themes:
 - **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonDocumentController.loadAsync`).
 - **Large documents:** Opt-in chunked range rows (`chunkSize`) page through huge collections slice by slice, and opt-in nested JSON parsing (`parseNestedJsonStrings`) expands JSON-encoded strings in place — size-capped, badged, and editable, with a raw fallback for invalid JSON.
 - **Schema validation:** Opt-in JSON Schema (`schema`) validates the document in the pure-Dart core, marks problem rows with badges and tooltips, supports F8 problem navigation, and assists editing with enum suggestions and required-property hints.
-- **Standalone widgets & switchable editor** — Use `JsonTree`, `JsonCode`, or `JsonTable` for a fixed presentation, or `JsonEditor` to switch between them over one document and one undo history. `JsonEditorController.requestMode` guards transitions (an invalid in-progress tree/table edit refuses the switch and keeps its draft); `JsonModeToggle` (value or `.controlled` form) is the detachable switcher. Editing is opt-in everywhere (`readOnly` defaults to `true`): Code opens directly in its editor when editable (a standalone `JsonCode` only takes focus with `autofocus: true`; `JsonEditor` focuses it for you), keeps syntax colors and folds while typing, applies the whole draft as one undoable edit, and offers a confirmed overwrite when the document moved under a diverged draft, and the mode toggle's Code segment shows a pending-draft indicator dot (tooltip and semantics from `JsonEditorStrings.codePendingDraft`) while the draft diverges — it clears on Apply or Cancel. Code pretty-printing uses four spaces by default, configurable via `JsonCodeOptions.indentSpaces`, with optional indent guides (`showIndentGuides`), Enter auto-indent, and opt-in Tab/Shift+Tab indent/outdent (`tabIndents`). Table lists arrays of objects by typed path, flattens nested fields, and supports sorting and inline editing (Tab/Shift+Tab commit and move, Escape cancels, expand button for multiline values, row-number actions to copy/insert/duplicate/remove) plus opt-in whole-row selection (`JsonTableOptions.enableRowSelection`), with shared copy settings (`JsonTableOptions.copyIndent`, `copyPathFormats`), selection-bar placement, and a `selectionBarBuilder` slot. When a per-node `canEdit` gate is supplied, Code in `JsonEditor` stays read-only. All panes share one toolbar system (history, copy feedback, status) with identical actions in standalone and hosted use.
+- **Standalone widgets & switchable editor** — Use `JsonTree`, `JsonCode`, or `JsonTable` for a fixed presentation, or `JsonEditor` to switch between them over one document and one undo history. `JsonEditorController.requestMode` guards transitions (an invalid in-progress tree/table edit refuses the switch and keeps its draft); `JsonModeToggle` (value or `.controlled` form) is the detachable switcher. Editing is opt-in everywhere (`readOnly` defaults to `true`): Code opens directly in its editor when editable (a standalone `JsonCode` only takes focus with `autofocus: true`; `JsonEditor` focuses it for you), keeps syntax colors and folds while typing, applies the whole draft as one undoable edit, and offers a confirmed overwrite when the document moved under a diverged draft, and the mode toggle's Code segment shows a pending-draft indicator dot (tooltip and semantics from `JsonEditorStrings.codePendingDraft`) while the draft diverges — it clears on Apply or Revert. `Ctrl`/`Cmd`+`Enter` in the editor applies the draft, and hiding the toolbar (`showToolbar: false`) swaps in a compact Revert/Apply strip while the draft diverges, so the draft always has an accessible commit/discard route. Code pretty-printing uses four spaces by default, configurable via `JsonCodeOptions.indentSpaces`, with optional indent guides (`showIndentGuides`), Enter auto-indent, and opt-in Tab/Shift+Tab indent/outdent (`tabIndents`). Table lists arrays of objects by typed path, flattens nested fields, and supports sorting and inline editing (Tab/Shift+Tab commit and move, Escape cancels, expand button for multiline values, row-number actions to copy/insert/duplicate/remove) plus opt-in whole-row selection (`JsonTableOptions.enableRowSelection`), with shared copy settings (`JsonTableOptions.copyIndent`, `copyPathFormats`), selection-bar placement, and a `selectionBarBuilder` slot. The table toolbar Copy copies the selected rows (or the active row) as JSON in displayed order — labeled by its actual target — and is disabled when there is no target. When a per-node `canEdit` gate is supplied, Code in `JsonEditor` stays read-only. All panes share one toolbar system (history, copy feedback, status) with identical actions in standalone and hosted use.
 - **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control. Code (`JsonCode`) and Table (`JsonTable`) share the mode-independent `JsonFindBar` with the same toggles, counter, and shortcuts: Code search runs over the draft source (UTF-16 ranges, multiline and invalid drafts, fold-aware reveal; Replace edits the draft only), and Table search matches primitive cell values with column scope, optional row filtering, and atomic validated Replace All. Each pane keeps independent search state in its session.
 - **JSONPath queries:** Evaluate nodes via `JsonDocumentController.queryJsonPath` / `queryFirstJsonPath` (or `JsonDocument.queryJsonPath` in core) and reveal them through the tree session (`revealJsonPath`, `revealNode`). For escape-free access, `nodeAtPath(['items', 50, 'id'])` / `revealPath` walk plain key/index segments.
 - **Copy paths & depth actions:** `copyPathFormats` copies a node's location as JSONPath (default), a JavaScript accessor, or a jq filter, with one context-menu item per format. The context menu also expands all, collapses all, or collapses to the focused row's depth, and `*` expands the focused collection's subtree.
@@ -105,20 +105,18 @@ class ControlledJsonViewer extends StatefulWidget {
 
 class _ControlledJsonViewerState extends State<ControlledJsonViewer> {
   final _document = JsonDocumentController();
-  late final _session = JsonTreeSession(document: _document);
   late final _editor = JsonEditorController(document: _document);
 
   @override
   void initState() {
     super.initState();
     _document.load(widget.data);
-    _session.collapseToDepth(2);
+    _editor.treeSession.collapseToDepth(2);
   }
 
   @override
   void dispose() {
     _editor.dispose(); // also disposes the sessions it created
-    _session.dispose();
     _document.dispose();
     super.dispose();
   }
@@ -128,7 +126,7 @@ class _ControlledJsonViewerState extends State<ControlledJsonViewer> {
     // Fixed tree pane:
     // return JsonTree.controlled(
     //   document: _document,
-    //   session: _session,
+    //   session: _editor.treeSession,
     //   showSearchBar: true,
     //   options: const JsonTreeOptions(enableSelection: true, showFooter: true),
     // );
@@ -322,7 +320,7 @@ JsonTree(
       return JsonEditorValueDisplay(
         leading: WidgetSpan(
           alignment: PlaceholderAlignment.middle,
-          child: Container(width: 12, height: 12, color: Color(...)),
+          child: Container(width: 12, height: 12, color: Color(int.parse(value.substring(1), radix: 16) | 0xFF000000)),
         ),
       );
     }
@@ -387,7 +385,8 @@ final session = JsonTreeSession(document: document);
 // Document-level (shared by every pane and by undo/redo):
 final names = document.queryJsonPath(r'$.users[*].name');
 final first = document.queryFirstJsonPath(r'$..id');
-document.setValue(node.id, value); // validated; one undo step
+final nameNode = document.queryFirstJsonPath(r'$.users[0].name')!;
+document.setValue(nameNode.id, 'Ada'); // validated; one undo step
 
 // Tree-session-level:
 final node = session.nodeById(const JsonNodeId(1));
@@ -411,8 +410,7 @@ session.previousMatch();
 session.clearSearch();
 session.revealJsonPath(r'$.users[-1].name');
 
-// Path formatting (also available on JsonDocument in core)
-final nameNode = document.queryFirstJsonPath(r'$.users[0].name')!;
+// Path formatting (also available on JsonDocument in core, reusing nameNode):
 final asJsonPath = document.document.formatPath(nameNode); // $.users[0].name
 final asJs = document.document.formatPath(
   nameNode,
@@ -497,6 +495,7 @@ Every slot builder receives a details object with the resolved session/document,
 | `Ctrl`/`Cmd`+`C` or `Ctrl`/`Cmd`+`Shift`+`C`           | Copy focused value/subtree or selection (`Ctrl`/`Cmd`+`Shift`+`C` when `enableTextSelection` is enabled) |
 | `Ctrl`/`Cmd`+`F`                                       | Toggle and focus search bar (`enableSearchShortcut: true`)                                               |
 | `Ctrl`/`Cmd`+`A`                                       | Select all visible data rows (`enableSelection: true`)                                                   |
+| `Ctrl`/`Cmd`+`Enter`                                   | Apply the code draft (`JsonCode` editor; disabled while the draft is stale)                               |
 | `Shift` + navigation / click                           | Select or resize contiguous range from anchor                                                            |
 | `Ctrl`/`Cmd`+click / `Space`                           | Toggle row/subtree selection without expanding/collapsing                                                |
 | `Ctrl`/`Cmd`+`Shift`+click                             | Add another contiguous range to existing selection                                                       |
@@ -510,7 +509,7 @@ Provide translations through the `strings` parameter or register `JsonEditorStri
 
 ## Pure-Dart Core
 
-Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encodeNode`, `encodeSelection`, `queryJsonPath`, `formatPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonPathFormat`, `JsonSearchOptions`, and `JsonEditorStrings`:
+Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encodeNode`, `encodeSelection`, `queryJsonPath`, `formatPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonPathFormat`, `JsonSearchOptions`, `JsonTextMatch` (UTF-16 offsets for Code search matches), and `JsonEditorStrings`:
 
 ```dart
 import 'package:flutter_json_tree/flutter_json_tree_core.dart';

@@ -50,6 +50,7 @@ Future<void> _pumpTree(
   WidgetTester tester,
   JsonTreeSession controller, {
   bool readOnly = false,
+  bool showToolbar = true,
   JsonValueTyping valueTyping = JsonValueTyping.preserve,
   bool enableTextSelection = false,
   bool enableSelection = false,
@@ -61,6 +62,7 @@ Future<void> _pumpTree(
         document: controller.documentController,
         session: controller,
         readOnly: readOnly,
+        showToolbar: showToolbar,
         options: JsonTreeOptions(
           valueTyping: valueTyping,
           enableTextSelection: enableTextSelection,
@@ -111,6 +113,33 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Enter and F2 triggers', () {
+    testWidgets('inline edit commits and cancels without the toolbar', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      await _pumpTree(tester, controller, showToolbar: false);
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+
+      // Enter commits the inline draft; Escape cancels the next one.
+      // Neither route depends on the (hidden) toolbar.
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(_inlineField, findsOneWidget);
+      await tester.enterText(_inlineField, '7');
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(_node(controller, 'a').value, 7);
+      expect(controller.documentController.undoCount, 1);
+
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(_inlineField, findsOneWidget);
+      await tester.enterText(_inlineField, '9');
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(_inlineField, findsNothing);
+      expect(_node(controller, 'a').value, 7);
+      expect(controller.documentController.undoCount, 1);
+    });
+
     testWidgets('Enter edits primitives, toggles collections, and toggles '
         'booleans', (tester) async {
       final controller = _controller({

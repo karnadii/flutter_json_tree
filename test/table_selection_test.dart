@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -547,10 +548,16 @@ void main() {
       expect(find.byKey(const ValueKey('jsonTableCellField')), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      // Row-number menu still opens.
-      await tester.tap(find.byKey(const ValueKey('jsonTableRowIndex')).first);
+      // The interrupted edit made Ada's row active, so the toolbar Copy
+      // names that target.
+      expect(find.text('Copy row'), findsOneWidget);
+      // The row More menu still opens (hover reveals the row actions).
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: tester.getCenter(find.text('Ada')));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
       await tester.pumpAndSettle();
-      expect(find.text('Copy JSON'), findsWidgets);
+      expect(find.text('Copy JSON'), findsOneWidget);
     });
 
     testWidgets('last cell stays reachable with checkboxes shown', (
@@ -825,6 +832,130 @@ void main() {
         {'name': 'a', 'v': 1},
       ]);
     });
+
+    testWidgets('toolbar copy matches selection-bar copy for sorted, filtered, '
+        'nonadjacent selection', (tester) async {
+      final writes = <String>[];
+      _mockClipboard(writes);
+      final controller = _controller([
+        {'name': 'keep-b', 'v': 2},
+        {'name': 'skip', 'v': 9},
+        {'name': 'keep-a', 'v': 1},
+        {'name': 'keep-c', 'v': 3},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(
+              enableRowSelection: true,
+              copyIndent: '  ',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Sort by name ascending, then filter to the keep-* rows:
+      // displayed order is keep-a, keep-b, keep-c.
+      await tester.tap(find.text('name'));
+      await tester.pump();
+      session.setSearchQuery('keep');
+      session.setFilterMatchingRows(true);
+      await tester.pump();
+      expect(find.text('skip'), findsNothing);
+
+      final keepA = controller.document.nodeAtPath([2])!.id;
+      final keepC = controller.document.nodeAtPath([3])!.id;
+      await tester.tap(_rowCheckbox(keepA.index));
+      await tester.pump();
+      await tester.tap(_rowCheckbox(keepC.index));
+      await tester.pump();
+      expect(session.selectedRowCount, 2);
+
+      // Toolbar Copy names its target and copies the selected rows as
+      // a JSON array in displayed order.
+      expect(find.text('Copy selected (2)'), findsOneWidget);
+      await tester.tap(find.text('Copy selected (2)'));
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(1));
+      expect(jsonDecode(writes.single), [
+        {'name': 'keep-a', 'v': 1},
+        {'name': 'keep-c', 'v': 3},
+      ]);
+      expect(writes.single, contains('\n  {\n    "name": "keep-a"'));
+
+      // The selection bar produces byte-identical output.
+      await tester.tap(find.text('Copy selected'));
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(2));
+      expect(writes[1], writes[0]);
+    });
+
+    testWidgets(
+      'toolbar copy targets the active row, or is disabled without one',
+      (tester) async {
+        final writes = <String>[];
+        _mockClipboard(writes);
+        final controller = _controller([
+          {'name': 'Ada', 'v': 1},
+          {'name': 'Bob', 'v': 2},
+        ]);
+        addTearDown(controller.dispose);
+        final session = JsonTableSession();
+        addTearDown(session.dispose);
+        await tester.pumpWidget(
+          _wrap(
+            tester,
+            JsonTable.controlled(
+              document: controller,
+              session: session,
+              readOnly: false,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // No selection and no active row: Copy is disabled and never
+        // falls back to the first row.
+        expect(find.text('Copy row'), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(find.widgetWithText(TextButton, 'Copy row'))
+              .onPressed,
+          isNull,
+        );
+
+        // Editing a cell makes its row active; cancelling the edit
+        // returns to the toolbar with that row as the Copy target.
+        await tester.tap(find.text('Bob'));
+        await tester.pump();
+        await tester.tap(find.text('Cancel'));
+        await tester.pump();
+        expect(find.text('Copy row'), findsOneWidget);
+        await tester.tap(find.text('Copy row'));
+        await tester.pumpAndSettle();
+        expect(writes, hasLength(1));
+        expect(jsonDecode(writes.single), {'name': 'Bob', 'v': 2});
+
+        // Filtering the active row out disables Copy again.
+        session.setSearchQuery('Ada');
+        session.setFilterMatchingRows(true);
+        await tester.pump();
+        expect(find.text('Bob'), findsNothing);
+        expect(
+          tester
+              .widget<TextButton>(find.widgetWithText(TextButton, 'Copy row'))
+              .onPressed,
+          isNull,
+        );
+      },
+    );
 
     testWidgets('copyPathFormats controls the copied row path', (tester) async {
       final writes = <String>[];

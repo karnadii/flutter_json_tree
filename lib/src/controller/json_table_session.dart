@@ -56,6 +56,10 @@ class JsonTableSession extends ChangeNotifier {
   bool _sortAscending = true;
   int? _targetLoadGeneration;
 
+  /// Identity token of the document controller the target (and, with it,
+  /// the sort and row selection derived from it) was chosen against.
+  Object? _targetDocumentOwner;
+
   /// Node id of the chosen array, when known in the current document.
   JsonNodeId? get targetId => _targetId;
 
@@ -73,6 +77,20 @@ class JsonTableSession extends ChangeNotifier {
 
   /// Load generation the target was chosen in.
   int? get targetLoadGeneration => _targetLoadGeneration;
+
+  /// Identity of the document controller the target, sort, and row
+  /// selection were computed against, or `null` when no target is bound.
+  ///
+  /// Load generations alone cannot identify a document: two independent
+  /// controllers loaded once each share generation 1. The mounted pane
+  /// therefore restores target/selection/sort state only when this owner
+  /// is identical to its own document controller; otherwise it resets
+  /// the session first.
+  ///
+  /// Internal plumbing shared with the mounted widget; not part of the
+  /// public API.
+  @internal
+  Object? get targetDocumentOwner => _targetDocumentOwner;
 
   String _searchQuery = '';
   JsonSearchOptions _searchOptions = JsonSearchOptions.defaults;
@@ -296,10 +314,12 @@ class JsonTableSession extends ChangeNotifier {
     required JsonNodeId? id,
     required List<Object>? path,
     required int loadGeneration,
+    Object? documentOwner,
   }) {
     _targetId = id;
     _targetPath = path == null ? null : List<Object>.unmodifiable(path);
     _targetLoadGeneration = loadGeneration;
+    _targetDocumentOwner = documentOwner;
     _selectedRowIds.clear();
     _selectionAnchorId = null;
     notifyListeners();
@@ -321,10 +341,12 @@ class JsonTableSession extends ChangeNotifier {
     required JsonNodeId? id,
     required List<Object>? path,
     required int loadGeneration,
+    Object? documentOwner,
   }) {
     _targetId = id;
     _targetPath = path == null ? null : List<Object>.unmodifiable(path);
     _targetLoadGeneration = loadGeneration;
+    _targetDocumentOwner = documentOwner;
   }
 
   /// Clears the target and sort without notifying (used during build-time
@@ -334,6 +356,7 @@ class JsonTableSession extends ChangeNotifier {
     _targetId = null;
     _targetPath = null;
     _targetLoadGeneration = null;
+    _targetDocumentOwner = null;
   }
 
   /// Resets the session for a fresh document load.

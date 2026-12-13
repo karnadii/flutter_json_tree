@@ -420,10 +420,16 @@ class _JsonTreeState extends State<JsonTree> {
         _engineState = null;
       }
       if (suppliedSession != null) {
-        assert(
-          identical(suppliedSession.documentController, document),
-          'JsonTree.controlled session must be bound to the supplied document',
-        );
+        // A tree session is bound to one document controller for life
+        // (its engine reads that controller's core directly), so a
+        // session bound elsewhere can never present this document.
+        // Fail loudly in every build mode instead of silently showing
+        // the other controller's document under this one's toolbar.
+        if (!identical(suppliedSession.documentController, document)) {
+          throw StateError(
+            'JsonTree.controlled session must be bound to the supplied document',
+          );
+        }
         _ownsSession = false;
         _sessionState = suppliedSession;
       } else {

@@ -13,6 +13,7 @@ class JsonEditorStrings {
   const JsonEditorStrings({
     this.copyValue = 'Copy Value',
     this.copyJson = 'Copy JSON',
+    this.copyRow = 'Copy row',
     this.copyPath = 'Copy JSON Path',
     this.copyPathAsJsonPath = 'Copy path (JSONPath)',
     this.copyPathAsJavaScript = 'Copy path (JavaScript)',
@@ -86,6 +87,7 @@ class JsonEditorStrings {
     this.undoTyping = 'Undo typing',
     this.undoDocumentChange = 'Undo document change',
     this.pendingDraft = 'Pending draft',
+    this.revert = 'Revert',
     this.codePendingDraft = 'Code has an unapplied draft',
     this.replaceWithDraft = 'Replace document with draft',
     this.replaceWithDraftMessage = 'The document changed since this draft began. Replacing it discards those changes.',
@@ -106,6 +108,9 @@ class JsonEditorStrings {
 
   /// Tooltip for the action that copies a complete collection subtree.
   final String copyJson;
+
+  /// Label for copying the active table row.
+  final String copyRow;
 
   /// Tooltip for the action that copies the node's JSONPath.
   final String copyPath;
@@ -323,6 +328,10 @@ class JsonEditorStrings {
   /// Indicator shown when a code draft has not been applied.
   final String pendingDraft;
 
+  /// Label for discarding a code draft and restoring the document text
+  /// (the Code editor stays open, unlike a Cancel that ends an edit).
+  final String revert;
+
   /// Semantics label and tooltip for the pending-draft indicator dot on
   /// the Code segment of the mode toggle.
   final String codePendingDraft;
@@ -425,6 +434,7 @@ class JsonEditorStrings {
   JsonEditorStrings copyWith({
     String? copyValue,
     String? copyJson,
+    String? copyRow,
     String? copyPath,
     String? copyPathAsJsonPath,
     String? copyPathAsJavaScript,
@@ -496,6 +506,7 @@ class JsonEditorStrings {
     String? undoTyping,
     String? undoDocumentChange,
     String? pendingDraft,
+    String? revert,
     String? codePendingDraft,
     String? replaceWithDraft,
     String? replaceWithDraftMessage,
@@ -512,6 +523,7 @@ class JsonEditorStrings {
     return JsonEditorStrings(
       copyValue: copyValue ?? this.copyValue,
       copyJson: copyJson ?? this.copyJson,
+      copyRow: copyRow ?? this.copyRow,
       copyPath: copyPath ?? this.copyPath,
       copyPathAsJsonPath: copyPathAsJsonPath ?? this.copyPathAsJsonPath,
       copyPathAsJavaScript: copyPathAsJavaScript ?? this.copyPathAsJavaScript,
@@ -586,6 +598,7 @@ class JsonEditorStrings {
       undoTyping: undoTyping ?? this.undoTyping,
       undoDocumentChange: undoDocumentChange ?? this.undoDocumentChange,
       pendingDraft: pendingDraft ?? this.pendingDraft,
+      revert: revert ?? this.revert,
       codePendingDraft: codePendingDraft ?? this.codePendingDraft,
       replaceWithDraft: replaceWithDraft ?? this.replaceWithDraft,
       replaceWithDraftMessage:
@@ -611,6 +624,7 @@ class JsonEditorStrings {
       other is JsonEditorStrings &&
           copyValue == other.copyValue &&
           copyJson == other.copyJson &&
+          copyRow == other.copyRow &&
           copyPath == other.copyPath &&
           copyPathAsJsonPath == other.copyPathAsJsonPath &&
           copyPathAsJavaScript == other.copyPathAsJavaScript &&
@@ -682,6 +696,7 @@ class JsonEditorStrings {
           undoTyping == other.undoTyping &&
           undoDocumentChange == other.undoDocumentChange &&
           pendingDraft == other.pendingDraft &&
+          revert == other.revert &&
           codePendingDraft == other.codePendingDraft &&
           replaceWithDraft == other.replaceWithDraft &&
           replaceWithDraftMessage == other.replaceWithDraftMessage &&
@@ -699,6 +714,7 @@ class JsonEditorStrings {
   int get hashCode => Object.hashAll([
     copyValue,
     copyJson,
+    copyRow,
     copyPath,
     copyPathAsJsonPath,
     copyPathAsJavaScript,
@@ -770,6 +786,7 @@ class JsonEditorStrings {
     undoTyping,
     undoDocumentChange,
     pendingDraft,
+    revert,
     codePendingDraft,
     replaceWithDraft,
     replaceWithDraftMessage,

@@ -43,8 +43,8 @@ void main() {
     test('offsets are UTF-16 units across astral characters', () {
       final result = findTextMatches('😀x😀x', 'x', JsonSearchOptions.defaults);
       expect(result.matches, [
-        const TextSearchMatch(2, 3),
-        const TextSearchMatch(5, 6),
+        const JsonTextMatch(2, 3),
+        const JsonTextMatch(5, 6),
       ]);
     });
 
@@ -54,7 +54,7 @@ void main() {
         'a.b',
         const JsonSearchOptions(regex: true),
       );
-      expect(result.matches, [const TextSearchMatch(0, 3)]);
+      expect(result.matches, [const JsonTextMatch(0, 3)]);
     });
 
     test('case sensitivity and whole word', () {

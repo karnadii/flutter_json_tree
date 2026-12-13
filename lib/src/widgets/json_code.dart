@@ -34,8 +34,11 @@ part 'json_code_editor.dart';
 /// `false`) the view opens directly in the editor — selecting editable Code
 /// is the single activation needed to start typing — while keeping token
 /// colors and folding in the draft. Format and Minify reformat the draft,
-/// Cancel (Revert) restores it from the document, and Apply parses it as
+/// Revert restores it from the document, and Apply parses it as
 /// one undoable edit (invalid JSON is reported inline and changes nothing).
+/// Apply is also bound to `Ctrl`/`Cmd`+`Enter` in the editor, and when the
+/// toolbar is hidden a compact Revert/Apply strip appears while the draft
+/// diverges, so the draft always has an accessible commit/discard route.
 ///
 /// Use [JsonCode] with `data` when the widget should own its controllers,
 /// or [JsonCode.controlled] with a caller-owned `JsonDocumentController`
@@ -441,6 +444,7 @@ class _JsonCodeState extends State<JsonCode> {
     final baseline = session.baselineDocument;
     if (saved != null &&
         baseline != null &&
+        identical(session.baselineDocumentOwner, _doc) &&
         session.baselineLoadGeneration == _doc.loadGeneration) {
       _draftSource = baseline;
       _draftRevision = session.baselineRevision;
@@ -519,6 +523,7 @@ class _JsonCodeState extends State<JsonCode> {
       baseline: _draftSource!,
       baselineRevision: _draftRevision ?? _doc.contentRevision,
       baselineLoadGeneration: _draftLoadGeneration ?? _doc.loadGeneration,
+      baselineDocumentOwner: _doc,
       // Cached pristine check (shared with the toolbar): no re-encode on
       // rebuilds with an unchanged draft.
       diverged: !_isPristine(_draftSource!),
@@ -571,10 +576,7 @@ class _JsonCodeState extends State<JsonCode> {
     });
   }
 
-  static bool _sameCodeMatches(
-    List<TextSearchMatch> a,
-    List<TextSearchMatch> b,
-  ) {
+  static bool _sameCodeMatches(List<JsonTextMatch> a, List<JsonTextMatch> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
@@ -911,6 +913,22 @@ class _JsonCodeState extends State<JsonCode> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    if ((key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter) &&
+        _isApplyShortcut(event)) {
+      // Ctrl+Enter (Cmd+Enter on Apple platforms) applies the draft with
+      // the toolbar Apply enablement, and never inserts a newline. This
+      // keeps a commit route available when the toolbar is hidden.
+      final doc = _doc;
+      final freshLoad =
+          _draftLoadGeneration != null &&
+          doc.loadGeneration != _draftLoadGeneration;
+      final stale = _draftSource != doc.document;
+      if (!stale && !freshLoad) {
+        _processDraft();
+      }
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       _applyEnterIndent();
@@ -1358,6 +1376,16 @@ class _JsonCodeState extends State<JsonCode> {
     return KeyEventResult.ignored;
   }
 
+  /// Whether [event] is the editor's Apply shortcut: `Ctrl`+`Enter`, or
+  /// `Cmd`+`Enter` on Apple platforms.
+  bool _isApplyShortcut(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final platform = Theme.of(context).platform;
+    final apple =
+        platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+    return apple ? keyboard.isMetaPressed : keyboard.isControlPressed;
+  }
+
   bool _isReplaceShortcut(KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     final key = event.logicalKey;
@@ -1501,7 +1529,7 @@ class _JsonCodeState extends State<JsonCode> {
           ),
         JsonEditorCommand(
           id: 'revert',
-          label: strings.edit.cancel,
+          label: strings.revert,
           icon: Icons.close_rounded,
           onInvoke: _cancel,
         ),
@@ -1552,6 +1580,68 @@ class _JsonCodeState extends State<JsonCode> {
         strings: strings,
       ),
       defaultToolbar,
+    );
+  }
+
+  /// Compact commit/discard strip shown in place of the toolbar when
+  /// [JsonCode.showToolbar] is false but the draft diverges (or is stale):
+  /// only Revert, the confirmed Replace-with-draft overwrite when offered,
+  /// and Apply, with the same enablement and strings as the full toolbar.
+  /// Suppressing the toolbar must never strand a draft with no accessible
+  /// route to commit or discard it.
+  Widget _commitStrip(
+    BuildContext context,
+    JsonEditorStrings strings,
+    JsonEditorStyle style,
+    bool stale,
+  ) {
+    final doc = _doc;
+    final freshLoad =
+        _draftLoadGeneration != null &&
+        doc.loadGeneration != _draftLoadGeneration;
+    final showOverwrite =
+        _editing &&
+        stale &&
+        !freshLoad &&
+        !widget.readOnly &&
+        _draftIsValidJson &&
+        doc.maxHistoryEntries > 0;
+    final diverged =
+        _editing && _draftSource != null && !_isPristine(_draftSource!);
+    return JsonEditorToolbar(
+      key: const ValueKey('jsonCodeCommitStrip'),
+      readOnly: true,
+      canUndo: false,
+      canRedo: false,
+      isDirty: false,
+      statusMessage: diverged ? strings.pendingDraft : null,
+      commands: [
+        if (showOverwrite)
+          JsonEditorCommand(
+            id: 'replaceWithDraft',
+            label: strings.replaceWithDraft,
+            icon: Icons.warning_amber_rounded,
+            destructive: true,
+            onInvoke: _confirmOverwrite,
+          ),
+        JsonEditorCommand(
+          id: 'revert',
+          label: strings.revert,
+          icon: Icons.close_rounded,
+          onInvoke: _cancel,
+        ),
+        JsonEditorCommand(
+          id: 'apply',
+          label: strings.edit.apply,
+          icon: Icons.check_rounded,
+          primary: true,
+          enabled: !stale && !freshLoad,
+          onInvoke: () => _processDraft(),
+        ),
+      ],
+      style: style,
+      strings: strings,
+      narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
     );
   }
 
@@ -1629,6 +1719,8 @@ class _JsonCodeState extends State<JsonCode> {
           if (matchesChanged) _scheduleDerivedNotify(_session);
         }
         final stale = _editing && _draftSource != document;
+        final diverged =
+            _editing && _draftSource != null && !_isPristine(_draftSource!);
         final error = stale ? strings.draftOutdated : _error;
         return Focus(
           canRequestFocus: false,
@@ -1636,7 +1728,10 @@ class _JsonCodeState extends State<JsonCode> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (widget.showToolbar) _toolbar(context, strings, style, stale),
+              if (widget.showToolbar)
+                _toolbar(context, strings, style, stale)
+              else if (_editing && !widget.readOnly && (stale || diverged))
+                _commitStrip(context, strings, style, stale),
               if (_session.searchVisible)
                 JsonFindBar(
                   query: _session.searchQuery,

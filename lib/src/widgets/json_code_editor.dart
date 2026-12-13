@@ -228,7 +228,7 @@ List<InlineSpan> _applyMatchHighlights(
 List<_MatchRange> _viewerLineRanges(
   _CodeLines lines,
   int line,
-  List<TextSearchMatch> matches,
+  List<JsonTextMatch> matches,
   int currentIndex,
 ) {
   if (matches.isEmpty) return const [];

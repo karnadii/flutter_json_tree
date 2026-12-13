@@ -8,26 +8,28 @@ import 'search_pattern.dart';
 /// Dart string indices are UTF-16 code units, so these offsets line up
 /// directly with `TextSelection` offsets in the Code editor.
 @immutable
-class TextSearchMatch {
+class JsonTextMatch {
   /// Creates a match.
-  const TextSearchMatch(this.start, this.end);
+  const JsonTextMatch(this.start, this.end);
 
-  /// Start offset (inclusive).
+  /// Start offset in UTF-16 code units (inclusive), matching Dart string
+  /// indices and `TextSelection` offsets.
   final int start;
 
-  /// End offset (exclusive); equal to [start] for a zero-width match.
+  /// End offset in UTF-16 code units (exclusive); equal to [start] for a
+  /// zero-width match.
   final int end;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is TextSearchMatch && start == other.start && end == other.end;
+      other is JsonTextMatch && start == other.start && end == other.end;
 
   @override
   int get hashCode => Object.hash(start, end);
 
   @override
-  String toString() => 'TextSearchMatch($start, $end)';
+  String toString() => 'JsonTextMatch($start, $end)';
 }
 
 /// Compiles [query] for a multiline-capable plain-text search.
@@ -41,7 +43,7 @@ SearchPattern _compile(String query, JsonSearchOptions options) =>
 /// except that `.` also matches line breaks so matches can span lines.
 /// An empty query matches nothing; an invalid pattern returns its error.
 @internal
-({List<TextSearchMatch> matches, String? error}) findTextMatches(
+({List<JsonTextMatch> matches, String? error}) findTextMatches(
   String source,
   String query,
   JsonSearchOptions options,
@@ -53,7 +55,7 @@ SearchPattern _compile(String query, JsonSearchOptions options) =>
   return (
     matches: [
       for (final match in pattern.allMatches(source))
-        TextSearchMatch(match.start, match.end),
+        JsonTextMatch(match.start, match.end),
     ],
     error: null,
   );

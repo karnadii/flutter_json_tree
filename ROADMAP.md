@@ -104,33 +104,36 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Schema-assisted editing (enum suggestions and required-property hints in
   inline and modal editors)
 
-## 0.7.0 — Multi-mode views (Tree, Code, Table) (shipped)
+## 0.7.0 — Multi-mode views: standalone panes and a switchable editor (shipped)
 
-- ✅ Text (code) mode alongside tree mode with shared controller/undo history,
-  syntax highlighting, and format/minify
-- ✅ Table mode for arrays of objects (sortable columns, inline cell editing,
-  toggle back to tree mode)
-
-## Proposed breaking release — Independent widgets and consistent controls
-
-See the [widget split plan](docs/widget-split-plan.md) for the proposed API,
-option ownership, toolbar layouts, migration steps, and acceptance tests.
-Replace superseded APIs directly and migrate package callers in the same release.
-
-- ✅ Standalone `JsonTree`, `JsonCode`, and `JsonTable` with a shared `JsonEditor` host
-- ✅ Separate document history, guarded mode switching and per-mode sessions
-- ✅ Typed widget options, configurable Code indentation and draft conflict recovery
-- ✅ Consistent toolbars, buttons, shortcuts, and mode-specific showcase settings
-
-### Follow-up features
-
-- ✅ Code guides, auto-indent and indent/outdent commands
-- ✅ Code find/replace over draft source (UTF-16 ranges, fold-aware reveal)
-- ✅ Table find/replace with column scope, row filtering, and validated batch replace
+- ✅ Standalone `JsonTree`, `JsonCode`, and `JsonTable` with a shared
+  `JsonEditor` host over one document and one undo history
+- ✅ Controllers split by responsibility: `JsonDocumentController` (document,
+  edits, history), per-mode sessions (`JsonTreeSession`, `JsonCodeSession`,
+  `JsonTableSession`), and `JsonEditorController` with guarded mode switching
+- ✅ Typed per-pane options (`JsonTreeOptions`, `JsonCodeOptions`,
+  `JsonTableOptions`), configurable Code indentation, and draft-conflict
+  recovery for stale code drafts
+- ✅ Consistent toolbars, buttons, and shortcuts across modes; suppressing
+  the toolbar still leaves an accessible Apply/Revert route for code drafts
+  (`Ctrl`/`Cmd`+`Enter` plus a compact commit strip)
+- ✅ Code guides, auto-indent, and indent/outdent commands
+- ✅ Code find/replace over the draft source (UTF-16 ranges, fold-aware
+  reveal)
+- ✅ Table find/replace with column scope, row filtering, and validated
+  batch replace
 - ✅ Table row selection (checkboxes, ranges, shared selection bar actions)
+  and a toolbar Copy that targets the selected/active row in displayed order
+- ✅ Mode-specific showcase settings
 
 ## 0.8.0 — Structural Diff view
 
+### Carried over from 0.7.0
+
+- ⬜ Responsive "More" menu overflow in `JsonEditorToolbar`
+- ⬜ Table `Ctrl`/`Cmd`+`A` select-all-rows shortcut
+- ⬜ Table find/replace preview before applying
+- ⬜ Showcase column-width, line-number, and fold controls
 - ⬜ Pure-Dart structural JSON diff engine (added, removed, changed, moved)
 - ⬜ Side-by-side and unified diff viewer widgets with jump-to-next-change
   navigation

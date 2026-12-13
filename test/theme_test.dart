@@ -326,17 +326,25 @@ void main() {
     expect(a.matchCount(current: 1, total: 2), '1 of 2');
     expect(a.selectedCount(3), '3 selected');
     expect(const JsonEditorStrings(copied: 'Copied!') == a, isFalse);
+    expect(a.revert, 'Revert');
+    expect(a.copyRow, 'Copy row');
+    expect(const JsonEditorStrings(revert: 'Back') == a, isFalse);
+    expect(const JsonEditorStrings(copyRow: 'Copy') == a, isFalse);
 
     final custom = a.copyWith(
       matchCountTemplate: '{current}/{total}',
       selectedCountTemplate: '{count} items',
       clearSelection: 'Clear',
       selectAll: 'All',
+      revert: 'Discard draft',
+      copyRow: 'Copy this row',
     );
     expect(custom.matchCount(current: 2, total: 5), '2/5');
     expect(custom.selectedCount(4), '4 items');
     expect(custom.clearSelection, 'Clear');
     expect(custom.selectAll, 'All');
+    expect(custom.revert, 'Discard draft');
+    expect(custom.copyRow, 'Copy this row');
   });
 
   test('icons defaults, copyWith, equality and hashCode', () {

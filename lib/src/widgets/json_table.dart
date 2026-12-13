@@ -521,6 +521,17 @@ class _JsonTableState extends State<JsonTable> {
   /// session silently (no notifications; a post-frame notification is
   /// scheduled when session-visible derived state changed).
   _TableDerived _refreshDerived(JsonDocument document) {
+    // A session carries target/selection/sort state from the document it
+    // was last mounted against. Load generations collide across
+    // independent controllers, so restore only when the recorded owner
+    // is this pane's controller; otherwise reset silently (this runs
+    // during build) and derive fresh state below.
+    final owner = _session.targetDocumentOwner;
+    if (owner != null && !identical(owner, _doc)) {
+      _session.resetForNewLoadSilently();
+      _activeRowId = null;
+      _lastSelectionTargetId = null;
+    }
     final beforeTargetId = _session.targetId;
     final beforeTargetPath = _session.targetPath == null
         ? null
@@ -548,11 +559,13 @@ class _JsonTableState extends State<JsonTable> {
     final target = _resolveTarget(document, targets);
     final resolvedPath = _pathOf(document, target);
     if (_session.targetId != target.id ||
-        !_samePath(_session.targetPath, resolvedPath)) {
+        !_samePath(_session.targetPath, resolvedPath) ||
+        !identical(_session.targetDocumentOwner, _doc)) {
       _session.setTargetSilently(
         id: target.id,
         path: resolvedPath,
         loadGeneration: _doc.loadGeneration,
+        documentOwner: _doc,
       );
     }
     final rows = document.childrenOf(target).toList();
@@ -1645,6 +1658,7 @@ class _JsonTableState extends State<JsonTable> {
                       document: document,
                       targets: targets,
                       target: target,
+                      displayedRows: displayedRows,
                     )
                   else if (target != document.root &&
                       widget.options.targetPath == null)
@@ -1917,6 +1931,7 @@ class _JsonTableState extends State<JsonTable> {
         id: id,
         path: node == null ? null : _pathOf(document, node),
         loadGeneration: _doc.loadGeneration,
+        documentOwner: _doc,
       );
       _session.setSort(identity: null, ascending: true);
       _searchStatus = null;
@@ -2601,6 +2616,11 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   /// Builds the shared toolbar (history, copy, target status/picker).
+  ///
+  /// Copy targets the selected rows (copied as a JSON array in displayed
+  /// order, exactly like the selection bar) or, with no selection, the
+  /// active row when it is currently displayed. The label names the
+  /// actual target; with neither, Copy is disabled.
   Widget _buildToolbar(
     BuildContext context, {
     required JsonEditorStyle style,
@@ -2608,13 +2628,27 @@ class _JsonTableState extends State<JsonTable> {
     required JsonDocument document,
     required List<JsonNode> targets,
     required JsonNode target,
+    required List<JsonNode> displayedRows,
   }) {
     final doc = _doc;
+    final selectedRows = _session.hasRowSelection
+        ? _selectedRowsInDisplayOrder(displayedRows)
+        : const <JsonNode>[];
+    JsonNode? activeRow;
     final activeId = _activeRowId;
-    final activeRow = activeId == null ? null : document.nodeById(activeId);
-    final copyRow =
-        activeRow ??
-        (target.childCount > 0 ? document.childrenOf(target).first : null);
+    if (selectedRows.isEmpty && activeId != null) {
+      for (final row in displayedRows) {
+        if (row.id == activeId) {
+          activeRow = row;
+          break;
+        }
+      }
+    }
+    final hasSelection = selectedRows.isNotEmpty;
+    final copyLabel = hasSelection
+        ? strings.copySelectedCount(selectedRows.length)
+        : strings.copyRow;
+    final copyEnabled = hasSelection || activeRow != null;
     final commands = <JsonEditorCommand>[
       JsonEditorCommand(
         id: 'find',
@@ -2624,10 +2658,15 @@ class _JsonTableState extends State<JsonTable> {
       ),
       JsonEditorCommand(
         id: 'copy',
-        label: strings.copyJson,
+        label: copyLabel,
+        tooltip: copyLabel,
         icon: Icons.copy_rounded,
-        enabled: copyRow != null,
-        onInvoke: copyRow == null ? null : () => unawaited(_copyValue(copyRow)),
+        enabled: copyEnabled,
+        onInvoke: !copyEnabled
+            ? null
+            : hasSelection
+            ? () => unawaited(_copySelectedRows(selectedRows))
+            : () => unawaited(_copyValue(activeRow!)),
       ),
     ];
     final showPicker = targets.length > 1 && widget.options.targetPath == null;

@@ -14,7 +14,10 @@ import '../core/text_search.dart';
 /// live text controller and writes snapshots back as the user types. A
 /// fresh document load on the bound document controller clears the draft
 /// (see [resetForNewLoad]); ordinary edits do not, so a diverged draft can
-/// be detected as stale/conflicting instead of silently rewritten.
+/// be detected as stale/conflicting instead of silently rewritten. Each
+/// snapshot also records the owning document controller's identity, so a
+/// draft saved against one controller is never restored into a pane bound
+/// to a different controller that happens to share its load generation.
 ///
 /// Create sessions once outside `build` and dispose them when the pane goes
 /// away. Standalone `JsonCode` widgets create and dispose an internal
@@ -25,6 +28,10 @@ class JsonCodeSession extends ChangeNotifier {
   JsonDocument? _baselineDocument;
   int? _baselineRevision;
   int? _baselineLoadGeneration;
+
+  /// Identity token of the document controller the draft was saved
+  /// against (compared by identity on restore).
+  Object? _baselineDocumentOwner;
   String? _errorMessage;
   final Set<int> _collapsedFolds = <int>{};
   double _scrollOffset = 0;
@@ -55,6 +62,20 @@ class JsonCodeSession extends ChangeNotifier {
   /// overwrite candidate.
   int? get baselineLoadGeneration => _baselineLoadGeneration;
 
+  /// Identity of the document controller the draft was saved against, or
+  /// `null` when no draft exists.
+  ///
+  /// Load generations alone cannot identify a document: two independent
+  /// controllers loaded once each share generation 1. A draft is therefore
+  /// restored only when both this owner and [baselineLoadGeneration]
+  /// match the mounted pane's document controller; otherwise the session
+  /// is reset and a fresh draft starts.
+  ///
+  /// Internal plumbing shared with the mounted widget; not part of the
+  /// public API.
+  @internal
+  Object? get baselineDocumentOwner => _baselineDocumentOwner;
+
   /// Localized validation/parse error for the current draft, or `null`.
   String? get errorMessage => _errorMessage;
 
@@ -76,7 +97,7 @@ class JsonCodeSession extends ChangeNotifier {
   String _searchQuery = '';
   JsonSearchOptions _searchOptions = JsonSearchOptions.defaults;
   String _searchError = '';
-  List<TextSearchMatch> _searchMatches = const [];
+  List<JsonTextMatch> _searchMatches = const [];
   int _currentSearchMatchIndex = -1;
   bool _searchVisible = false;
 
@@ -104,8 +125,8 @@ class JsonCodeSession extends ChangeNotifier {
   String? get searchError => _searchError.isEmpty ? null : _searchError;
 
   /// Matches of [searchQuery] in the current source, as UTF-16 offsets.
-  List<TextSearchMatch> get searchMatches =>
-      List<TextSearchMatch>.unmodifiable(_searchMatches);
+  List<JsonTextMatch> get searchMatches =>
+      List<JsonTextMatch>.unmodifiable(_searchMatches);
 
   /// Number of current matches.
   int get searchMatchCount => _searchMatches.length;
@@ -114,7 +135,7 @@ class JsonCodeSession extends ChangeNotifier {
   int get currentSearchMatchIndex => _currentSearchMatchIndex;
 
   /// The active match, or `null` when there is none.
-  TextSearchMatch? get currentSearchMatch =>
+  JsonTextMatch? get currentSearchMatch =>
       _currentSearchMatchIndex >= 0 &&
           _currentSearchMatchIndex < _searchMatches.length
       ? _searchMatches[_currentSearchMatchIndex]
@@ -265,7 +286,7 @@ class JsonCodeSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  static bool _sameMatches(List<TextSearchMatch> a, List<TextSearchMatch> b) {
+  static bool _sameMatches(List<JsonTextMatch> a, List<JsonTextMatch> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
@@ -337,6 +358,7 @@ class JsonCodeSession extends ChangeNotifier {
     required JsonDocument baseline,
     required int baselineRevision,
     required int baselineLoadGeneration,
+    required Object baselineDocumentOwner,
     required bool diverged,
     required String? error,
     required Iterable<int> collapsedFolds,
@@ -347,6 +369,7 @@ class JsonCodeSession extends ChangeNotifier {
       baseline: baseline,
       baselineRevision: baselineRevision,
       baselineLoadGeneration: baselineLoadGeneration,
+      baselineDocumentOwner: baselineDocumentOwner,
       diverged: diverged,
       error: error,
       collapsedFolds: collapsedFolds,
@@ -365,6 +388,7 @@ class JsonCodeSession extends ChangeNotifier {
     required JsonDocument baseline,
     required int baselineRevision,
     required int baselineLoadGeneration,
+    required Object baselineDocumentOwner,
     required bool diverged,
     required String? error,
     required Iterable<int> collapsedFolds,
@@ -374,6 +398,7 @@ class JsonCodeSession extends ChangeNotifier {
     baseline: baseline,
     baselineRevision: baselineRevision,
     baselineLoadGeneration: baselineLoadGeneration,
+    baselineDocumentOwner: baselineDocumentOwner,
     diverged: diverged,
     error: error,
     collapsedFolds: collapsedFolds,
@@ -385,6 +410,7 @@ class JsonCodeSession extends ChangeNotifier {
     required JsonDocument baseline,
     required int baselineRevision,
     required int baselineLoadGeneration,
+    required Object baselineDocumentOwner,
     required bool diverged,
     required String? error,
     required Iterable<int> collapsedFolds,
@@ -394,6 +420,7 @@ class JsonCodeSession extends ChangeNotifier {
     _baselineDocument = baseline;
     _baselineRevision = baselineRevision;
     _baselineLoadGeneration = baselineLoadGeneration;
+    _baselineDocumentOwner = baselineDocumentOwner;
     _isDiverged = diverged;
     _errorMessage = error;
     _collapsedFolds
@@ -427,6 +454,7 @@ class JsonCodeSession extends ChangeNotifier {
     _baselineDocument = null;
     _baselineRevision = null;
     _baselineLoadGeneration = null;
+    _baselineDocumentOwner = null;
     _errorMessage = null;
     _isDiverged = false;
     _collapsedFolds.clear();

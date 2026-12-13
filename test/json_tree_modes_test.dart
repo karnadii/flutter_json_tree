@@ -237,14 +237,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(document.toJson(), {'a': 7});
       expect(dot, findsNothing);
-      // A new divergent edit raises it again; Cancel clears it.
+      // A new divergent edit raises it again; Revert clears it.
       await tester.enterText(
         find.byKey(const ValueKey('jsonCodeField')),
         '{"a": 9}',
       );
       await tester.pump();
       expect(dot, findsOneWidget);
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('Revert'));
       await tester.pumpAndSettle();
       expect(document.toJson(), {'a': 7});
       expect(dot, findsNothing);
@@ -612,9 +612,9 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       '[{"a":42}]',
     );
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.text('Revert'));
     await tester.pumpAndSettle();
-    // Cancel reverts the draft and stays in the editor.
+    // Revert restores the draft and stays in the editor.
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       '[\n    {\n        "a": 1\n    }\n]',
@@ -1081,17 +1081,18 @@ void main() {
       expect(find.text('Format'), findsOneWidget);
       expect(find.text('Minify'), findsOneWidget);
       expect(find.text('Copy JSON'), findsOneWidget);
-      expect(find.text('Cancel'), findsOneWidget);
+      expect(find.text('Revert'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
       expect(find.text('Apply'), findsOneWidget);
       expect(find.byKey(const ValueKey('jsonCodeList')), findsNothing);
     });
 
-    testWidgets('cancel reverts the draft and stays in the editor', (
+    testWidgets('revert restores the draft and stays in the editor', (
       tester,
     ) async {
       final controller = await pumpCode(tester, {'a': 1});
       await tester.enterText(find.byType(TextField), '{"a": 9}');
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('Revert'));
       await tester.pumpAndSettle();
       expect(controller.document.nodeAtPath(['a'])!.value, 1);
       expect(controller.undoCount, 0);
@@ -1100,6 +1101,162 @@ void main() {
         '{\n    "a": 1\n}',
       );
       expect(find.text('Apply'), findsOneWidget);
+    });
+
+    testWidgets('hidden toolbar shows a commit strip for diverged drafts', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      final document = JsonDocumentController()..load({'a': 1});
+      addTearDown(document.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonCode.controlled(
+            document: document,
+            readOnly: false,
+            autofocus: true,
+            showToolbar: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final strip = find.byKey(const ValueKey('jsonCodeCommitStrip'));
+      // No diverged draft yet: no strip and no toolbar commands at all.
+      expect(strip, findsNothing);
+      expect(find.text('Apply'), findsNothing);
+      expect(find.text('Revert'), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 9}',
+      );
+      await tester.pumpAndSettle();
+      // The strip carries only commit/discard: no Format/Copy/Find.
+      expect(strip, findsOneWidget);
+      expect(find.text('Revert'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
+      expect(find.text('Format'), findsNothing);
+      expect(find.text('Copy JSON'), findsNothing);
+      expect(find.text('Find'), findsNothing);
+
+      // A stale draft keeps the strip, disables Apply, and offers the
+      // confirmed overwrite.
+      final rootId = document.document.root!.id;
+      document.setValue(rootId, {'a': 3});
+      await tester.pumpAndSettle();
+      expect(strip, findsOneWidget);
+      expect(
+        find.text(JsonEditorStrings.defaults.replaceWithDraft),
+        findsOneWidget,
+      );
+      final apply = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Apply'),
+      );
+      expect(apply.onPressed, isNull);
+
+      // Revert discards back to the current document and hides the strip.
+      await tester.tap(find.text('Revert'));
+      await tester.pumpAndSettle();
+      expect(document.document.nodeAtPath(['a'])!.value, 3);
+      expect(strip, findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('jsonCodeField')))
+            .controller!
+            .text,
+        '{\n    "a": 3\n}',
+      );
+
+      // A fresh diverged draft can be applied from the strip.
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 4}',
+      );
+      await tester.pumpAndSettle();
+      expect(strip, findsOneWidget);
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(document.document.nodeAtPath(['a'])!.value, 4);
+      expect(strip, findsNothing);
+    });
+
+    testWidgets('Ctrl/Cmd+Enter applies the draft in the editor', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      for (final (platform, modifier) in [
+        (TargetPlatform.android, LogicalKeyboardKey.controlLeft),
+        (TargetPlatform.macOS, LogicalKeyboardKey.metaLeft),
+      ]) {
+        final document = JsonDocumentController()..load({'a': 1});
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: platform),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 900,
+                  height: 700,
+                  child: JsonCode.controlled(
+                    document: document,
+                    readOnly: false,
+                    autofocus: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonCodeField')),
+          '{"a": 5}',
+        );
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+        expect(
+          document.document.nodeAtPath(['a'])!.value,
+          5,
+          reason: 'platform $platform',
+        );
+        expect(document.undoCount, 1);
+        // No newline was inserted by the shortcut.
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const ValueKey('jsonCodeField')))
+              .controller!
+              .text,
+          '{"a": 5}',
+        );
+
+        // Stale drafts are not applied (and get no newline either).
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonCodeField')),
+          '{"a": 6}',
+        );
+        final rootId = document.document.root!.id;
+        document.setValue(rootId, {'a': 7});
+        await tester.pumpAndSettle();
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+        expect(
+          document.document.nodeAtPath(['a'])!.value,
+          7,
+          reason: 'platform $platform',
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const ValueKey('jsonCodeField')))
+              .controller!
+              .text,
+          '{"a": 6}',
+        );
+        document.dispose();
+      }
     });
 
     testWidgets('apply keeps editing the applied document', (tester) async {
@@ -1500,8 +1657,10 @@ void main() {
       final gesture = await hoverRow(tester, find.text('b'));
       await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
       await tester.pumpAndSettle();
-      // Toolbar Copy plus the row menu's Copy JSON.
-      expect(find.text('Copy JSON'), findsNWidgets(2));
+      // The row menu's Copy JSON (the toolbar Copy names its own target
+      // and is disabled here: nothing is selected or active).
+      expect(find.text('Copy JSON'), findsOneWidget);
+      expect(find.text('Copy row'), findsOneWidget);
       expect(find.text('Duplicate'), findsOneWidget);
       await tester.tap(find.text('Duplicate'));
       await tester.pumpAndSettle();
@@ -1621,6 +1780,45 @@ void main() {
       await tester.tapAt(start + const Offset(135, 4));
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsOneWidget);
+    });
+
+    testWidgets('cell editor keeps Apply/Cancel without the toolbar', (
+      tester,
+    ) async {
+      final document = JsonDocumentController()
+        ..load([
+          {'name': 'Ada'},
+        ]);
+      addTearDown(document.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTable.controlled(
+            document: document,
+            readOnly: false,
+            showToolbar: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+
+      // The cell editor row (not the toolbar) owns Apply/Cancel.
+      await tester.tap(find.text('Ada'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Grace');
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(document.nodeAtPath([0, 'name'])!.value, 'Grace');
+
+      await tester.tap(find.text('Grace'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Hopper');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(document.nodeAtPath([0, 'name'])!.value, 'Grace');
+      expect(document.undoCount, 1);
     });
 
     testWidgets('touch users can apply or cancel without the keyboard', (
