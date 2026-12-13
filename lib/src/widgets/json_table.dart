@@ -262,6 +262,38 @@ class _TableColumn {
   final String identity;
 }
 
+/// Memoized result of one table derivation pass (target, columns, sorted
+/// and displayed rows). Recomputed only when a derivation input changes;
+/// see `_ensureDerived`.
+class _TableDerived {
+  const _TableDerived({
+    required this.targets,
+    required this.target,
+    required this.rows,
+    required this.columns,
+    required this.hiddenCount,
+    required this.displayedRows,
+  });
+
+  /// All tabulable arrays in the document (empty = unavailable).
+  final List<JsonNode> targets;
+
+  /// Resolved active target, or `null` when [targets] is empty.
+  final JsonNode? target;
+
+  /// Child rows of [target] in document order.
+  final List<JsonNode> rows;
+
+  /// Displayed columns (capped at `maxColumns`).
+  final List<_TableColumn> columns;
+
+  /// Number of columns hidden by the cap.
+  final int hiddenCount;
+
+  /// Rows to display: sorted order, optionally filtered to matches.
+  final List<JsonNode> displayedRows;
+}
+
 class _JsonTableState extends State<JsonTable> {
   final TextEditingController _cellText = TextEditingController();
   final FocusNode _cellFocus = FocusNode();
@@ -310,6 +342,7 @@ class _JsonTableState extends State<JsonTable> {
   @override
   void dispose() {
     widget.transitionGuardSink?.call(null);
+    _session.removeListener(_onSessionChanged);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _cellText.dispose();
     _cellFocus.dispose();
@@ -333,6 +366,7 @@ class _JsonTableState extends State<JsonTable> {
     super.initState();
     _ownsSession = widget.session == null;
     _session = widget.session ?? JsonTableSession();
+    _session.addListener(_onSessionChanged);
     if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
     _searchText = TextEditingController(text: _session.searchQuery);
     _replaceText = TextEditingController();
@@ -343,9 +377,12 @@ class _JsonTableState extends State<JsonTable> {
     super.didUpdateWidget(oldWidget);
     if (widget.session != oldWidget.session) {
       widget.transitionGuardSink?.call(null);
+      _session.removeListener(_onSessionChanged);
       if (_ownsSession) _session.dispose();
       _ownsSession = widget.session == null;
       _session = widget.session ?? JsonTableSession();
+      _session.addListener(_onSessionChanged);
+      _derivedValid = false;
       _searchText.dispose();
       _replaceText.dispose();
       _searchText = TextEditingController(text: _session.searchQuery);
@@ -370,6 +407,18 @@ class _JsonTableState extends State<JsonTable> {
         !widget.options.enableRowSelection) {
       _session.clearRowSelectionSilently();
     }
+    if (_document != null &&
+        (widget.session != oldWidget.session ||
+            oldWidget.options.flattenNested != widget.options.flattenNested ||
+            !_samePath(
+              oldWidget.options.targetPath,
+              widget.options.targetPath,
+            ) ||
+            oldWidget.options.maxColumns != widget.options.maxColumns ||
+            oldWidget.options.enableRowSelection !=
+                widget.options.enableRowSelection)) {
+      _ensureDerived(_doc.document);
+    }
   }
 
   static bool _samePath(List<Object>? a, List<Object>? b) {
@@ -382,6 +431,188 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   int _lastLoadGeneration = -1;
+
+  // Memoized derivation (target/columns/sort/matches/selection intersect),
+  // recomputed in document/session/options listeners and memoized on the
+  // inputs below so rebuilds that change none of them (hover, focus, ...)
+  // perform zero match recomputation.
+  _TableDerived? _derived;
+  bool _derivedValid = false;
+  JsonDocument? _keyDocument;
+  JsonNodeId? _keySessionTargetId;
+  List<Object>? _keySessionTargetPath;
+  List<Object>? _keyExplicitTargetPath;
+  String? _keySortIdentity;
+  bool _keySortAscending = true;
+  String _keySearchQuery = '';
+  JsonTreeSearchOptions _keySearchOptions = JsonTreeSearchOptions.defaults;
+  String? _keySearchScope;
+  bool _keyFilterMatchingRows = false;
+  bool _keyFlattenNested = true;
+  int _keyMaxColumns = -1;
+  bool _keyEnableRowSelection = false;
+  int _matchComputationCount = 0;
+
+  /// How many times table search matches were actually recomputed.
+  ///
+  /// Internal test/benchmark hook proving rebuilds with unchanged search
+  /// inputs perform zero match recomputation.
+  @internal
+  int get tableSearchMatchComputations => _matchComputationCount;
+
+  /// Recomputes derived table state when session inputs change.
+  ///
+  /// Sessions notify on query/options/scope/filter/sort/target changes;
+  /// selection-only notifications memoize to a no-op. Silent session
+  /// writes inside the derivation never notify, so this cannot recurse.
+  void _onSessionChanged() {
+    if (!mounted || _document == null) return;
+    _ensureDerived(_doc.document);
+  }
+
+  /// Returns the derived snapshot for [document], recomputing only when a
+  /// derivation input changed since the last pass.
+  _TableDerived _ensureDerived(JsonDocument document) {
+    if (_derivedValid &&
+        identical(_keyDocument, document) &&
+        _keySessionTargetId == _session.targetId &&
+        _samePath(_keySessionTargetPath, _session.targetPath) &&
+        _samePath(_keyExplicitTargetPath, widget.options.targetPath) &&
+        _keySortIdentity == _session.sortIdentity &&
+        _keySortAscending == _session.sortAscending &&
+        _keySearchQuery == _session.searchQuery &&
+        _keySearchOptions == _session.searchOptions &&
+        _keySearchScope == _session.searchColumnIdentity &&
+        _keyFilterMatchingRows == _session.filterMatchingRows &&
+        _keyFlattenNested == widget.options.flattenNested &&
+        _keyMaxColumns == widget.options.maxColumns &&
+        _keyEnableRowSelection == widget.options.enableRowSelection) {
+      return _derived!;
+    }
+    return _refreshDerived(document);
+  }
+
+  void _storeDerivedKey(JsonDocument document) {
+    _derivedValid = true;
+    _keyDocument = document;
+    _keySessionTargetId = _session.targetId;
+    _keySessionTargetPath = _session.targetPath;
+    _keyExplicitTargetPath = widget.options.targetPath;
+    _keySortIdentity = _session.sortIdentity;
+    _keySortAscending = _session.sortAscending;
+    _keySearchQuery = _session.searchQuery;
+    _keySearchOptions = _session.searchOptions;
+    _keySearchScope = _session.searchColumnIdentity;
+    _keyFilterMatchingRows = _session.filterMatchingRows;
+    _keyFlattenNested = widget.options.flattenNested;
+    _keyMaxColumns = widget.options.maxColumns;
+    _keyEnableRowSelection = widget.options.enableRowSelection;
+  }
+
+  /// Recomputes target, columns, sorted/displayed rows, search matches,
+  /// and the row-selection intersection for [document], synchronizing the
+  /// session silently (no notifications; a post-frame notification is
+  /// scheduled when session-visible derived state changed).
+  _TableDerived _refreshDerived(JsonDocument document) {
+    final beforeTargetId = _session.targetId;
+    final beforeTargetPath = _session.targetPath == null
+        ? null
+        : List<Object>.of(_session.targetPath!);
+    final beforeMatches = _session.searchMatches;
+    final beforeError = _session.searchError;
+    final beforeCurrent = _session.currentSearchMatchIndex;
+    final beforeSelected = _session.selectedRowIds;
+    final beforeAnchor = _session.selectionAnchorId;
+
+    final targets = _targets(document);
+    if (targets.isEmpty) {
+      final derived = _TableDerived(
+        targets: targets,
+        target: null,
+        rows: const [],
+        columns: const [],
+        hiddenCount: 0,
+        displayedRows: const [],
+      );
+      _derived = derived;
+      _storeDerivedKey(document);
+      return derived;
+    }
+    final target = _resolveTarget(document, targets);
+    final resolvedPath = _pathOf(document, target);
+    if (_session.targetId != target.id ||
+        !_samePath(_session.targetPath, resolvedPath)) {
+      _session.targetId = target.id;
+      _session.targetPath = List<Object>.unmodifiable(resolvedPath);
+      _session.targetLoadGeneration = _doc.loadGeneration;
+    }
+    final rows = document.childrenOf(target).toList();
+    final allColumns = _collectColumns(document, rows);
+    final columns = allColumns.length > widget.options.maxColumns
+        ? allColumns.sublist(0, widget.options.maxColumns)
+        : allColumns;
+    final hiddenCount = allColumns.length - columns.length;
+    final columnByIdentity = <String, _TableColumn>{
+      for (final column in allColumns) column.identity: column,
+    };
+    final sortedRows = _sortedRows(document, rows, columnByIdentity);
+    // Table search: matches are computed over every row in displayed
+    // (sorted) order, then stored silently in the session so they
+    // recompute after edits, undo, sorting, and scope changes.
+    if (_session.searchQuery.isNotEmpty) _matchComputationCount++;
+    final searchResult = _computeTableMatches(document, sortedRows, columns);
+    _session.updateSearchMatchesSilently(
+      searchResult.matches,
+      searchResult.error,
+    );
+    final matchedRowIds = <JsonNodeId>{
+      for (final match in searchResult.matches) match.rowId,
+    };
+    final displayedRows =
+        _session.filterMatchingRows &&
+            _session.searchQuery.isNotEmpty &&
+            searchResult.error == null
+        ? [
+            for (final row in sortedRows)
+              if (matchedRowIds.contains(row.id)) row,
+          ]
+        : sortedRows;
+    _lastDisplayedRows = displayedRows;
+    _lastColumns = columns;
+    if (widget.options.enableRowSelection) {
+      if (_lastSelectionTargetId != null &&
+          _lastSelectionTargetId != target.id) {
+        _session.clearRowSelectionSilently();
+      }
+      _lastSelectionTargetId = target.id;
+      _session.intersectSelectionSilently({
+        for (final row in displayedRows) row.id,
+      });
+    } else {
+      _lastSelectionTargetId = target.id;
+    }
+    final derivedChanged =
+        beforeTargetId != _session.targetId ||
+        !_samePath(beforeTargetPath, _session.targetPath) ||
+        !_sameMatches(beforeMatches, _session.searchMatches) ||
+        beforeError != _session.searchError ||
+        beforeCurrent != _session.currentSearchMatchIndex ||
+        !_sameIds(beforeSelected, _session.selectedRowIds) ||
+        beforeAnchor != _session.selectionAnchorId;
+    if (derivedChanged) _scheduleDerivedNotify(_session);
+
+    final derived = _TableDerived(
+      targets: targets,
+      target: target,
+      rows: rows,
+      columns: columns,
+      hiddenCount: hiddenCount,
+      displayedRows: displayedRows,
+    );
+    _derived = derived;
+    _storeDerivedKey(document);
+    return derived;
+  }
 
   bool _derivedNotifyScheduled = false;
   JsonTableSession? _pendingDerivedSession;
@@ -436,6 +667,7 @@ class _JsonTableState extends State<JsonTable> {
       // Runs inside the host builder (build): reset silently so no
       // notification can schedule a rebuild during build.
       _session.resetForNewLoadSilently();
+      _derivedValid = false;
       _resetEdit();
     }
   }
@@ -460,6 +692,7 @@ class _JsonTableState extends State<JsonTable> {
       _activeRowId = null;
     }
     if (!identityChanged && !freshLoad) return;
+    _ensureDerived(document);
     if (_editingColumn == null) return;
     final nodeMissing =
         _editingNodeId != null && document.nodeById(_editingNodeId!) == null;
@@ -903,7 +1136,11 @@ class _JsonTableState extends State<JsonTable> {
     final muted = foreground.withValues(alpha: 0.6);
 
     return ListenableBuilder(
-      listenable: Listenable.merge([_doc.documentListenable, _session]),
+      listenable: Listenable.merge([
+        _doc.documentListenable,
+        _doc.metadataListenable,
+        _session,
+      ]),
       builder: (context, _) {
         final document = _doc.document;
         if (document.root == null) {
@@ -912,7 +1149,12 @@ class _JsonTableState extends State<JsonTable> {
                 child: Text(strings.emptyTitle, style: TextStyle(color: muted)),
               );
         }
-        final targets = _targets(document);
+        // Derivation (target, columns, sort, matches, selection
+        // intersection) lives in _ensureDerived/_refreshDerived, driven by
+        // document/session/options listeners above; this read is memoized
+        // and performs zero recomputation when no input changed.
+        final derived = _ensureDerived(document);
+        final targets = derived.targets;
         if (targets.isEmpty) {
           return Center(
             child: Text(
@@ -922,83 +1164,11 @@ class _JsonTableState extends State<JsonTable> {
             ),
           );
         }
-        // Snapshot derived session state so silent synchronization below
-        // can report real changes to session listeners after the frame.
-        final beforeTargetId = _session.targetId;
-        final beforeTargetPath = _session.targetPath == null
-            ? null
-            : List<Object>.of(_session.targetPath!);
-        final beforeMatches = _session.searchMatches;
-        final beforeError = _session.searchError;
-        final beforeCurrent = _session.currentSearchMatchIndex;
-        final beforeSelected = _session.selectedRowIds;
-        final beforeAnchor = _session.selectionAnchorId;
-        final target = _resolveTarget(document, targets);
-        // Synchronize the session silently: build must not notify.
-        final resolvedPath = _pathOf(document, target);
-        if (_session.targetId != target.id ||
-            !_samePath(_session.targetPath, resolvedPath)) {
-          _session.targetId = target.id;
-          _session.targetPath = List<Object>.unmodifiable(resolvedPath);
-          _session.targetLoadGeneration = _doc.loadGeneration;
-        }
-        final rows = document.childrenOf(target).toList();
-        final allColumns = _collectColumns(document, rows);
-        final columns = allColumns.length > widget.options.maxColumns
-            ? allColumns.sublist(0, widget.options.maxColumns)
-            : allColumns;
-        final hiddenCount = allColumns.length - columns.length;
-        final columnByIdentity = <String, _TableColumn>{
-          for (final column in allColumns) column.identity: column,
-        };
-        final sortedRows = _sortedRows(document, rows, columnByIdentity);
-        // Table search: matches are computed over every row in displayed
-        // (sorted) order, then stored silently in the session so they
-        // recompute after edits, undo, sorting, and scope changes.
-        final searchResult = _computeTableMatches(
-          document,
-          sortedRows,
-          columns,
-        );
-        _session.updateSearchMatchesSilently(
-          searchResult.matches,
-          searchResult.error,
-        );
-        final matchedRowIds = <JsonNodeId>{
-          for (final match in searchResult.matches) match.rowId,
-        };
-        final displayedRows =
-            _session.filterMatchingRows &&
-                _session.searchQuery.isNotEmpty &&
-                searchResult.error == null
-            ? [
-                for (final row in sortedRows)
-                  if (matchedRowIds.contains(row.id)) row,
-              ]
-            : sortedRows;
-        _lastDisplayedRows = displayedRows;
-        _lastColumns = columns;
-        if (widget.options.enableRowSelection) {
-          if (_lastSelectionTargetId != null &&
-              _lastSelectionTargetId != target.id) {
-            _session.clearRowSelectionSilently();
-          }
-          _lastSelectionTargetId = target.id;
-          _session.intersectSelectionSilently({
-            for (final row in displayedRows) row.id,
-          });
-        } else {
-          _lastSelectionTargetId = target.id;
-        }
-        final derivedChanged =
-            beforeTargetId != _session.targetId ||
-            !_samePath(beforeTargetPath, _session.targetPath) ||
-            !_sameMatches(beforeMatches, _session.searchMatches) ||
-            beforeError != _session.searchError ||
-            beforeCurrent != _session.currentSearchMatchIndex ||
-            !_sameIds(beforeSelected, _session.selectedRowIds) ||
-            beforeAnchor != _session.selectionAnchorId;
-        if (derivedChanged) _scheduleDerivedNotify(_session);
+        final target = derived.target!;
+        final rows = derived.rows;
+        final columns = derived.columns;
+        final hiddenCount = derived.hiddenCount;
+        final displayedRows = derived.displayedRows;
 
         final cellTextStyle = TextStyle(
           fontFamily: style.metrics.fontFamily,

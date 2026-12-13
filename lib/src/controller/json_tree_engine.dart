@@ -1,18 +1,14 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
-import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
-import '../core/json_parser.dart'
-    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
@@ -20,51 +16,49 @@ import '../core/json_tree_search_options.dart';
 import '../core/search_matcher.dart';
 import '../l10n/json_tree_strings.dart';
 import 'expansion_state.dart';
+import 'json_document_core.dart';
 import 'search_state.dart';
 import 'selection_state.dart';
 
-/// Coordinates document loading, expansion, selection, and search for a
-/// `JsonTree`.
+/// Coordinates expansion, selection, and search for one `JsonTree` pane.
 ///
-/// The controller owns all mutable view state. It exposes a top-level
-/// [ChangeNotifier] for whole-tree rebuilds plus granular listenables
-/// ([documentListenable], [expansionListenable], [selectionListenable],
-/// [searchListenable]) so individual widgets can rebuild only when their slice
-/// changes.
+/// The engine owns only mutable view state for its pane: expansion,
+/// chunking, visible rows, selection, search and replace matching, reveal,
+/// the diagnostics cursor, the inline-edit target, and provisional inserts.
+/// The document itself lives in the shared [JsonDocumentCore] it is bound
+/// to: every edit, undo, and redo goes through the core, and the engine
+/// updates its view incrementally by stable node id whenever the core
+/// installs a change (a full reset happens only on a new load generation).
+/// A provisional insert is a session-local preview document layered over
+/// the core document; it never touches core history until it commits.
 ///
-/// A controller must not be shared by multiple trees at once; its owner
-/// disposes it.
+/// It exposes a top-level [ChangeNotifier] for whole-tree rebuilds plus
+/// granular listenables ([documentListenable], [expansionListenable],
+/// [selectionListenable], [searchListenable]) so individual widgets can
+/// rebuild only when their slice changes. One engine backs exactly one
+/// session; several sessions can share one core.
 class JsonTreeEngine extends ChangeNotifier {
-  /// Creates a controller with an empty document.
+  /// Creates a view engine bound to [core]'s current document.
   ///
-  /// [validator] runs after built-in structural validation for every edit
-  /// applied through this controller; [onChanged] is notified after each
-  /// applied edit, undo, or redo; and [maxHistoryEntries] bounds the undo
-  /// history (zero disables undo while keeping change notifications).
+  /// The initial presented document is the core document, with the chunking
+  /// guardrail applied (very large collections start collapsed when
+  /// [chunkSize] is set).
   JsonTreeEngine({
+    required JsonDocumentCore core,
     JsonEditorStrings? strings,
     JsonTreeFormat format = JsonTreeFormat.defaults,
-    JsonEditValidator? validator,
-    ValueChanged<JsonDocumentChange>? onChanged,
-    int maxHistoryEntries = 100,
     int? chunkSize,
-    Object? schema,
-  }) : assert(maxHistoryEntries >= 0, 'maxHistoryEntries must not be negative'),
-       // ignore: prefer_initializing_formals
-       _schema = schema,
-       assert(
+  }) : assert(
          chunkSize == null || chunkSize >= 1,
          'chunkSize must be positive when set',
        ),
+       _core = core,
        _chunkSize = chunkSize,
        _strings = strings ?? JsonEditorStrings.defaults,
        _format = format,
-       // ignore: prefer_initializing_formals
-       _validator = validator,
-       // ignore: prefer_initializing_formals
-       _onChanged = onChanged,
-       _history = JsonEditHistory(maxEntries: maxHistoryEntries),
-       _expansion = ExpansionState(JsonDocument(const [])),
+       _document = core.document,
+       _lastCoreLoadGeneration = core.loadGeneration,
+       _expansion = ExpansionState(core.document),
        _selection = SelectionState(),
        _search = SearchState(
          SearchMatcher(
@@ -74,7 +68,25 @@ class JsonTreeEngine extends ChangeNotifier {
            quoteKeys: format.quoteKeys,
            keyValueSeparator: format.keyValueSeparator,
          ),
-       );
+       ) {
+    _expansion.setDocument(_document);
+    _selection.setDocument(_document);
+    _search.setDocument(_document);
+    _applyChunkGuardrail();
+    _recompute();
+    _core.documentListenable.addListener(_onCoreDocumentChanged);
+    _core.metadataListenable.addListener(_onCoreMetadataChanged);
+    _core.registerProvisionalDiscarder(this, discardProvisionalInsert);
+  }
+
+  /// The shared document core this pane's view state is layered over.
+  @internal
+  JsonDocumentCore get core => _core;
+
+  final JsonDocumentCore _core;
+  int _lastCoreLoadGeneration;
+  bool _disposed = false;
+  bool _detachedFromCore = false;
 
   JsonEditorStrings _strings;
   JsonTreeFormat _format;
@@ -82,7 +94,9 @@ class JsonTreeEngine extends ChangeNotifier {
   final SelectionState _selection;
   final SearchState _search;
 
-  JsonDocument _document = JsonDocument(const []);
+  /// The document this pane presents: the core document, or the preview
+  /// document while a provisional insert is active.
+  JsonDocument _document;
   List<JsonNode> _visibleNodes = const [];
   UnmodifiableListView<JsonNode>? _allNodesView;
   UnmodifiableListView<JsonNode>? _visibleNodesView;
@@ -90,95 +104,50 @@ class JsonTreeEngine extends ChangeNotifier {
   UnmodifiableListView<JsonNode>? _selectedNodesView;
   List<JsonNode>? _treeGuideSource;
   List<List<bool>>? _treeGuideFlags;
-  int _loadGeneration = 0;
-  int _loadRequestGeneration = 0;
-  int _nextNodeId = 0;
   Timer? _searchDebounce;
 
-  JsonEditValidator? _validator;
-  ValueChanged<JsonDocumentChange>? _onChanged;
-  JsonEditHistory _history;
-  int _maxDepth = kMaxJsonDepth;
-  int _maxNodes = kMaxJsonNodes;
-
-  Object? _schema;
-  List<JsonSchemaDiagnostic> _diagnostics = const [];
-  Map<JsonNodeId, List<JsonSchemaDiagnostic>> _diagnosticsByNode = const {};
-  int _errorCount = 0;
-  int _warningCount = 0;
+  /// Diagnostics cursor (view state): the last diagnostic stepped to.
   JsonNodeId? _currentDiagnosticId;
 
   /// The JSON Schema the current document is validated against, or `null`
   /// for no validation.
   ///
-  /// Decoded JSON (`Map`/`List`/scalar) or a boolean schema. Setting it
-  /// revalidates the current document and notifies listeners; diagnostics
-  /// are also recomputed after every applied edit, undo, and redo while a
-  /// schema is set. See [validateJsonSchema] for the supported subset.
-  Object? get schema => _schema;
+  /// Owned by the core; setting it revalidates there once and notifies
+  /// metadata listeners, which this engine forwards.
+  Object? get schema => _core.schema;
 
-  set schema(Object? value) {
-    if (identical(value, _schema)) return;
-    _schema = value;
-    _currentDiagnosticId = null;
-    _revalidateSchema();
-    notifyListeners();
-  }
+  set schema(Object? value) => _core.schema = value;
 
   /// Problems found by validating the current document against [schema],
   /// in document order. Empty when no schema is set.
-  List<JsonSchemaDiagnostic> get diagnostics => _diagnostics;
+  ///
+  /// Read from the core, which recomputes diagnostics once per document
+  /// change — never per session.
+  List<JsonSchemaDiagnostic> get diagnostics => _core.diagnostics;
 
   /// Whether [diagnostics] contains at least one entry.
-  bool get hasDiagnostics => _diagnostics.isNotEmpty;
+  bool get hasDiagnostics => _core.hasDiagnostics;
 
   /// Number of error-severity diagnostics.
-  int get errorCount => _errorCount;
+  int get errorCount => _core.errorCount;
 
   /// Number of warning-severity diagnostics.
-  int get warningCount => _warningCount;
+  int get warningCount => _core.warningCount;
 
   /// Diagnostics attached to [node] (empty for chunk rows and clean nodes).
   List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
-      _diagnosticsByNode[node.id] ?? const [];
+      _core.diagnosticsForNode(node);
 
   /// The effective schema applying to [node], or `null` when no schema is
   /// set or the path crosses a combinator. Used for editor suggestions.
-  Object? schemaForNode(JsonNode node) =>
-      _schema == null ? null : resolveSchemaForNode(_document, node, _schema);
-
-  void _revalidateSchema() {
-    final schema = _schema;
-    if (schema == null) {
-      _diagnostics = const [];
-      _diagnosticsByNode = const {};
-      _errorCount = 0;
-      _warningCount = 0;
-      _currentDiagnosticId = null;
-      return;
-    }
-    _diagnostics = validateJsonSchema(_document, schema);
-    final byNode = <JsonNodeId, List<JsonSchemaDiagnostic>>{};
-    var errors = 0;
-    var warnings = 0;
-    for (final diagnostic in _diagnostics) {
-      if (diagnostic.severity == JsonSchemaDiagnosticSeverity.error) {
-        errors++;
-      } else {
-        warnings++;
-      }
-      final nodeId = diagnostic.nodeId;
-      if (nodeId != null) {
-        (byNode[nodeId] ??= []).add(diagnostic);
-      }
-    }
-    _diagnosticsByNode = byNode;
-    _errorCount = errors;
-    _warningCount = warnings;
-    final current = _currentDiagnosticId;
-    if (current != null && _document.nodeById(current) == null) {
-      _currentDiagnosticId = null;
-    }
+  ///
+  /// Resolved against the presented document so provisional rows resolve
+  /// through their preview path; the schema itself comes from the core.
+  Object? schemaForNode(JsonNode node) {
+    final schema = _core.schema;
+    return schema == null
+        ? null
+        : resolveSchemaForNode(_document, node, schema);
   }
 
   /// Reveals the next diagnostic's node in document order, wrapping around.
@@ -195,7 +164,7 @@ class JsonTreeEngine extends ChangeNotifier {
 
   bool _stepDiagnostic(int direction, {required bool errorsOnly}) {
     final candidates = [
-      for (final d in _diagnostics)
+      for (final d in _core.diagnostics)
         if (d.nodeId != null &&
             (!errorsOnly || d.severity == JsonSchemaDiagnosticSeverity.error))
           d,
@@ -262,16 +231,12 @@ class JsonTreeEngine extends ChangeNotifier {
   JsonEdit? _provisionalEdit;
   JsonNodeId? _provisionalNodeId;
 
-  /// Invoked before a document-changing operation on this engine.
+  /// First fresh id the active provisional preview allocated from.
   ///
-  /// Bound session engines use this hook so the owning document controller
-  /// can discard other sessions' provisional inserts (and heal a stale
-  /// provisional base) before the edit applies. Internal plumbing; not part
-  /// of the public API.
-  @internal
-  void Function(JsonTreeEngine engine)? onBeforeDocumentEdit;
-
-  void _invokeBeforeDocumentEdit() => onBeforeDocumentEdit?.call(this);
+  /// Committing reapplies the insert with this as the minimum next id so
+  /// the committed node (and any follow-up edits targeting preview nodes)
+  /// keeps the preview's ids.
+  int? _provisionalMinNextId;
 
   /// The document the active provisional insert started from, or `null`.
   @internal
@@ -304,70 +269,146 @@ class JsonTreeEngine extends ChangeNotifier {
   @internal
   Listenable get revealListenable => _revealVersion;
 
-  /// The current parsed document.
+  /// The document this pane presents.
+  ///
+  /// This is the core document, except while a provisional insert is being
+  /// edited, when it is the preview document layered over the core.
   JsonDocument get document => _document;
 
   /// Counter incremented whenever a whole new document is installed.
   ///
-  /// In-place edits, undo, and redo keep the value stable, so widgets can tell
-  /// a fresh load (reset per-document state) from an edit (preserve it).
+  /// Delegates to the core; in-place edits, undo, and redo keep the value
+  /// stable, so widgets can tell a fresh load (reset per-document state)
+  /// from an edit (preserve it).
   @internal
-  int get loadGeneration => _loadGeneration;
+  int get loadGeneration => _core.loadGeneration;
 
-  /// Fires document listeners without changing the document.
+  /// Reacts to a core document change.
   ///
-  /// Used to propagate metadata-only changes (markClean, clearHistory)
-  /// from a bound document engine into session engines.
-  @internal
-  void notifyDocumentChanged() {
+  /// A provisional insert should already have been discarded by the core
+  /// before it installed the change; defensively clear it here so the pane
+  /// never presents a stale preview. A fresh load generation resets the
+  /// view; any other change is applied incrementally by stable node id.
+  void _onCoreDocumentChanged() {
+    if (_disposed) return;
+    if (hasProvisionalInsert) _clearProvisional();
+    final reset = _core.loadGeneration != _lastCoreLoadGeneration;
+    _lastCoreLoadGeneration = _core.loadGeneration;
+    final next = _core.document;
+    if (identical(next, _document) && !reset) {
+      _documentVersion.value++;
+      notifyListeners();
+      return;
+    }
+    _installPresentedDocument(next, resetView: reset);
+  }
+
+  /// Forwards a core metadata-only change (dirty/history/schema).
+  ///
+  /// The presented document is unchanged, but session listeners must still
+  /// fire so dirty badges and diagnostics views update.
+  void _onCoreMetadataChanged() {
+    if (_disposed) return;
     _documentVersion.value++;
     notifyListeners();
   }
 
-  /// Shares this engine's undo history with [other].
+  /// Detaches this engine from its core without disposing it.
   ///
-  /// Document and session engines bound to the same document record into one
-  /// history object, so undo/redo availability is identical from every pane.
+  /// Called when the core's owner is disposed first, and by [dispose].
   @internal
-  void shareHistoryWith(JsonTreeEngine other) => _history = other._history;
+  void detachFromCore() {
+    if (_detachedFromCore) return;
+    _detachedFromCore = true;
+    _core.documentListenable.removeListener(_onCoreDocumentChanged);
+    _core.metadataListenable.removeListener(_onCoreMetadataChanged);
+    _core.unregisterProvisionalDiscarder(this);
+  }
 
   /// Whether a provisional insert is currently installed (uncommitted).
   @internal
   bool get hasProvisionalInsert => _provisionalBaseDocument != null;
 
-  /// Limits remembered from the last load, for session synchronization.
+  /// Limits remembered from the last load (delegates to the core).
   @internal
-  int get rememberedMaxDepth => _maxDepth;
+  int get rememberedMaxDepth => _core.rememberedMaxDepth;
 
-  /// Limits remembered from the last load, for session synchronization.
+  /// Limits remembered from the last load (delegates to the core).
   @internal
-  int get rememberedMaxNodes => _maxNodes;
+  int get rememberedMaxNodes => _core.rememberedMaxNodes;
 
-  /// Installs [next] synchronized from a bound document/session engine.
-  ///
-  /// With [resetView], the document is installed as a fresh load (view state
-  /// resets, matching [setDocument]); otherwise expansion, selection, and
-  /// search are preserved by stable node id like an ordinary edit. History
-  /// is never recorded by synchronization itself.
-  @internal
-  void syncDocument(
-    JsonDocument next, {
-    required bool resetView,
-    required int maxDepth,
-    required int maxNodes,
-  }) {
-    if (identical(next, _document)) return;
-    _maxDepth = maxDepth;
-    _maxNodes = maxNodes;
-    if (resetView) {
-      // Fresh-load install without clearing the shared history: the owning
-      // document engine already cleared it for a genuine load, and a
-      // session attaching after edits must not erase recorded undo steps.
-      _installFreshLoad(next, clearHistory: false);
-    } else {
-      if (next.nextId > _nextNodeId) _nextNodeId = next.nextId;
-      _installDocument(next);
+  /// Collapses very large collections so a pathological document cannot
+  /// flood the viewport when a document is first presented.
+  void _applyChunkGuardrail() {
+    final size = _chunkSize;
+    if (size == null) return;
+    for (final node in _document.nodes) {
+      if ((node.isObject || node.isArray) && node.childCount >= 2 * size) {
+        _expansion.setExpanded(node, false);
+      }
     }
+  }
+
+  /// Installs [next] as the presented document and synchronizes view state.
+  ///
+  /// With [resetView] (a fresh load generation) expansion, selection,
+  /// search, chunk slices, the reveal request, diagnostics cursor, and the
+  /// editing target all reset. Otherwise they are preserved by stable node
+  /// id like an ordinary edit, and the editing target is cleared only when
+  /// its node no longer exists.
+  void _installPresentedDocument(JsonDocument next, {required bool resetView}) {
+    final selectionCountBefore = _selection.count;
+    final anchorBefore = _selection.anchor;
+
+    _document = next;
+    _allNodesView = null;
+    _visibleNodesView = null;
+    _selectedNodesView = null;
+    _matchIndicesView = null;
+    _treeGuideSource = null;
+    _treeGuideFlags = null;
+
+    if (resetView) {
+      _searchDebounce?.cancel();
+      _searchDebounce = null;
+      _editingTarget.value = null;
+      _expandedChunks.clear();
+      _expansion.setDocument(next);
+      _selection.setDocument(next);
+      // A pending reveal from the previous document must never scroll to a
+      // node with the same id in the new one. The counter stays monotonic
+      // so existing listeners still receive subsequent reveals.
+      _reveal.value = null;
+      _search.setDocument(next);
+      _search.setMatcher(_buildMatcher());
+      _applyChunkGuardrail();
+      _currentDiagnosticId = null;
+    } else {
+      _expansion.updateDocument(next);
+      _selection.updateDocument(next);
+      _search.updateDocument(next);
+      final target = _editingTarget.value;
+      if (target != null && next.nodeById(target.nodeId) == null) {
+        _editingTarget.value = null;
+      }
+      final current = _currentDiagnosticId;
+      if (current != null && next.nodeById(current) == null) {
+        _currentDiagnosticId = null;
+      }
+    }
+    _recompute();
+
+    _documentVersion.value++;
+    _expansionVersion.value++;
+    // A selected node can change value, key, or path without changing the
+    // selection count or anchor, so refresh whenever a selection exists.
+    if (_selection.hasSelection ||
+        _selection.count != selectionCountBefore ||
+        _selection.anchor != anchorBefore) {
+      _selectionVersion.value++;
+    }
+    if (_search.isFiltered) _searchVersion.value++;
+    notifyListeners();
   }
 
   /// All nodes as a cached unmodifiable view.
@@ -436,139 +477,6 @@ class JsonTreeEngine extends ChangeNotifier {
       _searchVersion.value++;
       notifyListeners();
     }
-  }
-
-  /// Installs a pre-parsed document.
-  ///
-  /// [initialExpandDepth] collapses collections at or below the given depth;
-  /// level 0 shows only the root row. Installing a document resets the edit
-  /// history and notifies [documentListenable].
-  void setDocument(JsonDocument document, {int? initialExpandDepth}) {
-    _installFreshLoad(
-      document,
-      initialExpandDepth: initialExpandDepth,
-      clearHistory: true,
-    );
-  }
-
-  /// Shared fresh-load install path for [setDocument] (which clears
-  /// history) and session synchronization (which must not).
-  void _installFreshLoad(
-    JsonDocument document, {
-    int? initialExpandDepth,
-    required bool clearHistory,
-  }) {
-    discardProvisionalInsert();
-    _editingTarget.value = null;
-    _loadGeneration++;
-    // Installing a document supersedes any still-running async load.
-    _loadRequestGeneration++;
-    _searchDebounce?.cancel();
-    _searchDebounce = null;
-    if (clearHistory) _history.clear();
-    _document = document;
-    _nextNodeId = document.nextId;
-    _allNodesView = null;
-    _visibleNodesView = null;
-    _selectedNodesView = null;
-    _matchIndicesView = null;
-    _treeGuideSource = null;
-    _treeGuideFlags = null;
-    _expandedChunks.clear();
-    _expansion.setDocument(document);
-    _selection.setDocument(document);
-    // A pending reveal from the previous document must never scroll to a node
-    // with the same id in the new one. The counter stays monotonic so existing
-    // listeners still receive subsequent reveals.
-    _reveal.value = null;
-    _search.setDocument(document);
-    _search.setMatcher(_buildMatcher());
-    if (initialExpandDepth != null) {
-      _expansion.collapseToDepth(initialExpandDepth);
-    }
-    // Chunking guardrail: very large collections start collapsed so a
-    // pathological document cannot flood the viewport on load.
-    final size = _chunkSize;
-    if (size != null) {
-      for (final node in _document.nodes) {
-        if ((node.isObject || node.isArray) && node.childCount >= 2 * size) {
-          _expansion.setExpanded(node, false);
-        }
-      }
-    }
-    _recompute();
-    _currentDiagnosticId = null;
-    _revalidateSchema();
-    _documentVersion.value++;
-    notifyListeners();
-  }
-
-  /// Parses [data] synchronously and installs the resulting document.
-  ///
-  /// [maxDepth] bounds nesting and [maxNodes] bounds the emitted node count;
-  /// both are forwarded to [JsonDocument.parse] (defaulting to
-  /// [kMaxJsonDepth] and [kMaxJsonNodes]) and remembered as the defaults for
-  /// later edits.
-  void load(
-    Object? data, {
-    int maxDepth = kMaxJsonDepth,
-    int maxNodes = kMaxJsonNodes,
-    int? initialExpandDepth,
-    bool parseNestedJsonStrings = false,
-    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
-  }) {
-    final document = JsonDocument.parse(
-      data,
-      maxDepth: maxDepth,
-      maxNodes: maxNodes,
-      parseNestedJsonStrings: parseNestedJsonStrings,
-      nestedJsonStringMaxLength: nestedJsonStringMaxLength,
-    );
-    _maxDepth = maxDepth;
-    _maxNodes = maxNodes;
-    setDocument(document, initialExpandDepth: initialExpandDepth);
-  }
-
-  /// Parses [data] on a background isolate (main thread on the web).
-  ///
-  /// A generation counter discards stale results when a newer load starts
-  /// before the isolate finishes. [maxDepth] and [maxNodes] are forwarded to
-  /// [JsonDocument.parse] in the same way as [load] and remembered as the
-  /// defaults for later edits.
-  Future<void> loadAsync(
-    Object? data, {
-    int maxDepth = kMaxJsonDepth,
-    int maxNodes = kMaxJsonNodes,
-    int? initialExpandDepth,
-    bool parseNestedJsonStrings = false,
-    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
-  }) async {
-    final generation = ++_loadRequestGeneration;
-    final JsonDocument document;
-    if (kIsWeb) {
-      document = JsonDocument.parse(
-        data,
-        maxDepth: maxDepth,
-        maxNodes: maxNodes,
-        parseNestedJsonStrings: parseNestedJsonStrings,
-        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
-      );
-    } else {
-      document = await compute(
-        _parseForIsolate,
-        _LoadRequest(
-          data,
-          maxDepth,
-          maxNodes,
-          parseNestedJsonStrings,
-          nestedJsonStringMaxLength,
-        ),
-      );
-    }
-    if (generation != _loadRequestGeneration) return;
-    _maxDepth = maxDepth;
-    _maxNodes = maxNodes;
-    setDocument(document, initialExpandDepth: initialExpandDepth);
   }
 
   // ---------------------------------------------------------------------
@@ -1591,63 +1499,54 @@ class JsonTreeEngine extends ChangeNotifier {
 
   /// Validator run after built-in structural validation for every edit.
   ///
-  /// A per-call validator passed to [applyEdit] runs after this one, so both
-  /// must accept the edit for it to apply.
+  /// Owned by the core; a per-call validator passed to [applyEdit] runs
+  /// after this one, so both must accept the edit for it to apply.
   // ignore: unnecessary_getters_setters
-  JsonEditValidator? get validator => _validator;
+  JsonEditValidator? get validator => _core.validator;
 
-  set validator(JsonEditValidator? value) => _validator = value;
+  set validator(JsonEditValidator? value) => _core.validator = value;
 
   /// Called after an edit is applied, undone, or redone.
   ///
-  /// The callback runs once the controller's document, expansion, selection,
-  /// and search state are fully updated, so it can read them directly.
+  /// Owned by the core; the callback runs once every bound session's view
+  /// state is fully updated, so it can read them directly.
   // ignore: unnecessary_getters_setters
-  ValueChanged<JsonDocumentChange>? get onChanged => _onChanged;
+  ValueChanged<JsonDocumentChange>? get onChanged => _core.onChanged;
 
-  set onChanged(ValueChanged<JsonDocumentChange>? value) => _onChanged = value;
+  set onChanged(ValueChanged<JsonDocumentChange>? value) =>
+      _core.onChanged = value;
 
   /// Maximum undo entries retained (0 disables undo history).
   @internal
-  int get historyMaxEntries => _history.maxEntries;
+  int get historyMaxEntries => _core.maxHistoryEntries;
 
   /// Whether there is an edit to undo. Always `false` for read-only trees.
-  bool get canUndo => _history.canUndo;
+  bool get canUndo => _core.canUndo;
 
   /// Whether there is an undone edit to redo.
-  bool get canRedo => _history.canRedo;
+  bool get canRedo => _core.canRedo;
 
   /// Number of undoable edits.
-  int get undoCount => _history.undoCount;
+  int get undoCount => _core.undoCount;
 
   /// Number of redoable edits.
-  int get redoCount => _history.redoCount;
+  int get redoCount => _core.redoCount;
 
   /// Whether edits were made since the last [markClean] (or document load).
-  bool get isDirty => _history.isDirty;
+  bool get isDirty => _core.isDirty;
 
   /// Marks the current document as the clean baseline for [isDirty].
   ///
-  /// Notifies listeners (and [documentListenable]) when this actually clears
-  /// a dirty state, so dirty indicators such as the shared editor toolbar update
-  /// immediately.
-  void markClean() {
-    if (!_history.isDirty) return;
-    _history.markClean();
-    _documentVersion.value++;
-    notifyListeners();
-  }
+  /// Metadata only (handled by the core): session listeners are notified
+  /// through the core metadata channel when this actually clears a dirty
+  /// state, so dirty indicators update immediately.
+  void markClean() => _core.markClean();
 
   /// Discards the undo/redo history and notifies when anything was discarded.
   ///
   /// A history that is already empty and clean is left untouched, and a
   /// controller that never applied an edit has nothing to clear.
-  void clearHistory() {
-    if (!_history.canUndo && !_history.canRedo && !_history.isDirty) return;
-    _history.clear();
-    _documentVersion.value++;
-    notifyListeners();
-  }
+  void clearHistory() => _core.clearHistory();
 
   // ---------------------------------------------------------------------
   // Editing view state
@@ -1689,157 +1588,147 @@ class JsonTreeEngine extends ChangeNotifier {
 
   /// Starts an uncommitted insert.
   ///
-  /// The inserted row becomes visible immediately, but nothing is recorded in
-  /// the undo history, [isDirty] is untouched, and [onChanged] is not called.
-  /// Commit with [commitProvisionalInsert] or revert with
-  /// [discardProvisionalInsert]. A previously active provisional insert is
-  /// discarded first.
+  /// The inserted row becomes visible immediately in this pane's preview
+  /// document, but nothing is recorded in the core undo history, [isDirty]
+  /// is untouched, and [onChanged] is not called. Commit with
+  /// [commitProvisionalInsert] or revert with [discardProvisionalInsert]. A
+  /// previously active provisional insert is discarded first.
   @internal
   JsonEditResult beginProvisionalInsert(JsonInsertEdit insert) {
     discardProvisionalInsert();
-    final result = _document.applyEditWithMinNextId(
+    final base = _core.document;
+    final minNextId = _core.nextNodeId;
+    final result = base.applyEditWithMinNextId(
       insert,
-      minNextId: _nextNodeId,
-      validator: _combinedValidator(null),
-      maxDepth: _maxDepth,
-      maxNodes: _maxNodes,
+      minNextId: minNextId,
+      validator: _core.combinedValidatorFor(null),
+      maxDepth: _core.rememberedMaxDepth,
+      maxNodes: _core.rememberedMaxNodes,
     );
     if (!result.applied) return result;
 
-    _provisionalBaseDocument = _document;
+    // Reserve the preview's ids in the core counter so they are never
+    // reused by a later real edit, even if this preview is discarded.
+    _core.reserveNextId(result.document.nextId);
+    _provisionalBaseDocument = base;
     _provisionalEdit = insert;
     _provisionalNodeId = result.affectedNodeId;
-    if (result.document.nextId > _nextNodeId) {
-      _nextNodeId = result.document.nextId;
-    }
-    _installDocument(result.document);
+    _provisionalMinNextId = minNextId;
+    _installPresentedDocument(result.document, resetView: false);
     return result;
   }
 
   /// Commits the active provisional insert together with [followUpEdits].
   ///
-  /// On success the whole operation is recorded as one undo step (from the
-  /// pre-provisional document) and [onChanged] fires exactly once. On failure
-  /// the provisional row stays visible and the rejected result is returned.
+  /// On success the insert (plus any follow-ups, which may target preview
+  /// nodes) is applied through the core as one undo step from the
+  /// pre-provisional document, and [onChanged] fires exactly once through
+  /// the core. On failure the provisional row stays visible and the
+  /// rejected result is returned.
   ///
-  /// Throws a [StateError] when no provisional insert is active.
+  /// Throws a [StateError] when no provisional insert is active, or when
+  /// the core document is no longer the provisional's base (another edit
+  /// or load landed first, discarding this preview).
   @internal
   JsonEditResult commitProvisionalInsert(List<JsonEdit> followUpEdits) {
-    _invokeBeforeDocumentEdit();
     final base = _provisionalBaseDocument;
     final insert = _provisionalEdit;
     if (base == null || insert == null) {
       throw StateError('No provisional insert is active.');
     }
-
-    final JsonEditResult followUp;
-    if (followUpEdits.isEmpty) {
-      followUp = JsonEditResult(
-        document: _document,
-        edit: insert,
-        validation: const JsonEditValidationResult.valid(),
-        affectedNodeId: _provisionalNodeId,
-      );
-    } else {
-      followUp = _document.applyEditWithMinNextId(
-        JsonBatchEdit(followUpEdits),
-        minNextId: _nextNodeId,
-        validator: _combinedValidator(null),
-        maxDepth: _maxDepth,
-        maxNodes: _maxNodes,
-      );
+    if (!identical(base, _core.document)) {
+      discardProvisionalInsert();
+      throw StateError('No provisional insert is active.');
     }
-    if (!followUp.applied) return followUp;
 
-    final next = followUp.document;
-    if (next.nextId > _nextNodeId) _nextNodeId = next.nextId;
-    final committedEdit = followUpEdits.isEmpty
-        ? insert
-        : JsonBatchEdit(<JsonEdit>[insert, ...followUpEdits]);
-    final affected = followUp.affectedNodeId ?? _provisionalNodeId;
+    final savedEdit = _provisionalEdit;
+    final savedNodeId = _provisionalNodeId;
+    final savedMinNextId = _provisionalMinNextId;
+    // Clear the preview bookkeeping (without touching the presented
+    // preview document) so the core's install notification presents the
+    // committed document; restored verbatim if the core rejects.
     _clearProvisional();
-    _history.record(
-      previous: base,
-      edit: committedEdit,
-      affectedNodeId: affected,
-    );
-    _applyEditedDocument(
-      previous: base,
-      next: next,
-      edit: committedEdit,
-      source: JsonChangeSource.edit,
-      affectedNodeId: affected,
-    );
-    return JsonEditResult(
-      document: next,
-      edit: committedEdit,
-      validation: followUp.validation,
-      affectedNodeId: affected,
-    );
+    final JsonEditResult result;
+    try {
+      result = followUpEdits.isEmpty
+          ? _core.applyEdit(
+              insert,
+              provisionalExcept: this,
+              minNextId: savedMinNextId,
+            )
+          : _core.applyEdit(
+              JsonBatchEdit(<JsonEdit>[insert, ...followUpEdits]),
+              provisionalExcept: this,
+              minNextId: savedMinNextId,
+            );
+    } catch (_) {
+      _provisionalBaseDocument = base;
+      _provisionalEdit = savedEdit;
+      _provisionalNodeId = savedNodeId;
+      _provisionalMinNextId = savedMinNextId;
+      rethrow;
+    }
+    if (!result.applied) {
+      _provisionalBaseDocument = base;
+      _provisionalEdit = savedEdit;
+      _provisionalNodeId = savedNodeId;
+      _provisionalMinNextId = savedMinNextId;
+      return result;
+    }
+    return result;
   }
 
   /// Reverts the active provisional insert without recording history or
   /// notifying [onChanged].
   ///
-  /// Visibility and the document listeners are updated so the provisional row
-  /// disappears immediately.
+  /// Visibility and the document listeners are updated so the provisional
+  /// row disappears immediately. The core document is untouched: with a
+  /// single document owner there is nothing to push back or heal.
   @internal
   void discardProvisionalInsert() {
     final base = _provisionalBaseDocument;
     if (base == null) return;
     _clearProvisional();
-    _installDocument(base);
+    if (identical(_core.document, base)) {
+      _installPresentedDocument(base, resetView: false);
+    } else {
+      // The core moved on underneath the preview (defensive; core
+      // mutations discard provisionals first): present the core document.
+      final reset = _core.loadGeneration != _lastCoreLoadGeneration;
+      _lastCoreLoadGeneration = _core.loadGeneration;
+      _installPresentedDocument(_core.document, resetView: reset);
+    }
   }
 
   void _clearProvisional() {
     _provisionalBaseDocument = null;
     _provisionalEdit = null;
     _provisionalNodeId = null;
+    _provisionalMinNextId = null;
   }
 
-  /// Applies [edit] and returns the outcome.
+  /// Applies [edit] and returns the outcome through the shared core.
   ///
-  /// Built-in structural validation runs first, then [validator] (this
-  /// controller's) and finally the per-call [validator], if any. [maxDepth] and
-  /// [maxNodes] override the limits remembered from [load] / [loadAsync].
+  /// Built-in structural validation runs first, then [validator] (the
+  /// core's) and finally the per-call [validator], if any. [maxDepth] and
+  /// [maxNodes] override the limits remembered from the last load.
   ///
-  /// Rejected edits change nothing: no history entry, no notification, and no
-  /// [onChanged] call. Applied edits preserve expansion, selection, and search
-  /// state by stable node id, record undo history, and notify listeners.
-  ///
-  /// An active provisional insert is discarded first.
+  /// Rejected edits change nothing: no history entry, no notification, and
+  /// no [onChanged] call. Applied edits preserve expansion, selection, and
+  /// search state by stable node id, record core undo history, and notify
+  /// listeners. An active provisional insert (in any session) is discarded
+  /// by the core first.
   JsonEditResult applyEdit(
     JsonEdit edit, {
     JsonEditValidator? validator,
     int? maxDepth,
     int? maxNodes,
-  }) {
-    _invokeBeforeDocumentEdit();
-    discardProvisionalInsert();
-    final previous = _document;
-    final result = previous.applyEditWithMinNextId(
-      edit,
-      minNextId: _nextNodeId,
-      validator: _combinedValidator(validator),
-      maxDepth: maxDepth ?? _maxDepth,
-      maxNodes: maxNodes ?? _maxNodes,
-    );
-    if (!result.applied) return result;
-    _nextNodeId = math.max(_nextNodeId, result.document.nextId);
-    _history.record(
-      previous: previous,
-      edit: edit,
-      affectedNodeId: result.affectedNodeId,
-    );
-    _applyEditedDocument(
-      previous: previous,
-      next: result.document,
-      edit: edit,
-      source: JsonChangeSource.edit,
-      affectedNodeId: result.affectedNodeId,
-    );
-    return result;
-  }
+  }) => _core.applyEdit(
+    edit,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
 
   /// Applies [edits] in order as one atomic batch.
   ///
@@ -1859,20 +1748,32 @@ class JsonTreeEngine extends ChangeNotifier {
 
   /// Validates [edit] without touching the document, history, or listeners.
   ///
-  /// Runs this controller's [validator] and then the per-call [validator], if
-  /// any, using the limits remembered from [load] / [loadAsync] unless
-  /// [maxDepth] or [maxNodes] override them.
+  /// Runs the core's [validator] and then the per-call [validator], if
+  /// any, using the limits remembered from the last load unless [maxDepth]
+  /// or [maxNodes] override them. While a provisional insert is active the
+  /// edit is validated against this pane's preview document, so inline
+  /// drafts targeting the provisional row validate correctly.
   JsonEditValidationResult validateEdit(
     JsonEdit edit, {
     JsonEditValidator? validator,
     int? maxDepth,
     int? maxNodes,
-  }) => _document.validateEdit(
-    edit,
-    validator: _combinedValidator(validator),
-    maxDepth: maxDepth ?? _maxDepth,
-    maxNodes: maxNodes ?? _maxNodes,
-  );
+  }) {
+    if (!hasProvisionalInsert) {
+      return _core.validateEdit(
+        edit,
+        validator: validator,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+      );
+    }
+    return _document.validateEdit(
+      edit,
+      validator: _core.combinedValidatorFor(validator),
+      maxDepth: maxDepth ?? _core.rememberedMaxDepth,
+      maxNodes: maxNodes ?? _core.rememberedMaxNodes,
+    );
+  }
 
   /// Replaces [id]'s value with [value].
   JsonEditResult setValue(
@@ -1976,42 +1877,10 @@ class JsonTreeEngine extends ChangeNotifier {
   /// Recorded as a single undo step (undo restores the previous document).
   /// Extracting the root itself is rejected with
   /// [JsonEditErrorCode.cannotExtractRoot]. See [JsonDocument.extractSubtree].
-  JsonEditResult extractSubtree(JsonNodeId id, {JsonEditValidator? validator}) {
-    final node = _document.nodeById(id);
-    final rootNode = _document.root;
-    if (node == null || rootNode == null) {
-      return JsonEditResult(
-        document: _document,
-        edit: JsonSetValueEdit(targetId: id, value: null),
-        validation: const JsonEditValidationResult.invalid(
-          'The target node does not exist.',
-          code: JsonEditErrorCode.nodeNotFound,
-          source: JsonEditValidationSource.builtIn,
-        ),
-      );
-    }
-    if (node.id == rootNode.id) {
-      return JsonEditResult(
-        document: _document,
-        edit: JsonSetValueEdit(
-          targetId: id,
-          value: _document.subtreeJsonValue(node),
-        ),
-        validation: const JsonEditValidationResult.invalid(
-          'The root node cannot be extracted.',
-          code: JsonEditErrorCode.cannotExtractRoot,
-          source: JsonEditValidationSource.builtIn,
-        ),
-      );
-    }
-    return applyEdit(
-      JsonSetValueEdit(
-        targetId: rootNode.id,
-        value: _document.subtreeJsonValue(node),
-      ),
-      validator: validator,
-    );
-  }
+  JsonEditResult extractSubtree(
+    JsonNodeId id, {
+    JsonEditValidator? validator,
+  }) => _core.extractSubtree(id, validator: validator);
 
   /// Applies [transform] to the JSON value of every canonical match of
   /// [expression] as a single undo step.
@@ -2022,23 +1891,7 @@ class JsonTreeEngine extends ChangeNotifier {
     String expression,
     Object? Function(Object? value) transform, {
     JsonEditValidator? validator,
-  }) {
-    final matches = _document.canonicalJsonPathMatches(expression);
-    if (matches.isEmpty) {
-      return JsonEditResult(
-        document: _document,
-        edit: const JsonBatchEdit([]),
-        validation: const JsonEditValidationResult.valid(),
-      );
-    }
-    return applyEdits([
-      for (final match in matches)
-        JsonSetValueEdit(
-          targetId: match.id,
-          value: transform(_document.subtreeJsonValue(match)),
-        ),
-    ], validator: validator);
-  }
+  }) => _core.transformJsonPath(expression, transform, validator: validator);
 
   /// Prunes the document to canonical matches of [expression] as a single
   /// undo step.
@@ -2048,89 +1901,17 @@ class JsonTreeEngine extends ChangeNotifier {
   JsonEditResult filterJsonPath(
     String expression, {
     JsonEditValidator? validator,
-  }) {
-    final matches = _document.canonicalJsonPathMatches(expression);
-    if (matches.isEmpty) {
-      return JsonEditResult(
-        document: _document,
-        edit: const JsonBatchEdit([]),
-        validation: const JsonEditValidationResult.valid(),
-      );
-    }
-    return applyEdits([
-      for (final root in _document.filterRootsForMatches(matches))
-        JsonRemoveEdit(targetId: root.id),
-    ], validator: validator);
-  }
+  }) => _core.filterJsonPath(expression, validator: validator);
 
   /// Undoes the last edit. Returns `false` when there is nothing to undo.
   ///
-  /// An active provisional insert is discarded first.
-  bool undo() {
-    _invokeBeforeDocumentEdit();
-    discardProvisionalInsert();
-    final previous = _document;
-    final entry = _history.undo(previous);
-    if (entry == null) return false;
-    _applyEditedDocument(
-      previous: previous,
-      next: entry.document,
-      edit: entry.edit,
-      source: JsonChangeSource.undo,
-      affectedNodeId: _undoTargetFor(entry.edit, entry.document),
-    );
-    return true;
-  }
+  /// An active provisional insert is discarded first (by the core).
+  bool undo() => _core.undo();
 
   /// Redoes the last undone edit. Returns `false` when there is nothing to redo.
   ///
-  /// An active provisional insert is discarded first.
-  bool redo() {
-    _invokeBeforeDocumentEdit();
-    discardProvisionalInsert();
-    final previous = _document;
-    final entry = _history.redo(previous);
-    if (entry == null) return false;
-    _applyEditedDocument(
-      previous: previous,
-      next: entry.document,
-      edit: entry.edit,
-      source: JsonChangeSource.redo,
-      affectedNodeId: entry.affectedNodeId,
-    );
-    return true;
-  }
-
-  /// Best node to focus after undoing [edit] in the restored document.
-  ///
-  /// An inserted node disappears on undo, so its parent is the natural target;
-  /// every other edit restores or keeps its target (a duplicated node's
-  /// original still exists). For a batch, the first sub-edit target that
-  /// exists in [restored] wins, because later targets may be nodes the batch
-  /// itself created.
-  static JsonNodeId? _undoTargetFor(JsonEdit edit, JsonDocument restored) =>
-      switch (edit) {
-        JsonSetValueEdit(:final targetId) => targetId,
-        JsonRenameKeyEdit(:final targetId) => targetId,
-        JsonRemoveEdit(:final targetId) => targetId,
-        JsonMoveEdit(:final targetId) => targetId,
-        JsonChangeTypeEdit(:final targetId) => targetId,
-        JsonDuplicateEdit(:final targetId) => targetId,
-        JsonInsertEdit(:final parentId) => parentId,
-        JsonSortEdit(:final targetId) => targetId,
-        JsonBatchEdit(:final edits) => _batchUndoTarget(edits, restored),
-      };
-
-  static JsonNodeId? _batchUndoTarget(
-    List<JsonEdit> edits,
-    JsonDocument restored,
-  ) {
-    for (final edit in edits) {
-      final id = _undoTargetFor(edit, restored);
-      if (id != null && restored.nodeById(id) != null) return id;
-    }
-    return null;
-  }
+  /// An active provisional insert is discarded first (by the core).
+  bool redo() => _core.redo();
 
   /// Converts the current document back to Dart JSON values.
   Object? toJson() => _document.toJson();
@@ -2138,86 +1919,11 @@ class JsonTreeEngine extends ChangeNotifier {
   /// Encodes the current document as JSON, optionally pretty-printed.
   String encode({String? indent}) => _document.encode(indent: indent);
 
-  /// Runs this controller's validator before the per-call [override].
-  JsonEditValidator? _combinedValidator(JsonEditValidator? override) {
-    final primary = _validator;
-    if (primary == null) return override;
-    if (override == null || identical(override, primary)) return primary;
-    return (document, edit) {
-      final first = primary(document, edit);
-      if (!first.isValid) return first;
-      return override(document, edit);
-    };
-  }
-
-  /// Installs [next] and synchronizes every derived state.
-  ///
-  /// The document and cached views are replaced first, then the state
-  /// containers preserve what still exists by id and recompute visibility.
-  /// Granular listenables fire once the state is consistent. The editing
-  /// target is cleared when its node no longer exists.
-  void _installDocument(JsonDocument next) {
-    final selectionCountBefore = _selection.count;
-    final anchorBefore = _selection.anchor;
-
-    _document = next;
-    _allNodesView = null;
-    _visibleNodesView = null;
-    _selectedNodesView = null;
-    _matchIndicesView = null;
-    _treeGuideSource = null;
-    _treeGuideFlags = null;
-
-    _expansion.updateDocument(next);
-    _selection.updateDocument(next);
-    _search.updateDocument(next);
-    _recompute();
-    _revalidateSchema();
-
-    final target = _editingTarget.value;
-    if (target != null && next.nodeById(target.nodeId) == null) {
-      _editingTarget.value = null;
-    }
-
-    _documentVersion.value++;
-    _expansionVersion.value++;
-    // A selected node can change value, key, or path without changing the
-    // selection count or anchor, so refresh whenever a selection exists.
-    if (_selection.hasSelection ||
-        _selection.count != selectionCountBefore ||
-        _selection.anchor != anchorBefore) {
-      _selectionVersion.value++;
-    }
-    if (_search.isFiltered) _searchVersion.value++;
-    notifyListeners();
-  }
-
-  /// Installs an edited document and then reports the change.
-  ///
-  /// [onChanged] runs last so callbacks observe the fully updated controller.
-  void _applyEditedDocument({
-    required JsonDocument previous,
-    required JsonDocument next,
-    required JsonEdit edit,
-    required JsonChangeSource source,
-    required JsonNodeId? affectedNodeId,
-  }) {
-    _installDocument(next);
-    _onChanged?.call(
-      JsonDocumentChange(
-        previousDocument: previous,
-        document: next,
-        edit: edit,
-        source: source,
-        affectedNodeId: affectedNodeId,
-      ),
-    );
-  }
-
   @override
   void dispose() {
-    _loadGeneration++;
-    _loadRequestGeneration++;
+    if (_disposed) return;
+    _disposed = true;
+    detachFromCore();
     _searchDebounce?.cancel();
     _searchDebounce = null;
     _editingTarget.dispose();
@@ -2231,27 +1937,3 @@ class JsonTreeEngine extends ChangeNotifier {
     super.dispose();
   }
 }
-
-class _LoadRequest {
-  const _LoadRequest(
-    this.data,
-    this.maxDepth,
-    this.maxNodes,
-    this.parseNestedJsonStrings,
-    this.nestedJsonStringMaxLength,
-  );
-
-  final Object? data;
-  final int maxDepth;
-  final int maxNodes;
-  final bool parseNestedJsonStrings;
-  final int nestedJsonStringMaxLength;
-}
-
-JsonDocument _parseForIsolate(_LoadRequest request) => JsonDocument.parse(
-  request.data,
-  maxDepth: request.maxDepth,
-  maxNodes: request.maxNodes,
-  parseNestedJsonStrings: request.parseNestedJsonStrings,
-  nestedJsonStringMaxLength: request.nestedJsonStringMaxLength,
-);

@@ -1569,7 +1569,11 @@ class _JsonCodeState extends State<JsonCode> {
     );
 
     return ListenableBuilder(
-      listenable: Listenable.merge([_doc.documentListenable, _session]),
+      listenable: Listenable.merge([
+        _doc.documentListenable,
+        _doc.metadataListenable,
+        _session,
+      ]),
       builder: (context, _) {
         final document = _doc.document;
         if (document.root == null) {

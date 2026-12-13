@@ -26,7 +26,8 @@ typedef JsonDocumentHostBuilder = Widget Function(
 /// is set), surfaces loading/error states through the supplied builders,
 /// and disposes the controller on unmount.
 ///
-/// Internal plumbing shared by `JsonCode`, `JsonTable`, and `JsonEditor`.
+/// Internal plumbing shared by `JsonTree`, `JsonCode`, `JsonTable`, and
+/// `JsonEditor`.
 @internal
 class JsonDocumentHost extends StatefulWidget {
   /// Creates a document host.
@@ -45,6 +46,7 @@ class JsonDocumentHost extends StatefulWidget {
     this.strings,
     this.loadingBuilder,
     this.errorBuilder,
+    this.reloadRevision = 0,
     required this.builder,
   });
 
@@ -86,6 +88,14 @@ class JsonDocumentHost extends StatefulWidget {
 
   /// Error state builder for owned parse failures.
   final JsonTreeErrorBuilder? errorBuilder;
+
+  /// Forces an owned reload when changed, even if [data] and the parse
+  /// limits are unchanged.
+  ///
+  /// `JsonTree` uses this when its initial-expand-depth option changes:
+  /// historically that reloads the owned document so the new depth applies
+  /// to a fresh view state. Ignored for borrowed controllers.
+  final int reloadRevision;
 
   /// Builds the pane content for the resolved document controller.
   final JsonDocumentHostBuilder builder;
@@ -230,6 +240,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
         _controller.schema = widget.schema;
       }
       if (widget.data != old.data ||
+          widget.reloadRevision != old.reloadRevision ||
           widget.maxParseDepth != old.maxParseDepth ||
           widget.maxParseNodes != old.maxParseNodes ||
           widget.parseInIsolate != old.parseInIsolate ||

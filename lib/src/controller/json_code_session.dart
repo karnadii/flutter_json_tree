@@ -57,6 +57,20 @@ class JsonCodeSession extends ChangeNotifier {
   int _currentSearchMatchIndex = -1;
   bool _searchVisible = false;
 
+  /// Source string the current matches were computed from (identity).
+  ///
+  /// Re-running a search over the identical source instance with the same
+  /// query and options is a memo hit and never rescans the text.
+  String? _lastSearchSource;
+  int _searchComputationCount = 0;
+
+  /// How many times Code search actually scanned the source text.
+  ///
+  /// Internal test/benchmark hook proving rebuilds with unchanged source
+  /// and query perform zero match recomputation.
+  @internal
+  int get searchComputationCount => _searchComputationCount;
+
   /// Current Code search query (per pane; never shared with tree search).
   String get searchQuery => _searchQuery;
 
@@ -111,9 +125,25 @@ class JsonCodeSession extends ChangeNotifier {
     bool resetCurrent = false,
     bool notify = true,
   }) {
+    // Memo hit: identical source instance, same query and options — the
+    // current matches are still valid, so never rescan the whole source.
+    // (A genuinely new source string is a different instance and misses.)
+    if (identical(source, _lastSearchSource) &&
+        query == _searchQuery &&
+        options == _searchOptions) {
+      if (resetCurrent &&
+          _searchMatches.isNotEmpty &&
+          _currentSearchMatchIndex != 0) {
+        _currentSearchMatchIndex = 0;
+        if (notify) notifyListeners();
+      }
+      return;
+    }
     final previousStart = currentSearchMatch?.start;
     final previousIndex = _currentSearchMatchIndex;
+    _searchComputationCount++;
     final result = findTextMatches(source, query, options);
+    _lastSearchSource = source;
     final changed =
         query != _searchQuery ||
         options != _searchOptions ||
@@ -270,6 +300,7 @@ class JsonCodeSession extends ChangeNotifier {
     _searchMatches = const [];
     _currentSearchMatchIndex = -1;
     _searchError = '';
+    _lastSearchSource = null;
   }
 
   /// Resets the session for a fresh document load.

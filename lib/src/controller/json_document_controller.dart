@@ -8,7 +8,7 @@ import '../core/json_node.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
-import 'json_tree_engine.dart';
+import 'json_document_core.dart';
 import 'json_tree_session.dart';
 
 /// Owns a JSON document, its edit history, and document-level schema
@@ -19,7 +19,10 @@ import 'json_tree_session.dart';
 /// `JsonTreeSession` bound to this controller (see `JsonTreeSession`). One
 /// document controller can back several panes at once — a standalone
 /// `JsonCode` or `JsonTable`, a `JsonEditor`, or multiple widgets — while
-/// each tree pane keeps an isolated session.
+/// each tree pane keeps an isolated session. Mounting a code or table pane,
+/// or using this controller bare, never computes tree expansion, visible
+/// rows, or a tree search matcher: all of that exists only inside a bound
+/// tree session.
 ///
 /// Create the controller once outside `build`, load data with [load] or
 /// [loadAsync], and dispose it when the document is no longer needed.
@@ -42,35 +45,46 @@ class JsonDocumentController extends ChangeNotifier {
     ValueChanged<JsonDocumentChange>? onChanged,
     int maxHistoryEntries = 100,
     Object? schema,
-  }) : _engine = JsonTreeEngine(
+  }) : _core = JsonDocumentCore(
          validator: validator,
          onChanged: onChanged,
          maxHistoryEntries: maxHistoryEntries,
          schema: schema,
        ) {
-    _lastDocument = _engine.document;
-    _engine.documentListenable.addListener(_onEngineDocumentChanged);
-    _engine.addListener(_noteDocument);
+    _core.addListener(_forwardCoreNotification);
   }
 
-  final JsonTreeEngine _engine;
+  final JsonDocumentCore _core;
   final Set<JsonTreeSession> _sessions = <JsonTreeSession>{};
-  JsonDocument? _lastDocument;
-  int _contentRevision = 0;
   bool _disposed = false;
 
-  /// The internal tree engine backing this controller.
+  /// The internal document core backing this controller.
   ///
   /// Internal plumbing shared with bound sessions; not part of the public
   /// API.
   @internal
-  JsonTreeEngine get engine => _engine;
+  JsonDocumentCore get core => _core;
+
+  void _forwardCoreNotification() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// The current parsed document.
-  JsonDocument get document => _engine.document;
+  JsonDocument get document => _core.document;
 
   /// Rebuilds when the document is replaced, edited, undone, or redone.
-  Listenable get documentListenable => _engine.documentListenable;
+  ///
+  /// Metadata-only changes (markClean, clearHistory, schema) do not fire
+  /// this listenable; see [metadataListenable] (internal).
+  Listenable get documentListenable => _core.documentListenable;
+
+  /// Rebuilds when metadata-only state changes: dirty/history state and
+  /// the schema (and therefore diagnostics).
+  ///
+  /// Internal plumbing for the panes in this package; not part of the
+  /// public API.
+  @internal
+  Listenable get metadataListenable => _core.metadataListenable;
 
   /// Counter incremented whenever a whole new document is installed.
   ///
@@ -78,181 +92,36 @@ class JsonDocumentController extends ChangeNotifier {
   /// tell a fresh load (reset per-document state) from an edit (preserve
   /// it).
   @internal
-  int get loadGeneration => _engine.loadGeneration;
+  int get loadGeneration => _core.loadGeneration;
 
   /// Monotonic counter incremented on every document change: loads, edits,
   /// undo, and redo.
   ///
   /// Mode sessions use it to distinguish a current draft or target from one
   /// whose document moved on underneath it.
-  int get contentRevision => _contentRevision;
+  int get contentRevision => _core.contentRevision;
 
   /// Sessions currently bound to this controller.
+  ///
+  /// A bare controller (or one backing only code/table panes) has none;
+  /// tree view state exists only inside these sessions.
   @internal
   Set<JsonTreeSession> get boundSessions => _sessions;
 
-  void _noteDocument() {
-    final current = _engine.document;
-    if (!identical(current, _lastDocument)) {
-      _lastDocument = current;
-      _contentRevision++;
-    }
-    if (!_disposed) notifyListeners();
-  }
-
-  void _onEngineDocumentChanged() {
-    _noteDocument();
-    _propagateToSessions();
-  }
-
-  bool _propagatingFromSession = false;
-  bool _preparingSessionEdit = false;
-
-  void _propagateToSessions() {
-    if (_sessions.isEmpty) return;
-    final next = _engine.document;
-    for (final session in _sessions.toList()) {
-      if (session.engine.hasProvisionalInsert) {
-        if (identical(next, session.engine.provisionalBaseDocument)) {
-          // Metadata-only change: the canonical document has not moved, so
-          // the provisional row stays visible untouched.
-          continue;
-        }
-        // The canonical document changed underneath a pending insert (a
-        // load, or an edit path that did not discard provisionals first):
-        // discard it now. Discarding reverts to its base, which
-        // [syncFromSession] recognizes as stale and heals from [next], so
-        // no committed edit is ever overwritten.
-        session.discardProvisionalInsert();
-      }
-      if (identical(next, session.engine.document)) {
-        session.lastSyncedLoadGeneration = _engine.loadGeneration;
-        session.lastSyncedDocument = next;
-        if (!_propagatingFromSession) {
-          // Metadata-only change (markClean/clearHistory): the document is
-          // unchanged, but session listeners must still fire.
-          session.engine.notifyDocumentChanged();
-        }
-        continue;
-      }
-      final reset = _engine.loadGeneration != session.lastSyncedLoadGeneration;
-      session.lastSyncedLoadGeneration = _engine.loadGeneration;
-      session.lastSyncedDocument = next;
-      session.engine.syncDocument(
-        next,
-        resetView: reset,
-        maxDepth: _engine.rememberedMaxDepth,
-        maxNodes: _engine.rememberedMaxNodes,
-      );
-    }
-  }
-
-  /// Discards provisional inserts in bound sessions.
+  /// Binds [session] for lifecycle purposes (dispose cascade).
   ///
-  /// Document-level edits, undo, and redo discard a session's provisional
-  /// row first (matching single-engine semantics), so a provisional insert
-  /// never survives underneath a committed change. [except] spares the
-  /// session originating an edit: its own engine discards its provisional
-  /// row as part of applying the edit.
-  void _discardSessionProvisionals({JsonTreeSession? except}) {
-    for (final session in _sessions.toList()) {
-      if (identical(session, except)) continue;
-      if (session.engine.hasProvisionalInsert) {
-        session.discardProvisionalInsert();
-      }
-    }
-  }
-
-  /// Prepares a session-originated edit before its engine applies it.
-  ///
-  /// Discards other sessions' pending inserts first. When the originating
-  /// session's own provisional base is no longer the current document, its
-  /// insert is discarded and healed from the current document, so a later
-  /// commit is rejected instead of installing a stale-based document over
-  /// newer edits.
-  void _prepareSessionEdit(JsonTreeSession source) {
-    if (_disposed || _preparingSessionEdit) return;
-    _preparingSessionEdit = true;
-    try {
-      _discardSessionProvisionals(except: source);
-      if (source.engine.hasProvisionalInsert &&
-          !identical(source.engine.provisionalBaseDocument, _engine.document)) {
-        source.discardProvisionalInsert();
-      }
-    } finally {
-      _preparingSessionEdit = false;
-    }
-  }
-
-  /// Synchronizes the canonical document from a bound [session] engine.
-  ///
-  /// Called by sessions when their own engine installs a new document
-  /// through an edit, undo, or redo. Provisional inserts are never
-  /// propagated until they commit.
-  ///
-  /// A session reverting to its last synchronized document (discarding a
-  /// provisional insert) never pushes that document back over a newer
-  /// canonical one; instead the session is healed from the current
-  /// document. This makes cancel/commit after an intervening edit safe
-  /// even on paths that did not discard provisionals first.
-  @internal
-  void syncFromSession(JsonTreeSession session) {
-    if (_disposed || session.engine.hasProvisionalInsert) return;
-    final next = session.engine.document;
-    if (identical(next, _engine.document)) {
-      session.lastSyncedDocument = next;
-      session.lastSyncedLoadGeneration = _engine.loadGeneration;
-      return;
-    }
-    if (identical(next, session.lastSyncedDocument)) {
-      final reset = _engine.loadGeneration != session.lastSyncedLoadGeneration;
-      session.lastSyncedDocument = _engine.document;
-      session.lastSyncedLoadGeneration = _engine.loadGeneration;
-      session.engine.syncDocument(
-        _engine.document,
-        resetView: reset,
-        maxDepth: _engine.rememberedMaxDepth,
-        maxNodes: _engine.rememberedMaxNodes,
-      );
-      return;
-    }
-    _propagatingFromSession = true;
-    try {
-      _engine.syncDocument(
-        next,
-        resetView: false,
-        maxDepth: _engine.rememberedMaxDepth,
-        maxNodes: _engine.rememberedMaxNodes,
-      );
-    } finally {
-      _propagatingFromSession = false;
-    }
-    session.lastSyncedDocument = next;
-    session.lastSyncedLoadGeneration = _engine.loadGeneration;
-    // syncDocument notified documentListenable listeners, which ran
-    // _onEngineDocumentChanged and propagated to the other sessions.
-  }
-
-  /// Binds [session] so future document changes synchronize into it.
+  /// Document synchronization itself flows one way: the session's engine
+  /// reads the core document directly and updates incrementally as the
+  /// core installs changes.
   @internal
   void attachSession(JsonTreeSession session) {
     _sessions.add(session);
-    session.engine.onBeforeDocumentEdit = (_) => _prepareSessionEdit(session);
-    session.lastSyncedLoadGeneration = _engine.loadGeneration;
-    session.lastSyncedDocument = _engine.document;
-    session.engine.syncDocument(
-      _engine.document,
-      resetView: true,
-      maxDepth: _engine.rememberedMaxDepth,
-      maxNodes: _engine.rememberedMaxNodes,
-    );
   }
 
   /// Removes a previously bound [session] without disposing it.
   @internal
   void detachSession(JsonTreeSession session) {
     _sessions.remove(session);
-    session.engine.onBeforeDocumentEdit = null;
   }
 
   /// The JSON Schema the current document is validated against, or `null`
@@ -262,45 +131,36 @@ class JsonDocumentController extends ChangeNotifier {
   /// revalidates the current document and notifies listeners; diagnostics
   /// are also recomputed after every applied edit, undo, and redo while a
   /// schema is set. See [validateJsonSchema] for the supported subset.
-  Object? get schema => _engine.schema;
+  Object? get schema => _core.schema;
 
-  set schema(Object? value) {
-    _engine.schema = value;
-    for (final session in _sessions) {
-      session.engine.schema = value;
-    }
-    notifyListeners();
-  }
+  set schema(Object? value) => _core.schema = value;
 
   /// Problems found by validating the current document against [schema],
   /// in document order. Empty when no schema is set.
-  List<JsonSchemaDiagnostic> get diagnostics => _engine.diagnostics;
+  List<JsonSchemaDiagnostic> get diagnostics => _core.diagnostics;
 
   /// Whether [diagnostics] contains at least one entry.
-  bool get hasDiagnostics => _engine.hasDiagnostics;
+  bool get hasDiagnostics => _core.hasDiagnostics;
 
   /// Number of error-severity diagnostics.
-  int get errorCount => _engine.errorCount;
+  int get errorCount => _core.errorCount;
 
   /// Number of warning-severity diagnostics.
-  int get warningCount => _engine.warningCount;
+  int get warningCount => _core.warningCount;
 
   /// Diagnostics attached to [node] (empty for clean nodes).
   List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
-      _engine.diagnosticsForNode(node);
+      _core.diagnosticsForNode(node);
 
   /// The effective schema applying to [node], or `null` when no schema is
   /// set or the path crosses a combinator. Used for editor suggestions.
-  Object? schemaForNode(JsonNode node) => _engine.schemaForNode(node);
+  Object? schemaForNode(JsonNode node) => _core.schemaForNode(node);
 
   /// Installs a pre-parsed document as a fresh load.
   ///
   /// Installing a document resets the edit history, resets bound sessions,
   /// and notifies [documentListenable].
-  void setDocument(JsonDocument document) {
-    _discardSessionProvisionals();
-    _engine.setDocument(document);
-  }
+  void setDocument(JsonDocument document) => _core.setDocument(document);
 
   /// Parses [data] synchronously and installs the resulting document.
   ///
@@ -314,15 +174,13 @@ class JsonDocumentController extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
-  }) {
-    _engine.load(
-      data,
-      maxDepth: maxDepth,
-      maxNodes: maxNodes,
-      parseNestedJsonStrings: parseNestedJsonStrings,
-      nestedJsonStringMaxLength: nestedJsonStringMaxLength,
-    );
-  }
+  }) => _core.load(
+    data,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
 
   /// Parses [data] on a background isolate (main thread on the web).
   ///
@@ -336,78 +194,68 @@ class JsonDocumentController extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
-  }) {
-    return _engine.loadAsync(
-      data,
-      maxDepth: maxDepth,
-      maxNodes: maxNodes,
-      parseNestedJsonStrings: parseNestedJsonStrings,
-      nestedJsonStringMaxLength: nestedJsonStringMaxLength,
-    );
-  }
+  }) => _core.loadAsync(
+    data,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
 
   /// Validator run after built-in structural validation for every edit.
   ///
   /// A per-call validator passed to [applyEdit] runs after this one, so both
   /// must accept the edit for it to apply. The validator lives here so every
   /// commit path (tree, code text, table cells, and direct programmatic
-  /// edits) follows the same rules. Setting it also updates bound sessions.
-  JsonEditValidator? get validator => _engine.validator;
+  /// edits) follows the same rules. Bound sessions read it through the
+  /// shared core.
+  JsonEditValidator? get validator => _core.validator;
 
-  set validator(JsonEditValidator? value) {
-    _engine.validator = value;
-    for (final session in _sessions) {
-      session.engine.validator = value;
-    }
-  }
+  set validator(JsonEditValidator? value) => _core.validator = value;
 
   /// Called after an edit is applied, undone, or redone.
   ///
   /// The callback runs once the document is fully updated, so it can read it
-  /// directly. Setting it also updates bound sessions so edits made through
-  /// a tree pane report through the same callback exactly once.
+  /// directly. Bound sessions edit through the same core, so edits made
+  /// through a tree pane report through this callback exactly once.
   // ignore: unnecessary_getters_setters
-  ValueChanged<JsonDocumentChange>? get onChanged => _engine.onChanged;
+  ValueChanged<JsonDocumentChange>? get onChanged => _core.onChanged;
 
-  set onChanged(ValueChanged<JsonDocumentChange>? value) {
-    _engine.onChanged = value;
-    for (final session in _sessions) {
-      session.engine.onChanged = value;
-    }
-  }
+  set onChanged(ValueChanged<JsonDocumentChange>? value) =>
+      _core.onChanged = value;
 
   /// Maximum undo entries retained (0 disables undo history).
   @internal
-  int get maxHistoryEntries => _engine.historyMaxEntries;
+  int get maxHistoryEntries => _core.maxHistoryEntries;
 
   /// Whether there is an edit to undo.
-  bool get canUndo => _engine.canUndo;
+  bool get canUndo => _core.canUndo;
 
   /// Whether there is an undone edit to redo.
-  bool get canRedo => _engine.canRedo;
+  bool get canRedo => _core.canRedo;
 
   /// Number of undoable edits.
-  int get undoCount => _engine.undoCount;
+  int get undoCount => _core.undoCount;
 
   /// Number of redoable edits.
-  int get redoCount => _engine.redoCount;
+  int get redoCount => _core.redoCount;
 
   /// Whether edits were made since the last [markClean] (or document load).
-  bool get isDirty => _engine.isDirty;
+  bool get isDirty => _core.isDirty;
 
   /// Marks the current document as the clean baseline for [isDirty].
   ///
   /// Notifies listeners when this actually clears a dirty state. Marking
   /// clean is metadata only: it never discards a code draft or a table cell
   /// draft edited against the current document.
-  void markClean() => _engine.markClean();
+  void markClean() => _core.markClean();
 
   /// Discards the undo/redo history and notifies when anything was
   /// discarded.
   ///
   /// Clearing history is metadata only: it never discards an in-progress
   /// draft in any mode.
-  void clearHistory() => _engine.clearHistory();
+  void clearHistory() => _core.clearHistory();
 
   /// Applies [edit] and returns the outcome.
   ///
@@ -424,15 +272,12 @@ class JsonDocumentController extends ChangeNotifier {
     JsonEditValidator? validator,
     int? maxDepth,
     int? maxNodes,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.applyEdit(
-      edit,
-      validator: validator,
-      maxDepth: maxDepth,
-      maxNodes: maxNodes,
-    );
-  }
+  }) => _core.applyEdit(
+    edit,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
 
   /// Applies [edits] in order as one atomic batch.
   ///
@@ -443,15 +288,12 @@ class JsonDocumentController extends ChangeNotifier {
     JsonEditValidator? validator,
     int? maxDepth,
     int? maxNodes,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.applyEdits(
-      edits,
-      validator: validator,
-      maxDepth: maxDepth,
-      maxNodes: maxNodes,
-    );
-  }
+  }) => _core.applyEdits(
+    edits,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
 
   /// Validates [edit] without touching the document, history, or listeners.
   ///
@@ -463,7 +305,7 @@ class JsonDocumentController extends ChangeNotifier {
     JsonEditValidator? validator,
     int? maxDepth,
     int? maxNodes,
-  }) => _engine.validateEdit(
+  }) => _core.validateEdit(
     edit,
     validator: validator,
     maxDepth: maxDepth,
@@ -475,20 +317,14 @@ class JsonDocumentController extends ChangeNotifier {
     JsonNodeId id,
     Object? value, {
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.setValue(id, value, validator: validator);
-  }
+  }) => _core.setValue(id, value, validator: validator);
 
   /// Renames the object property [id] to [newKey].
   JsonEditResult renameKey(
     JsonNodeId id,
     String newKey, {
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.renameKey(id, newKey, validator: validator);
-  }
+  }) => _core.renameKey(id, newKey, validator: validator);
 
   /// Inserts [value] under [parentId].
   ///
@@ -500,22 +336,17 @@ class JsonDocumentController extends ChangeNotifier {
     String? key,
     int? index,
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.insert(
-      parentId,
-      value,
-      key: key,
-      index: index,
-      validator: validator,
-    );
-  }
+  }) => _core.insert(
+    parentId,
+    value,
+    key: key,
+    index: index,
+    validator: validator,
+  );
 
   /// Removes [id] and, for collections, its whole subtree.
-  JsonEditResult remove(JsonNodeId id, {JsonEditValidator? validator}) {
-    _discardSessionProvisionals();
-    return _engine.remove(id, validator: validator);
-  }
+  JsonEditResult remove(JsonNodeId id, {JsonEditValidator? validator}) =>
+      _core.remove(id, validator: validator);
 
   /// Moves [id] under [newParentId].
   ///
@@ -527,26 +358,20 @@ class JsonDocumentController extends ChangeNotifier {
     int? index,
     String? newKey,
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.move(
-      id,
-      newParentId,
-      index: index,
-      newKey: newKey,
-      validator: validator,
-    );
-  }
+  }) => _core.move(
+    id,
+    newParentId,
+    index: index,
+    newKey: newKey,
+    validator: validator,
+  );
 
   /// Duplicates [id]'s subtree immediately after it with fresh node ids.
   JsonEditResult duplicate(
     JsonNodeId id, {
     String? newKey,
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.duplicate(id, newKey: newKey, validator: validator);
-  }
+  }) => _core.duplicate(id, newKey: newKey, validator: validator);
 
   /// Changes [id]'s kind, preserving its id.
   JsonEditResult changeType(
@@ -554,15 +379,12 @@ class JsonDocumentController extends ChangeNotifier {
     JsonNodeKind newKind, {
     Object? initialValue,
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.changeType(
-      id,
-      newKind,
-      initialValue: initialValue,
-      validator: validator,
-    );
-  }
+  }) => _core.changeType(
+    id,
+    newKind,
+    initialValue: initialValue,
+    validator: validator,
+  );
 
   /// Reorders the children of the collection [id] by key or by value.
   ///
@@ -572,25 +394,22 @@ class JsonDocumentController extends ChangeNotifier {
     JsonSortMode mode = JsonSortMode.byKeys,
     bool descending = false,
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.sortChildren(
-      id,
-      mode: mode,
-      descending: descending,
-      validator: validator,
-    );
-  }
+  }) => _core.sortChildren(
+    id,
+    mode: mode,
+    descending: descending,
+    validator: validator,
+  );
 
   /// Replaces the whole document with the subtree at [id] as the new root.
   ///
   /// Recorded as a single undo step (undo restores the previous document).
   /// Extracting the root itself is rejected. See
   /// [JsonDocument.extractSubtree].
-  JsonEditResult extractSubtree(JsonNodeId id, {JsonEditValidator? validator}) {
-    _discardSessionProvisionals();
-    return _engine.extractSubtree(id, validator: validator);
-  }
+  JsonEditResult extractSubtree(
+    JsonNodeId id, {
+    JsonEditValidator? validator,
+  }) => _core.extractSubtree(id, validator: validator);
 
   /// Applies [transform] to the JSON value of every canonical match of
   /// [expression] as a single undo step.
@@ -601,14 +420,7 @@ class JsonDocumentController extends ChangeNotifier {
     String expression,
     Object? Function(Object? value) transform, {
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.transformJsonPath(
-      expression,
-      transform,
-      validator: validator,
-    );
-  }
+  }) => _core.transformJsonPath(expression, transform, validator: validator);
 
   /// Prunes the document to canonical matches of [expression] as a single
   /// undo step.
@@ -618,60 +430,50 @@ class JsonDocumentController extends ChangeNotifier {
   JsonEditResult filterJsonPath(
     String expression, {
     JsonEditValidator? validator,
-  }) {
-    _discardSessionProvisionals();
-    return _engine.filterJsonPath(expression, validator: validator);
-  }
+  }) => _core.filterJsonPath(expression, validator: validator);
 
   /// Undoes the last edit. Returns `false` when there is nothing to undo.
-  bool undo() {
-    _discardSessionProvisionals();
-    return _engine.undo();
-  }
+  bool undo() => _core.undo();
 
   /// Redoes the last undone edit. Returns `false` when there is nothing to
   /// redo.
-  bool redo() {
-    _discardSessionProvisionals();
-    return _engine.redo();
-  }
+  bool redo() => _core.redo();
 
   /// Converts the current document back to Dart JSON values.
-  Object? toJson() => _engine.toJson();
+  Object? toJson() => _core.toJson();
 
   /// Encodes the current document as JSON, optionally pretty-printed.
-  String encode({String? indent}) => _engine.encode(indent: indent);
+  String encode({String? indent}) => _core.encode(indent: indent);
 
   /// Encodes [node] as JSON, optionally pretty-printed with [indent].
   String encodeNode(JsonNode node, {String? indent}) =>
-      _engine.encodeNode(node, indent: indent);
+      _core.encodeNode(node, indent: indent);
 
   /// Evaluates a JSONPath expression against the current document.
   List<JsonNode> queryJsonPath(String expression) =>
-      _engine.queryJsonPath(expression);
+      _core.queryJsonPath(expression);
 
   /// Returns the first JSONPath match, or `null`.
   JsonNode? queryFirstJsonPath(String expression) =>
-      _engine.queryFirstJsonPath(expression);
+      _core.queryFirstJsonPath(expression);
 
   /// Returns the node at [path] in the current document, or `null`.
   ///
   /// See [JsonDocument.nodeAtPath] for segment semantics.
-  JsonNode? nodeAtPath(Iterable<Object> path) => _engine.nodeAtPath(path);
+  JsonNode? nodeAtPath(Iterable<Object> path) => _core.nodeAtPath(path);
 
   /// Returns the node with [id], or `null` when it no longer exists.
-  JsonNode? nodeById(JsonNodeId id) => _engine.nodeById(id);
+  JsonNode? nodeById(JsonNodeId id) => _core.nodeById(id);
 
   @override
   void dispose() {
     _disposed = true;
-    _engine.documentListenable.removeListener(_onEngineDocumentChanged);
-    _engine.removeListener(_noteDocument);
+    _core.removeListener(_forwardCoreNotification);
     for (final session in _sessions.toList()) {
       session.detachFromDocument();
     }
     _sessions.clear();
-    _engine.dispose();
+    _core.dispose();
     super.dispose();
   }
 }

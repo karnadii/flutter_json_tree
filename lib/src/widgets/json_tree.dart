@@ -39,6 +39,7 @@ import 'json_tree_search_bar.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_tree_sticky_parents.dart';
+import 'json_document_host.dart';
 import 'json_editor_options.dart';
 import 'json_editor_toolbar.dart';
 import 'json_tree_value_typing.dart';
@@ -276,15 +277,25 @@ class JsonTree extends StatefulWidget {
 }
 
 class _JsonTreeState extends State<JsonTree> {
-  late JsonTreeEngine _controller;
-  late JsonDocumentController _documentController;
-  late JsonTreeSession _session;
-  bool _ownsDocument = true;
+  /// Session/engine/document resolved by the [JsonDocumentHost] builder.
+  ///
+  /// Storage is nullable because a supplied session can only be bound once
+  /// the host provides the document controller; the non-null getters below
+  /// are safe after the first bind (every other use site runs post-bind).
+  JsonTreeSession? _sessionState;
+  JsonDocumentController? _documentState;
+  JsonTreeEngine? _engineState;
   bool _ownsSession = true;
+  bool _bound = false;
+  JsonTreeSession? _boundWidgetSession;
+  int _appliedInitialDepthGeneration = -1;
+  int _ownedReloadRevision = 0;
   bool _suppressNextInlineBlur = false;
 
-  /// Whether this tree owns (and therefore loads into) its document.
-  bool get _ownsController => _ownsDocument;
+  JsonTreeSession get _session => _sessionState!;
+  JsonDocumentController get _documentController => _documentState!;
+  JsonTreeEngine get _controller => _engineState!;
+
   late ScrollController _scrollController;
   bool _ownsScrollController = true;
   late ScrollController _horizontalController;
@@ -294,10 +305,6 @@ class _JsonTreeState extends State<JsonTree> {
   int _lastLoadGeneration = -1;
   JsonEditorStyle? _resolvedStyle;
   JsonEditorStrings? _resolvedStrings;
-  Object? _error;
-  StackTrace? _errorStackTrace;
-  bool _isParsing = false;
-  int _loadGeneration = 0;
 
   final Map<JsonNodeId, FocusNode> _focusNodes = {};
   final ValueNotifier<JsonNodeId?> _activeId = ValueNotifier<JsonNodeId?>(null);
@@ -396,65 +403,87 @@ class _JsonTreeState extends State<JsonTree> {
       Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
       JsonEditorStrings.defaults;
 
-  /// Creates or adopts the document controller and tree session pair.
+  /// Binds the host-provided [document] and the tree session for this pane.
   ///
-  /// Owned trees create both (and dispose both); controlled trees borrow
-  /// the document and create an internal session only when none is
-  /// supplied. Caller-owned resources are never loaded or disposed here.
-  void _setupControllers() {
-    final suppliedDocument = widget.document;
-    if (suppliedDocument != null) {
-      _ownsDocument = false;
-      _documentController = suppliedDocument;
-      final suppliedSession = widget.session;
+  /// Runs inside the [JsonDocumentHost] builder (build), like the code and
+  /// table panes' binding: a supplied session is adopted, otherwise an
+  /// internal session is created (and owned) on first bind. Caller-owned
+  /// documents and sessions are never loaded or disposed here; the host
+  /// owns the document lifecycle. A session or document swap tears the old
+  /// binding down silently (no notifications during build) and rebinds.
+  void _bindDocument(JsonDocumentController document) {
+    final suppliedSession = widget.session;
+    final sessionSwapped =
+        _bound && !identical(suppliedSession, _boundWidgetSession);
+    final documentSwapped = _bound && !identical(_documentState, document);
+    if (!_bound || sessionSwapped || documentSwapped) {
+      if (_bound) {
+        _detachControllerListeners();
+        widget.transitionGuardSink?.call(null);
+        _resetInlineSession(clearText: false);
+        _resetFocusState();
+        if (_ownsSession) _sessionState?.dispose();
+        _sessionState = null;
+        _engineState = null;
+      }
       if (suppliedSession != null) {
         assert(
-          identical(suppliedSession.documentController, _documentController),
+          identical(suppliedSession.documentController, document),
           'JsonTree.controlled session must be bound to the supplied document',
         );
         _ownsSession = false;
-        _session = suppliedSession;
+        _sessionState = suppliedSession;
       } else {
         _ownsSession = true;
-        _session = JsonTreeSession(
-          document: _documentController,
+        _sessionState = JsonTreeSession(
+          document: document,
           strings: widget.strings,
           format: widget.options.format,
           chunkSize: widget.options.chunkSize,
         );
       }
-    } else {
-      _ownsDocument = true;
-      _ownsSession = true;
-      _documentController = JsonDocumentController(
-        validator: widget.validator,
-        onChanged: widget.onChanged,
-        schema: widget.schema,
-      );
-      _session = JsonTreeSession(
-        document: _documentController,
-        strings: widget.strings,
-        format: widget.options.format,
-        chunkSize: widget.options.chunkSize,
-      );
+      _boundWidgetSession = suppliedSession;
+      _documentState = document;
+      _engineState = _session.engine;
+      final chunkSize = widget.options.chunkSize;
+      if (chunkSize != null && _session.chunkSize != chunkSize) {
+        _session.chunkSize = chunkSize;
+      }
+      _bound = true;
+      _appliedInitialDepthGeneration = -1;
+      _maybeApplyInitialDepth();
+      _lastDocument = _controller.document;
+      _lastLoadGeneration = _controller.loadGeneration;
+      _attachControllerListeners();
+      _scheduleAdoptEditingTarget();
+      _syncPresentationSoon();
+      return;
     }
-    _controller = _session.engine;
-    final chunkSize = widget.options.chunkSize;
-    if (chunkSize != null && _session.chunkSize != chunkSize) {
-      _session.chunkSize = chunkSize;
-    }
+    _documentState = document;
+    _maybeApplyInitialDepth();
   }
 
   /// Collapses to the owned-load initial depth, when configured.
-  void _applyInitialExpandDepth() {
+  ///
+  /// Owned loads only (controlled trees present their document as loaded):
+  /// applied once per load generation, from the host builder before the
+  /// tree body builds, so the first frame already shows the collapsed
+  /// rows. The internal session has no listeners yet on first bind; on a
+  /// reload the notification reaches only this state's bookkeeping
+  /// listener, which never calls setState.
+  void _maybeApplyInitialDepth() {
+    if (widget.document != null) return;
     final depth = widget.options.initialExpandDepth;
-    if (depth != null) _session.collapseToDepth(depth);
+    if (depth == null) return;
+    final generation = _controller.loadGeneration;
+    if (generation == _appliedInitialDepthGeneration) return;
+    _appliedInitialDepthGeneration = generation;
+    _session.collapseToDepth(depth);
   }
 
   @override
   void initState() {
     super.initState();
-    _setupControllers();
     _ownsScrollController = widget.options.scrollController == null;
     _scrollController = widget.options.scrollController ?? ScrollController();
     _scrollController.addListener(_onScroll);
@@ -463,35 +492,7 @@ class _JsonTreeState extends State<JsonTree> {
     _horizontalController =
         widget.options.horizontalScrollController ?? ScrollController();
     _isSearchVisible = widget.showSearchBar;
-    if (_ownsDocument && widget.data != null) {
-      if (!widget.parseInIsolate) {
-        try {
-          _documentController.setDocument(
-            JsonDocument.parse(
-              widget.data,
-              maxDepth: widget.maxParseDepth,
-              maxNodes: widget.maxParseNodes,
-              parseNestedJsonStrings: widget.parseNestedJsonStrings,
-              nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-            ),
-          );
-          _applyInitialExpandDepth();
-        } catch (error, stackTrace) {
-          _error = error;
-          _errorStackTrace = stackTrace;
-        }
-      } else {
-        _isParsing = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _load();
-        });
-      }
-    }
-    _lastDocument = _controller.document;
-    _lastLoadGeneration = _controller.loadGeneration;
-    _attachControllerListeners();
     _inlineFocus.addListener(_onInlineFocusChanged);
-    _scheduleAdoptEditingTarget();
   }
 
   /// Starts a session when the controller is already editing as the tree
@@ -549,10 +550,6 @@ class _JsonTreeState extends State<JsonTree> {
   @override
   void didUpdateWidget(covariant JsonTree old) {
     super.didUpdateWidget(old);
-    if (old.document != widget.document ||
-        old.session != widget.session ||
-        (!old.readOnly && widget.readOnly) ||
-        (old.options.canEdit == null && widget.options.canEdit != null)) {}
     if (old.options.enableContextMenu && !widget.options.enableContextMenu) {
       _releaseWebContextMenuSuppression();
     }
@@ -560,12 +557,15 @@ class _JsonTreeState extends State<JsonTree> {
       _isReplaceExpanded = false;
       // Switching to read-only unmounts the inline field. End the session
       // first so its blur cannot commit into a tree that no longer edits.
-      if (_inlineNodeId != null) {
-        _endingInlineSession = true;
-        _controller.cancelEdit();
-        _endingInlineSession = false;
-      } else if (_controller.isEditing) {
-        _controller.cancelEdit();
+      final boundEngine = _engineState;
+      if (boundEngine != null) {
+        if (_inlineNodeId != null) {
+          _endingInlineSession = true;
+          boundEngine.cancelEdit();
+          _endingInlineSession = false;
+        } else if (boundEngine.isEditing) {
+          boundEngine.cancelEdit();
+        }
       }
       _resetInlineSession(clearText: false);
     }
@@ -588,40 +588,11 @@ class _JsonTreeState extends State<JsonTree> {
       _horizontalController =
           widget.options.horizontalScrollController ?? ScrollController();
     }
-    if (widget.document != old.document || widget.session != old.session) {
-      _detachControllerListeners();
-      widget.transitionGuardSink?.call(null);
-      if (_ownsSession) _session.dispose();
-      if (_ownsDocument) _documentController.dispose();
-      // Abandon any in-flight owned load before the controllers change so
-      // it cannot paint a spinner, surface an old error, or write stale
-      // data.
-      _loadGeneration++;
-      _isParsing = false;
-      _error = null;
-      _errorStackTrace = null;
-      _setupControllers();
-      _attachControllerListeners();
-      _resetFocusState();
-      _resetInlineSession();
-      _scheduleAdoptEditingTarget();
-      _lastDocument = _controller.document;
-      _lastLoadGeneration = _controller.loadGeneration;
-      _syncPresentationSoon();
-      if (_ownsDocument && widget.data != null) _load();
-    }
-    if (_ownsDocument) {
-      if (widget.validator != old.validator) {
-        _documentController.validator = widget.validator;
-      }
-      if (widget.onChanged != old.onChanged) {
-        _documentController.onChanged = widget.onChanged;
-      }
-      if (!identical(widget.schema, old.schema)) {
-        _documentController.schema = widget.schema;
-      }
-    }
-    if (widget.options.chunkSize != old.options.chunkSize) {
+    // Document swaps are handled by JsonDocumentHost above this state and
+    // session swaps by _bindDocument in the host builder; nothing to do here.
+
+    if (widget.options.chunkSize != old.options.chunkSize &&
+        _sessionState != null) {
       _session.chunkSize = widget.options.chunkSize;
     }
     final wasSearchVisible = _isSearchVisible;
@@ -632,7 +603,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (!wasSearchVisible && _isSearchVisible) {
       _focusSearchSoon();
     } else if (wasSearchVisible && !_isSearchVisible) {
-      if (_controller.hasSearchQuery) {
+      if (_engineState?.hasSearchQuery ?? false) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !_isSearchVisible && _controller.hasSearchQuery) {
             _controller.clearSearch();
@@ -649,32 +620,27 @@ class _JsonTreeState extends State<JsonTree> {
       // sync so listeners are never notified during build.
       _syncPresentationSoon();
     }
-    if (_ownsController &&
-        (widget.data != old.data ||
-            widget.options.initialExpandDepth !=
-                old.options.initialExpandDepth ||
-            widget.maxParseDepth != old.maxParseDepth ||
-            widget.maxParseNodes != old.maxParseNodes ||
-            widget.parseInIsolate != old.parseInIsolate ||
-            widget.parseNestedJsonStrings != old.parseNestedJsonStrings ||
-            widget.nestedJsonStringMaxLength !=
-                old.nestedJsonStringMaxLength)) {
-      _load();
+    if (widget.document == null &&
+        widget.options.initialExpandDepth != old.options.initialExpandDepth) {
+      // Historically an owned depth change reloads the document so the new
+      // depth applies to a fresh view state; the host performs the reload
+      // when the revision changes, and _bindDocument applies the depth.
+      _ownedReloadRevision++;
     }
   }
 
   @override
   void dispose() {
     _releaseWebContextMenuSuppression();
-    _loadGeneration++;
     _editStatusTimer?.cancel();
     _editStatusTimer = null;
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
     widget.transitionGuardSink?.call(null);
-    _detachControllerListeners();
-    if (_ownsSession) _session.dispose();
-    if (_ownsDocument) _documentController.dispose();
+    if (_bound) _detachControllerListeners();
+    if (_ownsSession) _sessionState?.dispose();
+    // The document controller is owned (and disposed) by JsonDocumentHost
+    // or borrowed from the caller; never dispose it here.
     _scrollController.removeListener(_onScroll);
     if (_ownsScrollController) _scrollController.dispose();
     if (_ownsHorizontalController) _horizontalController.dispose();
@@ -695,7 +661,8 @@ class _JsonTreeState extends State<JsonTree> {
   /// Pushes resolved presentation options and strings to the controller after
   /// the current build frame.
   void _syncPresentationSoon() {
-    final target = _controller;
+    final target = _engineState;
+    if (target == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !identical(_controller, target)) return;
       target.updatePresentation(
@@ -719,78 +686,6 @@ class _JsonTreeState extends State<JsonTree> {
     _measuredTextStyle = null;
     _measuredWidestRowWidth = null;
     _syncPresentationSoon();
-  }
-
-  void _load() {
-    final generation = ++_loadGeneration;
-    final data = widget.data;
-    if (data == null) {
-      _documentController.setDocument(JsonDocument(const []));
-      _error = null;
-      _errorStackTrace = null;
-      _isParsing = false;
-      if (mounted) setState(() {});
-      return;
-    }
-    if (!widget.parseInIsolate) {
-      try {
-        _documentController.setDocument(
-          JsonDocument.parse(
-            data,
-            maxDepth: widget.maxParseDepth,
-            maxNodes: widget.maxParseNodes,
-            parseNestedJsonStrings: widget.parseNestedJsonStrings,
-            nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-          ),
-        );
-        _applyInitialExpandDepth();
-        _error = null;
-        _errorStackTrace = null;
-      } catch (error, stackTrace) {
-        _documentController.setDocument(JsonDocument(const []));
-        _error = error;
-        _errorStackTrace = stackTrace;
-      }
-      _isParsing = false;
-      if (mounted) setState(() {});
-      return;
-    }
-    _isParsing = true;
-    _error = null;
-    _errorStackTrace = null;
-    if (mounted) setState(() {});
-    unawaited(_loadIsolate(generation, data));
-  }
-
-  Future<void> _loadIsolate(int generation, Object data) async {
-    try {
-      await _documentController.loadAsync(
-        data,
-        maxDepth: widget.maxParseDepth,
-        maxNodes: widget.maxParseNodes,
-        parseNestedJsonStrings: widget.parseNestedJsonStrings,
-        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-      );
-      _applyInitialExpandDepth();
-      if (!mounted || !_ownsController || generation != _loadGeneration) {
-        return;
-      }
-      setState(() {
-        _isParsing = false;
-        _error = null;
-        _errorStackTrace = null;
-      });
-    } catch (error, stackTrace) {
-      if (!mounted || !_ownsController || generation != _loadGeneration) {
-        return;
-      }
-      _documentController.setDocument(JsonDocument(const []));
-      setState(() {
-        _isParsing = false;
-        _error = error;
-        _errorStackTrace = stackTrace;
-      });
-    }
   }
 
   FocusNode _focusNodeFor(JsonNodeId id) => _focusNodes.putIfAbsent(
@@ -4140,9 +4035,32 @@ class _JsonTreeState extends State<JsonTree> {
 
   @override
   Widget build(BuildContext context) {
+    // Loading, error, parse failures, and the owned/borrowed document
+    // lifecycle all live in JsonDocumentHost (shared with JsonCode,
+    // JsonTable, and JsonEditor); this state only binds the resolved
+    // document controller to its tree session in the host builder.
     return Theme(
       data: jsonEditorMaterialTheme(context, _style),
-      child: Builder(builder: _buildThemed),
+      child: JsonDocumentHost(
+        document: widget.document,
+        data: widget.data,
+        maxParseDepth: widget.maxParseDepth,
+        maxParseNodes: widget.maxParseNodes,
+        parseInIsolate: widget.parseInIsolate,
+        parseNestedJsonStrings: widget.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+        onChanged: widget.onChanged,
+        validator: widget.validator,
+        schema: widget.schema,
+        strings: widget.strings,
+        loadingBuilder: widget.loadingBuilder,
+        errorBuilder: widget.errorBuilder,
+        reloadRevision: _ownedReloadRevision,
+        builder: (context, document) {
+          _bindDocument(document);
+          return _buildThemed(context);
+        },
+      ),
     );
   }
 
@@ -4153,43 +4071,6 @@ class _JsonTreeState extends State<JsonTree> {
     );
     final background = _style.palette.background ?? Colors.transparent;
     final foreground = _style.palette.foreground ?? _style.palette.bracket;
-    final errorColor =
-        _style.palette.error ?? Theme.of(context).colorScheme.error;
-
-    if (_isParsing) {
-      return ColoredBox(
-        color: background,
-        child:
-            widget.loadingBuilder?.call(context) ??
-            Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(color: _style.palette.focusRing),
-                  const SizedBox(height: 12),
-                  Text(_strings.loading, style: TextStyle(color: foreground)),
-                ],
-              ),
-            ),
-      );
-    }
-    if (_error != null) {
-      return ColoredBox(
-        color: background,
-        child:
-            widget.errorBuilder?.call(context, _error!, _errorStackTrace) ??
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  '${_strings.errorTitle}: $_error',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: errorColor),
-                ),
-              ),
-            ),
-      );
-    }
 
     final rowHeight = _rowHeight(context);
     final tree = ListenableBuilder(

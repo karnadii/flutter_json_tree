@@ -17,9 +17,10 @@ import 'json_tree_engine.dart';
 /// reveal requests, diagnostics navigation, and the inline editing target.
 ///
 /// A session is bound to a [JsonDocumentController], which owns the document
-/// and the single undo history. The session synchronizes its view state from
-/// the document controller on every edit (preserving expansion, selection,
-/// and search by stable node id) and resets it on a fresh load. Share one
+/// and the single undo history through its shared core. The session reads
+/// the document directly from the core (no separate copy) and updates its
+/// view state on every core change (preserving expansion, selection, and
+/// search by stable node id), resetting only on a fresh load. Share one
 /// document across several panes by binding a distinct session to each
 /// pane: focus, search, expansion, and scroll state then stay independent
 /// while edits and undo remain shared.
@@ -34,10 +35,11 @@ import 'json_tree_engine.dart';
 class JsonTreeSession extends ChangeNotifier {
   /// Creates a session bound to [document].
   ///
-  /// The session immediately synchronizes its (empty) view state from the
-  /// document controller's current document. [format] controls tree labels
-  /// and search text for this pane only; [chunkSize] enables synthetic
-  /// chunk rows for very large collections.
+  /// The session layers its (initially empty) view state over the document
+  /// controller's shared core document; there is no separate document copy
+  /// to synchronize. [format] controls tree labels and search text for this
+  /// pane only; [chunkSize] enables synthetic chunk rows for very large
+  /// collections.
   JsonTreeSession({
     required JsonDocumentController document,
     JsonEditorStrings? strings,
@@ -45,23 +47,17 @@ class JsonTreeSession extends ChangeNotifier {
     int? chunkSize,
   }) : _documentController = document,
        _engine = JsonTreeEngine(
+         core: document.core,
          strings: strings,
          format: format,
-         validator: document.validator,
-         onChanged: document.onChanged,
          chunkSize: chunkSize,
-         schema: document.schema,
        ) {
-    _engine.shareHistoryWith(document.engine);
-    _engine.documentListenable.addListener(_onEngineDocumentChanged);
     _engine.addListener(_forwardNotification);
     document.attachSession(this);
   }
 
   final JsonDocumentController _documentController;
   final JsonTreeEngine _engine;
-  int _lastSyncedLoadGeneration = 0;
-  JsonDocument? _lastSyncedDocument;
   bool _disposed = false;
 
   /// The document controller this session is bound to.
@@ -74,32 +70,8 @@ class JsonTreeSession extends ChangeNotifier {
   @internal
   JsonTreeEngine get engine => _engine;
 
-  /// Load generation last synchronized from the document controller.
-  @internal
-  int get lastSyncedLoadGeneration => _lastSyncedLoadGeneration;
-
-  /// Load generation last synchronized from the document controller.
-  @internal
-  set lastSyncedLoadGeneration(int value) => _lastSyncedLoadGeneration = value;
-
-  /// Document last synchronized with the document controller.
-  ///
-  /// Used to recognize a stale provisional revert: a session that discards
-  /// an insert started from this document must never push it back over a
-  /// newer controller document.
-  @internal
-  JsonDocument? get lastSyncedDocument => _lastSyncedDocument;
-
-  /// Document last synchronized with the document controller.
-  @internal
-  set lastSyncedDocument(JsonDocument? value) => _lastSyncedDocument = value;
-
   void _forwardNotification() {
     if (!_disposed) notifyListeners();
-  }
-
-  void _onEngineDocumentChanged() {
-    _documentController.syncFromSession(this);
   }
 
   /// Detaches from the document controller without disposing the session.
@@ -107,8 +79,8 @@ class JsonTreeSession extends ChangeNotifier {
   /// Called when the document controller is disposed first.
   @internal
   void detachFromDocument() {
-    _engine.documentListenable.removeListener(_onEngineDocumentChanged);
     _engine.removeListener(_forwardNotification);
+    _engine.detachFromCore();
     _documentController.detachSession(this);
   }
 
