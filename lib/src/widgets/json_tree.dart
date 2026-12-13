@@ -23,6 +23,7 @@ import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
+import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
@@ -4363,6 +4364,13 @@ class _JsonTreeState extends State<JsonTree> {
 
   @override
   Widget build(BuildContext context) {
+    return Theme(
+      data: jsonTreeMaterialTheme(context, _style),
+      child: Builder(builder: _buildThemed),
+    );
+  }
+
+  Widget _buildThemed(BuildContext context) {
     assert(
       widget.copyPathFormats.isNotEmpty,
       'copyPathFormats must not be empty',
@@ -4432,6 +4440,7 @@ class _JsonTreeState extends State<JsonTree> {
               scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
               showRowActions: widget.showDefaultRowActions,
               rowActionsVisibility: widget.rowActionsVisibility,
+              valueBuilder: widget.valueBuilder,
               onCopyValue: _copyValue,
               onCopyPath: (node) => _copyPath(node),
             );

@@ -11,6 +11,7 @@ import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_tree_mode_viewport.dart';
 
@@ -336,6 +337,14 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
 
   @override
   Widget build(BuildContext context) {
+    final style = JsonTreeTheme.resolve(context, style: widget.style);
+    return Theme(
+      data: jsonTreeMaterialTheme(context, style),
+      child: Builder(builder: _buildThemed),
+    );
+  }
+
+  Widget _buildThemed(BuildContext context) {
     final style = JsonTreeTheme.resolve(context, style: widget.style);
     final strings = _resolveStrings(context);
     final scheme = Theme.of(context).colorScheme;

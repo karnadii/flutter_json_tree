@@ -19,6 +19,96 @@ Future<void> _useTallSurface(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'table applies custom value display and double-click toggles booleans',
+    (tester) async {
+      final controller = JsonTreeController()
+        ..load([
+          {'color': '#ff0000', 'active': false},
+        ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            viewMode: JsonTreeViewMode.table,
+            readOnly: false,
+            valueBuilder: (context, details) => JsonTreeValueDisplay(
+              leading: WidgetSpan(
+                child: Icon(
+                  details.node.kind == JsonNodeKind.boolean
+                      ? Icons.check_box_outline_blank
+                      : Icons.circle,
+                  key: ValueKey('custom-${details.node.key}'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('custom-color')), findsOneWidget);
+      expect(find.byKey(const ValueKey('custom-active')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('custom-active')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const ValueKey('custom-active')));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeAtPath([0, 'active'])!.value, true);
+      expect(controller.undoCount, 1);
+      expect(controller.undo(), isTrue);
+      expect(controller.document.nodeAtPath([0, 'active'])!.value, false);
+    },
+  );
+  testWidgets(
+    'mode controls use the tree palette inside a different app theme',
+    (tester) async {
+      const background = Color(0xFF101820);
+      const foreground = Color(0xFFEAF2FA);
+      const accent = Color(0xFF35D6A0);
+      final style = JsonTreeStyle.defaults.copyWith(
+        palette: JsonTreePalette.defaults.copyWith(
+          background: background,
+          foreground: foreground,
+          focusRing: accent,
+        ),
+      );
+      final controller = JsonTreeController()
+        ..load([
+          {'name': 'Ada'},
+        ]);
+      addTearDown(controller.dispose);
+      for (final mode in [
+        JsonTreeViewMode.code,
+        JsonTreeViewMode.table,
+        JsonTreeViewMode.tree,
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.light(),
+            home: Scaffold(
+              body: JsonTree.controlled(
+                controller: controller,
+                style: style,
+                readOnly: false,
+                viewMode: mode,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final descendant = mode == JsonTreeViewMode.code
+            ? find.text('Edit text')
+            : mode == JsonTreeViewMode.table
+            ? find.text('Ada')
+            : find.byType(RichText).first;
+        final theme = Theme.of(tester.element(descendant));
+        expect(theme.colorScheme.surface, background);
+        expect(theme.colorScheme.onSurface, foreground);
+        expect(theme.colorScheme.primary, accent);
+        expect(theme.textSelectionTheme.cursorColor, accent);
+      }
+    },
+  );
   group('JsonTreeModeToggle', () {
     testWidgets('reports tapped mode', (tester) async {
       JsonTreeViewMode? changed;
@@ -971,6 +1061,7 @@ void main() {
         {'active': false},
       ]);
       await tester.tap(find.text('false'));
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsNothing);
       await tester.tap(find.text('true'));

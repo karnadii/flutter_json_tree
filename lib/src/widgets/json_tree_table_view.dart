@@ -13,10 +13,12 @@ import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
+import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_tree_mode_viewport.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_tree_value_typing.dart';
+import 'json_tree_value_display.dart';
 import 'row_actions.dart';
 
 /// Fixed height of every header and data row.
@@ -71,6 +73,7 @@ class JsonTreeTableView extends StatefulWidget {
     this.canEdit,
     this.valueTyping = JsonTreeValueTyping.preserve,
     this.onEditRejected,
+    this.valueBuilder,
     this.columnWidth = 160,
     this.maxColumns = 24,
     this.flattenNested = true,
@@ -106,6 +109,9 @@ class JsonTreeTableView extends StatefulWidget {
 
   /// Called when the controller rejects a cell or row edit.
   final ValueChanged<JsonEditResult>? onEditRejected;
+
+  /// Custom value presentation shared with tree mode.
+  final JsonTreeValueBuilder? valueBuilder;
 
   /// Array to tabulate. An object root offers its arrays of objects by path
   /// when no explicit target is supplied.
@@ -246,6 +252,19 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
     return !cell.isCollection &&
         !cell.isCircularReference &&
         _allowed(cell, JsonTreeEditAction.editValue);
+  }
+
+  void _toggleBoolean(JsonNode row, _TableColumn column, JsonNode cell) {
+    if (!_canEditCell(row, column, cell) || !_leaveCell()) return;
+    final current = widget.controller.document.nodeById(cell.id);
+    if (current == null ||
+        current.value is! bool ||
+        !_allowed(current, JsonTreeEditAction.editValue)) {
+      return;
+    }
+    _finishEdit(
+      widget.controller.setValue(current.id, !(current.value as bool)),
+    );
   }
 
   void _cycleSort(String identity) {
@@ -513,6 +532,14 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
 
   @override
   Widget build(BuildContext context) {
+    final style = JsonTreeTheme.resolve(context, style: widget.style);
+    return Theme(
+      data: jsonTreeMaterialTheme(context, style),
+      child: Builder(builder: _buildThemed),
+    );
+  }
+
+  Widget _buildThemed(BuildContext context) {
     final style = JsonTreeTheme.resolve(context, style: widget.style);
     final strings = _resolveStrings(context);
     final foreground = style.palette.foreground ?? style.palette.bracket;
@@ -826,6 +853,8 @@ class _JsonTreeTableViewState extends State<JsonTreeTableView> {
                   rowActionsVisibility: widget.rowActionsVisibility,
                   viewportWidth: viewportWidth,
                   onBeginEdit: _beginEdit,
+                  onToggleBoolean: _toggleBoolean,
+                  valueBuilder: widget.valueBuilder,
 
                   onEditFirstCell: (row) => _beginEditFirstCell(row, columns),
                   onInsertRowAfter: _insertRowAfter,
@@ -1221,6 +1250,8 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.canAct,
     required this.viewportWidth,
     required this.onBeginEdit,
+    required this.onToggleBoolean,
+    required this.valueBuilder,
     required this.onEditFirstCell,
     required this.onInsertRowAfter,
     required this.onDuplicateRow,
@@ -1253,6 +1284,9 @@ class _JsonTreeTableRow extends StatefulWidget {
   final double viewportWidth;
   final void Function(JsonNode row, _TableColumn column, JsonNode? cell)
   onBeginEdit;
+  final void Function(JsonNode row, _TableColumn column, JsonNode cell)
+  onToggleBoolean;
+  final JsonTreeValueBuilder? valueBuilder;
   final ValueChanged<JsonNode> onEditFirstCell;
   final ValueChanged<JsonNode> onInsertRowAfter;
   final ValueChanged<JsonNode> onDuplicateRow;
@@ -1571,6 +1605,9 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       width: widget.columnWidth,
       decoration: decoration,
       child: InkWell(
+        onDoubleTap: canEdit && !isEditing && cell?.kind == JsonNodeKind.boolean
+            ? () => widget.onToggleBoolean(row, column, cell!)
+            : null,
         onTap: canEdit && !isEditing
             ? () => widget.onBeginEdit(row, column, cell)
             : null,
@@ -1623,12 +1660,40 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         _ => style.nullTextStyle,
       };
     }
-    final text = Text(
-      display,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: displayStyle,
-    );
+    final custom = !cell.isCircularReference
+        ? widget.valueBuilder?.call(
+            context,
+            JsonTreeValueDetails(
+              node: cell,
+              isExpanded: false,
+              defaultText: display,
+              style: style,
+              strings: strings,
+              fontSize: MediaQuery.textScalerOf(context)
+                  .scale(style.metrics.fontSize),
+              rowHeight: widget.rowHeight,
+            ),
+          )
+        : null;
+    final text = custom == null
+        ? Text(
+            display,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: displayStyle,
+          )
+        : Text.rich(
+            TextSpan(
+              style: displayStyle.merge(custom.style),
+              children: [
+                ?custom.leading,
+                TextSpan(text: custom.text ?? display),
+                ?custom.trailing,
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
     final fontSize = MediaQuery.textScalerOf(context)
         .scale(displayStyle.fontSize ?? style.metrics.fontSize);
     final mayClip =
