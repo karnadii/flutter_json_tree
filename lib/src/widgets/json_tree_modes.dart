@@ -14,7 +14,8 @@ enum JsonTreeViewMode {
   /// The virtualized expandable row tree.
   tree,
 
-  /// Syntax-highlighted JSON text with optional editing.
+  /// Syntax-highlighted JSON text; opens directly in its editor when
+  /// editing is enabled.
   code,
 
   /// Arrays of objects as a sortable, cell-editable table.

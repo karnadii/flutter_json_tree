@@ -286,7 +286,10 @@ class JsonTreeStrings {
   /// Header label of the table's leading row-number column.
   final String tableRowIndexHeader;
 
-  /// Button entering text editing in code mode.
+  /// Former label of the button that entered text editing in code mode.
+  ///
+  /// Code mode now opens directly in the editor, so this is no longer
+  /// shown; the field is retained for API compatibility.
   final String editText;
 
   /// Button pretty-printing JSON in code mode.

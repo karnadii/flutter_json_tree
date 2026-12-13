@@ -17,12 +17,18 @@ import 'json_tree_mode_viewport.dart';
 
 part 'json_tree_code_editor.dart';
 
+/// Indentation code mode uses wherever it pretty-prints by default: the
+/// viewer, the opening draft, **Format**, and **Copy JSON**.
+const _codeIndent = '    ';
+
 /// Code mode presentation of a [JsonTreeController]'s document.
 ///
-/// Shows pretty-printed, syntax-highlighted JSON. With editing enabled,
-/// **Edit text** keeps token colors and folding in the editable draft.
-/// Format and Minify reformat the draft. Apply parses it as one undoable
-/// edit (invalid JSON is reported inline and changes nothing).
+/// Shows pretty-printed, syntax-highlighted JSON. With editing enabled the
+/// view opens directly in the editor — entering code mode is the single
+/// activation needed to start typing — while keeping token colors and
+/// folding in the draft. Format and Minify reformat the draft, Cancel
+/// reverts it to the document, and Apply parses it as one undoable edit
+/// (invalid JSON is reported inline and changes nothing).
 class JsonTreeCodeView extends StatefulWidget {
   /// Creates a code view bound to [controller].
   const JsonTreeCodeView({
@@ -81,6 +87,8 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
 
   JsonDocument? _draftSource;
   bool get _editing => _draftSource != null;
+  bool _applying = false;
+  bool _draftRestartPending = false;
   String? _error;
   Timer? _copyTimer;
   bool? _copySucceeded;
@@ -89,9 +97,28 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
   @override
   void didUpdateWidget(JsonTreeCodeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.readOnly || widget.controller != oldWidget.controller) {
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller.documentListenable.removeListener(
+        _onDocumentChanged,
+      );
+      widget.controller.documentListenable.addListener(_onDocumentChanged);
+    }
+    if (widget.readOnly) {
       _draftSource = null;
       _error = null;
+      return;
+    }
+    if (widget.controller != oldWidget.controller || oldWidget.readOnly) {
+      // Rebase after the frame: swapping the draft text notifies listeners.
+      if (_draftRestartPending) return;
+      _draftRestartPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _draftRestartPending = false;
+        if (!mounted || widget.readOnly) return;
+        setState(_revertDraft);
+        _saveDraft();
+        _focus.requestFocus();
+      });
     }
   }
 
@@ -99,13 +126,19 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
   void initState() {
     super.initState();
     _editorScroll.addListener(_onEditorScroll);
+    widget.controller.documentListenable.addListener(_onDocumentChanged);
+    _viewer = _CodeLines(_prettyText);
+    _indexedDocument = widget.controller.document;
+    if (widget.readOnly) return;
     final key = widget.key;
-    if (widget.readOnly || key is! PageStorageKey) return;
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: key);
+    final saved = key is PageStorageKey
+        ? PageStorage.maybeOf(context)?.readState(context, identifier: key)
+        : null;
     if (saved case (final JsonDocument source, final TextEditingValue value)) {
       _draftSource = source;
       _text.value = value;
+    } else {
+      _startDraft();
     }
   }
 
@@ -121,6 +154,7 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
 
   @override
   void dispose() {
+    widget.controller.documentListenable.removeListener(_onDocumentChanged);
     _editorScroll.dispose();
     _focus.dispose();
     _copyTimer?.cancel();
@@ -133,21 +167,49 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
       Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
       JsonTreeStrings.defaults;
 
-  String get _prettyText => widget.controller.encode(indent: '  ');
+  String get _prettyText => widget.controller.encode(indent: _codeIndent);
 
-  void _enterEdit() {
+  /// Points the draft at the controller's current document, with the
+  /// selection at the start and every fold expanded. Plain field writes
+  /// only; callers wrap it in [setState] when a rebuild is needed.
+  void _startDraft() {
+    final document = widget.controller.document;
     _scrollBlock = 0;
     _text.value = TextEditingValue(
-      text: _viewer.source,
+      text: document.encode(indent: _codeIndent),
       selection: const TextSelection.collapsed(offset: 0),
     );
-    _text.lines.collapsed
-      ..clear()
-      ..addAll(_viewer.collapsed);
-    setState(() {
-      _draftSource = widget.controller.document;
-      _error = null;
-    });
+    _text.lines.collapsed.clear();
+    _draftSource = document;
+  }
+
+  void _revertDraft() {
+    _startDraft();
+    _error = null;
+  }
+
+  /// A draft still carrying the source document's JSON (formatting aside)
+  /// has no unsaved changes, so it may silently follow external edits
+  /// instead of going stale.
+  bool _isPristine(JsonDocument source) {
+    final draft = _text.text;
+    if (draft == source.encode(indent: _codeIndent)) return true;
+    try {
+      return jsonEncode(jsonDecode(draft)) == source.encode();
+    } on FormatException {
+      return false;
+    }
+  }
+
+  void _onDocumentChanged() {
+    if (!mounted || _applying || widget.readOnly) return;
+    final draftSource = _draftSource;
+    final document = widget.controller.document;
+    if (draftSource == null || draftSource == document) return;
+    // A diverged draft stays stale (see build); Cancel reverts it.
+    if (!_isPristine(draftSource)) return;
+    setState(_revertDraft);
+    _saveDraft();
   }
 
   void _processDraft({bool? pretty}) {
@@ -159,7 +221,7 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
     try {
       decoded = jsonDecode(_text.text);
       encoded = pretty == true
-          ? const JsonEncoder.withIndent('  ').convert(decoded)
+          ? const JsonEncoder.withIndent(_codeIndent).convert(decoded)
           : jsonEncode(decoded);
     } on FormatException catch (error) {
       final offset = error.offset ?? 0;
@@ -192,9 +254,15 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
       _cancel();
       return;
     }
-    final result = controller.applyEdit(
-      JsonSetValueEdit(targetId: root.id, value: decoded),
-    );
+    _applying = true;
+    final JsonEditResult result;
+    try {
+      result = controller.applyEdit(
+        JsonSetValueEdit(targetId: root.id, value: decoded),
+      );
+    } finally {
+      _applying = false;
+    }
     if (!result.applied) {
       widget.onEditRejected?.call(result);
       setState(
@@ -203,21 +271,29 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
       );
       return;
     }
-    _cancel();
-  }
-
-  void _cancel() {
+    // Stay in the editor on the applied document, draft text as typed.
     setState(() {
-      _draftSource = null;
+      _draftSource = controller.document;
       _error = null;
     });
     _saveDraft();
+    _focus.requestFocus();
   }
 
-  Future<void> _copyPretty() async {
+  /// Discards draft changes and reverts to the current document, staying
+  /// in the editor.
+  void _cancel() {
+    setState(_revertDraft);
+    _saveDraft();
+    _focus.requestFocus();
+  }
+
+  Future<void> _copyJson() async {
     var success = true;
     try {
-      await Clipboard.setData(ClipboardData(text: _prettyText));
+      await Clipboard.setData(
+        ClipboardData(text: _editing ? _text.text : _prettyText),
+      );
     } on PlatformException {
       success = false;
     }
@@ -234,7 +310,7 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
       builder: (context, constraints) {
         final compact =
             constraints.maxWidth <
-            (_editing ? 400 : 300) *
+            (_editing ? 500 : 300) *
                 MediaQuery.textScalerOf(context).scale(14) /
                 14;
         Widget action(
@@ -274,6 +350,20 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
                 );
         }
 
+        Widget copyAction() => action(
+          switch (_copySucceeded) {
+            true => strings.copied,
+            false => strings.copyFailed,
+            null => strings.copyJson,
+          },
+          switch (_copySucceeded) {
+            true => Icons.check_rounded,
+            false => Icons.error_outline,
+            null => Icons.copy_rounded,
+          },
+          _copyJson,
+        );
+
         final actions = [
           if (_editing) ...[
             action(
@@ -286,6 +376,7 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
               Icons.compress_rounded,
               stale ? null : () => _processDraft(pretty: false),
             ),
+            copyAction(),
             action(strings.edit.cancel, Icons.close_rounded, _cancel),
             action(
               strings.edit.apply,
@@ -293,28 +384,8 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
               stale ? null : () => _processDraft(),
               primary: true,
             ),
-          ] else ...[
-            action(
-              switch (_copySucceeded) {
-                true => strings.copied,
-                false => strings.copyFailed,
-                null => strings.copyJson,
-              },
-              switch (_copySucceeded) {
-                true => Icons.check_rounded,
-                false => Icons.error_outline,
-                null => Icons.copy_rounded,
-              },
-              _copyPretty,
-            ),
-            if (!widget.readOnly)
-              action(
-                strings.editText,
-                Icons.edit_outlined,
-                _enterEdit,
-                primary: true,
-              ),
-          ],
+          ] else
+            copyAction(),
         ];
         return DecoratedBox(
           decoration: BoxDecoration(

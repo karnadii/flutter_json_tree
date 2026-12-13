@@ -1,3 +1,9 @@
+## Unreleased
+
+### Improvements
+
+- **Code mode opens in the editor directly**: entering Code mode with editing enabled lands in the focused text editor — the intermediate "Edit text" activation is gone. Cancel reverts the draft to the document instead of leaving the editor, Apply keeps editing the applied document, Copy JSON is available while editing (it copies the draft), and an untouched draft follows external document changes instead of going stale. Code mode's default pretty indent is now four spaces. `JsonTreeStrings.editText` is retained for API compatibility but is no longer shown.
+
 ## 0.7.0
 
 Multi-mode views: tree, code, and table presentations of the same document over one shared controller and undo history.

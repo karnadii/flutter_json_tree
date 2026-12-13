@@ -413,8 +413,11 @@ class JsonTree extends StatefulWidget {
   /// All modes share the controller, document, and undo history. Search,
   /// selection, edit, and footer bars belong to tree mode and are hidden
   /// in code/table modes. Pair with [JsonTreeModeToggle] to let users
-  /// switch. With a per-node [canEdit] callback, code mode is read-only
-  /// because replacing the whole document can bypass field permissions.
+  /// switch. Editing-enabled code mode opens directly in its editor:
+  /// **Cancel** reverts the draft and **Apply** commits it while staying
+  /// in the editor. With a per-node [canEdit] callback, code mode is
+  /// read-only because replacing the whole document can bypass field
+  /// permissions.
   final JsonTreeViewMode viewMode;
 
   /// Whether the search bar slot starts visible.
