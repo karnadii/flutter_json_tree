@@ -959,6 +959,91 @@ void main() {
       expect(find.text(JsonEditorStrings.defaults.draftOutdated), findsNothing);
     });
 
+    testWidgets('untouched draft follows document after a mode round-trip', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      final document = JsonDocumentController()..load({'a': 1});
+      addTearDown(document.dispose);
+      final editor = JsonEditorController(
+        document: document,
+        initialMode: JsonEditorMode.code,
+      );
+      addTearDown(editor.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonEditor.controlled(controller: editor, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '{\n    "a": 1\n}',
+      );
+
+      expect(editor.requestMode(JsonEditorMode.tree), isTrue);
+      await tester.pumpAndSettle();
+      final rootId = document.document.root!.id;
+      expect(document.setValue(rootId, {'a': 2}).applied, isTrue);
+
+      expect(editor.requestMode(JsonEditorMode.code), isTrue);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '{\n    "a": 2\n}',
+      );
+      expect(find.text(JsonEditorStrings.defaults.draftOutdated), findsNothing);
+    });
+
+    testWidgets('diverged draft still conflicts after a mode round-trip', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      final document = JsonDocumentController()..load({'a': 1});
+      addTearDown(document.dispose);
+      final editor = JsonEditorController(
+        document: document,
+        initialMode: JsonEditorMode.code,
+      );
+      addTearDown(editor.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonEditor.controlled(controller: editor, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '{"a": 9}');
+      await tester.pumpAndSettle();
+
+      expect(editor.requestMode(JsonEditorMode.tree), isTrue);
+      await tester.pumpAndSettle();
+      final rootId = document.document.root!.id;
+      expect(document.setValue(rootId, {'a': 2}).applied, isTrue);
+
+      expect(editor.requestMode(JsonEditorMode.code), isTrue);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '{"a": 9}',
+      );
+      expect(
+        find.text(JsonEditorStrings.defaults.draftOutdated),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('failed loadAsync leaves Code Apply working', (tester) async {
+      final controller = await pumpCode(tester, {'a': 1});
+      await tester.runAsync(() async {
+        await expectLater(
+          controller.loadAsync([1, 2, 3], maxNodes: 1),
+          throwsFormatException,
+        );
+      });
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '{"a": 2}');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeAtPath(['a'])!.value, 2);
+    });
+
     testWidgets('untouched draft follows external document changes', (
       tester,
     ) async {

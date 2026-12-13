@@ -239,9 +239,12 @@ class JsonTableSession extends ChangeNotifier {
   }
 
   /// Removes [id] from the selection and notifies listeners.
+  ///
+  /// The range anchor is kept even when [id] is the anchor: deselecting a
+  /// row does not move the anchor, so a following Shift-click still
+  /// selects from it.
   void deselectRow(JsonNodeId id) {
     if (!_selectedRowIds.remove(id)) return;
-    if (_selectionAnchorId == id) _selectionAnchorId = null;
     notifyListeners();
   }
 
@@ -255,10 +258,14 @@ class JsonTableSession extends ChangeNotifier {
 
   /// Drops selected ids not in [remainingIds] without notifying (used
   /// during build-time revalidation after filter/document changes).
+  ///
+  /// The anchor survives while its row still exists in [remainingIds],
+  /// even when the anchor row itself is not selected (for example after
+  /// it was toggled off), so the next Shift-click still ranges from it.
   void intersectSelectionSilently(Set<JsonNodeId> remainingIds) {
     _selectedRowIds.removeWhere((id) => !remainingIds.contains(id));
-    if (_selectionAnchorId != null &&
-        !_selectedRowIds.contains(_selectionAnchorId)) {
+    final anchor = _selectionAnchorId;
+    if (anchor != null && !remainingIds.contains(anchor)) {
       _selectionAnchorId = null;
     }
   }
@@ -310,6 +317,16 @@ class JsonTableSession extends ChangeNotifier {
   /// The search query/options/scope/filter preferences are kept and
   /// recomputed against the new document by the mounted widget.
   void resetForNewLoad() {
+    resetForNewLoadSilently();
+    notifyListeners();
+  }
+
+  /// Resets the session for a fresh load without notifying.
+  ///
+  /// Used by the mounted widget on build-time document swaps, where
+  /// notifying would schedule a rebuild during build.
+  @internal
+  void resetForNewLoadSilently() {
     clearTargetSilently();
     sortIdentity = null;
     sortAscending = true;
@@ -318,6 +335,14 @@ class JsonTableSession extends ChangeNotifier {
     _searchMatches = const [];
     _currentSearchMatchIndex = -1;
     _searchError = '';
-    notifyListeners();
   }
+
+  /// Notifies listeners after the mounted widget silently synchronized
+  /// derived state (target, matches, selection intersection).
+  ///
+  /// The widget schedules this after the frame so external session
+  /// listeners observe recomputed state without any notification firing
+  /// during build.
+  @internal
+  void notifyDerivedChanged() => notifyListeners();
 }

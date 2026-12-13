@@ -250,6 +250,37 @@ void main() {
       expect(find.text('1 of 2'), findsOneWidget);
     });
 
+    testWidgets('replace all keeps out-of-range capture references literal', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a12'},
+        {'name': 'b3'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonTable.controlled(document: controller, readOnly: false)),
+      );
+      await tester.pump();
+      await _openFind(tester);
+      await _search(tester, r'(\d+)');
+      await tester.tap(find.byTooltip('Regex'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Toggle replace'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindReplaceField')),
+        r'<$9>',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Replace all'));
+      await tester.pump();
+      expect(controller.toJson(), [
+        {'name': r'a<$9>'},
+        {'name': r'b<$9>'},
+      ]);
+    });
+
     testWidgets('failed batch changes nothing and reports the cell', (
       tester,
     ) async {

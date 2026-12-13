@@ -2227,11 +2227,13 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   void _undo() {
+    if (widget.readOnly) return;
     if (!controller.undo()) return;
     _reportStatus(_strings.edit.undoneAnnouncement);
   }
 
   void _redo() {
+    if (widget.readOnly) return;
     if (!controller.redo()) return;
     _reportStatus(_strings.edit.redoneAnnouncement);
   }
@@ -4621,8 +4623,8 @@ class _JsonTreeState extends State<JsonTree> {
             narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
             onUndo: _undo,
             onRedo: _redo,
-            canUndo: _documentController.canUndo,
-            canRedo: _documentController.canRedo,
+            canUndo: !widget.readOnly && _documentController.canUndo,
+            canRedo: !widget.readOnly && _documentController.canRedo,
             isDirty: _documentController.isDirty,
           );
           final builder = widget.toolbarBuilder;
@@ -4634,8 +4636,8 @@ class _JsonTreeState extends State<JsonTree> {
               readOnly: widget.readOnly,
               undo: _undo,
               redo: _redo,
-              canUndo: _documentController.canUndo,
-              canRedo: _documentController.canRedo,
+              canUndo: !widget.readOnly && _documentController.canUndo,
+              canRedo: !widget.readOnly && _documentController.canRedo,
               isDirty: _documentController.isDirty,
               markClean: _markClean,
               statusMessage: _editStatusMessage,

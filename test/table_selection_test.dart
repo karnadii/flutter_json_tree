@@ -137,6 +137,49 @@ void main() {
       expect(session.selectionAnchorId, ids[1]);
     });
 
+    testWidgets('anchor survives deselect for the next shift-click', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+        {'name': 'c'},
+        {'name': 'd'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final ids = [
+        for (var i = 0; i < 4; i++) controller.document.nodeAtPath([i])!.id,
+      ];
+      // Select row 1 (anchor), then deselect it: the anchor must survive.
+      await tester.tap(_rowCheckbox(ids[1].index));
+      await tester.pump();
+      expect(session.selectionAnchorId, ids[1]);
+      await tester.tap(_rowCheckbox(ids[1].index));
+      await tester.pump();
+      expect(session.selectedRowIds, isEmpty);
+      expect(session.selectionAnchorId, ids[1]);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.tap(_rowCheckbox(ids[3].index));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.pump();
+      expect(session.selectedRowIds, {ids[1], ids[2], ids[3]});
+    });
+
     testWidgets('keyboard space toggles the focused checkbox', (tester) async {
       final controller = _controller([
         {'name': 'a'},

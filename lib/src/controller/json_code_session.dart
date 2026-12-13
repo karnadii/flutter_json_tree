@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:meta/meta.dart';
 
 import '../core/json_document.dart';
 import '../core/json_tree_search_options.dart';
@@ -248,6 +249,16 @@ class JsonCodeSession extends ChangeNotifier {
   /// discarded and recomputed against the next source); a fresh load still
   /// discards the draft itself via [resetForNewLoad].
   void clearDraft() {
+    clearDraftSilently();
+    notifyListeners();
+  }
+
+  /// Clears the draft without notifying.
+  ///
+  /// Used by the mounted widget on build-time revalidation, where
+  /// notifying would schedule a rebuild during build.
+  @internal
+  void clearDraftSilently() {
     draft = null;
     baselineDocument = null;
     baselineRevision = null;
@@ -259,7 +270,6 @@ class JsonCodeSession extends ChangeNotifier {
     _searchMatches = const [];
     _currentSearchMatchIndex = -1;
     _searchError = '';
-    notifyListeners();
   }
 
   /// Resets the session for a fresh document load.
@@ -267,4 +277,17 @@ class JsonCodeSession extends ChangeNotifier {
   /// A new load is a new document identity even when node ids or paths
   /// repeat, so no draft, baseline, or local history may carry over.
   void resetForNewLoad() => clearDraft();
+
+  /// Resets the session for a fresh load without notifying.
+  @internal
+  void resetForNewLoadSilently() => clearDraftSilently();
+
+  /// Notifies listeners after the mounted widget silently recomputed
+  /// search matches during a rebuild.
+  ///
+  /// The widget schedules this after the frame so external session
+  /// listeners observe recomputed state without any notification firing
+  /// during build.
+  @internal
+  void notifyDerivedChanged() => notifyListeners();
 }

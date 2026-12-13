@@ -383,6 +383,42 @@ class _JsonTableState extends State<JsonTable> {
 
   int _lastLoadGeneration = -1;
 
+  bool _derivedNotifyScheduled = false;
+  JsonTableSession? _pendingDerivedSession;
+
+  /// Schedules a post-frame session notification for derived state the
+  /// build synchronized silently (target, matches, selection), so
+  /// external session listeners hear about recomputed matches without
+  /// any notification firing during build.
+  void _scheduleDerivedNotify(JsonTableSession session) {
+    _pendingDerivedSession = session;
+    if (_derivedNotifyScheduled) return;
+    _derivedNotifyScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _derivedNotifyScheduled = false;
+      final pending = _pendingDerivedSession;
+      _pendingDerivedSession = null;
+      if (!mounted || pending == null || !identical(pending, _session)) {
+        return;
+      }
+      pending.notifyDerivedChanged();
+    });
+  }
+
+  static bool _sameMatches(
+    List<JsonTableSearchMatch> a,
+    List<JsonTableSearchMatch> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _sameIds(Set<JsonNodeId> a, Set<JsonNodeId> b) =>
+      a.length == b.length && a.containsAll(b);
+
   /// Binds [document] from the host builder.
   void _bindDocument(JsonDocumentController document) {
     if (identical(_listenedDocument, document)) {
@@ -397,7 +433,9 @@ class _JsonTableState extends State<JsonTable> {
     _lastDocument = document.document;
     _lastLoadGeneration = document.loadGeneration;
     if (swapped) {
-      _session.resetForNewLoad();
+      // Runs inside the host builder (build): reset silently so no
+      // notification can schedule a rebuild during build.
+      _session.resetForNewLoadSilently();
       _resetEdit();
     }
   }
@@ -543,6 +581,28 @@ class _JsonTableState extends State<JsonTable> {
 
   /// Validates the cell draft once for a guarded mode transition.
   bool _tryLeaveCell() => _leaveCell();
+
+  /// Toolbar undo routed to the active editor: while a cell draft is open
+  /// it cancels that draft instead of touching document history.
+  void _tableUndo() {
+    if (widget.readOnly) return;
+    if (_editingColumn != null) {
+      _cancelEdit();
+      return;
+    }
+    _doc.undo();
+  }
+
+  /// Toolbar redo, mirroring [_tableUndo]: an open cell draft is cancelled
+  /// first and document history is left untouched in the same command.
+  void _tableRedo() {
+    if (widget.readOnly) return;
+    if (_editingColumn != null) {
+      _cancelEdit();
+      return;
+    }
+    _doc.redo();
+  }
 
   bool _leaveCell() {
     if (_editingColumn == null) return true;
@@ -843,7 +903,7 @@ class _JsonTableState extends State<JsonTable> {
     final muted = foreground.withValues(alpha: 0.6);
 
     return ListenableBuilder(
-      listenable: _doc.documentListenable,
+      listenable: Listenable.merge([_doc.documentListenable, _session]),
       builder: (context, _) {
         final document = _doc.document;
         if (document.root == null) {
@@ -862,6 +922,17 @@ class _JsonTableState extends State<JsonTable> {
             ),
           );
         }
+        // Snapshot derived session state so silent synchronization below
+        // can report real changes to session listeners after the frame.
+        final beforeTargetId = _session.targetId;
+        final beforeTargetPath = _session.targetPath == null
+            ? null
+            : List<Object>.of(_session.targetPath!);
+        final beforeMatches = _session.searchMatches;
+        final beforeError = _session.searchError;
+        final beforeCurrent = _session.currentSearchMatchIndex;
+        final beforeSelected = _session.selectedRowIds;
+        final beforeAnchor = _session.selectionAnchorId;
         final target = _resolveTarget(document, targets);
         // Synchronize the session silently: build must not notify.
         final resolvedPath = _pathOf(document, target);
@@ -919,6 +990,15 @@ class _JsonTableState extends State<JsonTable> {
         } else {
           _lastSelectionTargetId = target.id;
         }
+        final derivedChanged =
+            beforeTargetId != _session.targetId ||
+            !_samePath(beforeTargetPath, _session.targetPath) ||
+            !_sameMatches(beforeMatches, _session.searchMatches) ||
+            beforeError != _session.searchError ||
+            beforeCurrent != _session.currentSearchMatchIndex ||
+            !_sameIds(beforeSelected, _session.selectedRowIds) ||
+            beforeAnchor != _session.selectionAnchorId;
+        if (derivedChanged) _scheduleDerivedNotify(_session);
 
         final cellTextStyle = TextStyle(
           fontFamily: style.metrics.fontFamily,
@@ -2337,6 +2417,10 @@ class _JsonTableState extends State<JsonTable> {
       document: doc,
       readOnly: widget.readOnly,
       commands: commands,
+      canUndo: !widget.readOnly && doc.canUndo,
+      canRedo: !widget.readOnly && doc.canRedo,
+      onUndo: _tableUndo,
+      onRedo: _tableRedo,
       statusMessage: status,
       style: style,
       strings: strings,
@@ -2350,10 +2434,10 @@ class _JsonTableState extends State<JsonTable> {
       JsonEditorToolbarDetails(
         document: doc,
         readOnly: widget.readOnly,
-        undo: doc.undo,
-        redo: doc.redo,
-        canUndo: doc.canUndo,
-        canRedo: doc.canRedo,
+        undo: _tableUndo,
+        redo: _tableRedo,
+        canUndo: !widget.readOnly && doc.canUndo,
+        canRedo: !widget.readOnly && doc.canRedo,
         isDirty: doc.isDirty,
         markClean: doc.markClean,
         statusMessage: status,

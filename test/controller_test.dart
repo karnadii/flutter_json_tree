@@ -758,6 +758,82 @@ void main() {
     document.dispose();
   });
 
+  test(
+    'a failed loadAsync does not reset expansion or selection on next edit',
+    () async {
+      final document = JsonDocumentController();
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      document.load({
+        'a': {'x': 1},
+        'b': 2,
+      });
+      final a = controller.document.nodeAtPath(['a'])!;
+      final b = controller.document.nodeAtPath(['b'])!;
+      controller.setExpanded(a, false);
+      controller.setSelected(b, true);
+      expect(controller.isExpanded(a), isFalse);
+
+      await expectLater(
+        document.loadAsync([1, 2, 3], maxNodes: 1),
+        throwsFormatException,
+      );
+
+      expect(document.setValue(b.id, 3).applied, isTrue);
+      final currentA = controller.document.nodeAtPath(['a'])!;
+      final currentB = controller.document.nodeAtPath(['b'])!;
+      expect(controller.isExpanded(currentA), isFalse);
+      expect(controller.isSelected(currentB), isTrue);
+      expect(controller.selectedNodes.map((node) => node.id), contains(b.id));
+    },
+  );
+
+  test('a superseded async load is discarded', () async {
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
+    document.load({'initial': 0});
+    final stale = document.loadAsync({'stale': 1});
+    final fresh = document.loadAsync({'fresh': 2});
+    await Future.wait([stale, fresh]);
+
+    expect(document.toJson(), {'fresh': 2});
+    expect(controller.document.toJson(), {'fresh': 2});
+  });
+
+  test(
+    'an async load after a failed one still installs as a fresh load',
+    () async {
+      final document = JsonDocumentController();
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      document.load({
+        'a': {'x': 1},
+      });
+      controller.setExpanded(controller.document.nodeAtPath(['a'])!, false);
+
+      await expectLater(
+        document.loadAsync([1, 2, 3], maxNodes: 1),
+        throwsFormatException,
+      );
+      await document.loadAsync({'z': 9});
+
+      expect(document.toJson(), {'z': 9});
+      expect(controller.document.toJson(), {'z': 9});
+      // The successful install is a fresh load: view state resets.
+      expect(controller.areAllExpanded, isTrue);
+    },
+  );
+
   test('bounded regex quantifiers do not trip the nesting guard', () {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);

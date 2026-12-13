@@ -61,6 +61,7 @@ class JsonTreeSession extends ChangeNotifier {
   final JsonDocumentController _documentController;
   final JsonTreeEngine _engine;
   int _lastSyncedLoadGeneration = 0;
+  JsonDocument? _lastSyncedDocument;
   bool _disposed = false;
 
   /// The document controller this session is bound to.
@@ -80,6 +81,18 @@ class JsonTreeSession extends ChangeNotifier {
   /// Load generation last synchronized from the document controller.
   @internal
   set lastSyncedLoadGeneration(int value) => _lastSyncedLoadGeneration = value;
+
+  /// Document last synchronized with the document controller.
+  ///
+  /// Used to recognize a stale provisional revert: a session that discards
+  /// an insert started from this document must never push it back over a
+  /// newer controller document.
+  @internal
+  JsonDocument? get lastSyncedDocument => _lastSyncedDocument;
+
+  /// Document last synchronized with the document controller.
+  @internal
+  set lastSyncedDocument(JsonDocument? value) => _lastSyncedDocument = value;
 
   void _forwardNotification() {
     if (!_disposed) notifyListeners();

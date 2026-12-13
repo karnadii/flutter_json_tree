@@ -91,6 +91,7 @@ class JsonTreeEngine extends ChangeNotifier {
   List<JsonNode>? _treeGuideSource;
   List<List<bool>>? _treeGuideFlags;
   int _loadGeneration = 0;
+  int _loadRequestGeneration = 0;
   int _nextNodeId = 0;
   Timer? _searchDebounce;
 
@@ -260,6 +261,21 @@ class JsonTreeEngine extends ChangeNotifier {
   JsonDocument? _provisionalBaseDocument;
   JsonEdit? _provisionalEdit;
   JsonNodeId? _provisionalNodeId;
+
+  /// Invoked before a document-changing operation on this engine.
+  ///
+  /// Bound session engines use this hook so the owning document controller
+  /// can discard other sessions' provisional inserts (and heal a stale
+  /// provisional base) before the edit applies. Internal plumbing; not part
+  /// of the public API.
+  @internal
+  void Function(JsonTreeEngine engine)? onBeforeDocumentEdit;
+
+  void _invokeBeforeDocumentEdit() => onBeforeDocumentEdit?.call(this);
+
+  /// The document the active provisional insert started from, or `null`.
+  @internal
+  JsonDocument? get provisionalBaseDocument => _provisionalBaseDocument;
 
   final ValueNotifier<int> _documentVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _expansionVersion = ValueNotifier<int>(0);
@@ -445,6 +461,8 @@ class JsonTreeEngine extends ChangeNotifier {
     discardProvisionalInsert();
     _editingTarget.value = null;
     _loadGeneration++;
+    // Installing a document supersedes any still-running async load.
+    _loadRequestGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;
     if (clearHistory) _history.clear();
@@ -525,7 +543,7 @@ class JsonTreeEngine extends ChangeNotifier {
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) async {
-    final generation = ++_loadGeneration;
+    final generation = ++_loadRequestGeneration;
     final JsonDocument document;
     if (kIsWeb) {
       document = JsonDocument.parse(
@@ -547,7 +565,7 @@ class JsonTreeEngine extends ChangeNotifier {
         ),
       );
     }
-    if (generation != _loadGeneration) return;
+    if (generation != _loadRequestGeneration) return;
     _maxDepth = maxDepth;
     _maxNodes = maxNodes;
     setDocument(document, initialExpandDepth: initialExpandDepth);
@@ -1707,6 +1725,7 @@ class JsonTreeEngine extends ChangeNotifier {
   /// Throws a [StateError] when no provisional insert is active.
   @internal
   JsonEditResult commitProvisionalInsert(List<JsonEdit> followUpEdits) {
+    _invokeBeforeDocumentEdit();
     final base = _provisionalBaseDocument;
     final insert = _provisionalEdit;
     if (base == null || insert == null) {
@@ -1795,6 +1814,7 @@ class JsonTreeEngine extends ChangeNotifier {
     int? maxDepth,
     int? maxNodes,
   }) {
+    _invokeBeforeDocumentEdit();
     discardProvisionalInsert();
     final previous = _document;
     final result = previous.applyEditWithMinNextId(
@@ -2047,6 +2067,7 @@ class JsonTreeEngine extends ChangeNotifier {
   ///
   /// An active provisional insert is discarded first.
   bool undo() {
+    _invokeBeforeDocumentEdit();
     discardProvisionalInsert();
     final previous = _document;
     final entry = _history.undo(previous);
@@ -2065,6 +2086,7 @@ class JsonTreeEngine extends ChangeNotifier {
   ///
   /// An active provisional insert is discarded first.
   bool redo() {
+    _invokeBeforeDocumentEdit();
     discardProvisionalInsert();
     final previous = _document;
     final entry = _history.redo(previous);
@@ -2195,6 +2217,7 @@ class JsonTreeEngine extends ChangeNotifier {
   @override
   void dispose() {
     _loadGeneration++;
+    _loadRequestGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;
     _editingTarget.dispose();

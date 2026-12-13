@@ -25,6 +25,19 @@ TextEditingController _findController(WidgetTester tester) => tester
     .widget<TextField>(find.byKey(const ValueKey('jsonFindField')))
     .controller!;
 
+// ignore: must_be_immutable
+class _CountingDocument extends JsonDocument {
+  _CountingDocument(super.nodes);
+
+  int encodeCalls = 0;
+
+  @override
+  String encode({String? indent}) {
+    encodeCalls++;
+    return super.encode(indent: indent);
+  }
+}
+
 void main() {
   group('text_search core', () {
     test('offsets are UTF-16 units across astral characters', () {
@@ -121,6 +134,40 @@ void main() {
       expect(result?.text, 'a1 [2] a3');
       expect(result?.start, 3);
       expect(result?.end, 6);
+    });
+
+    test('out-of-range capture reference stays literal', () {
+      final result = replaceAllTextMatches(
+        'a12 b3',
+        r'(\d+)',
+        r'<$9>',
+        const JsonTreeSearchOptions(regex: true),
+      );
+      expect(result.text, r'a<$9> b<$9>');
+      expect(result.count, 2);
+    });
+
+    test('offsets map through replacements', () {
+      final result = replaceAllTextMatches(
+        'x x x',
+        'x',
+        'yy',
+        JsonTreeSearchOptions.defaults,
+      );
+      expect(result.text, 'yy yy yy');
+      // Before the first match, at replacement boundaries, and at the end.
+      expect(mapOffsetThroughReplacements(0, result.replacements), 0);
+      expect(mapOffsetThroughReplacements(1, result.replacements), 2);
+      expect(mapOffsetThroughReplacements(2, result.replacements), 3);
+      expect(mapOffsetThroughReplacements(5, result.replacements), 8);
+      // Inside a replaced range scales into the replacement.
+      final wider = replaceAllTextMatches(
+        'abcd',
+        'bc',
+        'XYZW',
+        JsonTreeSearchOptions.defaults,
+      );
+      expect(mapOffsetThroughReplacements(2, wider.replacements), 3);
     });
 
     test('empty query matches nothing', () {
@@ -321,6 +368,105 @@ void main() {
       await tester.pump();
       expect(_fieldText(tester), '{\n  "a": "dog cat cat"\n}');
       expect(controller.toJson(), {'a': 'cat cat'});
+    });
+
+    testWidgets('Replace All maps the caret through replacements', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 'x'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": "x x x"}',
+      );
+      await tester.pump();
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('jsonCodeField')),
+      );
+      await tester.tap(find.text('Find'));
+      await tester.pump();
+      await tester.enterText(find.byKey(const ValueKey('jsonFindField')), 'x');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Toggle replace'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindReplaceField')),
+        'yy',
+      );
+      await tester.pump();
+      // Caret at the very end of the draft (set after the query reveal).
+      field.controller!.selection = TextSelection.collapsed(
+        offset: field.controller!.text.length,
+      );
+      await tester.pump();
+      await tester.tap(find.text('Replace all'));
+      await tester.pump();
+
+      expect(_fieldText(tester), '{"a": "yy yy yy"}');
+      expect(
+        field.controller!.selection.extentOffset,
+        _fieldText(tester).length,
+      );
+    });
+
+    testWidgets('toolbar does not re-encode on rebuilds with unchanged draft', (
+      tester,
+    ) async {
+      final counting = _CountingDocument(JsonDocument.parse({'a': 'x'}).nodes);
+      final controller = JsonDocumentController()..setDocument(counting);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": "y"}',
+      );
+      await tester.pumpAndSettle();
+
+      counting.encodeCalls = 0;
+      for (var i = 0; i < 3; i++) {
+        await tester.pumpWidget(
+          _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        );
+        await tester.pump();
+      }
+      expect(counting.encodeCalls, 0);
+    });
+
+    testWidgets('Replace All keeps out-of-range capture references literal', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 'x12 y3'});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Find'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindField')),
+        r'(\d+)',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Regex'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Toggle replace'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindReplaceField')),
+        r'<$9>',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Replace all'));
+      await tester.pump();
+      expect(_fieldText(tester), contains(r'"a": "x<$9> y<$9>"'));
     });
 
     testWidgets('read-only viewer gets Find without replace', (tester) async {

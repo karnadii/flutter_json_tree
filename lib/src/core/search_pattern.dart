@@ -98,7 +98,14 @@ String expandRegexReplacement(Match match, String replacement) {
       buffer.write(match[0] ?? '');
       i++;
     } else if (next.codeUnitAt(0) >= 0x31 && next.codeUnitAt(0) <= 0x39) {
-      buffer.write(match.group(int.parse(next)) ?? '');
+      final group = int.parse(next);
+      if (group <= match.groupCount) {
+        buffer.write(match.group(group) ?? '');
+      } else {
+        // Out-of-range capture references stay literal instead of throwing.
+        buffer.write(r'$');
+        buffer.write(next);
+      }
       i++;
     } else {
       buffer.write(char);

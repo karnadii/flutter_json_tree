@@ -66,31 +66,92 @@ SearchPattern _compile(String query, JsonTreeSearchOptions options) =>
 /// the snapshot, so replacement text is never rescanned. When
 /// [JsonTreeSearchOptions.regex] is set, capture references (`$&`, `$0`,
 /// `$1`-`$9`, `$$`) in [replacement] are expanded per match.
+///
+/// Each replacement is reported as its snapshot range plus the expanded
+/// replacement length, so callers can map caret/selection offsets through
+/// the substitution with [mapOffsetThroughReplacements].
 @internal
-({String text, int count, String? error}) replaceAllTextMatches(
+({
+  String text,
+  int count,
+  String? error,
+  List<({int start, int end, int replacementLength})> replacements,
+})
+replaceAllTextMatches(
   String source,
   String query,
   String replacement,
   JsonTreeSearchOptions options,
 ) {
-  if (query.isEmpty) return (text: source, count: 0, error: null);
+  if (query.isEmpty) {
+    return (text: source, count: 0, error: null, replacements: const []);
+  }
   final compiled = _compile(query, options);
   final pattern = compiled.regExp;
-  if (pattern == null) return (text: source, count: 0, error: compiled.error);
+  if (pattern == null) {
+    return (
+      text: source,
+      count: 0,
+      error: compiled.error,
+      replacements: const [],
+    );
+  }
   final buffer = StringBuffer();
+  final replacements = <({int start, int end, int replacementLength})>[];
   var last = 0;
   var count = 0;
   for (final match in pattern.allMatches(source)) {
     buffer.write(source.substring(last, match.start));
-    buffer.write(
-      options.regex ? expandRegexReplacement(match, replacement) : replacement,
-    );
+    final expanded = options.regex
+        ? expandRegexReplacement(match, replacement)
+        : replacement;
+    buffer.write(expanded);
+    replacements.add((
+      start: match.start,
+      end: match.end,
+      replacementLength: expanded.length,
+    ));
     last = match.end;
     count++;
   }
-  if (count == 0) return (text: source, count: 0, error: null);
+  if (count == 0) {
+    return (text: source, count: 0, error: null, replacements: const []);
+  }
   buffer.write(source.substring(last));
-  return (text: buffer.toString(), count: count, error: null);
+  return (
+    text: buffer.toString(),
+    count: count,
+    error: null,
+    replacements: replacements,
+  );
+}
+
+/// Maps a snapshot [offset] through [replacements] (snapshot ranges from
+/// [replaceAllTextMatches]) to the corresponding offset in the new text.
+///
+/// Offsets before a replacement keep their position (shifted by earlier
+/// replacements), offsets at its boundaries land at the replacement's
+/// boundaries, and offsets inside a replaced range scale proportionally
+/// into the replacement text so the caret stays on the same logical text.
+@internal
+int mapOffsetThroughReplacements(
+  int offset,
+  List<({int start, int end, int replacementLength})> replacements,
+) {
+  var delta = 0;
+  for (final replacement in replacements) {
+    final replacementStart = replacement.start + delta;
+    if (offset <= replacement.start) return offset + delta;
+    if (offset >= replacement.end) {
+      delta +=
+          replacement.replacementLength - (replacement.end - replacement.start);
+      continue;
+    }
+    final span = replacement.end - replacement.start;
+    return replacementStart +
+        ((offset - replacement.start) * replacement.replacementLength) ~/ span;
+  }
+  return offset + delta;
 }
 
 /// Replaces only the match at [index] (snapshot order) in [source].

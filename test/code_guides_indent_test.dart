@@ -325,5 +325,93 @@ void main() {
       expect(narrow, wide);
       expect(narrow, contains('\n  "a"'));
     });
+
+    testWidgets('Enter as the first edit refreshes the typing-undo control', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+      );
+      await tester.pump();
+      expect(find.byTooltip('Undo typing'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
+      await tester.pump();
+      await _sendEnter(tester);
+      expect(find.byTooltip('Undo typing'), findsOneWidget);
+    });
+
+    Future<void> sendCtrlZ(
+      WidgetTester tester, {
+      LogicalKeyboardKey key = LogicalKeyboardKey.keyZ,
+      bool shift = false,
+    }) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(key);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pump();
+    }
+
+    testWidgets(
+      'Ctrl+Z falls back to document history when draft is pristine',
+      (tester) async {
+        final controller = _controller({'a': 1});
+        addTearDown(controller.dispose);
+        final aId = controller.document.nodeAtPath(['a'])!.id;
+        expect(controller.setValue(aId, 2).applied, isTrue);
+        await tester.pumpWidget(
+          _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
+        await tester.pump();
+
+        await sendCtrlZ(tester);
+        await tester.pumpAndSettle();
+        expect(controller.toJson(), {'a': 1});
+      },
+    );
+
+    testWidgets('Ctrl+Z undoes typing once, Ctrl+Y redoes it', (tester) async {
+      final controller = _controller({'a': 1});
+      addTearDown(controller.dispose);
+      final session = JsonCodeSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonCode.controlled(
+            document: controller,
+            session: session,
+            readOnly: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 7}',
+      );
+      await tester.pump();
+      expect(find.byTooltip('Undo typing'), findsOneWidget);
+
+      await sendCtrlZ(tester);
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester), '{\n    "a": 1\n}');
+      expect(controller.toJson(), {'a': 1});
+      // The single typing step is consumed (no stale native-undo step).
+      expect(session.canUndoTyping, isFalse);
+      expect(session.canRedoTyping, isTrue);
+      expect(find.byTooltip('Undo typing'), findsNothing);
+
+      await sendCtrlZ(tester, key: LogicalKeyboardKey.keyY);
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester), '{"a": 7}');
+      expect(controller.toJson(), {'a': 1});
+    });
   });
 }

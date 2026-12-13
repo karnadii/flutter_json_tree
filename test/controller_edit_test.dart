@@ -1157,6 +1157,252 @@ void main() {
       expect(document.canUndo, isFalse);
     });
 
+    test('repro A: setValue during a pending insert survives cancelEdit', () {
+      final document = JsonDocumentController()
+        ..load({'a': 1, 'list': <Object?>[]});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      final aId = nodeWithKey(controller, 'a').id;
+      final listId = nodeWithKey(controller, 'list').id;
+
+      controller.beginProvisionalInsert(
+        JsonInsertEdit(parentId: listId, value: 0, index: 0),
+      );
+      expect(document.setValue(aId, 2).applied, isTrue);
+      controller.cancelEdit();
+
+      expect(document.toJson(), {'a': 2, 'list': <Object?>[]});
+      expect(controller.document.toJson(), document.toJson());
+      expect(document.undoCount, 1);
+    });
+
+    test(
+      'repro B: committing a pending insert after another edit is rejected',
+      () {
+        final document = JsonDocumentController()
+          ..load({'a': 1, 'list': <Object?>[]});
+        final first = JsonTreeSession(document: document);
+        final second = JsonTreeSession(document: document);
+        addTearDown(() {
+          first.dispose();
+          second.dispose();
+          document.dispose();
+        });
+        final aId = nodeWithKey(first, 'a').id;
+        final listId = nodeWithKey(first, 'list').id;
+
+        first.beginProvisionalInsert(
+          JsonInsertEdit(parentId: listId, value: 0, index: 0),
+        );
+        expect(document.setValue(aId, 5).applied, isTrue);
+
+        expect(() => first.commitProvisionalInsert(const []), throwsStateError);
+        expect(document.toJson(), {'a': 5, 'list': <Object?>[]});
+        expect(first.document.toJson(), document.toJson());
+        expect(document.undoCount, 1);
+      },
+    );
+
+    test('a session-originated engine edit discards other provisionals', () {
+      final document = JsonDocumentController()
+        ..load({'a': 1, 'list': <Object?>[]});
+      final first = JsonTreeSession(document: document);
+      final second = JsonTreeSession(document: document);
+      addTearDown(() {
+        first.dispose();
+        second.dispose();
+        document.dispose();
+      });
+      final aId = nodeWithKey(first, 'a').id;
+      final listId = nodeWithKey(first, 'list').id;
+
+      first.beginProvisionalInsert(
+        JsonInsertEdit(parentId: listId, value: 0, index: 0),
+      );
+      final result = second.engine.applyEdit(
+        JsonSetValueEdit(targetId: aId, value: 5),
+      );
+      expect(result.applied, isTrue);
+      expect(() => first.commitProvisionalInsert(const []), throwsStateError);
+
+      expect(document.toJson(), {'a': 5, 'list': <Object?>[]});
+      expect(first.document.toJson(), document.toJson());
+    });
+
+    test('a session replace discards other sessions pending inserts', () {
+      final document = JsonDocumentController()
+        ..load({'a': 1, 'list': <Object?>[]});
+      final first = JsonTreeSession(document: document);
+      final second = JsonTreeSession(document: document);
+      addTearDown(() {
+        first.dispose();
+        second.dispose();
+        document.dispose();
+      });
+      final listId = nodeWithKey(first, 'list').id;
+
+      first.beginProvisionalInsert(
+        JsonInsertEdit(parentId: listId, value: 0, index: 0),
+      );
+      second.search('1');
+      final replaced = second.replaceAll('5');
+      expect(replaced.replacedCount, greaterThanOrEqualTo(1));
+      first.cancelEdit();
+
+      expect(document.toJson(), {'a': 5, 'list': <Object?>[]});
+    });
+
+    test(
+      'every document convenience method discards pending inserts first',
+      () {
+        final cases =
+            <
+              ({
+                String name,
+                Object? Function(
+                  JsonDocumentController document,
+                  JsonTreeSession session,
+                )
+                run,
+                Object? expected,
+              })
+            >[
+              (
+                name: 'setValue',
+                run: (doc, session) =>
+                    doc.setValue(nodeWithKey(session, 'a').id, 2),
+                expected: {
+                  'a': 2,
+                  'list': <Object?>[],
+                  'obj': {'y': 2, 'x': 1},
+                },
+              ),
+              (
+                name: 'renameKey',
+                run: (doc, session) =>
+                    doc.renameKey(nodeWithKey(session, 'obj').id, 'renamed'),
+                expected: {
+                  'a': 1,
+                  'list': <Object?>[],
+                  'renamed': {'y': 2, 'x': 1},
+                },
+              ),
+              (
+                name: 'insert',
+                run: (doc, session) =>
+                    doc.insert(session.document.root!.id, 9, key: 'z'),
+                expected: {
+                  'a': 1,
+                  'list': <Object?>[],
+                  'obj': {'y': 2, 'x': 1},
+                  'z': 9,
+                },
+              ),
+              (
+                name: 'remove',
+                run: (doc, session) => doc.remove(nodeWithKey(session, 'a').id),
+                expected: {
+                  'list': <Object?>[],
+                  'obj': {'y': 2, 'x': 1},
+                },
+              ),
+              (
+                name: 'move',
+                run: (doc, session) => doc.move(
+                  nodeWithKey(session, 'a').id,
+                  nodeWithKey(session, 'obj').id,
+                  newKey: 'a2',
+                ),
+                expected: {
+                  'list': <Object?>[],
+                  'obj': {'y': 2, 'x': 1, 'a2': 1},
+                },
+              ),
+              (
+                name: 'duplicate',
+                run: (doc, session) =>
+                    doc.duplicate(nodeWithKey(session, 'x').id, newKey: 'x2'),
+                expected: {
+                  'a': 1,
+                  'list': <Object?>[],
+                  'obj': {'y': 2, 'x': 1, 'x2': 1},
+                },
+              ),
+              (
+                name: 'changeType',
+                run: (doc, session) => doc.changeType(
+                  nodeWithKey(session, 'a').id,
+                  JsonNodeKind.string,
+                  initialValue: 's',
+                ),
+                expected: {
+                  'a': 's',
+                  'list': <Object?>[],
+                  'obj': {'y': 2, 'x': 1},
+                },
+              ),
+              (
+                name: 'sortChildren',
+                run: (doc, session) =>
+                    doc.sortChildren(nodeWithKey(session, 'obj').id),
+                expected: {
+                  'a': 1,
+                  'list': <Object?>[],
+                  'obj': {'x': 1, 'y': 2},
+                },
+              ),
+              (
+                name: 'extractSubtree',
+                run: (doc, session) =>
+                    doc.extractSubtree(nodeWithKey(session, 'obj').id),
+                expected: {'y': 2, 'x': 1},
+              ),
+              (
+                name: 'transformJsonPath',
+                run: (doc, session) => doc.transformJsonPath(
+                  r'$.a',
+                  (value) => (value as int) + 10,
+                ),
+                expected: {
+                  'a': 11,
+                  'list': <Object?>[],
+                  'obj': {'y': 2, 'x': 1},
+                },
+              ),
+              (
+                name: 'filterJsonPath',
+                run: (doc, session) => doc.filterJsonPath(r'$.a'),
+                expected: {'a': 1},
+              ),
+            ];
+
+        for (final c in cases) {
+          final document = JsonDocumentController()
+            ..load({
+              'a': 1,
+              'list': <Object?>[],
+              'obj': {'y': 2, 'x': 1},
+            });
+          final session = JsonTreeSession(document: document);
+          final listId = nodeWithKey(session, 'list').id;
+          session.beginProvisionalInsert(
+            JsonInsertEdit(parentId: listId, value: 0, index: 0),
+          );
+
+          final result = c.run(document, session) as JsonEditResult;
+          expect(result.applied, isTrue, reason: c.name);
+          session.cancelEdit();
+          expect(document.toJson(), c.expected, reason: c.name);
+          expect(session.document.toJson(), document.toJson(), reason: c.name);
+          session.dispose();
+          document.dispose();
+        }
+      },
+    );
+
     test('committing without an active provisional insert throws', () {
       final document = JsonDocumentController()..load({'a': 1});
       final controller = JsonTreeSession(document: document);
