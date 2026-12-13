@@ -412,7 +412,8 @@ class JsonTree extends StatefulWidget {
   /// All modes share the controller, document, and undo history. Search,
   /// selection, edit, and footer bars belong to tree mode and are hidden
   /// in code/table modes. Pair with [JsonTreeModeToggle] to let users
-  /// switch.
+  /// switch. With a per-node [canEdit] callback, code mode is read-only
+  /// because replacing the whole document can bypass field permissions.
   final JsonTreeViewMode viewMode;
 
   /// Whether the search bar slot starts visible.
@@ -593,6 +594,9 @@ class JsonTree extends StatefulWidget {
 }
 
 class _JsonTreeState extends State<JsonTree> {
+  // Scope the editor draft and scroll positions to this viewer.
+  PageStorageBucket _modeStorage = PageStorageBucket();
+
   late JsonTreeController _controller;
   bool _ownsController = true;
   late ScrollController _scrollController;
@@ -813,6 +817,11 @@ class _JsonTreeState extends State<JsonTree> {
   @override
   void didUpdateWidget(covariant JsonTree old) {
     super.didUpdateWidget(old);
+    if (old.controller != widget.controller ||
+        (!old.readOnly && widget.readOnly) ||
+        (old.canEdit == null && widget.canEdit != null)) {
+      _modeStorage = PageStorageBucket();
+    }
     if (old.enableContextMenu && !widget.enableContextMenu) {
       _releaseWebContextMenuSuppression();
     }
@@ -4401,20 +4410,35 @@ class _JsonTreeState extends State<JsonTree> {
     if (widget.viewMode != JsonTreeViewMode.tree) {
       final modeView = widget.viewMode == JsonTreeViewMode.code
           ? JsonTreeCodeView(
+              key: const PageStorageKey('code'),
               controller: controller,
               style: _style,
               strings: _strings,
-              readOnly: widget.readOnly,
+              // A full replacement cannot enforce individual field permissions.
+              readOnly: widget.readOnly || widget.canEdit != null,
+              onEditRejected: widget.onEditRejected,
+              showScrollbar: widget.showScrollbar,
+              scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
             )
           : JsonTreeTableView(
               controller: controller,
               style: _style,
               strings: _strings,
               readOnly: widget.readOnly,
+              canEdit: widget.canEdit,
+              valueTyping: widget.valueTyping,
+              onEditRejected: widget.onEditRejected,
+              showScrollbar: widget.showScrollbar,
+              scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
+              showRowActions: widget.showDefaultRowActions,
+              rowActionsVisibility: widget.rowActionsVisibility,
               onCopyValue: _copyValue,
               onCopyPath: (node) => _copyPath(node),
             );
-      return ColoredBox(color: background, child: modeView);
+      return ColoredBox(
+        color: background,
+        child: PageStorage(bucket: _modeStorage, child: modeView),
+      );
     }
 
     final rowHeight = _rowHeight(context);

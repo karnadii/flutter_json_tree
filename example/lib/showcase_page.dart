@@ -536,16 +536,18 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 840;
+        final toggle = JsonTreeModeToggle(
+          viewMode: _viewMode,
+          onChanged: (mode) => setState(() => _viewMode = mode),
+        );
+        final inTree = _viewMode == JsonTreeViewMode.tree;
         final treePane = Column(
           children: [
-            Container(
-              alignment: Alignment.centerRight,
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: JsonTreeModeToggle(
-                viewMode: _viewMode,
-                onChanged: (mode) => setState(() => _viewMode = mode),
+            if (!isWide)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+                child: toggle,
               ),
-            ),
             Expanded(
               child: Directionality(
                 textDirection: _config.rtl
@@ -629,49 +631,78 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Chip(
-                        label: Text(
-                          exampleDatasets[_config.datasetIndex].label,
-                          style: Theme.of(context).textTheme.labelSmall,
+                      Flexible(
+                        child: Chip(
+                          label: Text(
+                            exampleDatasets[_config.datasetIndex].label,
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
                         ),
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
                       ),
+                      const SizedBox(width: 20),
+                      Flexible(flex: 3, child: toggle),
                     ],
                   )
                 : const Text('JsonTree', overflow: TextOverflow.ellipsis),
             actions: [
-              IconButton(
-                icon: Icon(
-                  _showSearchBar ? Icons.search_off_rounded : Icons.search,
+              if (!inTree && _config.editable)
+                ListenableBuilder(
+                  listenable: _controller.documentListenable,
+                  builder: (context, _) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.undo_rounded),
+                        tooltip: JsonTreeStrings.defaults.edit.undo,
+                        onPressed: _controller.canUndo
+                            ? _controller.undo
+                            : null,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.redo_rounded),
+                        tooltip: JsonTreeStrings.defaults.edit.redo,
+                        onPressed: _controller.canRedo
+                            ? _controller.redo
+                            : null,
+                      ),
+                    ],
+                  ),
                 ),
-                tooltip: _showSearchBar
-                    ? 'Hide Search (Ctrl+F)'
-                    : 'Show Search (Ctrl+F)',
-                onPressed: () {
-                  final next = !_showSearchBar;
-                  if (!next) _customSearchController.clear();
-                  setState(() => _showSearchBar = next);
-                },
-              ),
+              if (inTree)
+                IconButton(
+                  icon: Icon(
+                    _showSearchBar ? Icons.search_off_rounded : Icons.search,
+                  ),
+                  tooltip: _showSearchBar
+                      ? 'Hide Search (Ctrl+F)'
+                      : 'Show Search (Ctrl+F)',
+                  onPressed: () {
+                    final next = !_showSearchBar;
+                    if (!next) _customSearchController.clear();
+                    setState(() => _showSearchBar = next);
+                  },
+                ),
               IconButton(
                 icon: const Icon(Icons.edit_note_rounded),
                 tooltip: 'Edit Custom JSON',
                 onPressed: _openCustomJsonEditor,
               ),
-              ListenableBuilder(
-                listenable: _controller.expansionListenable,
-                builder: (context, _) {
-                  final expanded = _controller.areAllExpanded;
-                  return IconButton(
-                    icon: Icon(
-                      expanded ? Icons.unfold_less : Icons.unfold_more,
-                    ),
-                    tooltip: expanded ? 'Collapse All' : 'Expand All',
-                    onPressed: _controller.toggleExpandAll,
-                  );
-                },
-              ),
+              if (inTree)
+                ListenableBuilder(
+                  listenable: _controller.expansionListenable,
+                  builder: (context, _) {
+                    final expanded = _controller.areAllExpanded;
+                    return IconButton(
+                      icon: Icon(
+                        expanded ? Icons.unfold_less : Icons.unfold_more,
+                      ),
+                      tooltip: expanded ? 'Collapse All' : 'Expand All',
+                      onPressed: _controller.toggleExpandAll,
+                    );
+                  },
+                ),
               IconButton(
                 icon: Icon(
                   isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,

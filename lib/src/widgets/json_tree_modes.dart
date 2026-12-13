@@ -50,43 +50,43 @@ class JsonTreeModeToggle extends StatelessWidget {
         strings ??
         Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
         JsonTreeStrings.defaults;
-    return SegmentedButton<JsonTreeViewMode>(
-      showSelectedIcon: false,
-      style: const ButtonStyle(
-        visualDensity: VisualDensity.compact,
-        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
-      ),
-      segments: [
-        ButtonSegment<JsonTreeViewMode>(
-          value: JsonTreeViewMode.tree,
-          icon: const Icon(Icons.account_tree_outlined, size: 16),
-          label: Text(
-            resolved.treeMode,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+    final labels = [resolved.treeMode, resolved.codeMode, resolved.tableMode];
+    const icons = [
+      Icons.account_tree_outlined,
+      Icons.code_rounded,
+      Icons.table_chart_outlined,
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final compact = constraints.maxWidth < 276 * scale;
+        return SegmentedButton<JsonTreeViewMode>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 8),
+            ),
           ),
-        ),
-        ButtonSegment<JsonTreeViewMode>(
-          value: JsonTreeViewMode.code,
-          icon: const Icon(Icons.code_rounded, size: 16),
-          label: Text(
-            resolved.codeMode,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        ButtonSegment<JsonTreeViewMode>(
-          value: JsonTreeViewMode.table,
-          icon: const Icon(Icons.table_chart_outlined, size: 16),
-          label: Text(
-            resolved.tableMode,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-      selected: {viewMode},
-      onSelectionChanged: (value) => onChanged(value.first),
+          segments: [
+            for (final mode in JsonTreeViewMode.values)
+              ButtonSegment<JsonTreeViewMode>(
+                value: mode,
+                icon: Icon(icons[mode.index], size: 17),
+                tooltip: labels[mode.index],
+                label: compact
+                    ? null
+                    : Text(
+                        labels[mode.index],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+              ),
+          ],
+          selected: {viewMode},
+          onSelectionChanged: (value) => onChanged(value.first),
+        );
+      },
     );
   }
 }

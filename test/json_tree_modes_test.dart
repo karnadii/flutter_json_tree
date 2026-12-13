@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_const_constructors
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,6 +69,143 @@ void main() {
     });
   });
 
+  testWidgets('compact controls fit narrow RTL panes with large text', (
+    tester,
+  ) async {
+    final controller = JsonTreeController()
+      ..load([
+        {'count': 27},
+      ]);
+    addTearDown(controller.dispose);
+    var mode = JsonTreeViewMode.code;
+    await tester.pumpWidget(
+      _wrap(
+        Center(
+          child: SizedBox(
+            width: 240,
+            child: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: StatefulBuilder(
+                  builder: (context, update) => Column(
+                    children: [
+                      JsonTreeModeToggle(
+                        viewMode: mode,
+                        onChanged: (next) => update(() => mode = next),
+                      ),
+                      Expanded(
+                        child: JsonTree.controlled(
+                          controller: controller,
+                          viewMode: mode,
+                          readOnly: false,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).itemExtent,
+      greaterThan(32),
+    );
+    await tester.tap(find.byTooltip('Edit text'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '[{"count":28}]');
+    await tester.tap(find.byTooltip('Apply'));
+    await tester.pumpAndSettle();
+    expect(controller.document.nodeAtPath([0, 'count'])!.value, 28);
+    await tester.tap(find.byIcon(Icons.table_chart_outlined));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.text('#')).dx,
+      greaterThan(tester.getCenter(find.text('count')).dx),
+    );
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).itemExtent,
+      greaterThan(36),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'per-node permissions and row action settings propagate to modes',
+    (tester) async {
+      final controller = JsonTreeController()
+        ..load([
+          {'locked': 'private', 'open': 'editable'},
+        ]);
+      addTearDown(controller.dispose);
+      Widget tree(JsonTreeViewMode mode) => _wrap(
+        JsonTree.controlled(
+          controller: controller,
+          viewMode: mode,
+          readOnly: false,
+          showDefaultRowActions: false,
+          canEdit: (node, action) => node.key == 'open',
+        ),
+      );
+      await tester.pumpWidget(tree(JsonTreeViewMode.code));
+      expect(find.text('Edit text'), findsNothing);
+      await tester.pumpWidget(tree(JsonTreeViewMode.table));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('private'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('jsonTreeTableRowIndex')));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy JSON'), findsNothing);
+      await tester.tap(find.text('editable'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+    },
+  );
+
+  testWidgets('unapplied code survives mode changes until cancelled', (
+    tester,
+  ) async {
+    final controller = JsonTreeController()
+      ..load([
+        {'a': 1},
+      ]);
+    addTearDown(controller.dispose);
+    Future<void> show(JsonTreeViewMode mode) async {
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            controller: controller,
+            viewMode: mode,
+            readOnly: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(JsonTreeViewMode.code);
+    await tester.tap(find.text('Edit text'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '[{"a":42}]');
+    await show(JsonTreeViewMode.table);
+    expect(controller.undoCount, 0);
+    await show(JsonTreeViewMode.code);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '[{"a":42}]',
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await show(JsonTreeViewMode.tree);
+    await show(JsonTreeViewMode.code);
+    expect(find.byType(TextField), findsNothing);
+  });
+
   group('JsonTreeCodeView', () {
     Future<JsonTreeController> pumpCode(
       WidgetTester tester,
@@ -100,6 +238,128 @@ void main() {
       expect(text, contains('"age": 36'));
       expect(text, contains('"tags": [\n    "x"\n  ]'));
     });
+
+    TextSpan draftSpans(WidgetTester tester) {
+      final field = find.byKey(const ValueKey('jsonTreeCodeViewField'));
+      final widget = tester.widget<TextField>(field);
+      return widget.controller!.buildTextSpan(
+        context: tester.element(field),
+        style: widget.style,
+        withComposing: true,
+      );
+    }
+
+    testWidgets(
+      'syntax colors update as the draft changes, including incomplete JSON',
+      (tester) async {
+        await pumpCode(tester, {'name': 'Ada'});
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+        const source = r'{"id":-2.1e3,"ok":true,"items":[null,"a\"b"],"next":';
+        await tester.enterText(find.byType(TextField), source);
+        await tester.pump();
+        final span = draftSpans(tester);
+        expect(span.toPlainText(), source);
+        final colors = {
+          for (final token in span.children!.whereType<TextSpan>())
+            token.text: token.style?.color,
+        };
+        expect(colors['"id"'], isNotNull);
+        expect(colors['"id"'], isNot(colors['-2.1e3']));
+        expect(colors['true'], isNotNull);
+        expect(colors['null'], isNotNull);
+        expect(colors['"next"'], colors['"id"']);
+      },
+    );
+
+    testWidgets(
+      'folds nest and leave hidden strings intact through editing and Apply',
+      (tester) async {
+        final controller = await pumpCode(tester, {
+          'group': {
+            'items': [r'"}][', 'hidden'],
+          },
+          'age': 12,
+        });
+        final group = find.byKey(const ValueKey('jsonTreeCodeFold-1'));
+        final items = find.byKey(const ValueKey('jsonTreeCodeFold-2'));
+        await tester.tap(items);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('hidden'), findsNothing);
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+        final editor = tester
+            .widget<TextField>(find.byType(TextField))
+            .controller!;
+        final original = editor.text;
+        expect(original, contains('hidden'));
+        expect(draftSpans(tester).toPlainText(), isNot(contains('hidden')));
+        await tester.tap(group);
+        await tester.pumpAndSettle();
+        expect(items, findsNothing);
+        expect(editor.text, original);
+        await tester.tap(group);
+        await tester.pumpAndSettle();
+        expect(items, findsOneWidget);
+        expect(draftSpans(tester).toPlainText(), isNot(contains('hidden')));
+        await tester.enterText(
+          find.byType(TextField),
+          original.replaceFirst('12', '13'),
+        );
+        await tester.pumpAndSettle();
+        expect(draftSpans(tester).toPlainText(), isNot(contains('hidden')));
+        expect(draftSpans(tester).toPlainText().length, editor.text.length);
+        await tester.tap(find.text('Apply'));
+        await tester.pumpAndSettle();
+        expect(
+          controller.document.nodeAtPath(['group', 'items', 1])!.value,
+          'hidden',
+        );
+        expect(controller.document.nodeAtPath(['age'])!.value, 13);
+        expect(controller.undoCount, 1);
+      },
+    );
+
+    testWidgets('invalid JSON inside a fold expands it and reveals the error', (
+      tester,
+    ) async {
+      await pumpCode(tester, {'a': 1});
+      await tester.tap(find.text('Edit text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '[\n  oops\n]');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jsonTreeCodeFold-0')));
+      await tester.pumpAndSettle();
+      expect(draftSpans(tester).toPlainText(), isNot(contains('oops')));
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(draftSpans(tester).toPlainText(), contains('oops'));
+      expect(find.text('Invalid JSON (2:3)'), findsOneWidget);
+    });
+
+    testWidgets(
+      'large editors color the scrolled region and keep source offsets',
+      (tester) async {
+        await pumpCode(tester, List.generate(1200, (i) => 'record $i'));
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+        final field = tester.widget<TextField>(find.byType(TextField));
+        final scroll = field.scrollController!;
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        final span = draftSpans(tester);
+        expect(span.toPlainText(), field.controller!.text);
+        expect(
+          span.children!.whereType<TextSpan>().any(
+            (s) => s.text == '"record 1199"' && s.style?.color != null,
+          ),
+          isTrue,
+        );
+        expect(span.children!.length, lessThan(1200));
+        expect(find.text('1202'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('applying edited text is one undoable step', (tester) async {
       final controller = await pumpCode(tester, {'name': 'Ada'});
@@ -186,6 +446,46 @@ void main() {
       );
       expect(find.textContaining('Item #0'), findsWidgets);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'invalid input selects the error and stale drafts cannot overwrite data',
+      (tester) async {
+        final controller = await pumpCode(tester, {'a': 1});
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+        final field = find.byType(TextField);
+        await tester.enterText(field, '{\n  bad}');
+        await tester.tap(find.text('Apply'));
+        await tester.pumpAndSettle();
+        expect(find.text('Invalid JSON (2:3)'), findsOneWidget);
+        expect(
+          tester.widget<TextField>(field).controller!.selection.baseOffset,
+          4,
+        );
+        await tester.enterText(field, '{"a":2}');
+        controller.load({'a': 3});
+        await tester.pumpAndSettle();
+        expect(
+          find.text(JsonTreeStrings.defaults.draftOutdated),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Apply'));
+        await tester.pumpAndSettle();
+        expect(controller.document.nodeAtPath(['a'])!.value, 3);
+      },
+    );
+
+    testWidgets('switching to read-only cancels a code edit', (tester) async {
+      final controller = await pumpCode(tester, {'a': 1});
+      await tester.tap(find.text('Edit text'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _wrap(JsonTreeCodeView(controller: controller, readOnly: true)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Apply'), findsNothing);
     });
 
     testWidgets('read-only code view hides editing', (tester) async {
@@ -486,6 +786,250 @@ void main() {
       expect(controller.document.root!.childCount, 3);
       expect(controller.document.nodeAtPath([1])!.isObject, isTrue);
       expect(controller.document.nodeAtPath([1])!.childCount, 0);
+    });
+
+    testWidgets(
+      'nested table picker edits only the chosen array and supports undo',
+      (tester) async {
+        final controller = await pumpTable(tester, {
+          'a': [
+            {'key': 'first'},
+          ],
+          'b': [
+            {'key': 'second'},
+          ],
+        });
+        expect(find.text('first'), findsOneWidget);
+        await tester.tap(find.textContaining(r'$.a'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining(r'$.b').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('second'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '001');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(controller.document.nodeAtPath(['b', 0, 'key'])!.value, '001');
+        expect(controller.document.nodeAtPath(['a', 0, 'key'])!.value, 'first');
+        expect(controller.undo(), isTrue);
+        await tester.pumpAndSettle();
+        expect(find.text('second'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'invalid numbers and validator rejections keep the draft open',
+      (tester) async {
+        final controller = await pumpTable(tester, [
+          {'id': 17},
+        ]);
+        controller.validator = (document, edit) =>
+            const JsonEditValidationResult.invalid('Blocked');
+        await tester.tap(find.text('17'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'NaN');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(JsonTreeStrings.defaults.edit.invalidNumber),
+          findsOneWidget,
+        );
+        await tester.enterText(find.byType(TextField), '19');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(find.text('Blocked'), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(controller.undoCount, 0);
+        expect(controller.document.nodeAtPath([0, 'id'])!.value, 17);
+      },
+    );
+
+    testWidgets(
+      'the index opens row actions on touch and literal dots stay distinct',
+      (tester) async {
+        await pumpTable(tester, [
+          {
+            'a.b': 'flat',
+            'a': {'b': 'nested'},
+          },
+        ]);
+        expect(find.text('["a.b"]'), findsOneWidget);
+        expect(find.text('a.b'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('jsonTreeTableRowIndex')));
+        await tester.pumpAndSettle();
+        expect(find.text('Insert after'), findsOneWidget);
+        expect(find.text('Duplicate'), findsOneWidget);
+      },
+    );
+
+    testWidgets('hover actions leave the entire last cell tappable', (
+      tester,
+    ) async {
+      await pumpTable(tester, [
+        {'name': 'Ada'},
+      ]);
+      await hoverRow(tester, find.text('Ada'));
+      final start = tester.getTopLeft(find.text('Ada'));
+      await tester.tapAt(start + const Offset(135, 4));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+    });
+
+    testWidgets('touch users can apply or cancel without the keyboard', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()
+        ..load([
+          {'name': 'Ada'},
+        ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          Center(
+            child: SizedBox(
+              width: 280,
+              child: JsonTreeTableView(controller: controller),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final action in ['Cancel', 'Apply']) {
+        await tester.tap(find.text('Ada'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Grace');
+        await tester.tap(find.byTooltip(action));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsNothing);
+        expect(
+          controller.document.nodeAtPath([0, 'name'])!.value,
+          action == 'Cancel' ? 'Ada' : 'Grace',
+        );
+      }
+      expect(controller.undoCount, 1);
+    });
+
+    testWidgets('Tab and Shift+Tab save changes and select adjacent fields', (
+      tester,
+    ) async {
+      final controller = await pumpTable(tester, [
+        {'name': 'Ada', 'age': 30},
+      ]);
+      await tester.tap(find.text('Ada'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      expect(
+        tester.widget<TextField>(field).controller!.selection.textInside('Ada'),
+        'Ada',
+      );
+      await tester.enterText(field, 'Bob');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeAtPath([0, 'name'])!.value, 'Bob');
+      expect(tester.widget<TextField>(field).controller!.text, '30');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'Bob');
+      expect(controller.undoCount, 1);
+    });
+
+    testWidgets(
+      'moving to another cell validates first and never discards invalid text',
+      (tester) async {
+        final controller = await pumpTable(tester, [
+          {'name': 'Ada', 'age': 30},
+        ]);
+        await tester.tap(find.text('30'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'bad');
+        await tester.tap(find.text('Ada'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(JsonTreeStrings.defaults.edit.invalidNumber),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'bad',
+        );
+        await tester.enterText(find.byType(TextField), '31');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ada'));
+        await tester.pumpAndSettle();
+        expect(controller.document.nodeAtPath([0, 'age'])!.value, 31);
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'Ada',
+        );
+      },
+    );
+
+    testWidgets('boolean choices commit one typed edit', (tester) async {
+      final controller = await pumpTable(tester, [
+        {'active': false},
+      ]);
+      await tester.tap(find.text('false'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.text('true'));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeAtPath([0, 'active'])!.value, isTrue);
+      expect(controller.undoCount, 1);
+    });
+
+    testWidgets('expanding a cell retains its draft and accepts newlines', (
+      tester,
+    ) async {
+      final controller = await pumpTable(tester, [
+        {'name': 'Ada'},
+      ]);
+      await tester.tap(find.text('Ada'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'first');
+      await tester.tap(find.byTooltip('Expand editor'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'first');
+      expect(tester.widget<TextField>(field).maxLines, greaterThan(1));
+      await tester.enterText(field, 'first\nsecond');
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(
+        controller.document.nodeAtPath([0, 'name'])!.value,
+        'first\nsecond',
+      );
+    });
+
+    testWidgets('multiline values stay editable above a mobile keyboard', (
+      tester,
+    ) async {
+      final controller = JsonTreeController()
+        ..load([
+          {'notes': 'one\ntwo\nthree\nfour\nfive'},
+        ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          Center(
+            child: SizedBox(
+              width: 260,
+              height: 158,
+              child: JsonTreeTableView(controller: controller),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('one'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(controller.undoCount, 0);
     });
 
     testWidgets('non-array-of-objects shows unavailable message', (

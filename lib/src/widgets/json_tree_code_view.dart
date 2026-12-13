@@ -1,123 +1,26 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:meta/meta.dart';
 
 import '../controller/json_tree_controller.dart';
 import '../core/json_document.dart';
 import '../core/json_edit.dart';
-import '../core/json_node.dart';
+import '../core/json_edit_validation.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'json_tree_mode_viewport.dart';
 
-/// Documents larger than this many nodes render code mode as plain text:
-/// per-token spans would cost more than they save.
-const int _kMaxHighlightedNodes = 50000;
-
-/// Builds pretty-printed, syntax-highlighted lines for [document].
-///
-/// One span list per output line, so the view can virtualize lines with a
-/// `ListView.builder` instead of laying out one giant paragraph (which
-/// does not complete in reasonable time at tens of thousands of spans).
-/// Mirrors `JsonDocument.encode(indent: '  ')` layout with per-token
-/// styles from [style]. Iterative over the flat node list.
-@internal
-List<List<InlineSpan>> buildHighlightedJsonLines(
-  JsonDocument document,
-  JsonTreeStyle style,
-) {
-  final root = document.root;
-  if (root == null) return const [];
-  if (document.length > _kMaxHighlightedNodes) {
-    return [
-      for (final line in document.encode(indent: '  ').split('\n'))
-        [TextSpan(text: line, style: style.measurementTextStyle)],
-    ];
-  }
-  final lines = <List<InlineSpan>>[];
-  var current = <InlineSpan>[];
-  final stack = <_CodeFrame>[];
-  void add(String text, TextStyle textStyle) {
-    final parts = text.split('\n');
-    for (var i = 0; i < parts.length; i++) {
-      if (i > 0) {
-        lines.add(current);
-        current = <InlineSpan>[];
-      }
-      if (parts[i].isNotEmpty) {
-        current.add(TextSpan(text: parts[i], style: textStyle));
-      }
-    }
-  }
-
-  void writeValue(JsonNode node) {
-    switch (node.kind) {
-      case JsonNodeKind.object:
-      case JsonNodeKind.array:
-        if (node.childCount == 0) {
-          add(
-            '${node.openBracket}${node.closeBracket}',
-            style.bracketTextStyle,
-          );
-          return;
-        }
-        add(node.openBracket, style.bracketTextStyle);
-        stack.add(_CodeFrame(node, document.childrenOf(node).toList()));
-      case JsonNodeKind.string:
-        add(jsonEncode(node.value), style.stringTextStyle);
-      case JsonNodeKind.number:
-        add('${node.value}', style.numberTextStyle);
-      case JsonNodeKind.boolean:
-        add('${node.value}', style.booleanTextStyle);
-      case JsonNodeKind.nullValue:
-        add('null', style.nullTextStyle);
-      case JsonNodeKind.circularReference:
-        add('"[Circular Reference]"', style.circularReferenceTextStyle);
-      case JsonNodeKind.closingBracket:
-        break;
-    }
-  }
-
-  writeValue(root);
-  while (stack.isNotEmpty) {
-    final frame = stack.last;
-    if (frame.index < frame.children.length) {
-      final child = frame.children[frame.index++];
-      if (frame.index > 1) add(',', style.bracketTextStyle);
-      add('\n${'  ' * child.depth}', style.bracketTextStyle);
-      final key = child.key;
-      if (key != null) {
-        add(jsonEncode(key), style.keyTextStyle);
-        add(': ', style.bracketTextStyle);
-      }
-      writeValue(child);
-    } else {
-      stack.removeLast();
-      add(
-        '\n${'  ' * frame.node.depth}${frame.node.closeBracket}',
-        style.bracketTextStyle,
-      );
-    }
-  }
-  lines.add(current);
-  return lines;
-}
-
-class _CodeFrame {
-  _CodeFrame(this.node, this.children);
-
-  final JsonNode node;
-  final List<JsonNode> children;
-  int index = 0;
-}
+part 'json_tree_code_editor.dart';
 
 /// Code mode presentation of a [JsonTreeController]'s document.
 ///
 /// Shows pretty-printed, syntax-highlighted JSON. With editing enabled,
-/// **Edit text** swaps in a plain text field; Format/Minify reformat the
-/// draft, and Apply parses it back through the controller as one undoable
+/// **Edit text** keeps token colors and folding in the editable draft.
+/// Format and Minify reformat the draft. Apply parses it as one undoable
 /// edit (invalid JSON is reported inline and changes nothing).
 class JsonTreeCodeView extends StatefulWidget {
   /// Creates a code view bound to [controller].
@@ -127,6 +30,9 @@ class JsonTreeCodeView extends StatefulWidget {
     this.style,
     this.strings,
     this.readOnly = false,
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.onEditRejected,
   });
 
   /// The controller whose document is shown and edited.
@@ -141,20 +47,83 @@ class JsonTreeCodeView extends StatefulWidget {
   /// Whether text editing is disabled (viewing and copying still work).
   final bool readOnly;
 
+  /// Whether both axes can display scrollbars.
+  final bool showScrollbar;
+
+  /// Optional visibility override for the scrollbar thumbs.
+  final bool? scrollbarThumbVisibility;
+
+  /// Called when the controller rejects an applied draft.
+  final ValueChanged<JsonEditResult>? onEditRejected;
+
   @override
   State<JsonTreeCodeView> createState() => _JsonTreeCodeViewState();
 }
 
 class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
-  final TextEditingController _text = TextEditingController();
-  final ScrollController _horizontal = ScrollController();
-  bool _editing = false;
+  final _text = _CodeBuffer();
+  final _editorScroll = ScrollController(keepScrollOffset: false);
+  JsonDocument? _indexedDocument;
+  late _CodeLines _viewer;
+  int _scrollBlock = 0;
+  double _lineHeight = 1;
+
+  void _onEditorScroll() {
+    if (!_editing ||
+        !_editorScroll.hasClients ||
+        _text.lines.starts.length < 400) {
+      return;
+    }
+    final block = _editorScroll.offset ~/ (_lineHeight * 64);
+    if (_scrollBlock != block) setState(() => _scrollBlock = block);
+  }
+
+  JsonDocument? _draftSource;
+  bool get _editing => _draftSource != null;
   String? _error;
+  Timer? _copyTimer;
+  bool? _copySucceeded;
+  final _focus = FocusNode();
+
+  @override
+  void didUpdateWidget(JsonTreeCodeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.readOnly || widget.controller != oldWidget.controller) {
+      _draftSource = null;
+      _error = null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _editorScroll.addListener(_onEditorScroll);
+    final key = widget.key;
+    if (widget.readOnly || key is! PageStorageKey) return;
+    final saved = PageStorage.maybeOf(context)
+        ?.readState(context, identifier: key);
+    if (saved case (final JsonDocument source, final TextEditingValue value)) {
+      _draftSource = source;
+      _text.value = value;
+    }
+  }
+
+  void _saveDraft() {
+    final key = widget.key;
+    if (key is! PageStorageKey) return;
+    PageStorage.maybeOf(context)?.writeState(
+      context,
+      _editing ? (_draftSource!, _text.value) : null,
+      identifier: key,
+    );
+  }
 
   @override
   void dispose() {
+    _editorScroll.dispose();
+    _focus.dispose();
+    _copyTimer?.cancel();
     _text.dispose();
-    _horizontal.dispose();
     super.dispose();
   }
 
@@ -166,63 +135,203 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
   String get _prettyText => widget.controller.encode(indent: '  ');
 
   void _enterEdit() {
-    _text.text = _prettyText;
+    _scrollBlock = 0;
+    _text.value = TextEditingValue(
+      text: _viewer.source,
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    _text.lines.collapsed
+      ..clear()
+      ..addAll(_viewer.collapsed);
     setState(() {
-      _editing = true;
+      _draftSource = widget.controller.document;
       _error = null;
     });
   }
 
-  void _reformat({required bool pretty}) {
+  void _processDraft({bool? pretty}) {
     final strings = _resolveStrings(context);
-    try {
-      final decoded = jsonDecode(_text.text);
-      _text.text = pretty
-          ? const JsonEncoder.withIndent('  ').convert(decoded)
-          : jsonEncode(decoded);
-      setState(() => _error = null);
-    } on FormatException catch (error) {
-      setState(() => _error = '${strings.invalidJson}: ${error.message}');
-    }
-  }
-
-  void _apply() {
-    final strings = _resolveStrings(context);
+    final controller = widget.controller;
+    if (widget.readOnly || _draftSource != controller.document) return;
     final Object? decoded;
+    final String encoded;
     try {
       decoded = jsonDecode(_text.text);
+      encoded = pretty == true
+          ? const JsonEncoder.withIndent('  ').convert(decoded)
+          : jsonEncode(decoded);
     } on FormatException catch (error) {
-      setState(() => _error = '${strings.invalidJson}: ${error.message}');
+      final offset = error.offset ?? 0;
+      final before = _text.text.substring(0, offset);
+      final line = '\n'.allMatches(before).length + 1;
+      final column = offset - before.lastIndexOf('\n');
+      _text.selection = TextSelection.collapsed(offset: offset);
+      _focus.requestFocus();
+      setState(() => _error = '${strings.invalidJson} ($line:$column)');
+      return;
+    } on JsonUnsupportedObjectError {
+      setState(() => _error = strings.edit.invalidNumber);
       return;
     }
-    final controller = widget.controller;
+    if (pretty != null) {
+      _scrollBlock = 0;
+      _text.lines.collapsed.clear();
+      _text.value = TextEditingValue(
+        text: encoded,
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      _saveDraft();
+      setState(() => _error = null);
+      _focus.requestFocus();
+      return;
+    }
     final root = controller.document.root;
     if (root == null) return;
-    if (controller.encode() == jsonEncode(decoded)) {
-      setState(() {
-        _editing = false;
-        _error = null;
-      });
+    if (controller.encode() == encoded) {
+      _cancel();
       return;
     }
     final result = controller.applyEdit(
       JsonSetValueEdit(targetId: root.id, value: decoded),
     );
     if (!result.applied) {
+      widget.onEditRejected?.call(result);
       setState(
         () => _error =
             result.validation.message ?? strings.edit.errorInvalidValue,
       );
       return;
     }
+    _cancel();
+  }
+
+  void _cancel() {
     setState(() {
-      _editing = false;
+      _draftSource = null;
       _error = null;
     });
+    _saveDraft();
   }
 
   Future<void> _copyPretty() async {
-    await Clipboard.setData(ClipboardData(text: _prettyText));
+    var success = true;
+    try {
+      await Clipboard.setData(ClipboardData(text: _prettyText));
+    } on PlatformException {
+      success = false;
+    }
+    if (!mounted) return;
+    _copyTimer?.cancel();
+    setState(() => _copySucceeded = success);
+    _copyTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copySucceeded = null);
+    });
+  }
+
+  Widget _toolbar(JsonTreeStrings strings, Color foreground, bool stale) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxWidth <
+            (_editing ? 400 : 300) *
+                MediaQuery.textScalerOf(context).scale(14) /
+                14;
+        Widget action(
+          String label,
+          IconData icon,
+          VoidCallback? callback, {
+          bool primary = false,
+        }) {
+          if (compact) {
+            return primary
+                ? IconButton.filled(
+                    tooltip: label,
+                    icon: Icon(icon),
+                    onPressed: callback,
+                  )
+                : IconButton(
+                    tooltip: label,
+                    icon: Icon(icon),
+                    onPressed: callback,
+                  );
+          }
+          final child = Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+          return primary
+              ? FilledButton.icon(
+                  onPressed: callback,
+                  icon: Icon(icon, size: 16),
+                  label: child,
+                )
+              : TextButton.icon(
+                  onPressed: callback,
+                  icon: Icon(icon, size: 16),
+                  label: child,
+                );
+        }
+
+        final actions = [
+          if (_editing) ...[
+            action(
+              strings.formatJson,
+              Icons.format_align_left_rounded,
+              stale ? null : () => _processDraft(pretty: true),
+            ),
+            action(
+              strings.minifyJson,
+              Icons.compress_rounded,
+              stale ? null : () => _processDraft(pretty: false),
+            ),
+            action(strings.edit.cancel, Icons.close_rounded, _cancel),
+            action(
+              strings.edit.apply,
+              Icons.check_rounded,
+              stale ? null : () => _processDraft(),
+              primary: true,
+            ),
+          ] else ...[
+            action(
+              switch (_copySucceeded) {
+                true => strings.copied,
+                false => strings.copyFailed,
+                null => strings.copyJson,
+              },
+              switch (_copySucceeded) {
+                true => Icons.check_rounded,
+                false => Icons.error_outline,
+                null => Icons.copy_rounded,
+              },
+              _copyPretty,
+            ),
+            if (!widget.readOnly)
+              action(
+                strings.editText,
+                Icons.edit_outlined,
+                _enterEdit,
+                primary: true,
+              ),
+          ],
+        ];
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: foreground.withValues(alpha: 0.035),
+            border: Border(
+              bottom: BorderSide(color: foreground.withValues(alpha: 0.12)),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [for (final action in actions) Flexible(child: action)],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -233,10 +342,11 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final errorColor = style.palette.error ?? scheme.error;
     final baseTextStyle = TextStyle(
-      fontFamily: style.metrics.fontFamily,
+      fontFamily: style.metrics.fontFamily ?? 'monospace',
       fontFamilyFallback: style.metrics.fontFamilyFallback,
       fontSize: style.metrics.fontSize,
-      height: 1.45,
+      height: 1.65,
+      letterSpacing: 0,
       color: foreground,
     );
 
@@ -252,150 +362,247 @@ class _JsonTreeCodeViewState extends State<JsonTreeCodeView> {
             ),
           );
         }
-        final lines = _editing
-            ? null
-            : buildHighlightedJsonLines(document, style);
+        _text.theme = style;
+        if (!_editing && _indexedDocument != document) {
+          _indexedDocument = document;
+          _viewer = _CodeLines(_prettyText);
+        }
+        final stale = _editing && _draftSource != document;
+        final error = stale ? strings.draftOutdated : _error;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-              child: Row(
-                children: [
-                  if (!_editing && !widget.readOnly)
-                    FilledButton.tonal(
-                      onPressed: _enterEdit,
-                      child: Text(strings.editText),
-                    ),
-                  if (_editing) ...[
-                    TextButton(
-                      onPressed: () => _reformat(pretty: true),
-                      child: Text(strings.formatJson),
-                    ),
-                    TextButton(
-                      onPressed: () => _reformat(pretty: false),
-                      child: Text(strings.minifyJson),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() {
-                        _editing = false;
-                        _error = null;
-                      }),
-                      child: Text(strings.edit.cancel),
-                    ),
-                    const Spacer(),
-                    FilledButton(
-                      onPressed: _apply,
-                      child: Text(strings.edit.apply),
-                    ),
-                  ] else ...[
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: _copyPretty,
-                      icon: const Icon(Icons.copy_rounded, size: 16),
-                      label: Text(strings.copyJson),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: Text(
-                  _error!,
-                  key: const ValueKey('jsonTreeCodeViewError'),
-                  style: TextStyle(color: errorColor),
+            _toolbar(strings, foreground, stale),
+            if (error != null)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    error,
+                    key: const ValueKey('jsonTreeCodeViewError'),
+                    style: TextStyle(color: errorColor),
+                  ),
                 ),
               ),
             Expanded(
-              child: _editing
-                  ? Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                      child: TextField(
-                        key: const ValueKey('jsonTreeCodeViewField'),
-                        controller: _text,
-                        expands: true,
-                        maxLines: null,
-                        minLines: null,
-                        style: baseTextStyle,
-                        keyboardType: TextInputType.multiline,
-                        textAlignVertical: TextAlignVertical.top,
-                        decoration: const InputDecoration(
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.all(12),
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: _editing
+                    ? ListenableBuilder(
+                        listenable: _text,
+                        builder: (context, _) => _buildLines(
+                          _text.lines,
+                          baseTextStyle,
+                          foreground,
+                          strings,
+                          style,
                         ),
-                        onChanged: (_) {
-                          if (_error != null) setState(() => _error = null);
-                        },
+                      )
+                    : _buildLines(
+                        _viewer,
+                        baseTextStyle,
+                        foreground,
+                        strings,
+                        style,
                       ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildLines(
+    _CodeLines lines,
+    TextStyle base,
+    Color foreground,
+    JsonTreeStrings strings,
+    JsonTreeStyle theme,
+  ) {
+    final visible = lines.visible;
+    final strut = StrutStyle.fromTextStyle(base, forceStrutHeight: true);
+    final painter = TextPainter(
+      text: TextSpan(text: 'M', style: base),
+      strutStyle: strut,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final advance = painter.width;
+    final lineHeight = painter.height;
+    painter.dispose();
+    final gutter = lines.starts.length.toString().length * advance + 42;
+    final current = _editing ? lines.lineAt(_text.selection.extentOffset) : -1;
+    final muted = foreground.withValues(alpha: 0.62);
+    final border = foreground.withValues(alpha: 0.12);
+    var longest = 0;
+    for (final i in visible) {
+      final count = lines.collapsed.contains(i)
+          ? lines.lineText(i).length
+          : lines.endOf(i) - lines.starts[i];
+      longest = math.max(count, longest);
+    }
+
+    Widget marker(int line) {
+      final collapsed = lines.collapsed.contains(line);
+      final foldable = lines.folds.containsKey(line);
+      final number = Text(
+        '${line + 1}',
+        style: base.copyWith(color: current == line ? foreground : muted),
+      );
+      final body = Container(
+        width: gutter,
+        height: lineHeight,
+        decoration: BoxDecoration(
+          color: current == line ? foreground.withValues(alpha: 0.09) : null,
+          border: Border(right: BorderSide(color: border)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            ExcludeSemantics(child: number),
+            SizedBox(
+              width: 29,
+              child: foldable
+                  ? Icon(
+                      collapsed
+                          ? Icons.chevron_right_rounded
+                          : Icons.expand_more_rounded,
+                      size: 18,
+                      color: collapsed ? foreground : muted,
                     )
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        // One horizontal scroll for all lines (per-line
-                        // scroll views sharing a controller churn on every
-                        // recycled row). Width is the widest line measured
-                        // with the monospace advance, computed once here.
-                        var maxChars = 0;
-                        for (final line in lines!) {
-                          var length = 0;
-                          for (final span in line) {
-                            if (span is TextSpan) {
-                              length += span.text?.length ?? 0;
-                            }
-                          }
-                          if (length > maxChars) maxChars = length;
-                        }
-                        final painter = TextPainter(
-                          text: TextSpan(
-                            text: 'M',
-                            style: style.measurementTextStyle,
-                          ),
-                          textDirection: Directionality.of(context),
-                        )..layout();
-                        final advance = painter.width;
-                        painter.dispose();
-                        final width = maxChars * advance + 24;
-                        final lineExtent = (style.metrics.fontSize * 1.45)
-                            .ceilToDouble();
-                        return SingleChildScrollView(
-                          controller: _horizontal,
-                          scrollDirection: Axis.horizontal,
-                          child: SizedBox(
-                            width: width > constraints.maxWidth
-                                ? width
-                                : constraints.maxWidth,
-                            child: ListView.builder(
-                              key: const ValueKey('jsonTreeCodeViewList'),
-                              // Bottom padding must stay a whole multiple
-                              // of itemExtent or the fixed-extent sliver
-                              // asserts on its scroll extent. The extent is
-                              // ceiled to whole pixels so large counts stay
-                              // exact in floating point.
-                              padding: EdgeInsets.only(bottom: lineExtent),
-                              // Only viewport lines lay out, however large
-                              // the document is.
-                              itemExtent: lineExtent,
-                              itemCount: lines.length,
-                              itemBuilder: (context, index) {
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                  ),
-                                  child: Text.rich(
-                                    TextSpan(
-                                      children: lines[index],
-                                      style: baseTextStyle,
-                                    ),
-                                    maxLines: 1,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        );
-                      },
+                  : null,
+            ),
+          ],
+        ),
+      );
+      if (!foldable) return body;
+      return Tooltip(
+        message:
+            '${collapsed ? strings.expandSubtree : strings.collapseSubtree} · ${line + 1}',
+        child: InkWell(
+          key: ValueKey('jsonTreeCodeFold-$line'),
+          onTap: () {
+            if (_editing) {
+              _text.toggle(line);
+              _focus.requestFocus();
+            } else {
+              setState(() {
+                if (!lines.collapsed.remove(line)) lines.collapsed.add(line);
+              });
+            }
+          },
+          child: body,
+        ),
+      );
+    }
+
+    final textWidth = longest * advance + 36;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!_editing) {
+          return JsonTreeModeViewport(
+            width: math.max(textWidth + gutter, constraints.maxWidth),
+            listKey: const ValueKey('jsonTreeCodeViewList'),
+            showScrollbar: widget.showScrollbar,
+            thumbVisibility: widget.scrollbarThumbVisibility,
+            rowHeight: lineHeight.ceilToDouble(),
+            count: visible.length,
+            buildRow: (context, index) {
+              final line = visible[index];
+              return Row(
+                children: [
+                  marker(line),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: _highlight(lines.lineText(line), theme),
+                        style: base,
+                      ),
+                      maxLines: 1,
+                      softWrap: false,
                     ),
+                  ),
+                ],
+              );
+            },
+          );
+        }
+        _lineHeight = lineHeight;
+        final first = (64 * (_scrollBlock - 1)).clamp(0, visible.length - 1);
+        final last = first + 192 + (constraints.maxHeight / lineHeight).ceil();
+        final windowed = visible.length >= 400;
+        _text.firstColored = windowed ? lines.starts[visible[first]] : 0;
+        _text.lastColored = windowed && last < visible.length
+            ? lines.starts[visible[last]]
+            : lines.source.length;
+        final field = TextField(
+          key: const ValueKey('jsonTreeCodeViewField'),
+          controller: _text,
+          scrollController: _editorScroll,
+          focusNode: _focus,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          smartQuotesType: SmartQuotesType.disabled,
+          smartDashesType: SmartDashesType.disabled,
+          expands: true,
+          maxLines: null,
+          minLines: null,
+          style: base,
+          strutStyle: strut,
+          keyboardType: TextInputType.multiline,
+          textAlignVertical: TextAlignVertical.top,
+          decoration: null,
+          onChanged: (_) {
+            _saveDraft();
+            if (_error != null) setState(() => _error = null);
+          },
+        );
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: gutter,
+              child: ListenableBuilder(
+                listenable: _editorScroll,
+                builder: (context, _) {
+                  final offset = _editorScroll.hasClients
+                      ? _editorScroll.offset
+                      : 0.0;
+                  final first = math.max(0, (offset / lineHeight).floor());
+                  final last = math.min(
+                    visible.length,
+                    ((offset + constraints.maxHeight) / lineHeight).ceil(),
+                  );
+                  return Stack(
+                    children: [
+                      for (var i = first; i < last; i++)
+                        Positioned(
+                          top: i * lineHeight - offset,
+                          child: marker(visible[i]),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: math.max(textWidth, constraints.maxWidth - gutter),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: field,
+                  ),
+                ),
+              ),
             ),
           ],
         );

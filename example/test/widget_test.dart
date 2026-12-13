@@ -5,6 +5,27 @@ import 'package:flutter_json_tree_example/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('showcase modes have usable data and hide tree-only actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const JsonTreeExampleApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Table'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alex'), findsOneWidget);
+    expect(find.byTooltip('Hide Search (Ctrl+F)'), findsNothing);
+    await tester.tap(find.text('Code'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JsonTreeCodeView), findsOneWidget);
+    await tester.tap(find.text('Tree'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JsonTreeSearchBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'wide viewport renders inspector sidebar and tree without overflow',
     (tester) async {

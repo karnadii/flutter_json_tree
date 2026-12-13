@@ -70,6 +70,13 @@ class JsonTreeStrings {
     this.previousProblem = 'Previous problem',
     this.treeMode = 'Tree',
     this.codeMode = 'Code',
+    this.tableEmpty = 'No rows to display',
+    this.tableMissing = 'Missing value',
+    this.copyFailed = 'Copy failed',
+    this.draftOutdated =
+        'Document changed. Copy your draft before reopening the editor.',
+    this.expandEditor = 'Expand editor',
+    this.collapseEditor = 'Collapse editor',
     this.tableMode = 'Table',
     this.tableUnavailable = 'Table view needs an array of objects.',
     this.tableRowIndexHeader = '#',
@@ -252,6 +259,24 @@ class JsonTreeStrings {
   /// Label for the code (text) view mode.
   final String codeMode;
 
+  /// Shown for an empty table.
+  final String tableEmpty;
+
+  /// Accessible label for a missing table cell.
+  final String tableMissing;
+
+  /// Feedback when writing to the clipboard fails.
+  final String copyFailed;
+
+  /// Shown when a draft no longer matches its source document.
+  final String draftOutdated;
+
+  /// Opens the multiline cell editor.
+  final String expandEditor;
+
+  /// Returns to the inline cell editor.
+  final String collapseEditor;
+
   /// Label for the table view mode.
   final String tableMode;
 
@@ -380,6 +405,12 @@ class JsonTreeStrings {
     String? previousProblem,
     String? treeMode,
     String? codeMode,
+    String? tableEmpty,
+    String? tableMissing,
+    String? copyFailed,
+    String? draftOutdated,
+    String? expandEditor,
+    String? collapseEditor,
     String? tableMode,
     String? tableUnavailable,
     String? tableRowIndexHeader,
@@ -450,6 +481,12 @@ class JsonTreeStrings {
       previousProblem: previousProblem ?? this.previousProblem,
       treeMode: treeMode ?? this.treeMode,
       codeMode: codeMode ?? this.codeMode,
+      tableEmpty: tableEmpty ?? this.tableEmpty,
+      tableMissing: tableMissing ?? this.tableMissing,
+      copyFailed: copyFailed ?? this.copyFailed,
+      draftOutdated: draftOutdated ?? this.draftOutdated,
+      expandEditor: expandEditor ?? this.expandEditor,
+      collapseEditor: collapseEditor ?? this.collapseEditor,
       tableMode: tableMode ?? this.tableMode,
       tableUnavailable: tableUnavailable ?? this.tableUnavailable,
       tableRowIndexHeader: tableRowIndexHeader ?? this.tableRowIndexHeader,
@@ -522,6 +559,12 @@ class JsonTreeStrings {
           previousProblem == other.previousProblem &&
           treeMode == other.treeMode &&
           codeMode == other.codeMode &&
+          tableEmpty == other.tableEmpty &&
+          tableMissing == other.tableMissing &&
+          copyFailed == other.copyFailed &&
+          draftOutdated == other.draftOutdated &&
+          expandEditor == other.expandEditor &&
+          collapseEditor == other.collapseEditor &&
           tableMode == other.tableMode &&
           tableUnavailable == other.tableUnavailable &&
           tableRowIndexHeader == other.tableRowIndexHeader &&
@@ -590,6 +633,12 @@ class JsonTreeStrings {
     previousProblem,
     treeMode,
     codeMode,
+    tableEmpty,
+    tableMissing,
+    copyFailed,
+    draftOutdated,
+    expandEditor,
+    collapseEditor,
     tableMode,
     tableUnavailable,
     tableRowIndexHeader,
