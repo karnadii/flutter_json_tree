@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
@@ -66,7 +66,7 @@ class JsonFindBar extends StatefulWidget {
   final String query;
 
   /// Current matching options.
-  final JsonTreeSearchOptions options;
+  final JsonSearchOptions options;
 
   /// Invalid-pattern message, or `null`.
   final String? error;
@@ -81,7 +81,7 @@ class JsonFindBar extends StatefulWidget {
   final ValueChanged<String> onQueryChanged;
 
   /// Called when a mode toggle changes.
-  final ValueChanged<JsonTreeSearchOptions> onOptionsChanged;
+  final ValueChanged<JsonSearchOptions> onOptionsChanged;
 
   /// Moves to the previous match.
   final VoidCallback onPreviousMatch;

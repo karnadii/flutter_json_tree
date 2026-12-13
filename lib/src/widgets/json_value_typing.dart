@@ -6,7 +6,7 @@ import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 
 /// How text typed into an inline editor is converted to a JSON value.
-enum JsonTreeValueTyping {
+enum JsonValueTyping {
   /// Keeps the edited node's existing type.
   ///
   /// Strings stay strings (the raw text is used, so typing `123` into a string
@@ -35,7 +35,7 @@ final RegExp _jsonNumberPattern = RegExp(
 /// Matches the JSON number grammar exactly, rejecting hex, leading `+` or
 /// zeroes, `NaN`, and `Infinity`.
 @internal
-num? parseJsonTreeNumber(String text) {
+num? parseJsonNumber(String text) {
   if (!_jsonNumberPattern.hasMatch(text)) return null;
   final value = num.tryParse(text);
   if (value == null || !value.isFinite) return null;
@@ -44,12 +44,12 @@ num? parseJsonTreeNumber(String text) {
 
 /// Outcome of parsing one inline draft.
 @immutable
-class JsonTreeInlineValue {
+class JsonInlineValue {
   /// A draft that resolved to [value].
-  const JsonTreeInlineValue.valid(this.value) : error = null;
+  const JsonInlineValue.valid(this.value) : error = null;
 
   /// A draft that cannot be committed, with a localized [error].
-  const JsonTreeInlineValue.invalid(String this.error) : value = null;
+  const JsonInlineValue.invalid(String this.error) : value = null;
 
   /// The parsed JSON value, or `null` when [error] is set (or the draft parses
   /// to JSON `null`).
@@ -62,65 +62,65 @@ class JsonTreeInlineValue {
   bool get isValid => error == null;
 }
 
-/// Infers a value from [text] using the [JsonTreeValueTyping.infer] rules.
-JsonTreeInlineValue _inferInlineValue(String text) {
+/// Infers a value from [text] using the [JsonValueTyping.infer] rules.
+JsonInlineValue _inferInlineValue(String text) {
   switch (text) {
     case 'true':
-      return const JsonTreeInlineValue.valid(true);
+      return const JsonInlineValue.valid(true);
     case 'false':
-      return const JsonTreeInlineValue.valid(false);
+      return const JsonInlineValue.valid(false);
     case 'null':
-      return const JsonTreeInlineValue.valid(null);
+      return const JsonInlineValue.valid(null);
     case '{}':
-      return const JsonTreeInlineValue.valid(<String, Object?>{});
+      return const JsonInlineValue.valid(<String, Object?>{});
     case '[]':
-      return const JsonTreeInlineValue.valid(<Object?>[]);
+      return const JsonInlineValue.valid(<Object?>[]);
   }
-  final number = parseJsonTreeNumber(text);
-  if (number != null) return JsonTreeInlineValue.valid(number);
+  final number = parseJsonNumber(text);
+  if (number != null) return JsonInlineValue.valid(number);
   if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
     try {
       final decoded = jsonDecode(text);
-      if (decoded is String) return JsonTreeInlineValue.valid(decoded);
+      if (decoded is String) return JsonInlineValue.valid(decoded);
     } on FormatException {
       // Not a valid JSON string literal: fall through to a plain string.
     }
   }
-  return JsonTreeInlineValue.valid(text);
+  return JsonInlineValue.valid(text);
 }
 
 /// Parses [text] typed into the inline editor for [node].
 ///
 /// [node] is the node being edited, or `null` for a provisional insert. Set
 /// [alwaysInfer] for provisional nodes: their type is always inferred, even in
-/// [JsonTreeValueTyping.preserve] mode. `null` nodes infer too, because their
+/// [JsonValueTyping.preserve] mode. `null` nodes infer too, because their
 /// text draft has no existing type to preserve.
-JsonTreeInlineValue parseJsonTreeInlineValue({
+JsonInlineValue parseJsonInlineValue({
   required String text,
   required JsonNode? node,
-  required JsonTreeValueTyping typing,
+  required JsonValueTyping typing,
   required JsonEditorStrings strings,
   bool alwaysInfer = false,
 }) {
   if (alwaysInfer ||
       node == null ||
       node.kind == JsonNodeKind.nullValue ||
-      typing == JsonTreeValueTyping.infer) {
+      typing == JsonValueTyping.infer) {
     return _inferInlineValue(text);
   }
   switch (node.kind) {
     case JsonNodeKind.string:
-      return JsonTreeInlineValue.valid(text);
+      return JsonInlineValue.valid(text);
     case JsonNodeKind.number:
-      final number = parseJsonTreeNumber(text);
+      final number = parseJsonNumber(text);
       if (number == null) {
-        return JsonTreeInlineValue.invalid(strings.edit.invalidNumber);
+        return JsonInlineValue.invalid(strings.edit.invalidNumber);
       }
-      return JsonTreeInlineValue.valid(number);
+      return JsonInlineValue.valid(number);
     case JsonNodeKind.boolean:
-      if (text == 'true') return const JsonTreeInlineValue.valid(true);
-      if (text == 'false') return const JsonTreeInlineValue.valid(false);
-      return JsonTreeInlineValue.invalid(strings.edit.errorInvalidValue);
+      if (text == 'true') return const JsonInlineValue.valid(true);
+      if (text == 'false') return const JsonInlineValue.valid(false);
+      return JsonInlineValue.invalid(strings.edit.errorInvalidValue);
     case JsonNodeKind.object:
     case JsonNodeKind.array:
     case JsonNodeKind.circularReference:

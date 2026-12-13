@@ -128,7 +128,7 @@ void main() {
       );
       expect(a.hashCode, isA<int>());
       expect(a == JsonTreeFormat.defaults, isFalse);
-      expect(a.copyWith(clearRootLabel: true).rootLabel, isNull);
+      expect(a.copyWith(rootLabel: () => null).rootLabel, isNull);
       expect(a.copyWith(quoteKeys: false).rootLabel, 'root');
       expect(JsonTreeFormat.lerp(a, JsonTreeFormat.defaults, 0.2), a);
       expect(
@@ -138,7 +138,7 @@ void main() {
     });
 
     test('search options value semantics', () {
-      const a = JsonTreeSearchOptions(
+      const a = JsonSearchOptions(
         caseSensitive: true,
         regex: true,
         wholeWord: true,
@@ -147,14 +147,14 @@ void main() {
       expect(a.toString(), contains('caseSensitive'));
       expect(
         a,
-        const JsonTreeSearchOptions(
+        const JsonSearchOptions(
           caseSensitive: true,
           regex: true,
           wholeWord: true,
         ),
       );
       expect(a.hashCode, isA<int>());
-      expect(a == JsonTreeSearchOptions.defaults, isFalse);
+      expect(a == JsonSearchOptions.defaults, isFalse);
     });
 
     test('localization delegate', () {
@@ -236,19 +236,19 @@ void main() {
 
   group('painter and selection edge values', () {
     test('guide style metrics and equality branches', () {
-      const a = JsonTreeGuideStyle(
+      const a = JsonEditorGuideStyle(
         visible: true,
-        pattern: JsonTreeGuidePattern.solid,
+        pattern: JsonEditorGuidePattern.solid,
       );
       expect(
         a ==
-            const JsonTreeGuideStyle(
+            const JsonEditorGuideStyle(
               visible: true,
-              pattern: JsonTreeGuidePattern.solid,
+              pattern: JsonEditorGuidePattern.solid,
             ),
         isTrue,
       );
-      expect(JsonTreeGuideStyle.lerp(a, a, 0.5), a);
+      expect(JsonEditorGuideStyle.lerp(a, a, 0.5), a);
     });
   });
 

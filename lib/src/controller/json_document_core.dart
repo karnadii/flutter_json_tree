@@ -172,7 +172,8 @@ class JsonDocumentCore extends ChangeNotifier {
 
   /// Problems found by validating the current document against [schema],
   /// in document order. Empty when no schema is set.
-  List<JsonSchemaDiagnostic> get diagnostics => _diagnostics;
+  List<JsonSchemaDiagnostic> get diagnostics =>
+      List<JsonSchemaDiagnostic>.unmodifiable(_diagnostics);
 
   /// Whether [diagnostics] contains at least one entry.
   bool get hasDiagnostics => _diagnostics.isNotEmpty;
@@ -185,7 +186,9 @@ class JsonDocumentCore extends ChangeNotifier {
 
   /// Diagnostics attached to [node] (empty for clean nodes).
   List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
-      _diagnosticsByNode[node.id] ?? const [];
+      List<JsonSchemaDiagnostic>.unmodifiable(
+        _diagnosticsByNode[node.id] ?? const [],
+      );
 
   /// The effective schema applying to [node], or `null` when no schema is
   /// set or the path crosses a combinator. Used for editor suggestions.

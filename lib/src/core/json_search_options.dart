@@ -2,9 +2,9 @@ import 'package:meta/meta.dart';
 
 /// Options controlling how `JsonTreeEngine.search` matches nodes.
 @immutable
-class JsonTreeSearchOptions {
+class JsonSearchOptions {
   /// Creates search options.
-  const JsonTreeSearchOptions({
+  const JsonSearchOptions({
     this.caseSensitive = false,
     this.regex = false,
     this.wholeWord = false,
@@ -36,16 +36,16 @@ class JsonTreeSearchOptions {
   final int maxPatternLength;
 
   /// The default literal, case-insensitive search.
-  static const JsonTreeSearchOptions defaults = JsonTreeSearchOptions();
+  static const JsonSearchOptions defaults = JsonSearchOptions();
 
   /// Creates a copy with the given fields replaced.
-  JsonTreeSearchOptions copyWith({
+  JsonSearchOptions copyWith({
     bool? caseSensitive,
     bool? regex,
     bool? wholeWord,
     int? maxPatternLength,
   }) {
-    return JsonTreeSearchOptions(
+    return JsonSearchOptions(
       caseSensitive: caseSensitive ?? this.caseSensitive,
       regex: regex ?? this.regex,
       wholeWord: wholeWord ?? this.wholeWord,
@@ -56,7 +56,7 @@ class JsonTreeSearchOptions {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeSearchOptions &&
+      other is JsonSearchOptions &&
           caseSensitive == other.caseSensitive &&
           regex == other.regex &&
           wholeWord == other.wholeWord &&
@@ -68,7 +68,7 @@ class JsonTreeSearchOptions {
 
   @override
   String toString() =>
-      'JsonTreeSearchOptions(caseSensitive: $caseSensitive, '
+      'JsonSearchOptions(caseSensitive: $caseSensitive, '
       'regex: $regex, wholeWord: $wholeWord, '
       'maxPatternLength: $maxPatternLength)';
 }

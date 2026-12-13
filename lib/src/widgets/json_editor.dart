@@ -59,9 +59,10 @@ class JsonEditor extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onEditRejected,
+    this.onJsonCopied,
+    this.onPathCopied,
     this.showSearchBar = false,
-    this.searchBarBuilder,
-    this.noMatchesBuilder,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -99,9 +100,10 @@ class JsonEditor extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onEditRejected,
+    this.onJsonCopied,
+    this.onPathCopied,
     this.showSearchBar = false,
-    this.searchBarBuilder,
-    this.noMatchesBuilder,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -141,7 +143,7 @@ class JsonEditor extends StatefulWidget {
   /// panes, so a node locked in one mode stays locked in the other. Code
   /// mode replaces the whole document and cannot enforce per-node
   /// permissions, so it is read-only whenever any gate is supplied.
-  final JsonTreeCanEdit? canEdit;
+  final JsonEditorCanEdit? canEdit;
 
   /// Visual style override shared by all modes.
   final JsonEditorStyle? style;
@@ -182,11 +184,21 @@ class JsonEditor extends StatefulWidget {
   /// in its session; this only seeds initial visibility.
   final bool showSearchBar;
 
-  /// Builds custom content for the tree pane's search bar slot.
-  final JsonTreeSearchBarBuilder? searchBarBuilder;
+  /// Called whenever the active pane's edit is rejected by validation.
+  ///
+  /// Forwarded to whichever pane (Tree, Code, or Table) is active.
+  final ValueChanged<JsonEditResult>? onEditRejected;
 
-  /// Builds the placeholder shown when a tree search hides every row.
-  final JsonTreeNoMatchesBuilder? noMatchesBuilder;
+  /// Called when a JSON value is copied in the active pane.
+  ///
+  /// Forwarded to the Tree, Code, and Table panes.
+  final ValueChanged<String>? onJsonCopied;
+
+  /// Called when a path is copied in the active pane.
+  ///
+  /// Forwarded to the Tree and Table panes (Code copies whole documents,
+  /// not paths).
+  final ValueChanged<String>? onPathCopied;
 
   /// Whether `Ctrl`/`Cmd`+`F` toggles the active pane's Find panel.
   final bool enableSearchShortcut;
@@ -198,7 +210,7 @@ class JsonEditor extends StatefulWidget {
   final WidgetBuilder? loadingBuilder;
 
   /// Error state builder.
-  final JsonTreeErrorBuilder? errorBuilder;
+  final JsonEditorErrorBuilder? errorBuilder;
 
   /// Empty state builder.
   final WidgetBuilder? emptyBuilder;
@@ -238,14 +250,14 @@ class _JsonEditorState extends State<JsonEditor> {
   JsonEditorController? _editor;
   bool _ownsEditor = true;
 
-  List<JsonTreeCanEdit>? _gateSources;
-  JsonTreeCanEdit? _combinedGate;
+  List<JsonEditorCanEdit>? _gateSources;
+  JsonEditorCanEdit? _combinedGate;
 
   /// The permission gate every pane enforces, or `null` when unrestricted.
   ///
   /// Memoized by the identity of its sources so the options passed to the
   /// panes stay equal across rebuilds.
-  JsonTreeCanEdit? get _effectiveCanEdit {
+  JsonEditorCanEdit? get _effectiveCanEdit {
     final sources = [
       ?widget.canEdit,
       ?widget.treeOptions.canEdit,
@@ -361,14 +373,15 @@ class _JsonEditorState extends State<JsonEditor> {
         strings: widget.strings,
         options: canEdit == null
             ? widget.treeOptions
-            : widget.treeOptions.copyWith(canEdit: canEdit),
+            : widget.treeOptions.copyWith(canEdit: () => canEdit),
         showScrollbar: widget.showScrollbar,
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
         showSearchBar: widget.showSearchBar,
-        searchBarBuilder: widget.searchBarBuilder,
-        noMatchesBuilder: widget.noMatchesBuilder,
+        onEditRejected: widget.onEditRejected,
+        onJsonCopied: widget.onJsonCopied,
+        onPathCopied: widget.onPathCopied,
         enableSearchShortcut: widget.enableSearchShortcut,
         onSearchVisibilityChanged: widget.onSearchVisibilityChanged,
         loadingBuilder: widget.loadingBuilder,
@@ -397,6 +410,8 @@ class _JsonEditorState extends State<JsonEditor> {
         errorBuilder: widget.errorBuilder,
         emptyBuilder: widget.emptyBuilder,
         narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
+        onEditRejected: widget.onEditRejected,
+        onJsonCopied: widget.onJsonCopied,
       ),
       JsonEditorMode.table => JsonTable.controlled(
         document: document,
@@ -406,7 +421,7 @@ class _JsonEditorState extends State<JsonEditor> {
         strings: widget.strings,
         options: canEdit == null
             ? widget.tableOptions
-            : widget.tableOptions.copyWith(canEdit: canEdit),
+            : widget.tableOptions.copyWith(canEdit: () => canEdit),
         showScrollbar: widget.showScrollbar,
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
@@ -418,6 +433,9 @@ class _JsonEditorState extends State<JsonEditor> {
         errorBuilder: widget.errorBuilder,
         emptyBuilder: widget.emptyBuilder,
         narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
+        onEditRejected: widget.onEditRejected,
+        onJsonCopied: widget.onJsonCopied,
+        onPathCopied: widget.onPathCopied,
         transitionGuardSink: editor.setTransitionGuard,
       ),
     };

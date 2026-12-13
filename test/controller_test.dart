@@ -170,7 +170,7 @@ void main() {
     expect(controller.filterToMatches, isTrue);
     controller.filterToMatches = false;
 
-    controller.searchOptions = const JsonTreeSearchOptions(
+    controller.searchOptions = const JsonSearchOptions(
       caseSensitive: true,
       regex: true,
       wholeWord: true,
@@ -196,7 +196,7 @@ void main() {
     controller.searchDebounced(
       '',
       delay: const Duration(milliseconds: 5),
-      options: const JsonTreeSearchOptions(),
+      options: const JsonSearchOptions(),
     );
     expect(controller.hasPendingSearch, isFalse);
     await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -459,7 +459,7 @@ void main() {
       final document = JsonDocumentController();
       final controller = JsonTreeSession(document: document);
       document.setDocument(doc());
-      const regex = JsonTreeSearchOptions(regex: true);
+      const regex = JsonSearchOptions(regex: true);
 
       final longPattern = 'a' * 600;
       expect(
@@ -493,7 +493,7 @@ void main() {
     document.setDocument(doc());
     controller.search(
       'abcde',
-      options: const JsonTreeSearchOptions(regex: true, maxPatternLength: 4),
+      options: const JsonSearchOptions(regex: true, maxPatternLength: 4),
     );
     expect(controller.searchError, contains('maximum length'));
     expect(controller.searchRegExp, isNull);
@@ -521,7 +521,7 @@ void main() {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
     document.setDocument(JsonDocument.parse({'a': 'İ', 'b': 'ı', 'c': 'i'}));
-    const whole = JsonTreeSearchOptions(wholeWord: true);
+    const whole = JsonSearchOptions(wholeWord: true);
 
     // Whole-word matching uses Unicode RegExp case folding and must not
     // throw for either dotted or dotless I. Each variant matches only itself.
@@ -537,7 +537,7 @@ void main() {
     // lowercase maps both 'İ' and 'i' to 'i', so 'İ' matches those two rows
     // while 'ı' stays distinct. Documented divergence from the whole-word
     // RegExp path above.
-    controller.search('İ', options: JsonTreeSearchOptions.defaults);
+    controller.search('İ', options: JsonSearchOptions.defaults);
     expect(controller.visibleMatchCount, 2);
     controller.dispose();
     document.dispose();
@@ -556,14 +556,14 @@ void main() {
         'f': '123',
       }),
     );
-    const whole = JsonTreeSearchOptions(wholeWord: true);
+    const whole = JsonSearchOptions(wholeWord: true);
     controller.search('über', options: whole);
     expect(controller.visibleMatchCount, 1);
     controller.search('日本', options: whole);
     expect(controller.visibleMatchCount, 1);
     controller.search(
       r'\d+',
-      options: const JsonTreeSearchOptions(regex: true, wholeWord: true),
+      options: const JsonSearchOptions(regex: true, wholeWord: true),
     );
     expect(controller.visibleMatchCount, 1);
     controller.dispose();
@@ -840,7 +840,7 @@ void main() {
     document.setDocument(JsonDocument.parse({'x': 'aa'}));
     controller.search(
       'a{2}',
-      options: const JsonTreeSearchOptions(regex: true, wholeWord: true),
+      options: const JsonSearchOptions(regex: true, wholeWord: true),
     );
     expect(controller.searchError, isNull);
     expect(controller.visibleMatchCount, 1);

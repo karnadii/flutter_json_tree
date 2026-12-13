@@ -86,6 +86,7 @@ class JsonEditorStrings {
     this.undoTyping = 'Undo typing',
     this.undoDocumentChange = 'Undo document change',
     this.pendingDraft = 'Pending draft',
+    this.codePendingDraft = 'Code has an unapplied draft',
     this.replaceWithDraft = 'Replace document with draft',
     this.replaceWithDraftMessage = 'The document changed since this draft began. Replacing it discards those changes.',
     this.codeSearchHint = 'Find in code…',
@@ -322,6 +323,10 @@ class JsonEditorStrings {
   /// Indicator shown when a code draft has not been applied.
   final String pendingDraft;
 
+  /// Semantics label and tooltip for the pending-draft indicator dot on
+  /// the Code segment of the mode toggle.
+  final String codePendingDraft;
+
   /// Action replacing a stale but valid code draft over the document.
   final String replaceWithDraft;
 
@@ -491,6 +496,7 @@ class JsonEditorStrings {
     String? undoTyping,
     String? undoDocumentChange,
     String? pendingDraft,
+    String? codePendingDraft,
     String? replaceWithDraft,
     String? replaceWithDraftMessage,
     String? codeSearchHint,
@@ -580,6 +586,7 @@ class JsonEditorStrings {
       undoTyping: undoTyping ?? this.undoTyping,
       undoDocumentChange: undoDocumentChange ?? this.undoDocumentChange,
       pendingDraft: pendingDraft ?? this.pendingDraft,
+      codePendingDraft: codePendingDraft ?? this.codePendingDraft,
       replaceWithDraft: replaceWithDraft ?? this.replaceWithDraft,
       replaceWithDraftMessage:
           replaceWithDraftMessage ?? this.replaceWithDraftMessage,
@@ -675,6 +682,7 @@ class JsonEditorStrings {
           undoTyping == other.undoTyping &&
           undoDocumentChange == other.undoDocumentChange &&
           pendingDraft == other.pendingDraft &&
+          codePendingDraft == other.codePendingDraft &&
           replaceWithDraft == other.replaceWithDraft &&
           replaceWithDraftMessage == other.replaceWithDraftMessage &&
           codeSearchHint == other.codeSearchHint &&
@@ -762,6 +770,7 @@ class JsonEditorStrings {
     undoTyping,
     undoDocumentChange,
     pendingDraft,
+    codePendingDraft,
     replaceWithDraft,
     replaceWithDraftMessage,
     codeSearchHint,

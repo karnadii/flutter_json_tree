@@ -10,7 +10,7 @@ import '../theme/json_tree_icons.dart';
 import '../theme/json_tree_style.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
-import 'json_tree_value_typing.dart';
+import 'json_value_typing.dart';
 
 /// Maximum number of characters a value may have before the inline editor
 /// switches to the modal editor.
@@ -242,7 +242,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     kind: _kind,
     value: switch (_kind) {
       JsonNodeKind.string => _valueController.text,
-      JsonNodeKind.number => parseJsonTreeNumber(_valueController.text),
+      JsonNodeKind.number => parseJsonNumber(_valueController.text),
       JsonNodeKind.boolean => _boolean,
       _ => null,
     },
@@ -254,9 +254,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   void _onNumberChanged(String text) {
-    final error = parseJsonTreeNumber(text) == null
-        ? _edit.invalidNumber
-        : null;
+    final error = parseJsonNumber(text) == null ? _edit.invalidNumber : null;
     if (error == _valueError) return;
     setState(() => _valueError = error);
   }
@@ -338,7 +336,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
       },
       JsonNodeKind.number => switch (previous) {
         JsonNodeKind.string
-            when parseJsonTreeNumber(_valueController.text) != null =>
+            when parseJsonNumber(_valueController.text) != null =>
           _valueController.text,
         JsonNodeKind.boolean => _boolean ? '1' : '0',
         _ => '0',
@@ -347,7 +345,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     };
     final boolean = switch (kind) {
       JsonNodeKind.boolean => switch (previous) {
-        JsonNodeKind.number => parseJsonTreeNumber(_valueController.text) != 0,
+        JsonNodeKind.number => parseJsonNumber(_valueController.text) != 0,
         JsonNodeKind.string => _valueController.text == 'true',
         _ => _boolean,
       },
@@ -377,7 +375,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   void _save() {
     final draft = _draft();
     if (_kind == JsonNodeKind.number &&
-        parseJsonTreeNumber(_valueController.text) == null) {
+        parseJsonNumber(_valueController.text) == null) {
       setState(() => _valueError = _edit.invalidNumber);
       return;
     }
@@ -625,7 +623,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
       return _valueController.text == candidate;
     }
     if (_kind == JsonNodeKind.number) {
-      return parseJsonTreeNumber(_valueController.text) == candidate;
+      return parseJsonNumber(_valueController.text) == candidate;
     }
     return false;
   }

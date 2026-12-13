@@ -87,7 +87,7 @@ class JsonDocumentHost extends StatefulWidget {
   final WidgetBuilder? loadingBuilder;
 
   /// Error state builder for owned parse failures.
-  final JsonTreeErrorBuilder? errorBuilder;
+  final JsonEditorErrorBuilder? errorBuilder;
 
   /// Forces an owned reload when changed, even if [data] and the parse
   /// limits are unchanged.

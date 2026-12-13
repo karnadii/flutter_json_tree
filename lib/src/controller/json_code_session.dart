@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 
 import '../core/json_document.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 import '../core/text_search.dart';
 
 /// Holds the draft state of one `JsonCode` pane across unmounts and mode
@@ -21,37 +21,60 @@ import '../core/text_search.dart';
 /// session when none is supplied; `JsonEditorController` keeps one lazy
 /// session for its code mode.
 class JsonCodeSession extends ChangeNotifier {
+  TextEditingValue? _draft;
+  JsonDocument? _baselineDocument;
+  int? _baselineRevision;
+  int? _baselineLoadGeneration;
+  String? _errorMessage;
+  final Set<int> _collapsedFolds = <int>{};
+  double _scrollOffset = 0;
+
+  /// Whether the saved draft's text diverges (semantically) from its
+  /// baseline document, as last reported by the mounted editor.
+  ///
+  /// This is a cached flag maintained when the widget saves the draft (the
+  /// widget's pristine check is itself cached), so reading it never
+  /// re-encodes the document. It drives the pending-draft indicator on the
+  /// Code mode segment.
+  bool _isDiverged = false;
+
   /// The draft text and selection saved from the mounted editor, or `null`
   /// when no draft exists.
-  TextEditingValue? draft;
+  TextEditingValue? get draft => _draft;
 
   /// The document the draft started from, or `null` when no draft exists.
-  JsonDocument? baselineDocument;
+  JsonDocument? get baselineDocument => _baselineDocument;
 
   /// The document controller's content revision when the draft started.
-  int? baselineRevision;
+  int? get baselineRevision => _baselineRevision;
 
   /// Load generation the draft belongs to.
   ///
   /// Drafts never survive a fresh load: when the bound document's load
   /// generation differs, the draft is discarded instead of offered as an
   /// overwrite candidate.
-  int? baselineLoadGeneration;
+  int? get baselineLoadGeneration => _baselineLoadGeneration;
 
   /// Localized validation/parse error for the current draft, or `null`.
-  String? errorMessage;
+  String? get errorMessage => _errorMessage;
 
-  /// Folded line indices in the draft.
-  final Set<int> collapsedFolds = <int>{};
+  /// Folded line indices in the draft, as an unmodifiable view.
+  Set<int> get collapsedFolds => Set<int>.unmodifiable(_collapsedFolds);
 
   /// Vertical scroll offset of the editor, restored on remount.
-  double scrollOffset = 0;
+  double get scrollOffset => _scrollOffset;
+
+  /// Whether the saved draft diverges from its baseline document.
+  ///
+  /// `false` for a pristine draft (including formatting-only differences)
+  /// and when no draft exists.
+  bool get isDiverged => _isDiverged;
 
   final List<TextEditingValue> _undoStack = <TextEditingValue>[];
   final List<TextEditingValue> _redoStack = <TextEditingValue>[];
 
   String _searchQuery = '';
-  JsonTreeSearchOptions _searchOptions = JsonTreeSearchOptions.defaults;
+  JsonSearchOptions _searchOptions = JsonSearchOptions.defaults;
   String _searchError = '';
   List<TextSearchMatch> _searchMatches = const [];
   int _currentSearchMatchIndex = -1;
@@ -75,7 +98,7 @@ class JsonCodeSession extends ChangeNotifier {
   String get searchQuery => _searchQuery;
 
   /// Current Code search options.
-  JsonTreeSearchOptions get searchOptions => _searchOptions;
+  JsonSearchOptions get searchOptions => _searchOptions;
 
   /// Invalid-pattern message for the current search, or `null`.
   String? get searchError => _searchError.isEmpty ? null : _searchError;
@@ -109,7 +132,40 @@ class JsonCodeSession extends ChangeNotifier {
 
   /// Sets Find-panel visibility without notifying (used during build-time
   /// revalidation and initialization by the mounted widget).
+  @internal
   void setSearchVisibleSilently(bool visible) => _searchVisible = visible;
+
+  /// Sets the search query, recomputing matches against the last searched
+  /// source (if any), and notifies listeners on change.
+  void setSearchQuery(String query) {
+    updateSearch(
+      query: query,
+      options: _searchOptions,
+      source: _lastSearchSource ?? '',
+      resetCurrent: true,
+    );
+  }
+
+  /// Sets the search options, recomputing matches against the last
+  /// searched source (if any), and notifies listeners on change.
+  void setSearchOptions(JsonSearchOptions options) {
+    updateSearch(
+      query: _searchQuery,
+      options: options,
+      source: _lastSearchSource ?? '',
+      resetCurrent: true,
+    );
+  }
+
+  /// Clears the search query and matches, and notifies listeners.
+  void clearSearch() {
+    updateSearch(
+      query: '',
+      options: _searchOptions,
+      source: _lastSearchSource ?? '',
+      resetCurrent: true,
+    );
+  }
 
   /// Recomputes matches for [source] with the given query/options.
   ///
@@ -118,9 +174,14 @@ class JsonCodeSession extends ChangeNotifier {
   /// active start offset is kept when it still exists (used after text
   /// edits). Listeners are notified only when the match state changed,
   /// unless [notify] is false (used during build-time revalidation).
+  ///
+  /// Widget-to-session plumbing: the mounted `JsonCode` widget recomputes
+  /// matches against the live draft source. Hosts should prefer
+  /// [setSearchQuery] / [setSearchOptions] / [clearSearch].
+  @internal
   void updateSearch({
     required String query,
-    required JsonTreeSearchOptions options,
+    required JsonSearchOptions options,
     required String source,
     bool resetCurrent = false,
     bool notify = true,
@@ -213,7 +274,7 @@ class JsonCodeSession extends ChangeNotifier {
   }
 
   /// Whether a draft snapshot exists.
-  bool get hasDraft => draft != null;
+  bool get hasDraft => _draft != null;
 
   /// Whether local typing undo is available.
   bool get canUndoTyping => _undoStack.isNotEmpty;
@@ -225,6 +286,10 @@ class JsonCodeSession extends ChangeNotifier {
   ///
   /// Callers push the value *before* replacing the editor text (for example
   /// before Format), so undo returns to the pre-command text.
+  ///
+  /// Widget-to-session plumbing driven by the mounted editor's text
+  /// changes.
+  @internal
   void recordTypingUndo(TextEditingValue value) {
     _undoStack.add(value);
     if (_undoStack.length > 200) _undoStack.removeAt(0);
@@ -237,7 +302,7 @@ class JsonCodeSession extends ChangeNotifier {
     if (_undoStack.isEmpty) return null;
     _redoStack.add(current);
     final value = _undoStack.removeLast();
-    draft = value;
+    _draft = value;
     notifyListeners();
     return value;
   }
@@ -248,7 +313,7 @@ class JsonCodeSession extends ChangeNotifier {
     if (_redoStack.isEmpty) return null;
     _undoStack.add(current);
     final value = _redoStack.removeLast();
-    draft = value;
+    _draft = value;
     notifyListeners();
     return value;
   }
@@ -260,18 +325,87 @@ class JsonCodeSession extends ChangeNotifier {
   }
 
   /// Saves the current draft snapshot and notifies listeners.
+  ///
+  /// Widget-to-session plumbing: the mounted `JsonCode` widget mirrors its
+  /// live editor (text, baseline, divergence, error, folds, and scroll)
+  /// into the session on every change. [diverged] is the widget's cached
+  /// pristine check (`true` when the draft text semantically differs from
+  /// [baseline]).
+  @internal
   void saveDraft(
     TextEditingValue value, {
     required JsonDocument baseline,
     required int baselineRevision,
     required int baselineLoadGeneration,
+    required bool diverged,
+    required String? error,
+    required Iterable<int> collapsedFolds,
+    required double scrollOffset,
   }) {
-    draft = value;
-    baselineDocument = baseline;
-    this.baselineRevision = baselineRevision;
-    this.baselineLoadGeneration = baselineLoadGeneration;
+    _applyDraftSnapshot(
+      value,
+      baseline: baseline,
+      baselineRevision: baselineRevision,
+      baselineLoadGeneration: baselineLoadGeneration,
+      diverged: diverged,
+      error: error,
+      collapsedFolds: collapsedFolds,
+      scrollOffset: scrollOffset,
+    );
     notifyListeners();
   }
+
+  /// Saves the draft snapshot without notifying (used by the mounted
+  /// widget from `dispose`, where notifying listeners that are unmounting
+  /// in the same frame would mark widgets as needing build while the
+  /// framework tree is locked).
+  @internal
+  void saveDraftSilently(
+    TextEditingValue value, {
+    required JsonDocument baseline,
+    required int baselineRevision,
+    required int baselineLoadGeneration,
+    required bool diverged,
+    required String? error,
+    required Iterable<int> collapsedFolds,
+    required double scrollOffset,
+  }) => _applyDraftSnapshot(
+    value,
+    baseline: baseline,
+    baselineRevision: baselineRevision,
+    baselineLoadGeneration: baselineLoadGeneration,
+    diverged: diverged,
+    error: error,
+    collapsedFolds: collapsedFolds,
+    scrollOffset: scrollOffset,
+  );
+
+  void _applyDraftSnapshot(
+    TextEditingValue value, {
+    required JsonDocument baseline,
+    required int baselineRevision,
+    required int baselineLoadGeneration,
+    required bool diverged,
+    required String? error,
+    required Iterable<int> collapsedFolds,
+    required double scrollOffset,
+  }) {
+    _draft = value;
+    _baselineDocument = baseline;
+    _baselineRevision = baselineRevision;
+    _baselineLoadGeneration = baselineLoadGeneration;
+    _isDiverged = diverged;
+    _errorMessage = error;
+    _collapsedFolds
+      ..clear()
+      ..addAll(collapsedFolds);
+    _scrollOffset = scrollOffset;
+  }
+
+  /// Stores the draft error without notifying (widget plumbing used when
+  /// no draft snapshot is being saved).
+  @internal
+  void setErrorMessage(String? error) => _errorMessage = error;
 
   /// Clears the draft, folds, scroll offset, error, and typing history.
   ///
@@ -289,13 +423,14 @@ class JsonCodeSession extends ChangeNotifier {
   /// notifying would schedule a rebuild during build.
   @internal
   void clearDraftSilently() {
-    draft = null;
-    baselineDocument = null;
-    baselineRevision = null;
-    baselineLoadGeneration = null;
-    errorMessage = null;
-    collapsedFolds.clear();
-    scrollOffset = 0;
+    _draft = null;
+    _baselineDocument = null;
+    _baselineRevision = null;
+    _baselineLoadGeneration = null;
+    _errorMessage = null;
+    _isDiverged = false;
+    _collapsedFolds.clear();
+    _scrollOffset = 0;
     clearTypingHistory();
     _searchMatches = const [];
     _currentSearchMatchIndex = -1;

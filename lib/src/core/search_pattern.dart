@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-import 'json_tree_search_options.dart';
+import 'json_search_options.dart';
 
 /// A compiled search pattern or the reason it could not be compiled.
 @immutable
@@ -26,7 +26,7 @@ class SearchPattern {
 @internal
 SearchPattern compileSearchPattern(
   String query,
-  JsonTreeSearchOptions options, {
+  JsonSearchOptions options, {
   bool dotAll = false,
 }) {
   if (options.regex && query.length > options.maxPatternLength) {

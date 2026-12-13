@@ -4,7 +4,7 @@ import 'json_document.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_node.dart';
-import 'json_tree_search_options.dart';
+import 'json_search_options.dart';
 import 'search_pattern.dart';
 
 /// Which parts of the JSON a find-and-replace operation edits.
@@ -130,7 +130,7 @@ JsonTreeReplacementPlan buildReplacementEdits({
   required JsonDocument document,
   required String query,
   required String replacement,
-  required JsonTreeSearchOptions options,
+  required JsonSearchOptions options,
   JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
   Iterable<JsonNode>? nodes,
   bool Function(JsonNode node, bool isKey)? canReplace,

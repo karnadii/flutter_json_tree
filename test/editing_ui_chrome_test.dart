@@ -105,7 +105,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             options: const JsonTreeOptions(
-              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+              rowActionsVisibility: JsonEditorRowActionsVisibility.always,
             ),
           ),
         ),
@@ -298,7 +298,7 @@ void main() {
             session: controller,
             readOnly: false,
             options: const JsonTreeOptions(
-              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+              rowActionsVisibility: JsonEditorRowActionsVisibility.always,
             ),
           ),
         ),
@@ -356,7 +356,7 @@ void main() {
             readOnly: false,
             narrowLayoutBreakpoint: 1000,
             options: const JsonTreeOptions(
-              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+              rowActionsVisibility: JsonEditorRowActionsVisibility.always,
             ),
           ),
         ),
@@ -381,10 +381,10 @@ void main() {
             session: controller,
             readOnly: false,
             options: JsonTreeOptions(
-              rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+              rowActionsVisibility: JsonEditorRowActionsVisibility.always,
               canEdit: (node, action) =>
-                  action != JsonTreeEditAction.editValue &&
-                  action != JsonTreeEditAction.remove,
+                  action != JsonEditAction.editValue &&
+                  action != JsonEditAction.remove,
             ),
           ),
         ),
@@ -721,7 +721,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             readOnly: false,
-            options: JsonTreeOptions(onEditRejected: rejected.add),
+            onEditRejected: rejected.add,
           ),
         ),
       );
@@ -796,8 +796,8 @@ void main() {
               enableSelection: true,
               canEdit: (node, action) =>
                   node.key != 'b' ||
-                  (action != JsonTreeEditAction.remove &&
-                      action != JsonTreeEditAction.duplicate),
+                  (action != JsonEditAction.remove &&
+                      action != JsonEditAction.duplicate),
             ),
           ),
         ),
@@ -1098,7 +1098,7 @@ void main() {
             readOnly: false,
             options: const JsonTreeOptions(
               enableSelection: true,
-              selectionBarPlacement: JsonTreeSelectionBarPlacement.floating,
+              selectionBarPlacement: JsonEditorSelectionBarPlacement.floating,
             ),
           ),
         ),
@@ -1113,7 +1113,7 @@ void main() {
       final bar = tester.widget<JsonTreeSelectionBar>(
         find.byType(JsonTreeSelectionBar),
       );
-      expect(bar.placement, JsonTreeSelectionBarPlacement.floating);
+      expect(bar.placement, JsonEditorSelectionBarPlacement.floating);
       expect(bar.onDuplicateSelection, isNotNull);
       expect(bar.onCutSelection, isNotNull);
       expect(bar.onRemoveSelection, isNotNull);

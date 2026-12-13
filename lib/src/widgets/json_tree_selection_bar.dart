@@ -10,7 +10,7 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 
 /// Where `JsonTree` places the built-in [JsonTreeSelectionBar].
-enum JsonTreeSelectionBarPlacement {
+enum JsonEditorSelectionBarPlacement {
   /// Docked as a full-width strip above the tree viewport.
   docked,
 
@@ -37,7 +37,7 @@ class JsonTreeSelectionBar extends StatefulWidget {
     this.onDuplicateSelection,
     this.onCutSelection,
     this.onRemoveSelection,
-    this.placement = JsonTreeSelectionBarPlacement.docked,
+    this.placement = JsonEditorSelectionBarPlacement.docked,
     this.padding,
     this.trailing = const [],
     this.narrowLayoutBreakpoint = 380,
@@ -71,7 +71,7 @@ class JsonTreeSelectionBar extends StatefulWidget {
   final VoidCallback? onRemoveSelection;
 
   /// Whether the bar renders as a full-width docked strip or a floating pill.
-  final JsonTreeSelectionBarPlacement placement;
+  final JsonEditorSelectionBarPlacement placement;
 
   /// Padding around the bar contents; defaults from `style.metrics`.
   final EdgeInsetsGeometry? padding;
@@ -146,7 +146,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
             widget.onCutSelection != null ||
             widget.onRemoveSelection != null;
         final isFloating =
-            widget.placement == JsonTreeSelectionBarPlacement.floating;
+            widget.placement == JsonEditorSelectionBarPlacement.floating;
 
         return LayoutBuilder(
           builder: (context, constraints) {

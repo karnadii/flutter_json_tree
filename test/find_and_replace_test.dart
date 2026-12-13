@@ -86,7 +86,7 @@ void main() {
         document,
         query: 'hello',
         replacement: 'hi',
-        options: const JsonTreeSearchOptions(caseSensitive: true),
+        options: const JsonSearchOptions(caseSensitive: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(plan.replacedCount, 1);
@@ -103,7 +103,7 @@ void main() {
         document,
         query: 'cat',
         replacement: 'dog',
-        options: const JsonTreeSearchOptions(wholeWord: true),
+        options: const JsonSearchOptions(wholeWord: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(plan.replacedCount, 2);
@@ -113,7 +113,7 @@ void main() {
         document,
         query: 'über',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(wholeWord: true),
+        options: const JsonSearchOptions(wholeWord: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(umlaut.replacedCount, 1);
@@ -123,7 +123,7 @@ void main() {
         document,
         query: '日本',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(wholeWord: true),
+        options: const JsonSearchOptions(wholeWord: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(cjk.replacedCount, 1);
@@ -139,7 +139,7 @@ void main() {
         document,
         query: r'(\w+)@(\w+)',
         replacement: r'$2 at $1',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(_singleValueEdit(named).value, 'example at john.com');
@@ -148,7 +148,7 @@ void main() {
         document,
         query: r'\d+',
         replacement: r'[$&]',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(_singleValueEdit(whole).value, 'a[1]b[22]');
@@ -157,7 +157,7 @@ void main() {
         document,
         query: r'\d+',
         replacement: r'$$',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(_singleValueEdit(dollar).value, r'a$b$');
@@ -297,7 +297,7 @@ void main() {
         document,
         query: '[',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
       );
       expect(invalid.edits, isEmpty);
     });
@@ -308,7 +308,7 @@ void main() {
         document,
         query: 'a' * 20,
         replacement: 'x',
-        options: const JsonTreeSearchOptions(regex: true, maxPatternLength: 10),
+        options: const JsonSearchOptions(regex: true, maxPatternLength: 10),
       );
       expect(plan.edits, isEmpty);
     });
@@ -333,7 +333,7 @@ void main() {
         document,
         query: r'a\d',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.keys,
       );
       expect(plan.edits, hasLength(1));
@@ -360,7 +360,7 @@ void main() {
         document: document,
         query: 'a',
         replacement: 'b',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         canReplace: (node, isKey) => !isKey,
       );
       expect(plan.edits, hasLength(1));
@@ -765,8 +765,8 @@ void main() {
             showSearchBar: true,
             options: JsonTreeOptions(
               canEdit: (node, action) =>
-                  action != JsonTreeEditAction.editKey &&
-                  action != JsonTreeEditAction.editValue,
+                  action != JsonEditAction.editKey &&
+                  action != JsonEditAction.editValue,
             ),
           ),
         ),
@@ -947,7 +947,7 @@ JsonTreeReplacementPlan planFor(
   JsonDocument document, {
   required String query,
   required String replacement,
-  JsonTreeSearchOptions options = JsonTreeSearchOptions.defaults,
+  JsonSearchOptions options = JsonSearchOptions.defaults,
   JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
   bool Function(JsonNode node, bool isKey)? canReplace,
 }) => buildReplacementEdits(

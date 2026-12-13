@@ -50,7 +50,7 @@ Future<void> _pumpTree(
   WidgetTester tester,
   JsonTreeSession controller, {
   bool readOnly = false,
-  JsonTreeValueTyping valueTyping = JsonTreeValueTyping.preserve,
+  JsonValueTyping valueTyping = JsonValueTyping.preserve,
   bool enableTextSelection = false,
   bool enableSelection = false,
   TextDirection direction = TextDirection.ltr,
@@ -552,11 +552,7 @@ void main() {
 
     testWidgets('infer mode infers types on all primitives', (tester) async {
       final controller = _controller({'s': 'x', 'n': 1});
-      await _pumpTree(
-        tester,
-        controller,
-        valueTyping: JsonTreeValueTyping.infer,
-      );
+      await _pumpTree(tester, controller, valueTyping: JsonValueTyping.infer);
 
       await _tapRow(tester, _node(controller, 's'));
       await _press(tester, LogicalKeyboardKey.enter);
@@ -865,7 +861,7 @@ void main() {
   test('valueTyping defaults to preserve and is configurable', () {
     expect(
       const JsonTree(data: {}).options.valueTyping,
-      JsonTreeValueTyping.preserve,
+      JsonValueTyping.preserve,
     );
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
@@ -876,8 +872,8 @@ void main() {
     final tree = JsonTree.controlled(
       document: controller.documentController,
       session: controller,
-      options: const JsonTreeOptions(valueTyping: JsonTreeValueTyping.infer),
+      options: const JsonTreeOptions(valueTyping: JsonValueTyping.infer),
     );
-    expect(tree.options.valueTyping, JsonTreeValueTyping.infer);
+    expect(tree.options.valueTyping, JsonValueTyping.infer);
   });
 }

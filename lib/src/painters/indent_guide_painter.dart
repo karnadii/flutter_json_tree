@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/json_tree_guide_style.dart';
+import '../theme/json_editor_guide_style.dart';
 
 /// Draws indentation guides for one row.
 ///
@@ -25,7 +25,7 @@ class IndentGuidePainter extends CustomPainter {
     required this.pattern,
     required this.color,
     required this.textDirection,
-    this.layout = JsonTreeGuideLayout.code,
+    this.layout = JsonEditorGuideLayout.code,
     this.hasChevron = false,
     this.rowOffset = 0,
     this.width = 1.2,
@@ -50,10 +50,10 @@ class IndentGuidePainter extends CustomPainter {
   final bool isClosingBracket;
 
   /// Dash pattern.
-  final JsonTreeGuidePattern pattern;
+  final JsonEditorGuidePattern pattern;
 
   /// Structural guide layout (`code` scope lines vs folder `tree` branches).
-  final JsonTreeGuideLayout layout;
+  final JsonEditorGuideLayout layout;
 
   /// Whether this row displays an expansion chevron (`tree` layout only).
   final bool hasChevron;
@@ -86,11 +86,11 @@ class IndentGuidePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = width
       ..style = PaintingStyle.stroke;
-    final dashHeight = pattern == JsonTreeGuidePattern.dotted ? 1.0 : 4.0;
-    final dashSpace = pattern == JsonTreeGuidePattern.dotted ? 2.0 : 3.0;
+    final dashHeight = pattern == JsonEditorGuidePattern.dotted ? 1.0 : 4.0;
+    final dashSpace = pattern == JsonEditorGuidePattern.dotted ? 2.0 : 3.0;
 
     final verticalLimit =
-        layout == JsonTreeGuideLayout.tree && !isClosingBracket && depth > 0
+        layout == JsonEditorGuideLayout.tree && !isClosingBracket && depth > 0
         ? depth - 1
         : depth;
     for (var column = 0; column < verticalLimit; column++) {
@@ -101,7 +101,9 @@ class IndentGuidePainter extends CustomPainter {
       _vertical(canvas, x, 0, size.height, paint, dashHeight, dashSpace);
     }
 
-    if (layout == JsonTreeGuideLayout.tree && !isClosingBracket && depth > 0) {
+    if (layout == JsonEditorGuideLayout.tree &&
+        !isClosingBracket &&
+        depth > 0) {
       final column = depth - 1;
       final x = _xFor(column, size.width);
       final midY = size.height / 2;
@@ -114,7 +116,7 @@ class IndentGuidePainter extends CustomPainter {
       if (continues) {
         _vertical(canvas, x, 0, size.height, paint, dashHeight, dashSpace);
         _horizontal(canvas, x, x + tick, midY, paint, dashHeight, dashSpace);
-      } else if (pattern == JsonTreeGuidePattern.solid) {
+      } else if (pattern == JsonEditorGuidePattern.solid) {
         canvas.drawPath(
           Path()
             ..moveTo(x, 0)
@@ -137,7 +139,7 @@ class IndentGuidePainter extends CustomPainter {
       final tick = textDirection == TextDirection.rtl
           ? -closingTickLen
           : closingTickLen;
-      if (pattern == JsonTreeGuidePattern.solid) {
+      if (pattern == JsonEditorGuidePattern.solid) {
         canvas.drawPath(
           Path()
             ..moveTo(x, 0)
@@ -160,7 +162,7 @@ class IndentGuidePainter extends CustomPainter {
     double dashHeight,
     double dashSpace,
   ) {
-    if (pattern == JsonTreeGuidePattern.solid) {
+    if (pattern == JsonEditorGuidePattern.solid) {
       canvas.drawLine(Offset(x, startY), Offset(x, endY), paint);
       return;
     }
@@ -184,7 +186,7 @@ class IndentGuidePainter extends CustomPainter {
     double dashHeight,
     double dashSpace,
   ) {
-    if (pattern == JsonTreeGuidePattern.solid) {
+    if (pattern == JsonEditorGuidePattern.solid) {
       canvas.drawLine(Offset(startX, y), Offset(endX, y), paint);
       return;
     }

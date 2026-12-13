@@ -83,7 +83,7 @@ void main() {
                 isExpanded = details.isExpanded;
                 fontSize = details.fontSize;
                 rowHeight = details.rowHeight;
-                return const JsonTreeValueDisplay(
+                return const JsonEditorValueDisplay(
                   text: 'CUSTOM',
                   style: TextStyle(
                     color: Colors.red,
@@ -146,7 +146,7 @@ void main() {
             session: controller,
             options: JsonTreeOptions(
               valueBuilder: (context, details) =>
-                  const JsonTreeValueDisplay(text: 'alpha beta'),
+                  const JsonEditorValueDisplay(text: 'alpha beta'),
             ),
           ),
         ),
@@ -170,7 +170,7 @@ void main() {
             data: {'k': 1},
             options: JsonTreeOptions(
               valueBuilder: (context, details) =>
-                  const JsonTreeValueDisplay(text: 'VIA-DATA'),
+                  const JsonEditorValueDisplay(text: 'VIA-DATA'),
               rowBuilder: (context, node, data) {
                 if (node.isCollection) return null;
                 return Text.rich(
@@ -199,7 +199,7 @@ void main() {
             options: JsonTreeOptions(
               onLinkTap: (url) => tapped = url,
               valueBuilder: (context, details) =>
-                  const JsonTreeValueDisplay(text: 'CLICK'),
+                  const JsonEditorValueDisplay(text: 'CLICK'),
             ),
           ),
         ),

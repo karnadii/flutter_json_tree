@@ -1,17 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
-import '../theme/json_tree_guide_style.dart';
+import '../theme/json_editor_guide_style.dart';
 import '../core/json_tree_format.dart';
-import '../core/json_tree_path_format.dart';
+import '../core/json_path_format.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_row_data.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
-import 'json_tree_value_display.dart';
-import 'json_tree_value_typing.dart';
+import 'json_editor_value_display.dart';
+import 'json_value_typing.dart';
 import 'row_actions.dart';
 
 /// Builds custom trailing action widgets for a tree row.
@@ -22,7 +21,7 @@ typedef JsonTreeRowActionsBuilder = List<Widget> Function(
 );
 
 /// Builds a custom error view when parsing fails.
-typedef JsonTreeErrorBuilder = Widget Function(
+typedef JsonEditorErrorBuilder = Widget Function(
   BuildContext context,
   Object error,
   StackTrace? stackTrace,
@@ -73,13 +72,13 @@ class JsonTreeOptions {
     this.onNodeTap,
     this.enableSelection = false,
     this.showSelectionBar = true,
-    this.selectionBarPlacement = JsonTreeSelectionBarPlacement.docked,
+    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
     this.selectionBarBuilder,
     this.showFooter = false,
     this.footerBuilder,
     this.showSearchMarkers = true,
     this.expandOnRowTap = true,
-    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.selectOnRowTap = false,
     this.enableTextSelection = false,
     this.scrollController,
@@ -89,16 +88,17 @@ class JsonTreeOptions {
     this.scrollPhysics,
     this.padding,
     this.copyIndent,
-    this.copyPathFormats = const [JsonTreePathFormat.jsonPath],
+    this.copyPathFormats = const [JsonPathFormat.jsonPath],
     this.fullValueBuilder,
     this.showStickyParents = false,
     this.maxStickyParents = 5,
     this.canEdit,
     this.enableEditShortcuts = true,
-    this.onEditRejected,
-    this.valueTyping = JsonTreeValueTyping.preserve,
+    this.valueTyping = JsonValueTyping.preserve,
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.valueEditorBuilder,
+    this.searchBarBuilder,
+    this.noMatchesBuilder,
   }) : assert(maxRowWidth > 0, 'maxRowWidth must be positive'),
        assert(maxStickyParents >= 0, 'maxStickyParents must not be negative'),
        assert(
@@ -141,7 +141,7 @@ class JsonTreeOptions {
   final JsonTreeRowBuilder? rowBuilder;
 
   /// Custom value display for primitive values and collapsed collections.
-  final JsonTreeValueBuilder? valueBuilder;
+  final JsonEditorValueBuilder? valueBuilder;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -162,7 +162,7 @@ class JsonTreeOptions {
   final bool showSelectionBar;
 
   /// Where the built-in selection bar is placed when shown.
-  final JsonTreeSelectionBarPlacement selectionBarPlacement;
+  final JsonEditorSelectionBarPlacement selectionBarPlacement;
 
   /// Builds custom content for the selection bar slot.
   final JsonTreeSelectionBarBuilder? selectionBarBuilder;
@@ -180,7 +180,7 @@ class JsonTreeOptions {
   final bool expandOnRowTap;
 
   /// When row overlay actions are shown.
-  final JsonTreeRowActionsVisibility rowActionsVisibility;
+  final JsonEditorRowActionsVisibility rowActionsVisibility;
 
   /// Whether a plain tap on a selectable row toggles its selection.
   ///
@@ -216,7 +216,7 @@ class JsonTreeOptions {
   /// Path formats offered when copying a node's path.
   ///
   /// The first entry is the default. Must not be empty.
-  final List<JsonTreePathFormat> copyPathFormats;
+  final List<JsonPathFormat> copyPathFormats;
 
   /// Builds custom content for the "Show full value" dialog.
   final JsonTreeFullValueBuilder? fullValueBuilder;
@@ -231,16 +231,13 @@ class JsonTreeOptions {
   /// Gates editing affordances per node and action.
   ///
   /// When `null`, every structurally valid action is allowed.
-  final JsonTreeCanEdit? canEdit;
+  final JsonEditorCanEdit? canEdit;
 
   /// Whether editing keyboard shortcuts are enabled while editable.
   final bool enableEditShortcuts;
 
-  /// Called whenever an edit is rejected by validation.
-  final ValueChanged<JsonEditResult>? onEditRejected;
-
   /// How inline editor drafts are converted to JSON values.
-  final JsonTreeValueTyping valueTyping;
+  final JsonValueTyping valueTyping;
 
   /// Where edits are presented (`auto` / `inline` / `modal`).
   final JsonTreeEditorPresentation editorPresentation;
@@ -248,96 +245,135 @@ class JsonTreeOptions {
   /// Builds the body of the modal node editor.
   final JsonTreeValueEditorBuilder? valueEditorBuilder;
 
+  /// Builds custom content for the tree search bar slot.
+  ///
+  /// Tree-only: Code and Table use the shared `JsonFindBar` with no
+  /// builder slot. The slot is shown while search is visible
+  /// (`JsonTree.showSearchBar` or the search shortcut).
+  final JsonTreeSearchBarBuilder? searchBarBuilder;
+
+  /// Builds the placeholder shown when a tree search hides every row.
+  ///
+  /// When omitted, `JsonEditorStrings.noMatches` is shown.
+  final JsonTreeNoMatchesBuilder? noMatchesBuilder;
+
   /// Returns a copy with the given fields replaced.
   ///
-  /// Nullable fields keep their current value when omitted; there is no way
-  /// to clear them with `copyWith`.
+  /// For every nullable field, omit the parameter to keep the current
+  /// value, pass `() => null` to clear it back to `null`, or pass
+  /// `() => value` to set it. Non-nullable fields use the usual
+  /// `parameter ?? this.field` convention.
   JsonTreeOptions copyWith({
     JsonTreeFormat? format,
-    double? indentWidth,
-    int? initialExpandDepth,
-    int? chunkSize,
+    ValueGetter<double?>? indentWidth,
+    ValueGetter<int?>? initialExpandDepth,
+    ValueGetter<int?>? chunkSize,
     bool? showDefaultRowActions,
-    JsonTreeRowActionsBuilder? rowActionsBuilder,
-    JsonTreeRowBuilder? rowBuilder,
-    JsonTreeValueBuilder? valueBuilder,
+    ValueGetter<JsonTreeRowActionsBuilder?>? rowActionsBuilder,
+    ValueGetter<JsonTreeRowBuilder?>? rowBuilder,
+    ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
     bool? enableContextMenu,
-    JsonTreeContextMenuBuilder? contextMenuBuilder,
-    ValueChanged<String>? onLinkTap,
-    ValueChanged<JsonNode>? onNodeTap,
+    ValueGetter<JsonTreeContextMenuBuilder?>? contextMenuBuilder,
+    ValueGetter<ValueChanged<String>?>? onLinkTap,
+    ValueGetter<ValueChanged<JsonNode>?>? onNodeTap,
     bool? enableSelection,
     bool? showSelectionBar,
-    JsonTreeSelectionBarPlacement? selectionBarPlacement,
-    JsonTreeSelectionBarBuilder? selectionBarBuilder,
+    JsonEditorSelectionBarPlacement? selectionBarPlacement,
+    ValueGetter<JsonTreeSelectionBarBuilder?>? selectionBarBuilder,
     bool? showFooter,
-    JsonTreeFooterBuilder? footerBuilder,
+    ValueGetter<JsonTreeFooterBuilder?>? footerBuilder,
     bool? showSearchMarkers,
     bool? expandOnRowTap,
-    JsonTreeRowActionsVisibility? rowActionsVisibility,
+    JsonEditorRowActionsVisibility? rowActionsVisibility,
     bool? selectOnRowTap,
     bool? enableTextSelection,
-    ScrollController? scrollController,
-    ScrollController? horizontalScrollController,
+    ValueGetter<ScrollController?>? scrollController,
+    ValueGetter<ScrollController?>? horizontalScrollController,
     JsonTreeValueOverflow? valueOverflow,
     double? maxRowWidth,
-    ScrollPhysics? scrollPhysics,
-    EdgeInsetsGeometry? padding,
-    String? copyIndent,
-    List<JsonTreePathFormat>? copyPathFormats,
-    JsonTreeFullValueBuilder? fullValueBuilder,
+    ValueGetter<ScrollPhysics?>? scrollPhysics,
+    ValueGetter<EdgeInsetsGeometry?>? padding,
+    ValueGetter<String?>? copyIndent,
+    List<JsonPathFormat>? copyPathFormats,
+    ValueGetter<JsonTreeFullValueBuilder?>? fullValueBuilder,
     bool? showStickyParents,
     int? maxStickyParents,
-    JsonTreeCanEdit? canEdit,
+    ValueGetter<JsonEditorCanEdit?>? canEdit,
     bool? enableEditShortcuts,
-    ValueChanged<JsonEditResult>? onEditRejected,
-    JsonTreeValueTyping? valueTyping,
+    JsonValueTyping? valueTyping,
     JsonTreeEditorPresentation? editorPresentation,
-    JsonTreeValueEditorBuilder? valueEditorBuilder,
+    ValueGetter<JsonTreeValueEditorBuilder?>? valueEditorBuilder,
+    ValueGetter<JsonTreeSearchBarBuilder?>? searchBarBuilder,
+    ValueGetter<JsonTreeNoMatchesBuilder?>? noMatchesBuilder,
   }) {
     return JsonTreeOptions(
       format: format ?? this.format,
-      indentWidth: indentWidth ?? this.indentWidth,
-      initialExpandDepth: initialExpandDepth ?? this.initialExpandDepth,
-      chunkSize: chunkSize ?? this.chunkSize,
+      indentWidth: indentWidth == null ? this.indentWidth : indentWidth(),
+      initialExpandDepth: initialExpandDepth == null
+          ? this.initialExpandDepth
+          : initialExpandDepth(),
+      chunkSize: chunkSize == null ? this.chunkSize : chunkSize(),
       showDefaultRowActions:
           showDefaultRowActions ?? this.showDefaultRowActions,
-      rowActionsBuilder: rowActionsBuilder ?? this.rowActionsBuilder,
-      rowBuilder: rowBuilder ?? this.rowBuilder,
-      valueBuilder: valueBuilder ?? this.valueBuilder,
+      rowActionsBuilder: rowActionsBuilder == null
+          ? this.rowActionsBuilder
+          : rowActionsBuilder(),
+      rowBuilder: rowBuilder == null ? this.rowBuilder : rowBuilder(),
+      valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
       enableContextMenu: enableContextMenu ?? this.enableContextMenu,
-      contextMenuBuilder: contextMenuBuilder ?? this.contextMenuBuilder,
-      onLinkTap: onLinkTap ?? this.onLinkTap,
-      onNodeTap: onNodeTap ?? this.onNodeTap,
+      contextMenuBuilder: contextMenuBuilder == null
+          ? this.contextMenuBuilder
+          : contextMenuBuilder(),
+      onLinkTap: onLinkTap == null ? this.onLinkTap : onLinkTap(),
+      onNodeTap: onNodeTap == null ? this.onNodeTap : onNodeTap(),
       enableSelection: enableSelection ?? this.enableSelection,
       showSelectionBar: showSelectionBar ?? this.showSelectionBar,
       selectionBarPlacement:
           selectionBarPlacement ?? this.selectionBarPlacement,
-      selectionBarBuilder: selectionBarBuilder ?? this.selectionBarBuilder,
+      selectionBarBuilder: selectionBarBuilder == null
+          ? this.selectionBarBuilder
+          : selectionBarBuilder(),
       showFooter: showFooter ?? this.showFooter,
-      footerBuilder: footerBuilder ?? this.footerBuilder,
+      footerBuilder: footerBuilder == null
+          ? this.footerBuilder
+          : footerBuilder(),
       showSearchMarkers: showSearchMarkers ?? this.showSearchMarkers,
       expandOnRowTap: expandOnRowTap ?? this.expandOnRowTap,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       selectOnRowTap: selectOnRowTap ?? this.selectOnRowTap,
       enableTextSelection: enableTextSelection ?? this.enableTextSelection,
-      scrollController: scrollController ?? this.scrollController,
-      horizontalScrollController:
-          horizontalScrollController ?? this.horizontalScrollController,
+      scrollController: scrollController == null
+          ? this.scrollController
+          : scrollController(),
+      horizontalScrollController: horizontalScrollController == null
+          ? this.horizontalScrollController
+          : horizontalScrollController(),
       valueOverflow: valueOverflow ?? this.valueOverflow,
       maxRowWidth: maxRowWidth ?? this.maxRowWidth,
-      scrollPhysics: scrollPhysics ?? this.scrollPhysics,
-      padding: padding ?? this.padding,
-      copyIndent: copyIndent ?? this.copyIndent,
+      scrollPhysics: scrollPhysics == null
+          ? this.scrollPhysics
+          : scrollPhysics(),
+      padding: padding == null ? this.padding : padding(),
+      copyIndent: copyIndent == null ? this.copyIndent : copyIndent(),
       copyPathFormats: copyPathFormats ?? this.copyPathFormats,
-      fullValueBuilder: fullValueBuilder ?? this.fullValueBuilder,
+      fullValueBuilder: fullValueBuilder == null
+          ? this.fullValueBuilder
+          : fullValueBuilder(),
       showStickyParents: showStickyParents ?? this.showStickyParents,
       maxStickyParents: maxStickyParents ?? this.maxStickyParents,
-      canEdit: canEdit ?? this.canEdit,
+      canEdit: canEdit == null ? this.canEdit : canEdit(),
       enableEditShortcuts: enableEditShortcuts ?? this.enableEditShortcuts,
-      onEditRejected: onEditRejected ?? this.onEditRejected,
       valueTyping: valueTyping ?? this.valueTyping,
       editorPresentation: editorPresentation ?? this.editorPresentation,
-      valueEditorBuilder: valueEditorBuilder ?? this.valueEditorBuilder,
+      valueEditorBuilder: valueEditorBuilder == null
+          ? this.valueEditorBuilder
+          : valueEditorBuilder(),
+      searchBarBuilder: searchBarBuilder == null
+          ? this.searchBarBuilder
+          : searchBarBuilder(),
+      noMatchesBuilder: noMatchesBuilder == null
+          ? this.noMatchesBuilder
+          : noMatchesBuilder(),
     );
   }
 
@@ -381,10 +417,11 @@ class JsonTreeOptions {
           maxStickyParents == other.maxStickyParents &&
           canEdit == other.canEdit &&
           enableEditShortcuts == other.enableEditShortcuts &&
-          onEditRejected == other.onEditRejected &&
           valueTyping == other.valueTyping &&
           editorPresentation == other.editorPresentation &&
-          valueEditorBuilder == other.valueEditorBuilder;
+          valueEditorBuilder == other.valueEditorBuilder &&
+          searchBarBuilder == other.searchBarBuilder &&
+          noMatchesBuilder == other.noMatchesBuilder;
 
   @override
   int get hashCode => Object.hashAll([
@@ -424,10 +461,11 @@ class JsonTreeOptions {
     maxStickyParents,
     canEdit,
     enableEditShortcuts,
-    onEditRejected,
     valueTyping,
     editorPresentation,
     valueEditorBuilder,
+    searchBarBuilder,
+    noMatchesBuilder,
   ]);
 }
 
@@ -438,10 +476,9 @@ class JsonCodeOptions {
   const JsonCodeOptions({
     this.indentSpaces = 4,
     this.showIndentGuides = false,
-    this.indentGuideStyle = JsonTreeGuideStyle.defaults,
+    this.indentGuideStyle = JsonEditorGuideStyle.defaults,
     this.autoIndent = true,
     this.tabIndents = false,
-    this.onEditRejected,
   }) : assert(indentSpaces > 0, 'indentSpaces must be positive');
 
   /// Number of literal spaces per indent level when pretty-printing.
@@ -462,9 +499,9 @@ class JsonCodeOptions {
 
   /// Appearance of the Code indent guides (pattern, width, color).
   ///
-  /// Shares [JsonTreeGuideStyle] with the tree; the style's `visible` flag
+  /// Shares [JsonEditorGuideStyle] with the tree; the style's `visible` flag
   /// must also be true for guides to paint (see [showIndentGuides]).
-  final JsonTreeGuideStyle indentGuideStyle;
+  final JsonEditorGuideStyle indentGuideStyle;
 
   /// Whether Enter carries the current indentation into the new line and
   /// adds one [indentSpaces] level after an opening `{` or `[` outside a
@@ -481,27 +518,25 @@ class JsonCodeOptions {
   /// scope) or to close the Find panel first when it is open.
   final bool tabIndents;
 
-  /// Called when the controller rejects an applied draft.
-  final ValueChanged<JsonEditResult>? onEditRejected;
-
   /// Indentation string for [indentSpaces].
   String get indent => ' ' * indentSpaces;
 
   /// Returns a copy with the given fields replaced.
+  ///
+  /// This group has no nullable fields, so omitted parameters keep their
+  /// current values.
   JsonCodeOptions copyWith({
     int? indentSpaces,
     bool? showIndentGuides,
-    JsonTreeGuideStyle? indentGuideStyle,
+    JsonEditorGuideStyle? indentGuideStyle,
     bool? autoIndent,
     bool? tabIndents,
-    ValueChanged<JsonEditResult>? onEditRejected,
   }) => JsonCodeOptions(
     indentSpaces: indentSpaces ?? this.indentSpaces,
     showIndentGuides: showIndentGuides ?? this.showIndentGuides,
     indentGuideStyle: indentGuideStyle ?? this.indentGuideStyle,
     autoIndent: autoIndent ?? this.autoIndent,
     tabIndents: tabIndents ?? this.tabIndents,
-    onEditRejected: onEditRejected ?? this.onEditRejected,
   );
 
   @override
@@ -512,8 +547,7 @@ class JsonCodeOptions {
           showIndentGuides == other.showIndentGuides &&
           indentGuideStyle == other.indentGuideStyle &&
           autoIndent == other.autoIndent &&
-          tabIndents == other.tabIndents &&
-          onEditRejected == other.onEditRejected;
+          tabIndents == other.tabIndents;
 
   @override
   int get hashCode => Object.hash(
@@ -522,7 +556,6 @@ class JsonCodeOptions {
     indentGuideStyle,
     autoIndent,
     tabIndents,
-    onEditRejected,
   );
 }
 
@@ -538,13 +571,16 @@ class JsonTableOptions {
     this.enableRowSelection = false,
     this.showSelectionBar = true,
     this.showRowActions = true,
-    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.valueBuilder,
-    this.valueTyping = JsonTreeValueTyping.preserve,
+    this.valueTyping = JsonValueTyping.preserve,
     this.canEdit,
-    this.onEditRejected,
     this.onCopyValue,
     this.onCopyPath,
+    this.copyIndent,
+    this.copyPathFormats = const [JsonPathFormat.jsonPath],
+    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
+    this.selectionBarBuilder,
   }) : assert(maxColumns >= 1, 'maxColumns must be at least 1');
 
   /// Data column width in logical pixels, with a 64 pixel minimum applied
@@ -587,19 +623,16 @@ class JsonTableOptions {
   final bool showRowActions;
 
   /// When the row action bar is shown.
-  final JsonTreeRowActionsVisibility rowActionsVisibility;
+  final JsonEditorRowActionsVisibility rowActionsVisibility;
 
   /// Custom value presentation shared with tree mode.
-  final JsonTreeValueBuilder? valueBuilder;
+  final JsonEditorValueBuilder? valueBuilder;
 
   /// How to interpret primitive cell input. New properties always infer.
-  final JsonTreeValueTyping valueTyping;
+  final JsonValueTyping valueTyping;
 
   /// Host permissions for editing cells and rows.
-  final JsonTreeCanEdit? canEdit;
-
-  /// Called when the document controller rejects a cell or row edit.
-  final ValueChanged<JsonEditResult>? onEditRejected;
+  final JsonEditorCanEdit? canEdit;
 
   /// Copies a row node's value/subtree; the table copies to the system
   /// clipboard itself when omitted (and no `onJsonCopied` is supplied).
@@ -609,38 +642,77 @@ class JsonTableOptions {
   /// itself when omitted (and no `onPathCopied` is supplied).
   final ValueChanged<JsonNode>? onCopyPath;
 
+  /// Optional indentation string used when copying JSON values.
+  ///
+  /// Same semantics as `JsonTreeOptions.copyIndent`: when `null` (the
+  /// default for single-value copies and selection copies alike), copied
+  /// JSON is compact single-line output; when set (for example `'  '`),
+  /// copies are pretty-printed with that indentation.
+  final String? copyIndent;
+
+  /// Path formats offered when copying a row's path.
+  ///
+  /// Same semantics as `JsonTreeOptions.copyPathFormats`: the first entry
+  /// is the format the table's copy-path actions use. Must not be empty.
+  final List<JsonPathFormat> copyPathFormats;
+
+  /// Where the built-in row-selection bar is placed when shown.
+  ///
+  /// Requires [enableRowSelection] and [showSelectionBar].
+  final JsonEditorSelectionBarPlacement selectionBarPlacement;
+
+  /// Builds custom content for the row-selection bar slot.
+  ///
+  /// Requires [enableRowSelection] and [showSelectionBar]; the builder is
+  /// never called while the slot is hidden.
+  final JsonTableSelectionBarBuilder? selectionBarBuilder;
+
   /// Returns a copy with the given fields replaced.
+  ///
+  /// For every nullable field, omit the parameter to keep the current
+  /// value, pass `() => null` to clear it back to `null`, or pass
+  /// `() => value` to set it. Non-nullable fields use the usual
+  /// `parameter ?? this.field` convention.
   JsonTableOptions copyWith({
     double? columnWidth,
     int? maxColumns,
     bool? flattenNested,
-    List<Object>? targetPath,
+    ValueGetter<List<Object>?>? targetPath,
     bool? enableRowSelection,
     bool? showSelectionBar,
     bool? showRowActions,
-    JsonTreeRowActionsVisibility? rowActionsVisibility,
-    JsonTreeValueBuilder? valueBuilder,
-    JsonTreeValueTyping? valueTyping,
-    JsonTreeCanEdit? canEdit,
-    ValueChanged<JsonEditResult>? onEditRejected,
-    ValueChanged<JsonNode>? onCopyValue,
-    ValueChanged<JsonNode>? onCopyPath,
+    JsonEditorRowActionsVisibility? rowActionsVisibility,
+    ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
+    JsonValueTyping? valueTyping,
+    ValueGetter<JsonEditorCanEdit?>? canEdit,
+    ValueGetter<ValueChanged<JsonNode>?>? onCopyValue,
+    ValueGetter<ValueChanged<JsonNode>?>? onCopyPath,
+    ValueGetter<String?>? copyIndent,
+    List<JsonPathFormat>? copyPathFormats,
+    JsonEditorSelectionBarPlacement? selectionBarPlacement,
+    ValueGetter<JsonTableSelectionBarBuilder?>? selectionBarBuilder,
   }) {
     return JsonTableOptions(
       columnWidth: columnWidth ?? this.columnWidth,
       maxColumns: maxColumns ?? this.maxColumns,
       flattenNested: flattenNested ?? this.flattenNested,
-      targetPath: targetPath ?? this.targetPath,
+      targetPath: targetPath == null ? this.targetPath : targetPath(),
       enableRowSelection: enableRowSelection ?? this.enableRowSelection,
       showSelectionBar: showSelectionBar ?? this.showSelectionBar,
       showRowActions: showRowActions ?? this.showRowActions,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
-      valueBuilder: valueBuilder ?? this.valueBuilder,
+      valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
       valueTyping: valueTyping ?? this.valueTyping,
-      canEdit: canEdit ?? this.canEdit,
-      onEditRejected: onEditRejected ?? this.onEditRejected,
-      onCopyValue: onCopyValue ?? this.onCopyValue,
-      onCopyPath: onCopyPath ?? this.onCopyPath,
+      canEdit: canEdit == null ? this.canEdit : canEdit(),
+      onCopyValue: onCopyValue == null ? this.onCopyValue : onCopyValue(),
+      onCopyPath: onCopyPath == null ? this.onCopyPath : onCopyPath(),
+      copyIndent: copyIndent == null ? this.copyIndent : copyIndent(),
+      copyPathFormats: copyPathFormats ?? this.copyPathFormats,
+      selectionBarPlacement:
+          selectionBarPlacement ?? this.selectionBarPlacement,
+      selectionBarBuilder: selectionBarBuilder == null
+          ? this.selectionBarBuilder
+          : selectionBarBuilder(),
     );
   }
 
@@ -659,9 +731,12 @@ class JsonTableOptions {
           valueBuilder == other.valueBuilder &&
           valueTyping == other.valueTyping &&
           canEdit == other.canEdit &&
-          onEditRejected == other.onEditRejected &&
           onCopyValue == other.onCopyValue &&
-          onCopyPath == other.onCopyPath;
+          onCopyPath == other.onCopyPath &&
+          copyIndent == other.copyIndent &&
+          listEquals(copyPathFormats, other.copyPathFormats) &&
+          selectionBarPlacement == other.selectionBarPlacement &&
+          selectionBarBuilder == other.selectionBarBuilder;
 
   @override
   int get hashCode => Object.hashAll([
@@ -676,8 +751,11 @@ class JsonTableOptions {
     valueBuilder,
     valueTyping,
     canEdit,
-    onEditRejected,
     onCopyValue,
     onCopyPath,
+    copyIndent,
+    Object.hashAll(copyPathFormats),
+    selectionBarPlacement,
+    selectionBarBuilder,
   ]);
 }

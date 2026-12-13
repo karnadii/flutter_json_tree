@@ -50,8 +50,8 @@ Future<_Harness> _pump(
   TextDirection direction = TextDirection.ltr,
   Object? data,
   JsonTreeValueOverflow valueOverflow = JsonTreeValueOverflow.ellipsis,
-  JsonTreeRowActionsVisibility rowActionsVisibility =
-      JsonTreeRowActionsVisibility.hoverOrFocus,
+  JsonEditorRowActionsVisibility rowActionsVisibility =
+      JsonEditorRowActionsVisibility.hoverOrFocus,
   EdgeInsetsGeometry? padding,
 }) async {
   tester.view.physicalSize = const Size(500, 400);
@@ -408,7 +408,7 @@ void main() {
           direction: direction,
           data: deep,
           valueOverflow: JsonTreeValueOverflow.scroll,
-          rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+          rowActionsVisibility: JsonEditorRowActionsVisibility.always,
         );
         final rowHeight = _rowHeight(tester);
         harness.vertical.jumpTo(5 * rowHeight);

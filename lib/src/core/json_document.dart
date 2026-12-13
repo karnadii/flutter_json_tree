@@ -10,7 +10,7 @@ import 'json_encoder.dart';
 import 'json_node.dart';
 import 'json_parser.dart';
 import 'json_path.dart';
-import 'json_tree_path_format.dart';
+import 'json_path_format.dart';
 
 /// An immutable parsed JSON document.
 ///
@@ -778,17 +778,17 @@ class JsonDocument {
   /// stack. Closing-bracket rows format like the collection they close,
   /// matching [JsonNode.path].
   ///
-  /// - [JsonTreePathFormat.jsonPath] (the default) produces
+  /// - [JsonPathFormat.jsonPath] (the default) produces
   ///   `$.users[0].name`, bracketing keys that are not identifiers:
   ///   `$['first name']`. The root is `$`.
-  /// - [JsonTreePathFormat.javaScript] produces `data.users[0].name` with
+  /// - [JsonPathFormat.javaScript] produces `data.users[0].name` with
   ///   double-quoted brackets for non-identifiers: `data["first name"]`. The
   ///   root is [javaScriptRoot] (default `data`).
-  /// - [JsonTreePathFormat.jq] produces `.users[0].name` and `."first name"`.
+  /// - [JsonPathFormat.jq] produces `.users[0].name` and `."first name"`.
   ///   The root is `.`.
   String formatPath(
     JsonNode node, {
-    JsonTreePathFormat format = JsonTreePathFormat.jsonPath,
+    JsonPathFormat format = JsonPathFormat.jsonPath,
     String javaScriptRoot = 'data',
   }) {
     final segments = <JsonNode>[];
@@ -807,17 +807,17 @@ class JsonDocument {
 
     final buffer = StringBuffer();
     switch (format) {
-      case JsonTreePathFormat.jsonPath:
+      case JsonPathFormat.jsonPath:
         buffer.write(r'$');
         for (var i = segments.length - 1; i >= 0; i--) {
           _writeJsonPathSegment(buffer, segments[i]);
         }
-      case JsonTreePathFormat.javaScript:
+      case JsonPathFormat.javaScript:
         buffer.write(javaScriptRoot);
         for (var i = segments.length - 1; i >= 0; i--) {
           _writeJavaScriptSegment(buffer, segments[i]);
         }
-      case JsonTreePathFormat.jq:
+      case JsonPathFormat.jq:
         for (var i = segments.length - 1; i >= 0; i--) {
           _writeJqSegment(buffer, segments[i]);
         }

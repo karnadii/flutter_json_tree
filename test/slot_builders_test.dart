@@ -65,16 +65,18 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          searchBarBuilder: (context, details, defaultSearchBar) => Focus(
-            onKeyEvent: (node, event) {
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape) {
-                details.close?.call();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: TextField(focusNode: details.focusNode),
+          options: JsonTreeOptions(
+            searchBarBuilder: (context, details, defaultSearchBar) => Focus(
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  details.close?.call();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextField(focusNode: details.focusNode),
+            ),
           ),
         ),
       ),
@@ -114,15 +116,17 @@ void main() {
           JsonTree.controlled(
             document: controller.documentController,
             session: controller,
-            searchBarBuilder: (context, details, defaultSearchBar) {
-              calls++;
-              return Row(
-                children: [
-                  Expanded(child: defaultSearchBar),
-                  const Icon(Icons.star),
-                ],
-              );
-            },
+            options: JsonTreeOptions(
+              searchBarBuilder: (context, details, defaultSearchBar) {
+                calls++;
+                return Row(
+                  children: [
+                    Expanded(child: defaultSearchBar),
+                    const Icon(Icons.star),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       );
@@ -135,15 +139,17 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
-            searchBarBuilder: (context, details, defaultSearchBar) {
-              calls++;
-              return Row(
-                children: [
-                  Expanded(child: defaultSearchBar),
-                  const Icon(Icons.star),
-                ],
-              );
-            },
+            options: JsonTreeOptions(
+              searchBarBuilder: (context, details, defaultSearchBar) {
+                calls++;
+                return Row(
+                  children: [
+                    Expanded(child: defaultSearchBar),
+                    const Icon(Icons.star),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       );
@@ -309,7 +315,9 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          noMatchesBuilder: (context, query) => Text('NONE for $query'),
+          options: JsonTreeOptions(
+            noMatchesBuilder: (context, query) => Text('NONE for $query'),
+          ),
         ),
       ),
     );
@@ -415,7 +423,7 @@ void main() {
           document: controller.documentController,
           session: controller,
           options: const JsonTreeOptions(
-            rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+            rowActionsVisibility: JsonEditorRowActionsVisibility.always,
           ),
         ),
       ),

@@ -5,7 +5,7 @@ import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 
 void main() {
   test('core barrel exposes document, format, and search options', () {
-    const options = JsonTreeSearchOptions(
+    const options = JsonSearchOptions(
       caseSensitive: true,
       wholeWord: true,
       maxPatternLength: 128,
@@ -13,12 +13,12 @@ void main() {
     expect(options.caseSensitive, isTrue);
     expect(options.wholeWord, isTrue);
     expect(options.copyWith(regex: true).regex, isTrue);
-    expect(options == JsonTreeSearchOptions.defaults, isFalse);
+    expect(options == JsonSearchOptions.defaults, isFalse);
 
     const format = JsonTreeFormat(quoteKeys: true, rootLabel: 'root');
     expect(format.quoteKeys, isTrue);
     expect(format.rootLabel, 'root');
-    expect(format.copyWith(clearRootLabel: true).rootLabel, isNull);
+    expect(format.copyWith(rootLabel: () => null).rootLabel, isNull);
 
     final document = JsonDocument.parse({
       'a': {'b': 1},

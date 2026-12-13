@@ -12,7 +12,7 @@ import '../core/json_node.dart';
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 import '../core/search_matcher.dart';
 import '../l10n/json_tree_strings.dart';
 import 'expansion_state.dart';
@@ -1202,10 +1202,10 @@ class JsonTreeEngine extends ChangeNotifier {
   RegExp? get searchRegExp => _search.regExp;
 
   /// Current search options.
-  JsonTreeSearchOptions get searchOptions => _search.options;
+  JsonSearchOptions get searchOptions => _search.options;
 
   /// Updates search options.
-  set searchOptions(JsonTreeSearchOptions value) {
+  set searchOptions(JsonSearchOptions value) {
     _search.options = value;
     if (_search.isFiltered) {
       _updateMatchesAndPaths();
@@ -1252,7 +1252,7 @@ class JsonTreeEngine extends ChangeNotifier {
   void searchDebounced(
     String query, {
     Duration delay = const Duration(milliseconds: 150),
-    JsonTreeSearchOptions? options,
+    JsonSearchOptions? options,
   }) {
     _searchDebounce?.cancel();
     _searchDebounce = null;
@@ -1271,7 +1271,7 @@ class JsonTreeEngine extends ChangeNotifier {
   }
 
   /// Applies a search query immediately.
-  void search(String query, {JsonTreeSearchOptions? options}) {
+  void search(String query, {JsonSearchOptions? options}) {
     _searchDebounce?.cancel();
     _searchDebounce = null;
     _search.captureExpansion(_document, isExpanded);

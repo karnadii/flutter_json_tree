@@ -331,7 +331,7 @@ void main() {
           session: controller,
           showSearchBar: true,
           style: const JsonEditorStyle(
-            guides: JsonTreeGuideStyle(color: customGuideColor),
+            guides: JsonEditorGuideStyle(color: customGuideColor),
             icons: JsonEditorIcons(
               copyValue: Icons.content_copy,
               search: Icons.find_in_page,
@@ -711,8 +711,8 @@ void main() {
         iconSize: 18,
         guideContinues: const [true],
         isClosingBracket: false,
-        pattern: JsonTreeGuidePattern.solid,
-        layout: JsonTreeGuideLayout.code,
+        pattern: JsonEditorGuidePattern.solid,
+        layout: JsonEditorGuideLayout.code,
         color: const Color(0xFF888888),
         textDirection: TextDirection.ltr,
       ).paint(codeCanvas, const Size(200, 28));
@@ -728,8 +728,8 @@ void main() {
         iconSize: 18,
         guideContinues: const [true],
         isClosingBracket: false,
-        pattern: JsonTreeGuidePattern.dashed,
-        layout: JsonTreeGuideLayout.tree,
+        pattern: JsonEditorGuidePattern.dashed,
+        layout: JsonEditorGuideLayout.tree,
         hasChevron: false,
         color: const Color(0xFF888888),
         textDirection: TextDirection.ltr,
@@ -748,8 +748,8 @@ void main() {
         iconSize: 18,
         guideContinues: const [false],
         isClosingBracket: false,
-        pattern: JsonTreeGuidePattern.solid,
-        layout: JsonTreeGuideLayout.tree,
+        pattern: JsonEditorGuidePattern.solid,
+        layout: JsonEditorGuideLayout.tree,
         hasChevron: true,
         color: const Color(0xFF888888),
         textDirection: TextDirection.rtl,
@@ -928,7 +928,9 @@ void main() {
               document: controller.documentController,
               session: controller,
               showSearchBar: visible,
-              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
+              options: JsonTreeOptions(
+                searchBarBuilder: (_, _, _) => const Text('Custom Search'),
+              ),
               onSearchVisibilityChanged: (next) {
                 events.add(next);
                 setState(() => visible = next);
@@ -963,7 +965,9 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
-            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
+            options: JsonTreeOptions(
+              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
+            ),
             onSearchVisibilityChanged: events.add,
           ),
         ),
@@ -979,7 +983,9 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: false,
-            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
+            options: JsonTreeOptions(
+              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
+            ),
             onSearchVisibilityChanged: events.add,
           ),
         ),
@@ -1123,7 +1129,7 @@ void main() {
           document: controller.documentController,
           session: controller,
           style: const JsonEditorStyle(
-            guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree),
+            guides: JsonEditorGuideStyle(layout: JsonEditorGuideLayout.tree),
           ),
           options: const JsonTreeOptions(
             format: JsonTreeFormat(showBrackets: false),
@@ -1421,7 +1427,7 @@ void main() {
 
       Widget buildTree({
         TextDirection direction = TextDirection.ltr,
-        JsonTreeGuideLayout layout = JsonTreeGuideLayout.code,
+        JsonEditorGuideLayout layout = JsonEditorGuideLayout.code,
       }) {
         return _wrap(
           Directionality(
@@ -1430,7 +1436,7 @@ void main() {
               document: controller.documentController,
               session: controller,
               style: JsonEditorStyle(
-                guides: JsonTreeGuideStyle(visible: true, layout: layout),
+                guides: JsonEditorGuideStyle(visible: true, layout: layout),
                 selectionIndicator: JsonEditorSelectionIndicator.checkbox,
               ),
               options: const JsonTreeOptions(
@@ -1482,7 +1488,7 @@ void main() {
       expect(find.byIcon(Icons.indeterminate_check_box), findsWidgets);
 
       // Works in tree guide layout too.
-      await tester.pumpWidget(buildTree(layout: JsonTreeGuideLayout.tree));
+      await tester.pumpWidget(buildTree(layout: JsonEditorGuideLayout.tree));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 

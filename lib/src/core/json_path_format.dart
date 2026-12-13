@@ -1,5 +1,5 @@
 /// Output syntax for `JsonDocument.formatPath`.
-enum JsonTreePathFormat {
+enum JsonPathFormat {
   /// JSONPath dot/bracket notation with a `$` root.
   ///
   /// Identifier keys use dots (`$.users[0].name`); every other key uses a

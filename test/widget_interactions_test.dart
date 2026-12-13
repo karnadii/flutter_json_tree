@@ -538,7 +538,7 @@ void main() {
     const foreground = Color(0xFF123456);
     final style = JsonEditorStyle(
       palette: JsonEditorPalette.defaults.copyWith(
-        foreground: foreground,
+        foreground: () => foreground,
         bracket: const Color(0xFFFF0000),
       ),
     );

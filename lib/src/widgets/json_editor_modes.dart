@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../controller/json_code_session.dart';
 import '../controller/json_editor_controller.dart';
 import '../l10n/json_tree_strings.dart';
 
@@ -32,13 +33,14 @@ enum JsonEditorMode {
 /// `controlled` form binds directly to a [JsonEditorController] and calls
 /// its guarded `requestMode`, so detachable and built-in switches behave
 /// identically.
-class JsonModeToggle extends StatelessWidget {
+class JsonModeToggle extends StatefulWidget {
   /// Creates a mode toggle bound to [viewMode] / [onChanged].
   const JsonModeToggle({
     super.key,
     required this.viewMode,
     required this.onChanged,
     this.strings,
+    this.hasPendingCodeDraft = false,
   }) : _controller = null;
 
   /// Creates a mode toggle bound to an editor [controller].
@@ -50,6 +52,7 @@ class JsonModeToggle extends StatelessWidget {
     required JsonEditorController controller,
     this.strings,
   }) : _controller = controller,
+       hasPendingCodeDraft = false,
        viewMode = JsonEditorMode.tree,
        onChanged = _neverChanges;
 
@@ -67,29 +70,109 @@ class JsonModeToggle extends StatelessWidget {
   /// English defaults.
   final JsonEditorStrings? strings;
 
+  /// Whether to show the pending-draft indicator dot on the Code segment
+  /// (value form only; the controlled form derives it from the editor
+  /// controller's code session).
+  ///
+  /// Hosts using the value form set this from their code session's
+  /// `isDiverged` state.
+  final bool hasPendingCodeDraft;
+
+  @override
+  State<JsonModeToggle> createState() => _JsonModeToggleState();
+}
+
+class _JsonModeToggleState extends State<JsonModeToggle> {
+  JsonCodeSession? _codeSession;
+  bool _sessionCheckScheduled = false;
+
+  JsonEditorController? get _controller => widget._controller;
+
+  void _handleControllerChange() {
+    if (!mounted) return;
+    setState(() {});
+    _maybeSubscribeToCodeSession();
+  }
+
+  /// Subscribes to the editor's code session without creating it: when it
+  /// does not exist yet, a post-frame check subscribes once a sibling or
+  /// host build (entering Code mode, or the first frame) creates it. This
+  /// avoids notifying listeners while a build is in progress.
+  void _maybeSubscribeToCodeSession() {
+    final controller = _controller;
+    if (controller == null || _codeSession != null) return;
+    if (controller.hasCodeSession) {
+      final session = controller.codeSession;
+      _codeSession = session;
+      session.addListener(_handleControllerChange);
+      return;
+    }
+    if (_sessionCheckScheduled) return;
+    _sessionCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sessionCheckScheduled = false;
+      if (!mounted) return;
+      final before = _codeSession;
+      _maybeSubscribeToCodeSession();
+      if (!identical(before, _codeSession) && mounted) setState(() {});
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller?.modeListenable.addListener(_handleControllerChange);
+    _maybeSubscribeToCodeSession();
+  }
+
+  @override
+  void didUpdateWidget(JsonModeToggle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget._controller != widget._controller) {
+      oldWidget._controller?.modeListenable.removeListener(
+        _handleControllerChange,
+      );
+      _codeSession?.removeListener(_handleControllerChange);
+      _codeSession = null;
+      _controller?.modeListenable.addListener(_handleControllerChange);
+    }
+    _maybeSubscribeToCodeSession();
+  }
+
+  @override
+  void dispose() {
+    _controller?.modeListenable.removeListener(_handleControllerChange);
+    _codeSession?.removeListener(_handleControllerChange);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
     if (controller == null) {
-      return _buildToggle(context, viewMode, onChanged);
-    }
-    return ListenableBuilder(
-      listenable: controller.modeListenable,
-      builder: (context, _) => _buildToggle(
+      return _buildToggle(
         context,
-        controller.mode,
-        (next) => controller.requestMode(next),
-      ),
+        widget.viewMode,
+        widget.onChanged,
+        showPendingCodeDraft: widget.hasPendingCodeDraft,
+      );
+    }
+    return _buildToggle(
+      context,
+      controller.mode,
+      (next) => controller.requestMode(next),
+      showPendingCodeDraft: _codeSession?.isDiverged ?? false,
     );
   }
 
   Widget _buildToggle(
     BuildContext context,
     JsonEditorMode mode,
-    ValueChanged<JsonEditorMode> handler,
-  ) {
+    ValueChanged<JsonEditorMode> handler, {
+    required bool showPendingCodeDraft,
+  }) {
     final resolved =
-        strings ??
+        widget.strings ??
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
     final labels = [resolved.treeMode, resolved.codeMode, resolved.tableMode];
@@ -114,8 +197,39 @@ class JsonModeToggle extends StatelessWidget {
             for (final value in JsonEditorMode.values)
               ButtonSegment<JsonEditorMode>(
                 value: value,
-                icon: Icon(icons[value.index], size: 17),
-                tooltip: labels[value.index],
+                icon: value == JsonEditorMode.code && showPendingCodeDraft
+                    ? Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(icons[value.index], size: 17),
+                          PositionedDirectional(
+                            top: -3,
+                            end: -3,
+                            child: Semantics(
+                              container: true,
+                              label: resolved.codePendingDraft,
+                              child: Tooltip(
+                                message: resolved.codePendingDraft,
+                                child: Container(
+                                  key: const ValueKey(
+                                    'jsonModeTogglePendingDraftDot',
+                                  ),
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).colorScheme.error,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Icon(icons[value.index], size: 17),
+                tooltip: value == JsonEditorMode.code && showPendingCodeDraft
+                    ? resolved.codePendingDraft
+                    : labels[value.index],
                 label: compact
                     ? null
                     : Text(

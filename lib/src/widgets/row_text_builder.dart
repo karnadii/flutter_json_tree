@@ -9,7 +9,7 @@ import '../core/json_node.dart';
 import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'json_tree_value_display.dart';
+import 'json_editor_value_display.dart';
 
 /// Maximum number of leading characters scanned for search highlights.
 ///
@@ -34,7 +34,7 @@ class _RowSegment {
   final TapGestureRecognizer? recognizer;
   final bool isValue;
   final bool isSeparator;
-  final JsonTreeValueDisplay? valueDisplay;
+  final JsonEditorValueDisplay? valueDisplay;
 
   /// Whether this segment is wrapped in BiDi isolate controls in RTL text.
   ///
@@ -126,7 +126,7 @@ List<InlineSpan> buildRowSpans({
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
   InlineSpan? leadingValueSpan,
-  JsonTreeValueDisplay? valueDisplay,
+  JsonEditorValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
   Color? errorDecorationColor,
 }) => buildRowSpansDetailed(
@@ -164,7 +164,7 @@ RowSpanDetails buildRowSpansDetailed({
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
   InlineSpan? leadingValueSpan,
-  JsonTreeValueDisplay? valueDisplay,
+  JsonEditorValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
   JsonTreeEditField? hoveredField,
   Color? hoverFill,
@@ -522,7 +522,7 @@ String _collectionSummary({
 
 _RowSegment _withValueDisplay(
   _RowSegment segment,
-  JsonTreeValueDisplay? display,
+  JsonEditorValueDisplay? display,
 ) {
   if (display == null) return segment;
   final style = display.style;

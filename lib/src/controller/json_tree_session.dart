@@ -7,7 +7,7 @@ import '../core/json_node.dart';
 import '../core/json_schema.dart' show JsonSchemaDiagnostic;
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 import '../l10n/json_tree_strings.dart';
 import 'json_document_controller.dart';
 import 'json_tree_engine.dart';
@@ -369,11 +369,10 @@ class JsonTreeSession extends ChangeNotifier {
   RegExp? get searchRegExp => _engine.searchRegExp;
 
   /// Current search options.
-  JsonTreeSearchOptions get searchOptions => _engine.searchOptions;
+  JsonSearchOptions get searchOptions => _engine.searchOptions;
 
   /// Updates search options.
-  set searchOptions(JsonTreeSearchOptions value) =>
-      _engine.searchOptions = value;
+  set searchOptions(JsonSearchOptions value) => _engine.searchOptions = value;
 
   /// Invalid regular-expression error, or `null`.
   String? get searchError => _engine.searchError;
@@ -405,11 +404,11 @@ class JsonTreeSession extends ChangeNotifier {
   void searchDebounced(
     String query, {
     Duration delay = const Duration(milliseconds: 150),
-    JsonTreeSearchOptions? options,
+    JsonSearchOptions? options,
   }) => _engine.searchDebounced(query, delay: delay, options: options);
 
   /// Applies a search query immediately.
-  void search(String query, {JsonTreeSearchOptions? options}) =>
+  void search(String query, {JsonSearchOptions? options}) =>
       _engine.search(query, options: options);
 
   /// Moves to the next visible match.

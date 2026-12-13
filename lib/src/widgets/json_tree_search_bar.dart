@@ -170,10 +170,10 @@ class JsonTreeSearchBar extends StatefulWidget {
 
   /// Gates which nodes and fields may be replaced.
   ///
-  /// Key candidates are checked with [JsonTreeEditAction.editKey] and value
-  /// candidates with [JsonTreeEditAction.editValue]. When `null`, every
+  /// Key candidates are checked with [JsonEditAction.editKey] and value
+  /// candidates with [JsonEditAction.editValue]. When `null`, every
   /// structurally valid candidate is allowed.
-  final JsonTreeCanEdit? canEdit;
+  final JsonEditorCanEdit? canEdit;
 
   /// Validator forwarded to the controller's replace methods.
   final JsonEditValidator? editValidator;
@@ -341,7 +341,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     if (gate == null) return true;
     return gate(
       node,
-      isKey ? JsonTreeEditAction.editKey : JsonTreeEditAction.editValue,
+      isKey ? JsonEditAction.editKey : JsonEditAction.editValue,
     );
   }
 

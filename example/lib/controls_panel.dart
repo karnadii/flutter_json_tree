@@ -11,10 +11,10 @@ class ExampleConfig {
     this.themeName = 'System (Adaptive)',
     this.size = JsonEditorSize.adaptive,
     this.fontSize = 14,
-    this.guidePattern = JsonTreeGuidePattern.dashed,
-    this.guideLayout = JsonTreeGuideLayout.code,
+    this.guidePattern = JsonEditorGuidePattern.dashed,
+    this.guideLayout = JsonEditorGuideLayout.code,
     this.selectionIndicator = JsonEditorSelectionIndicator.highlight,
-    this.selectionBarPlacement = JsonTreeSelectionBarPlacement.docked,
+    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
     this.showGuides = true,
     this.showBrackets = true,
     this.showArrayIndices = true,
@@ -30,14 +30,14 @@ class ExampleConfig {
     this.enableValueDisplay = true,
     this.boldKeys = false,
     this.parseInIsolate = false,
-    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.selectOnRowTap = false,
     this.copyPathJavaScript = false,
     this.copyPathJq = false,
     this.showStickyParents = false,
     this.scrollValues = false,
     this.editable = false,
-    this.valueTyping = JsonTreeValueTyping.preserve,
+    this.valueTyping = JsonValueTyping.preserve,
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.nestedJsonStrings = false,
     this.chunkedRows = false,
@@ -64,16 +64,16 @@ class ExampleConfig {
   final double fontSize;
 
   /// Active indent guide line pattern.
-  final JsonTreeGuidePattern guidePattern;
+  final JsonEditorGuidePattern guidePattern;
 
   /// Structural indentation guide layout (`code` scope vs folder `tree`).
-  final JsonTreeGuideLayout guideLayout;
+  final JsonEditorGuideLayout guideLayout;
 
   /// Visual indicator style used for selected rows.
   final JsonEditorSelectionIndicator selectionIndicator;
 
   /// Placement of the built-in selection action bar.
-  final JsonTreeSelectionBarPlacement selectionBarPlacement;
+  final JsonEditorSelectionBarPlacement selectionBarPlacement;
 
   /// Whether indent guides are painted.
   final bool showGuides;
@@ -122,7 +122,7 @@ class ExampleConfig {
   final bool parseInIsolate;
 
   /// When row overlay actions are shown.
-  final JsonTreeRowActionsVisibility rowActionsVisibility;
+  final JsonEditorRowActionsVisibility rowActionsVisibility;
 
   /// Whether tapping a row toggles selection instead of expanding.
   final bool selectOnRowTap;
@@ -143,7 +143,7 @@ class ExampleConfig {
   final bool editable;
 
   /// How inline editor drafts are converted to JSON values.
-  final JsonTreeValueTyping valueTyping;
+  final JsonValueTyping valueTyping;
 
   /// Where edits are presented (inline, modal, or auto).
   final JsonTreeEditorPresentation editorPresentation;
@@ -181,10 +181,10 @@ class ExampleConfig {
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
-  List<JsonTreePathFormat> get copyPathFormats => [
-    JsonTreePathFormat.jsonPath,
-    if (copyPathJavaScript) JsonTreePathFormat.javaScript,
-    if (copyPathJq) JsonTreePathFormat.jq,
+  List<JsonPathFormat> get copyPathFormats => [
+    JsonPathFormat.jsonPath,
+    if (copyPathJavaScript) JsonPathFormat.javaScript,
+    if (copyPathJq) JsonPathFormat.jq,
   ];
 
   /// Returns a copy with selected properties replaced.
@@ -193,10 +193,10 @@ class ExampleConfig {
     String? themeName,
     JsonEditorSize? size,
     double? fontSize,
-    JsonTreeGuidePattern? guidePattern,
-    JsonTreeGuideLayout? guideLayout,
+    JsonEditorGuidePattern? guidePattern,
+    JsonEditorGuideLayout? guideLayout,
     JsonEditorSelectionIndicator? selectionIndicator,
-    JsonTreeSelectionBarPlacement? selectionBarPlacement,
+    JsonEditorSelectionBarPlacement? selectionBarPlacement,
     bool? showGuides,
     bool? showBrackets,
     bool? showArrayIndices,
@@ -212,14 +212,14 @@ class ExampleConfig {
     bool? enableValueDisplay,
     bool? boldKeys,
     bool? parseInIsolate,
-    JsonTreeRowActionsVisibility? rowActionsVisibility,
+    JsonEditorRowActionsVisibility? rowActionsVisibility,
     bool? selectOnRowTap,
     bool? copyPathJavaScript,
     bool? copyPathJq,
     bool? showStickyParents,
     bool? scrollValues,
     bool? editable,
-    JsonTreeValueTyping? valueTyping,
+    JsonValueTyping? valueTyping,
     JsonTreeEditorPresentation? editorPresentation,
     bool? nestedJsonStrings,
     bool? chunkedRows,
@@ -659,10 +659,27 @@ class ControlsPanel extends StatelessWidget {
                   config.copyWith(enableTableRowSelection: v),
                 ),
               ),
+              if (config.enableTableRowSelection) ...[
+                const SizedBox(height: 8),
+                _fieldLabel(context, 'Selection bar'),
+                _segmented<JsonEditorSelectionBarPlacement>(
+                  const [
+                    (JsonEditorSelectionBarPlacement.docked, 'Docked'),
+                    (JsonEditorSelectionBarPlacement.floating, 'Floating'),
+                  ],
+                  config.selectionBarPlacement,
+                  (v) => onConfigChanged(
+                    config.copyWith(selectionBarPlacement: v),
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
               const SizedBox(height: 4),
               Text(
                 'Pick the target array in the table toolbar when a '
-                'document has several arrays of objects.',
+                'document has several arrays of objects. Copy indentation '
+                'and path formats follow the shared Tree/Table copy '
+                'settings.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
@@ -686,20 +703,20 @@ class ControlsPanel extends StatelessWidget {
               ),
             if (config.showGuides) ...[
               _fieldLabel(context, 'Guide style'),
-              _segmented<JsonTreeGuidePattern>(
+              _segmented<JsonEditorGuidePattern>(
                 const [
-                  (JsonTreeGuidePattern.solid, 'Solid'),
-                  (JsonTreeGuidePattern.dashed, 'Dash'),
-                  (JsonTreeGuidePattern.dotted, 'Dot'),
+                  (JsonEditorGuidePattern.solid, 'Solid'),
+                  (JsonEditorGuidePattern.dashed, 'Dash'),
+                  (JsonEditorGuidePattern.dotted, 'Dot'),
                 ],
                 config.guidePattern,
                 (v) => onConfigChanged(config.copyWith(guidePattern: v)),
               ),
               const SizedBox(height: 8),
-              _segmented<JsonTreeGuideLayout>(
+              _segmented<JsonEditorGuideLayout>(
                 const [
-                  (JsonTreeGuideLayout.code, 'Code Guides'),
-                  (JsonTreeGuideLayout.tree, 'Folder Tree'),
+                  (JsonEditorGuideLayout.code, 'Code Guides'),
+                  (JsonEditorGuideLayout.tree, 'Folder Tree'),
                 ],
                 config.guideLayout,
                 (v) => onConfigChanged(config.copyWith(guideLayout: v)),
@@ -795,10 +812,10 @@ class ControlsPanel extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 _fieldLabel(context, 'Selection bar'),
-                _segmented<JsonTreeSelectionBarPlacement>(
+                _segmented<JsonEditorSelectionBarPlacement>(
                   const [
-                    (JsonTreeSelectionBarPlacement.docked, 'Docked'),
-                    (JsonTreeSelectionBarPlacement.floating, 'Floating'),
+                    (JsonEditorSelectionBarPlacement.docked, 'Docked'),
+                    (JsonEditorSelectionBarPlacement.floating, 'Floating'),
                   ],
                   config.selectionBarPlacement,
                   (v) => onConfigChanged(
@@ -825,12 +842,12 @@ class ControlsPanel extends StatelessWidget {
                 'Always show row actions',
                 'Keep edit/more buttons visible (touch screens)',
                 config.rowActionsVisibility ==
-                    JsonTreeRowActionsVisibility.always,
+                    JsonEditorRowActionsVisibility.always,
                 (v) => onConfigChanged(
                   config.copyWith(
                     rowActionsVisibility: v
-                        ? JsonTreeRowActionsVisibility.always
-                        : JsonTreeRowActionsVisibility.hoverOrFocus,
+                        ? JsonEditorRowActionsVisibility.always
+                        : JsonEditorRowActionsVisibility.hoverOrFocus,
                   ),
                 ),
               ),
@@ -931,10 +948,10 @@ class ControlsPanel extends StatelessWidget {
                 ),
               ),
               _fieldLabel(context, 'Typed values'),
-              _segmented<JsonTreeValueTyping>(
+              _segmented<JsonValueTyping>(
                 const [
-                  (JsonTreeValueTyping.preserve, 'Preserve type'),
-                  (JsonTreeValueTyping.infer, 'Infer from text'),
+                  (JsonValueTyping.preserve, 'Preserve type'),
+                  (JsonValueTyping.infer, 'Infer from text'),
                 ],
                 config.valueTyping,
                 (v) => onConfigChanged(config.copyWith(valueTyping: v)),

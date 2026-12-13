@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Visual line pattern for indentation guides.
-enum JsonTreeGuidePattern {
+enum JsonEditorGuidePattern {
   /// A continuous line.
   solid,
 
@@ -13,7 +13,7 @@ enum JsonTreeGuidePattern {
 }
 
 /// Structural layout of indentation guides.
-enum JsonTreeGuideLayout {
+enum JsonEditorGuideLayout {
   /// Code-editor style vertical scope guides running from each opening
   /// collection down to its matching closing bracket.
   code,
@@ -25,12 +25,12 @@ enum JsonTreeGuideLayout {
 
 /// Appearance of indentation guide lines.
 @immutable
-class JsonTreeGuideStyle {
+class JsonEditorGuideStyle {
   /// Creates a guide style.
-  const JsonTreeGuideStyle({
+  const JsonEditorGuideStyle({
     this.visible = true,
-    this.pattern = JsonTreeGuidePattern.dashed,
-    this.layout = JsonTreeGuideLayout.code,
+    this.pattern = JsonEditorGuidePattern.dashed,
+    this.layout = JsonEditorGuideLayout.code,
     this.width = 1.2,
     this.color,
   });
@@ -39,11 +39,11 @@ class JsonTreeGuideStyle {
   final bool visible;
 
   /// Dash pattern.
-  final JsonTreeGuidePattern pattern;
+  final JsonEditorGuidePattern pattern;
 
-  /// Structural guide layout ([JsonTreeGuideLayout.code] vs
-  /// [JsonTreeGuideLayout.tree]).
-  final JsonTreeGuideLayout layout;
+  /// Structural guide layout ([JsonEditorGuideLayout.code] vs
+  /// [JsonEditorGuideLayout.tree]).
+  final JsonEditorGuideLayout layout;
 
   /// Stroke width.
   final double width;
@@ -52,39 +52,39 @@ class JsonTreeGuideStyle {
   final Color? color;
 
   /// Default visible guide style.
-  static const JsonTreeGuideStyle defaults = JsonTreeGuideStyle();
+  static const JsonEditorGuideStyle defaults = JsonEditorGuideStyle();
 
   /// Returns a copy with the given fields replaced.
   ///
-  /// Pass `clearColor: true` to reset [color] back to `null`.
-  JsonTreeGuideStyle copyWith({
+  /// For the nullable [color], omit the parameter to keep the current
+  /// value, pass `() => null` to clear it, or pass `() => color` to set it.
+  JsonEditorGuideStyle copyWith({
     bool? visible,
-    JsonTreeGuidePattern? pattern,
-    JsonTreeGuideLayout? layout,
+    JsonEditorGuidePattern? pattern,
+    JsonEditorGuideLayout? layout,
     double? width,
-    Color? color,
-    bool clearColor = false,
+    ValueGetter<Color?>? color,
   }) {
-    return JsonTreeGuideStyle(
+    return JsonEditorGuideStyle(
       visible: visible ?? this.visible,
       pattern: pattern ?? this.pattern,
       layout: layout ?? this.layout,
       width: width ?? this.width,
-      color: clearColor ? null : color ?? this.color,
+      color: color == null ? this.color : color(),
     );
   }
 
   /// Linearly interpolates between two guide styles.
-  static JsonTreeGuideStyle? lerp(
-    JsonTreeGuideStyle? a,
-    JsonTreeGuideStyle? b,
+  static JsonEditorGuideStyle? lerp(
+    JsonEditorGuideStyle? a,
+    JsonEditorGuideStyle? b,
     double t,
   ) {
     if (a == null) return b;
     if (b == null) return a;
     if (t <= 0) return a;
     if (t >= 1) return b;
-    return JsonTreeGuideStyle(
+    return JsonEditorGuideStyle(
       visible: t < 0.5 ? a.visible : b.visible,
       pattern: t < 0.5 ? a.pattern : b.pattern,
       layout: t < 0.5 ? a.layout : b.layout,
@@ -96,7 +96,7 @@ class JsonTreeGuideStyle {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeGuideStyle &&
+      other is JsonEditorGuideStyle &&
           visible == other.visible &&
           pattern == other.pattern &&
           layout == other.layout &&

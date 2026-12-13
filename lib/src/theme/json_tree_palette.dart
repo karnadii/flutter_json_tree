@@ -284,76 +284,63 @@ class JsonEditorPalette {
 
   /// Returns a copy with the given colors replaced.
   ///
-  /// Nullable colors can be reset to `null` by setting the matching
-  /// `clear…` flag; without a flag, passing `null` leaves the color unchanged.
+  /// For nullable colors, omit the parameter to keep the current value,
+  /// pass `() => null` to clear it, or pass `() => color` to set it.
   JsonEditorPalette copyWith({
-    Color? background,
-    Color? foreground,
+    ValueGetter<Color?>? background,
+    ValueGetter<Color?>? foreground,
     Color? key,
     Color? string,
     Color? number,
     Color? boolean,
     Color? nullValue,
     Color? bracket,
-    Color? actionIcon,
-    Color? matchFill,
-    Color? matchText,
-    Color? currentMatchFill,
-    Color? currentMatchText,
+    ValueGetter<Color?>? actionIcon,
+    ValueGetter<Color?>? matchFill,
+    ValueGetter<Color?>? matchText,
+    ValueGetter<Color?>? currentMatchFill,
+    ValueGetter<Color?>? currentMatchText,
     Color? focusRing,
     Color? selectionFill,
-    Color? selectionBorder,
-    Color? hoverFill,
-    Color? actionBackground,
-    Color? link,
-    Color? error,
-    Color? circularReference,
-    bool clearBackground = false,
-    bool clearForeground = false,
-    bool clearActionIcon = false,
-    bool clearMatchFill = false,
-    bool clearMatchText = false,
-    bool clearCurrentMatchFill = false,
-    bool clearCurrentMatchText = false,
-    bool clearSelectionBorder = false,
-    bool clearHoverFill = false,
-    bool clearActionBackground = false,
-    bool clearLink = false,
-    bool clearError = false,
-    bool clearCircularReference = false,
+    ValueGetter<Color?>? selectionBorder,
+    ValueGetter<Color?>? hoverFill,
+    ValueGetter<Color?>? actionBackground,
+    ValueGetter<Color?>? link,
+    ValueGetter<Color?>? error,
+    ValueGetter<Color?>? circularReference,
   }) {
     return JsonEditorPalette(
-      background: clearBackground ? null : background ?? this.background,
-      foreground: clearForeground ? null : foreground ?? this.foreground,
+      background: background == null ? this.background : background(),
+      foreground: foreground == null ? this.foreground : foreground(),
       key: key ?? this.key,
       string: string ?? this.string,
       number: number ?? this.number,
       boolean: boolean ?? this.boolean,
       nullValue: nullValue ?? this.nullValue,
       bracket: bracket ?? this.bracket,
-      actionIcon: clearActionIcon ? null : actionIcon ?? this.actionIcon,
-      matchFill: clearMatchFill ? null : matchFill ?? this.matchFill,
-      matchText: clearMatchText ? null : matchText ?? this.matchText,
-      currentMatchFill: clearCurrentMatchFill
-          ? null
-          : currentMatchFill ?? this.currentMatchFill,
-      currentMatchText: clearCurrentMatchText
-          ? null
-          : currentMatchText ?? this.currentMatchText,
+      actionIcon: actionIcon == null ? this.actionIcon : actionIcon(),
+      matchFill: matchFill == null ? this.matchFill : matchFill(),
+      matchText: matchText == null ? this.matchText : matchText(),
+      currentMatchFill: currentMatchFill == null
+          ? this.currentMatchFill
+          : currentMatchFill(),
+      currentMatchText: currentMatchText == null
+          ? this.currentMatchText
+          : currentMatchText(),
       focusRing: focusRing ?? this.focusRing,
       selectionFill: selectionFill ?? this.selectionFill,
-      selectionBorder: clearSelectionBorder
-          ? null
-          : selectionBorder ?? this.selectionBorder,
-      hoverFill: clearHoverFill ? null : hoverFill ?? this.hoverFill,
-      actionBackground: clearActionBackground
-          ? null
-          : actionBackground ?? this.actionBackground,
-      link: clearLink ? null : link ?? this.link,
-      error: clearError ? null : error ?? this.error,
-      circularReference: clearCircularReference
-          ? null
-          : circularReference ?? this.circularReference,
+      selectionBorder: selectionBorder == null
+          ? this.selectionBorder
+          : selectionBorder(),
+      hoverFill: hoverFill == null ? this.hoverFill : hoverFill(),
+      actionBackground: actionBackground == null
+          ? this.actionBackground
+          : actionBackground(),
+      link: link == null ? this.link : link(),
+      error: error == null ? this.error : error(),
+      circularReference: circularReference == null
+          ? this.circularReference
+          : circularReference(),
     );
   }
 

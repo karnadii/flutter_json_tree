@@ -436,8 +436,7 @@ void main() {
             options: JsonTableOptions(
               enableRowSelection: true,
               canEdit: (node, action) =>
-                  !(action == JsonTreeEditAction.remove &&
-                      node.arrayIndex == 1),
+                  !(action == JsonEditAction.remove && node.arrayIndex == 1),
             ),
           ),
         ),
@@ -611,6 +610,248 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('1 selected'), findsOneWidget);
+    });
+
+    testWidgets('selected row identity survives undo of an unrelated edit', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+        {'name': 'c'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: false,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final aId = controller.document.nodeAtPath([0])!.id;
+      await tester.tap(_rowCheckbox(aId.index));
+      await tester.pump();
+      expect(session.selectedRowIds, {aId});
+      // Edit an unrelated row's cell, then undo that edit: the selected
+      // row's node id is untouched by both operations.
+      final cName = controller.document.nodeAtPath([2, 'name'])!.id;
+      expect(controller.setValue(cName, 'changed').applied, isTrue);
+      await tester.pump();
+      expect(controller.toJson(), [
+        {'name': 'a'},
+        {'name': 'b'},
+        {'name': 'changed'},
+      ]);
+      expect(session.selectedRowIds, {aId});
+      expect(controller.undo(), isTrue);
+      await tester.pump();
+      expect(controller.toJson(), [
+        {'name': 'a'},
+        {'name': 'b'},
+        {'name': 'c'},
+      ]);
+      expect(session.selectedRowIds, {aId});
+      expect(find.text('1 selected'), findsOneWidget);
+    });
+
+    testWidgets('fresh load clears the row selection', (tester) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(session.selectedRowCount, 2);
+      // A fresh load is a new document identity: no row selection (or
+      // anchor) may carry across it, even for coincidentally equal ids.
+      controller.load([
+        {'name': 'a'},
+        {'name': 'b'},
+      ]);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(session.selectedRowIds, isEmpty);
+      expect(session.selectionAnchorId, isNull);
+      expect(find.text('2 selected'), findsNothing);
+    });
+
+    testWidgets('floating placement overlays the selection bar', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonTableOptions(
+              enableRowSelection: true,
+              selectionBarPlacement: JsonEditorSelectionBarPlacement.floating,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(find.text('1 selected'), findsNothing);
+      expect(find.text('2 selected'), findsOneWidget);
+      // The floating pill sits in the lower part of the 600px-tall pane,
+      // over the grid, instead of in a docked strip above it.
+      final top = tester.getTopLeft(find.text('2 selected')).dy;
+      expect(top, greaterThan(400));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('selectionBarBuilder wraps the default bar with details', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: JsonTableOptions(
+              enableRowSelection: true,
+              selectionBarPlacement: JsonEditorSelectionBarPlacement.floating,
+              selectionBarBuilder: (context, details, defaultBar) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'custom-${details.selectionCount}-${details.placement.name}',
+                  ),
+                  defaultBar,
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(find.text('custom-2-floating'), findsOneWidget);
+      // The wrapped default bar still works.
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('selection copy honors copyIndent', (tester) async {
+      final writes = <String>[];
+      _mockClipboard(writes);
+      final controller = _controller([
+        {'name': 'b', 'v': 2},
+        {'name': 'a', 'v': 1},
+      ]);
+      addTearDown(controller.dispose);
+      // Default (null): compact single-line JSON, like Tree.
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      await tester.tap(find.text('Copy selected'));
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(1));
+      expect(writes.single, isNot(contains('\n')));
+      expect(jsonDecode(writes.single), [
+        {'name': 'b', 'v': 2},
+        {'name': 'a', 'v': 1},
+      ]);
+
+      // With copyIndent set: pretty-printed with that indentation.
+      writes.clear();
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonTableOptions(
+              enableRowSelection: true,
+              copyIndent: '  ',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Copy selected'));
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(1));
+      expect(writes.single, contains('\n  {\n    "name": "b"'));
+      expect(jsonDecode(writes.single), [
+        {'name': 'b', 'v': 2},
+        {'name': 'a', 'v': 1},
+      ]);
+    });
+
+    testWidgets('copyPathFormats controls the copied row path', (tester) async {
+      final writes = <String>[];
+      _mockClipboard(writes);
+      final controller = _controller([
+        {'name': 'a'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonTableOptions(
+              copyPathFormats: [JsonPathFormat.javaScript],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Open the row-number menu and copy the row's path.
+      await tester.tap(find.byKey(const ValueKey('jsonTableRowIndex')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy JSON Path'));
+      await tester.pumpAndSettle();
+      expect(writes, contains('data[0]'));
     });
   });
 }

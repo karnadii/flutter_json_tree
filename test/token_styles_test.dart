@@ -12,7 +12,7 @@ void main() {
         string: TextStyle(fontStyle: FontStyle.italic),
       );
 
-      final copy = base.copyWith(number: const TextStyle(fontSize: 12));
+      final copy = base.copyWith(number: () => const TextStyle(fontSize: 12));
 
       expect(copy.key, base.key);
       expect(copy.string, base.string);

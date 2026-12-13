@@ -17,7 +17,8 @@ import '../core/json_document.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_path_format.dart';
+import '../core/json_search_options.dart';
 import '../core/search_pattern.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
@@ -30,9 +31,10 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
+import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
-import 'json_tree_value_typing.dart';
-import 'json_tree_value_display.dart';
+import 'json_value_typing.dart';
+import 'json_editor_value_display.dart';
 import 'row_actions.dart';
 
 /// Fixed height of every header and data row.
@@ -100,6 +102,7 @@ class JsonTable extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.onJsonCopied,
     this.onPathCopied,
+    this.onEditRejected,
     this.maxParseDepth = kMaxJsonDepth,
     this.maxParseNodes = kMaxJsonNodes,
     this.parseInIsolate = false,
@@ -138,6 +141,7 @@ class JsonTable extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.onJsonCopied,
     this.onPathCopied,
+    this.onEditRejected,
     this.transitionGuardSink,
   }) : data = null,
        maxParseDepth = kMaxJsonDepth,
@@ -206,7 +210,7 @@ class JsonTable extends StatefulWidget {
   final WidgetBuilder? loadingBuilder;
 
   /// Error state builder.
-  final JsonTreeErrorBuilder? errorBuilder;
+  final JsonEditorErrorBuilder? errorBuilder;
 
   /// Empty state builder (empty document).
   final WidgetBuilder? emptyBuilder;
@@ -219,6 +223,9 @@ class JsonTable extends StatefulWidget {
 
   /// Called when a row path is copied to the clipboard.
   final ValueChanged<String>? onPathCopied;
+
+  /// Called when the document controller rejects a cell or row edit.
+  final ValueChanged<JsonEditResult>? onEditRejected;
 
   /// Maximum nesting depth when parsing [data] (owned constructor only).
   final int maxParseDepth;
@@ -445,7 +452,7 @@ class _JsonTableState extends State<JsonTable> {
   String? _keySortIdentity;
   bool _keySortAscending = true;
   String _keySearchQuery = '';
-  JsonTreeSearchOptions _keySearchOptions = JsonTreeSearchOptions.defaults;
+  JsonSearchOptions _keySearchOptions = JsonSearchOptions.defaults;
   String? _keySearchScope;
   bool _keyFilterMatchingRows = false;
   bool _keyFlattenNested = true;
@@ -542,9 +549,11 @@ class _JsonTableState extends State<JsonTable> {
     final resolvedPath = _pathOf(document, target);
     if (_session.targetId != target.id ||
         !_samePath(_session.targetPath, resolvedPath)) {
-      _session.targetId = target.id;
-      _session.targetPath = List<Object>.unmodifiable(resolvedPath);
-      _session.targetLoadGeneration = _doc.loadGeneration;
+      _session.setTargetSilently(
+        id: target.id,
+        path: resolvedPath,
+        loadGeneration: _doc.loadGeneration,
+      );
     }
     final rows = document.childrenOf(target).toList();
     final allColumns = _collectColumns(document, rows);
@@ -761,7 +770,7 @@ class _JsonTableState extends State<JsonTable> {
     return segments.reversed.toList();
   }
 
-  bool _allowed(JsonNode node, JsonTreeEditAction action) =>
+  bool _allowed(JsonNode node, JsonEditAction action) =>
       !widget.readOnly && (widget.options.canEdit?.call(node, action) ?? true);
 
   // Resolve permissions on the actual insertion parent. A missing leaf
@@ -773,7 +782,7 @@ class _JsonTableState extends State<JsonTable> {
       final child = _childAtSegment(_doc.document, node, segment);
       if (child == null) {
         if (segment is int && segment > node.childCount) return null;
-        return _allowed(node, JsonTreeEditAction.insertInside) ? node : null;
+        return _allowed(node, JsonEditAction.insertInside) ? node : null;
       }
       node = child;
     }
@@ -785,7 +794,7 @@ class _JsonTableState extends State<JsonTable> {
     if (cell == null) return _insertParent(row, column.segments) != null;
     return !cell.isCollection &&
         !cell.isCircularReference &&
-        _allowed(cell, JsonTreeEditAction.editValue);
+        _allowed(cell, JsonEditAction.editValue);
   }
 
   void _toggleBoolean(JsonNode row, _TableColumn column, JsonNode cell) {
@@ -793,7 +802,7 @@ class _JsonTableState extends State<JsonTable> {
     final current = _doc.document.nodeById(cell.id);
     if (current == null ||
         current.value is! bool ||
-        !_allowed(current, JsonTreeEditAction.editValue)) {
+        !_allowed(current, JsonEditAction.editValue)) {
       return;
     }
     _finishEdit(_doc.setValue(current.id, !(current.value as bool)));
@@ -973,7 +982,7 @@ class _JsonTableState extends State<JsonTable> {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(message)));
     }
-    widget.options.onEditRejected?.call(result);
+    widget.onEditRejected?.call(result);
   }
 
   void _commitEdit() {
@@ -988,7 +997,7 @@ class _JsonTableState extends State<JsonTable> {
       _reject(_resolveStrings(context).draftOutdated);
       return;
     }
-    final parsed = parseJsonTreeInlineValue(
+    final parsed = parseJsonInlineValue(
       text: _cellText.text,
       node: node,
       typing: widget.options.valueTyping,
@@ -998,7 +1007,7 @@ class _JsonTableState extends State<JsonTable> {
       _reject(parsed.error!);
       return;
     }
-    if (node != null && _allowed(node, JsonTreeEditAction.editValue)) {
+    if (node != null && _allowed(node, JsonEditAction.editValue)) {
       if (node.value == parsed.value &&
           node.value.runtimeType == parsed.value.runtimeType) {
         _cancelEdit();
@@ -1051,7 +1060,7 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   void _insertRowAfter(JsonNode row) {
-    if (!_allowed(row, JsonTreeEditAction.insertAfter)) return;
+    if (!_allowed(row, JsonEditAction.insertAfter)) return;
     final target = _doc.document.parentOf(row);
     if (target == null) return;
     final index = (row.arrayIndex ?? target.childCount - 1) + 1;
@@ -1066,7 +1075,7 @@ class _JsonTableState extends State<JsonTable> {
     }
     final document = _doc.document;
     final text = node.isCollection || node.isCircularReference
-        ? document.encodeNode(node)
+        ? document.encodeNode(node, indent: widget.options.copyIndent)
         : '${node.value}';
     await _writeClipboard(text);
     widget.onJsonCopied?.call(text);
@@ -1078,7 +1087,11 @@ class _JsonTableState extends State<JsonTable> {
       external(node);
       return;
     }
-    final pathText = _doc.document.formatPath(node);
+    final formats = widget.options.copyPathFormats;
+    final pathText = _doc.document.formatPath(
+      node,
+      format: formats.isEmpty ? JsonPathFormat.jsonPath : formats.first,
+    );
     await _writeClipboard(pathText);
     widget.onPathCopied?.call(pathText);
   }
@@ -1264,7 +1277,7 @@ class _JsonTableState extends State<JsonTable> {
             : document.nodeById(_editingNodeId!);
         final isBoolean =
             activeNode?.kind == JsonNodeKind.boolean &&
-            widget.options.valueTyping == JsonTreeValueTyping.preserve;
+            widget.options.valueTyping == JsonValueTyping.preserve;
         final accent = style.palette.focusRing;
         final activeRow = _editingRowId == null
             ? null
@@ -1342,7 +1355,7 @@ class _JsonTableState extends State<JsonTable> {
                           ? TextInputType.multiline
                           : activeNode?.kind == JsonNodeKind.number &&
                                 widget.options.valueTyping ==
-                                    JsonTreeValueTyping.preserve
+                                    JsonValueTyping.preserve
                           ? const TextInputType.numberWithOptions(
                               decimal: true,
                               signed: true,
@@ -1799,6 +1812,8 @@ class _JsonTableState extends State<JsonTable> {
                     ),
                   if (widget.options.enableRowSelection &&
                       widget.options.showSelectionBar &&
+                      widget.options.selectionBarPlacement ==
+                          JsonEditorSelectionBarPlacement.docked &&
                       editing == null &&
                       _session.hasRowSelection)
                     _buildTableSelectionBar(
@@ -1854,7 +1869,36 @@ class _JsonTableState extends State<JsonTable> {
                       ),
                     )
                   else
-                    Expanded(child: grid),
+                    Expanded(
+                      child:
+                          widget.options.enableRowSelection &&
+                              widget.options.showSelectionBar &&
+                              widget.options.selectionBarPlacement ==
+                                  JsonEditorSelectionBarPlacement.floating &&
+                              editing == null &&
+                              _session.hasRowSelection
+                          ? Stack(
+                              children: [
+                                grid,
+                                Positioned(
+                                  left: 12,
+                                  right: 12,
+                                  bottom: 12,
+                                  child: Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: _buildTableSelectionBar(
+                                      context,
+                                      style: style,
+                                      strings: strings,
+                                      displayedRows: displayedRows,
+                                      foreground: foreground,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : grid,
+                    ),
                 ],
               ),
             );
@@ -1984,7 +2028,7 @@ class _JsonTableState extends State<JsonTable> {
     _revealTableMatch();
   }
 
-  void _onTableFindOptions(JsonTreeSearchOptions options) {
+  void _onTableFindOptions(JsonSearchOptions options) {
     _session.setSearchOptions(options);
     _searchStatus = null;
     setState(() {});
@@ -2072,7 +2116,7 @@ class _JsonTableState extends State<JsonTable> {
       _session.searchOptions,
     );
     if (substituted.count == 0 || substituted.text == original) return null;
-    final parsed = parseJsonTreeInlineValue(
+    final parsed = parseJsonInlineValue(
       text: substituted.text,
       node: cell,
       typing: widget.options.valueTyping,
@@ -2094,7 +2138,7 @@ class _JsonTableState extends State<JsonTable> {
     if (cell == null ||
         cell.isCollection ||
         cell.isCircularReference ||
-        !_allowed(cell, JsonTreeEditAction.editValue)) {
+        !_allowed(cell, JsonEditAction.editValue)) {
       _rejectTableReplace(rowNumber, resolved.column.label);
       return 0;
     }
@@ -2107,7 +2151,7 @@ class _JsonTableState extends State<JsonTable> {
       JsonSetValueEdit(targetId: cell.id, value: plan.value),
     ]);
     if (!result.applied) {
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       _rejectTableReplace(rowNumber, resolved.column.label);
       return 0;
     }
@@ -2136,7 +2180,7 @@ class _JsonTableState extends State<JsonTable> {
       if (cell == null ||
           cell.isCollection ||
           cell.isCircularReference ||
-          !_allowed(cell, JsonTreeEditAction.editValue)) {
+          !_allowed(cell, JsonEditAction.editValue)) {
         _rejectTableReplace(rowNumber, resolved.column.label);
         return 0;
       }
@@ -2151,7 +2195,7 @@ class _JsonTableState extends State<JsonTable> {
     if (edits.isEmpty) return 0;
     final result = _doc.applyEdits(edits);
     if (!result.applied) {
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       final first = _resolveTableMatch(snapshot.first);
       if (first != null) {
         _rejectTableReplace(
@@ -2229,7 +2273,10 @@ class _JsonTableState extends State<JsonTable> {
   Future<void> _copySelectedRows(List<JsonNode> rows) async {
     final document = _doc.document;
     final values = [for (final row in rows) document.subtreeJsonValue(row)];
-    final text = const JsonEncoder.withIndent('  ').convert(values);
+    final indent = widget.options.copyIndent;
+    final text = indent == null
+        ? jsonEncode(values)
+        : JsonEncoder.withIndent(indent).convert(values);
     await _writeClipboard(text);
     widget.onJsonCopied?.call(text);
   }
@@ -2242,7 +2289,7 @@ class _JsonTableState extends State<JsonTable> {
   void _duplicateSelectedRows(List<JsonNode> rows) {
     if (widget.readOnly || !_leaveCell()) return;
     for (final row in rows) {
-      if (!_allowed(row, JsonTreeEditAction.duplicate)) {
+      if (!_allowed(row, JsonEditAction.duplicate)) {
         _rejectTableBulk();
         return;
       }
@@ -2251,7 +2298,7 @@ class _JsonTableState extends State<JsonTable> {
       for (final row in rows) JsonDuplicateEdit(targetId: row.id),
     ]);
     if (!result.applied) {
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       _rejectTableBulk();
       return;
     }
@@ -2263,7 +2310,7 @@ class _JsonTableState extends State<JsonTable> {
   void _removeSelectedRows(List<JsonNode> rows) {
     if (widget.readOnly || !_leaveCell()) return;
     for (final row in rows) {
-      if (!_allowed(row, JsonTreeEditAction.remove)) {
+      if (!_allowed(row, JsonEditAction.remove)) {
         _rejectTableBulk();
         return;
       }
@@ -2272,7 +2319,7 @@ class _JsonTableState extends State<JsonTable> {
       for (final row in rows) JsonRemoveEdit(targetId: row.id),
     ]);
     if (!result.applied) {
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       _rejectTableBulk();
       return;
     }
@@ -2301,7 +2348,7 @@ class _JsonTableState extends State<JsonTable> {
     final errorColor =
         style.palette.error ?? Theme.of(context).colorScheme.error;
     final editable = !widget.readOnly;
-    return Material(
+    final Widget defaultBar = Material(
       color: barColor,
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -2474,6 +2521,46 @@ class _JsonTableState extends State<JsonTable> {
           ),
         ),
       ),
+    );
+    final placement = widget.options.selectionBarPlacement;
+    final Widget builtBar =
+        placement == JsonEditorSelectionBarPlacement.floating
+        ? Material(
+            elevation: 6,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            color: Colors.transparent,
+            child: defaultBar,
+          )
+        : defaultBar;
+    final builder = widget.options.selectionBarBuilder;
+    if (builder == null) return builtBar;
+    return builder(
+      context,
+      JsonTableSelectionBarDetails(
+        session: _session,
+        selectionCount: rows.length,
+        displayedRows: List<JsonNode>.unmodifiable(displayedRows),
+        selectedRows: List<JsonNode>.unmodifiable(rows),
+        copySelection: () => unawaited(_copySelectedRows(rows)),
+        selectAll: () {
+          _session.selectRows([for (final row in displayedRows) row.id]);
+          setState(() {});
+        },
+        clearSelection: () {
+          _bulkStatus = null;
+          _session.clearRowSelection();
+          setState(() {});
+        },
+        duplicateSelection: editable
+            ? () => _duplicateSelectedRows(rows)
+            : null,
+        removeSelection: editable ? () => _removeSelectedRows(rows) : null,
+        placement: placement,
+        style: style,
+        strings: strings,
+      ),
+      builtBar,
     );
   }
 
@@ -2813,18 +2900,18 @@ class _JsonTreeTableRow extends StatefulWidget {
   final Color activeColor;
   final bool showRowActions;
   final bool actionsEnabled;
-  final JsonTreeRowActionsVisibility rowActionsVisibility;
+  final JsonEditorRowActionsVisibility rowActionsVisibility;
   final double rowHeight;
   final double indexWidth;
   final bool alternate;
   final bool Function(_TableColumn column, JsonNode? cell) canEditCell;
-  final bool Function(JsonTreeEditAction action) canAct;
+  final bool Function(JsonEditAction action) canAct;
   final double viewportWidth;
   final void Function(JsonNode row, _TableColumn column, JsonNode? cell)
   onBeginEdit;
   final void Function(JsonNode row, _TableColumn column, JsonNode cell)
   onToggleBoolean;
-  final JsonTreeValueBuilder? valueBuilder;
+  final JsonEditorValueBuilder? valueBuilder;
   final ValueChanged<JsonNode> onEditFirstCell;
   final ValueChanged<JsonNode> onInsertRowAfter;
   final ValueChanged<JsonNode> onDuplicateRow;
@@ -2865,7 +2952,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
   bool get _showActions =>
       widget.showRowActions &&
       widget.actionsEnabled &&
-      (widget.rowActionsVisibility == JsonTreeRowActionsVisibility.always ||
+      (widget.rowActionsVisibility == JsonEditorRowActionsVisibility.always ||
           _hovered ||
           _focused);
 
@@ -2943,7 +3030,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
           ),
         ),
         if (!widget.readOnly) const PopupMenuDivider(),
-        if (widget.canAct(JsonTreeEditAction.insertAfter))
+        if (widget.canAct(JsonEditAction.insertAfter))
           PopupMenuItem<String>(
             value: 'insert',
             child: ListTile(
@@ -2952,7 +3039,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               dense: true,
             ),
           ),
-        if (widget.canAct(JsonTreeEditAction.duplicate))
+        if (widget.canAct(JsonEditAction.duplicate))
           PopupMenuItem<String>(
             value: 'duplicate',
             child: ListTile(
@@ -2961,7 +3048,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               dense: true,
             ),
           ),
-        if (widget.canAct(JsonTreeEditAction.remove))
+        if (widget.canAct(JsonEditAction.remove))
           PopupMenuItem<String>(
             value: 'remove',
             child: ListTile(
@@ -2982,15 +3069,15 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       case 'copyPath':
         _copyPath();
       case 'insert':
-        if (widget.canAct(JsonTreeEditAction.insertAfter)) {
+        if (widget.canAct(JsonEditAction.insertAfter)) {
           widget.onInsertRowAfter(row);
         }
       case 'duplicate':
-        if (widget.canAct(JsonTreeEditAction.duplicate)) {
+        if (widget.canAct(JsonEditAction.duplicate)) {
           widget.onDuplicateRow(row);
         }
       case 'remove':
-        if (widget.canAct(JsonTreeEditAction.remove)) widget.onRemoveRow(row);
+        if (widget.canAct(JsonEditAction.remove)) widget.onRemoveRow(row);
     }
   }
 
@@ -3024,7 +3111,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         onEdit: editable && _hasEditableCell
             ? () => widget.onEditFirstCell(widget.rowNode)
             : null,
-        onInsert: widget.canAct(JsonTreeEditAction.insertAfter)
+        onInsert: widget.canAct(JsonEditAction.insertAfter)
             ? () => widget.onInsertRowAfter(widget.rowNode)
             : null,
         onMore: editable ? _showMoreMenu : null,
@@ -3253,7 +3340,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     final custom = !cell.isCircularReference
         ? widget.valueBuilder?.call(
             context,
-            JsonTreeValueDetails(
+            JsonEditorValueDetails(
               node: cell,
               isExpanded: false,
               defaultText: display,

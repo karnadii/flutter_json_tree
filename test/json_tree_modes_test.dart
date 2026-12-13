@@ -33,7 +33,7 @@ void main() {
             document: document,
             readOnly: false,
             options: JsonTableOptions(
-              valueBuilder: (context, details) => JsonTreeValueDisplay(
+              valueBuilder: (context, details) => JsonEditorValueDisplay(
                 leading: WidgetSpan(
                   child: Icon(
                     details.node.kind == JsonNodeKind.boolean
@@ -68,8 +68,8 @@ void main() {
       const accent = Color(0xFF35D6A0);
       final style = JsonEditorStyle.defaults.copyWith(
         palette: JsonEditorPalette.defaults.copyWith(
-          background: background,
-          foreground: foreground,
+          background: () => background,
+          foreground: () => foreground,
           focusRing: accent,
         ),
       );
@@ -159,6 +159,177 @@ void main() {
       await tester.pumpAndSettle();
       expect(editor.mode, JsonEditorMode.code);
       expect(find.byType(JsonCode), findsOneWidget);
+    });
+
+    testWidgets('value form shows the indicator only when flagged', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          JsonModeToggle(
+            viewMode: JsonEditorMode.tree,
+            onChanged: (_) {},
+            hasPendingCodeDraft: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonModeTogglePendingDraftDot')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(JsonEditorStrings.defaults.codePendingDraft),
+        findsWidgets,
+      );
+      await tester.pumpWidget(
+        _wrap(JsonModeToggle(viewMode: JsonEditorMode.tree, onChanged: (_) {})),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonModeTogglePendingDraftDot')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('built-in toggle indicator tracks the code draft lifecycle', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      final document = JsonDocumentController()..load({'a': 1});
+      addTearDown(document.dispose);
+      final editor = JsonEditorController(document: document);
+      addTearDown(editor.dispose);
+      final dot = find.byKey(const ValueKey('jsonModeTogglePendingDraftDot'));
+      await tester.pumpWidget(
+        _wrap(JsonEditor.controlled(controller: editor, readOnly: false)),
+      );
+      await tester.pumpAndSettle();
+      // No code session yet, and a pristine draft shows no indicator.
+      expect(dot, findsNothing);
+      await tester.tap(find.text('Code'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jsonCodeField')), findsOneWidget);
+      expect(dot, findsNothing);
+      // Typing a divergent draft raises the indicator...
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 7}',
+      );
+      await tester.pump();
+      expect(dot, findsOneWidget);
+      // ...and it stays (with tooltip + semantics) after switching away.
+      await tester.tap(find.text('Tree'));
+      await tester.pumpAndSettle();
+      expect(dot, findsOneWidget);
+      expect(
+        find.byTooltip(JsonEditorStrings.defaults.codePendingDraft),
+        findsWidgets,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('^.*Code has an unapplied draft.*\$')),
+        findsWidgets,
+      );
+      // Apply clears it.
+      await tester.tap(find.text('Code'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(document.toJson(), {'a': 7});
+      expect(dot, findsNothing);
+      // A new divergent edit raises it again; Cancel clears it.
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 9}',
+      );
+      await tester.pump();
+      expect(dot, findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(document.toJson(), {'a': 7});
+      expect(dot, findsNothing);
+    });
+
+    testWidgets('detached controlled toggle shows the pending-draft dot', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      final document = JsonDocumentController()..load({'a': 1});
+      addTearDown(document.dispose);
+      final editor = JsonEditorController(document: document);
+      addTearDown(editor.dispose);
+      final dot = find.byKey(const ValueKey('jsonModeTogglePendingDraftDot'));
+      await tester.pumpWidget(
+        _wrap(
+          Column(
+            children: [
+              JsonModeToggle.controlled(controller: editor),
+              Expanded(
+                child: JsonEditor.controlled(
+                  controller: editor,
+                  readOnly: false,
+                  showModeToggle: false,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(dot, findsNothing);
+      await tester.tap(find.text('Code'));
+      await tester.pumpAndSettle();
+      expect(dot, findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 3}',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Tree'));
+      await tester.pumpAndSettle();
+      expect(dot, findsOneWidget);
+      await tester.tap(find.text('Code'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(document.toJson(), {'a': 3});
+      expect(dot, findsNothing);
+    });
+
+    testWidgets('JsonEditor forwards onEditRejected to the active pane', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      final document = JsonDocumentController()..load({'a': 1});
+      addTearDown(document.dispose);
+      document.validator = (_, _) =>
+          const JsonEditValidationResult.invalid('Blocked by host');
+      final editor = JsonEditorController(
+        document: document,
+        initialMode: JsonEditorMode.code,
+      );
+      addTearDown(editor.dispose);
+      final rejected = <JsonEditResult>[];
+      await tester.pumpWidget(
+        _wrap(
+          JsonEditor.controlled(
+            controller: editor,
+            readOnly: false,
+            onEditRejected: rejected.add,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 9}',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(rejected, hasLength(1));
+      expect(rejected.single.applied, isFalse);
+      expect(document.toJson(), {'a': 1});
     });
   });
 
@@ -315,7 +486,7 @@ void main() {
       addTearDown(document.dispose);
       final editor = JsonEditorController(document: document);
       addTearDown(editor.dispose);
-      bool gate(JsonNode node, JsonTreeEditAction action) => node.key == 'open';
+      bool gate(JsonNode node, JsonEditAction action) => node.key == 'open';
       Widget host() => _wrap(
         JsonEditor.controlled(
           controller: editor,
@@ -358,7 +529,7 @@ void main() {
       initialMode: JsonEditorMode.table,
     );
     addTearDown(editor.dispose);
-    bool gate(JsonNode node, JsonTreeEditAction action) => node.key == 'open';
+    bool gate(JsonNode node, JsonEditAction action) => node.key == 'open';
 
     // Gate supplied only for the tree still locks table cells.
     await tester.pumpWidget(

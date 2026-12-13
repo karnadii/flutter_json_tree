@@ -52,9 +52,9 @@ void main() {
             onPathCopied: paths.add,
             options: const JsonTreeOptions(
               copyPathFormats: [
-                JsonTreePathFormat.jsonPath,
-                JsonTreePathFormat.javaScript,
-                JsonTreePathFormat.jq,
+                JsonPathFormat.jsonPath,
+                JsonPathFormat.javaScript,
+                JsonPathFormat.jq,
               ],
             ),
           ),
@@ -133,10 +133,7 @@ void main() {
             onPathCopied: paths.add,
             options: const JsonTreeOptions(
               showFooter: true,
-              copyPathFormats: [
-                JsonTreePathFormat.jq,
-                JsonTreePathFormat.jsonPath,
-              ],
+              copyPathFormats: [JsonPathFormat.jq, JsonPathFormat.jsonPath],
             ),
           ),
         ),
@@ -180,10 +177,7 @@ void main() {
             session: controller,
             options: const JsonTreeOptions(
               showFooter: true,
-              copyPathFormats: [
-                JsonTreePathFormat.javaScript,
-                JsonTreePathFormat.jq,
-              ],
+              copyPathFormats: [JsonPathFormat.javaScript, JsonPathFormat.jq],
             ),
           ),
           textDirection: TextDirection.rtl,

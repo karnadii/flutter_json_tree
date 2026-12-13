@@ -56,27 +56,29 @@ class JsonEditorTokenStyles {
 
   /// Returns a copy with the given fields replaced.
   ///
-  /// Passing `null` keeps the current value, matching Flutter's usual
-  /// `copyWith` behavior.
+  /// Every field is nullable: omit a parameter to keep the current value,
+  /// pass `() => null` to clear it, or pass `() => style` to set it.
   JsonEditorTokenStyles copyWith({
-    TextStyle? key,
-    TextStyle? string,
-    TextStyle? number,
-    TextStyle? boolean,
-    TextStyle? nullValue,
-    TextStyle? bracket,
-    TextStyle? link,
-    TextStyle? circularReference,
+    ValueGetter<TextStyle?>? key,
+    ValueGetter<TextStyle?>? string,
+    ValueGetter<TextStyle?>? number,
+    ValueGetter<TextStyle?>? boolean,
+    ValueGetter<TextStyle?>? nullValue,
+    ValueGetter<TextStyle?>? bracket,
+    ValueGetter<TextStyle?>? link,
+    ValueGetter<TextStyle?>? circularReference,
   }) {
     return JsonEditorTokenStyles(
-      key: key ?? this.key,
-      string: string ?? this.string,
-      number: number ?? this.number,
-      boolean: boolean ?? this.boolean,
-      nullValue: nullValue ?? this.nullValue,
-      bracket: bracket ?? this.bracket,
-      link: link ?? this.link,
-      circularReference: circularReference ?? this.circularReference,
+      key: key == null ? this.key : key(),
+      string: string == null ? this.string : string(),
+      number: number == null ? this.number : number(),
+      boolean: boolean == null ? this.boolean : boolean(),
+      nullValue: nullValue == null ? this.nullValue : nullValue(),
+      bracket: bracket == null ? this.bracket : bracket(),
+      link: link == null ? this.link : link(),
+      circularReference: circularReference == null
+          ? this.circularReference
+          : circularReference(),
     );
   }
 

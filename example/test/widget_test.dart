@@ -169,7 +169,7 @@ void main() {
     );
     await tester.tap(find.textContaining('Infer'));
     await tester.pumpAndSettle();
-    expect(tree().options.valueTyping, JsonTreeValueTyping.infer);
+    expect(tree().options.valueTyping, JsonValueTyping.infer);
 
     await tester.tap(find.text('Inline'));
     await tester.pumpAndSettle();

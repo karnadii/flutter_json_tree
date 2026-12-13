@@ -41,11 +41,7 @@ class _CountingDocument extends JsonDocument {
 void main() {
   group('text_search core', () {
     test('offsets are UTF-16 units across astral characters', () {
-      final result = findTextMatches(
-        '😀x😀x',
-        'x',
-        JsonTreeSearchOptions.defaults,
-      );
+      final result = findTextMatches('😀x😀x', 'x', JsonSearchOptions.defaults);
       expect(result.matches, [
         const TextSearchMatch(2, 3),
         const TextSearchMatch(5, 6),
@@ -56,7 +52,7 @@ void main() {
       final result = findTextMatches(
         'a\nb',
         'a.b',
-        const JsonTreeSearchOptions(regex: true),
+        const JsonSearchOptions(regex: true),
       );
       expect(result.matches, [const TextSearchMatch(0, 3)]);
     });
@@ -64,14 +60,14 @@ void main() {
     test('case sensitivity and whole word', () {
       const source = 'Foo foo FOOD';
       expect(
-        findTextMatches(source, 'foo', JsonTreeSearchOptions.defaults).matches,
+        findTextMatches(source, 'foo', JsonSearchOptions.defaults).matches,
         hasLength(3),
       );
       expect(
         findTextMatches(
           source,
           'foo',
-          const JsonTreeSearchOptions(caseSensitive: true),
+          const JsonSearchOptions(caseSensitive: true),
         ).matches,
         hasLength(1),
       );
@@ -79,7 +75,7 @@ void main() {
         findTextMatches(
           source,
           'foo',
-          const JsonTreeSearchOptions(wholeWord: true),
+          const JsonSearchOptions(wholeWord: true),
         ).matches,
         hasLength(2),
       );
@@ -89,14 +85,14 @@ void main() {
       final invalid = findTextMatches(
         'x',
         '[',
-        const JsonTreeSearchOptions(regex: true),
+        const JsonSearchOptions(regex: true),
       );
       expect(invalid.matches, isEmpty);
       expect(invalid.error, isNotNull);
       final long = findTextMatches(
         'x',
         'a' * 600,
-        const JsonTreeSearchOptions(regex: true),
+        const JsonSearchOptions(regex: true),
       );
       expect(long.error, contains('512'));
     });
@@ -106,7 +102,7 @@ void main() {
         'a12 b3',
         r'([a-z])([0-9]+)',
         r'$2$1',
-        const JsonTreeSearchOptions(regex: true),
+        const JsonSearchOptions(regex: true),
       );
       expect(result.text, '12a 3b');
       expect(result.count, 2);
@@ -117,7 +113,7 @@ void main() {
         'abxd',
         'x*',
         '-',
-        const JsonTreeSearchOptions(regex: true),
+        const JsonSearchOptions(regex: true),
       );
       expect(result.count, 5);
       expect(result.text, '-a-b--d-');
@@ -128,7 +124,7 @@ void main() {
         'a1 a2 a3',
         r'a(\d)',
         r'[$1]',
-        const JsonTreeSearchOptions(regex: true),
+        const JsonSearchOptions(regex: true),
         1,
       );
       expect(result?.text, 'a1 [2] a3');
@@ -141,7 +137,7 @@ void main() {
         'a12 b3',
         r'(\d+)',
         r'<$9>',
-        const JsonTreeSearchOptions(regex: true),
+        const JsonSearchOptions(regex: true),
       );
       expect(result.text, r'a<$9> b<$9>');
       expect(result.count, 2);
@@ -152,7 +148,7 @@ void main() {
         'x x x',
         'x',
         'yy',
-        JsonTreeSearchOptions.defaults,
+        JsonSearchOptions.defaults,
       );
       expect(result.text, 'yy yy yy');
       // Before the first match, at replacement boundaries, and at the end.
@@ -165,14 +161,14 @@ void main() {
         'abcd',
         'bc',
         'XYZW',
-        JsonTreeSearchOptions.defaults,
+        JsonSearchOptions.defaults,
       );
       expect(mapOffsetThroughReplacements(2, wider.replacements), 3);
     });
 
     test('empty query matches nothing', () {
       expect(
-        findTextMatches('abc', '', JsonTreeSearchOptions.defaults).matches,
+        findTextMatches('abc', '', JsonSearchOptions.defaults).matches,
         isEmpty,
       );
     });
@@ -600,7 +596,7 @@ void main() {
       addTearDown(session.dispose);
       session.updateSearch(
         query: 'x',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         source: 'x x x',
       );
       expect(session.searchMatchCount, 3);
@@ -612,5 +608,139 @@ void main() {
       expect(session.currentSearchMatchIndex, 1);
       expect(session.currentSearchMatch?.start, 2);
     });
+
+    testWidgets(
+      'Apply after Replace All records exactly one document undo step',
+      (tester) async {
+        final controller = _controller({'a': 'cat cat'});
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        );
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonCodeField')),
+          '{\n  "a": "cat cat cat"\n}',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Find'));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonFindField')),
+          'cat',
+        );
+        await tester.pump();
+        await tester.tap(find.byTooltip('Toggle replace'));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonFindReplaceField')),
+          'dog',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Replace all'));
+        await tester.pump();
+        expect(_fieldText(tester), '{\n  "a": "dog dog dog"\n}');
+        // Replace All changed the draft only: no document history yet.
+        expect(controller.toJson(), {'a': 'cat cat'});
+        expect(controller.undoCount, 0);
+        await tester.tap(find.text('Apply'));
+        await tester.pump();
+        expect(controller.toJson(), {'a': 'dog dog dog'});
+        // The whole Replace-All + Apply is one document undo step.
+        expect(controller.undoCount, 1);
+        expect(controller.undo(), isTrue);
+        await tester.pump();
+        expect(controller.toJson(), {'a': 'cat cat'});
+        expect(controller.undoCount, 0);
+      },
+    );
+
+    testWidgets(
+      'revealing a match spanning fold boundaries opens only needed folds',
+      (tester) async {
+        final controller = _controller({
+          'a': {'b': 'needle', 'c': 1},
+          'x': 'tail',
+          'd': {'e': 'other'},
+        });
+        addTearDown(controller.dispose);
+        final session = JsonCodeSession();
+        addTearDown(session.dispose);
+        await tester.pumpWidget(
+          _wrap(
+            JsonCode.controlled(
+              document: controller,
+              readOnly: false,
+              session: session,
+            ),
+          ),
+        );
+        await tester.pump();
+        // Fold the "a" collection (line 1) and the unrelated "d"
+        // collection (line 6).
+        await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonCodeFold-6')));
+        await tester.pump();
+        expect(session.collapsedFolds, containsAll(<int>[1, 6]));
+        await tester.tap(find.text('Find'));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonFindField')),
+          r'needle[\s\S]*?tail',
+        );
+        await tester.pump();
+        await tester.tap(find.byTooltip('Regex'));
+        await tester.pump();
+        expect(find.text('1 of 1'), findsOneWidget);
+        // The match starts inside the folded "a" region and ends outside
+        // it (on the "x" line): only the "a" fold opens.
+        expect(session.collapsedFolds, isNot(contains(1)));
+        expect(session.collapsedFolds, contains(6));
+        final selection = tester
+            .widget<TextField>(find.byKey(const ValueKey('jsonCodeField')))
+            .controller!
+            .selection;
+        final selected = _fieldText(tester)
+            .substring(selection.start, selection.end);
+        expect(selected, startsWith('needle'));
+        expect(selected, endsWith('tail'));
+      },
+    );
+
+    testWidgets(
+      'viewer reveal of a spanning match opens only the needed fold',
+      (tester) async {
+        final controller = _controller({
+          'a': {'b': 'needle', 'c': 1},
+          'x': 'tail',
+          'd': {'e': 'other'},
+        });
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _wrap(JsonCode.controlled(document: controller, readOnly: true)),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonCodeFold-6')));
+        await tester.pump();
+        expect(find.textContaining('needle'), findsNothing);
+        expect(find.textContaining('other'), findsNothing);
+        await tester.tap(find.text('Find'));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonFindField')),
+          r'needle[\s\S]*?tail',
+        );
+        await tester.pump();
+        await tester.tap(find.byTooltip('Regex'));
+        await tester.pump();
+        expect(find.text('1 of 1'), findsOneWidget);
+        // The spanning match's fold opened; the unrelated fold stayed shut.
+        expect(find.textContaining('needle'), findsWidgets);
+        expect(find.textContaining('other'), findsNothing);
+      },
+    );
   });
 }

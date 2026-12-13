@@ -274,7 +274,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
   JsonEditorStyle _buildStyle(BuildContext context) {
     final baseMetrics = JsonEditorMetrics.fromSize(context, _config.size);
     final metrics = baseMetrics.copyWith(fontSize: _config.fontSize);
-    final guides = JsonTreeGuideStyle(
+    final guides = JsonEditorGuideStyle(
       visible: _config.showGuides,
       pattern: _config.guidePattern,
       layout: _config.guideLayout,
@@ -363,9 +363,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     );
   }
 
-  JsonTreeValueDisplay? _buildValueDisplay(
+  JsonEditorValueDisplay? _buildValueDisplay(
     BuildContext context,
-    JsonTreeValueDetails details,
+    JsonEditorValueDetails details,
   ) {
     if (!_config.enableValueDisplay) return null;
     final node = details.node;
@@ -382,7 +382,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
         10.0,
         details.rowHeight - 4,
       );
-      return JsonTreeValueDisplay(
+      return JsonEditorValueDisplay(
         leading: WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Container(
@@ -401,7 +401,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
     if (node.kind == JsonNodeKind.boolean) {
       final value = node.value == true;
-      return JsonTreeValueDisplay(
+      return JsonEditorValueDisplay(
         leading: WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Padding(
@@ -432,7 +432,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
-        final options = JsonTreeSearchOptions(
+        final options = JsonSearchOptions(
           caseSensitive: _customCase,
           regex: _customRegex,
           wholeWord: _customWholeWord,
@@ -571,10 +571,6 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   readOnly: !_config.editable,
                   showModeToggle: false,
                   showSearchBar: _showSearchBar,
-                  searchBarBuilder: _config.useBuiltInSearchBar
-                      ? null
-                      : (context, details, defaultSearchBar) =>
-                            _buildCustomSearchBar(details),
                   toolbarBuilder: (context, details, defaultToolbar) =>
                       JsonEditorToolbar(
                         document: details.document,
@@ -612,6 +608,10 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     setState(() => _showSearchBar = visible);
                   },
                   treeOptions: JsonTreeOptions(
+                    searchBarBuilder: _config.useBuiltInSearchBar
+                        ? null
+                        : (context, details, defaultSearchBar) =>
+                              _buildCustomSearchBar(details),
                     format: _treeFormat,
                     indentWidth: _config.treeIndentWidth == 0
                         ? null
@@ -639,7 +639,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   codeOptions: JsonCodeOptions(
                     indentSpaces: _config.codeIndentSpaces,
                     showIndentGuides: _config.codeShowGuides,
-                    indentGuideStyle: JsonTreeGuideStyle(
+                    indentGuideStyle: JsonEditorGuideStyle(
                       pattern: _config.guidePattern,
                       width: 1.2,
                     ),
@@ -649,6 +649,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   tableOptions: JsonTableOptions(
                     flattenNested: _config.flattenNested,
                     enableRowSelection: _config.enableTableRowSelection,
+                    copyIndent: _config.prettyPrintCopy ? '  ' : null,
+                    copyPathFormats: _config.copyPathFormats,
+                    selectionBarPlacement: _config.selectionBarPlacement,
                     valueTyping: _config.valueTyping,
                     valueBuilder: _config.enableValueDisplay
                         ? _buildValueDisplay

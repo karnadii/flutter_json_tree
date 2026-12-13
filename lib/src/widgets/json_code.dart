@@ -13,10 +13,10 @@ import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
-import '../theme/json_tree_guide_style.dart';
+import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
@@ -60,6 +60,8 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onEditRejected,
+    this.onJsonCopied,
     this.showSearchBar = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
@@ -97,6 +99,8 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onEditRejected,
+    this.onJsonCopied,
     this.showSearchBar = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
@@ -149,6 +153,12 @@ class JsonCode extends StatefulWidget {
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
 
+  /// Called when the controller rejects an applied draft.
+  final ValueChanged<JsonEditResult>? onEditRejected;
+
+  /// Called when the document JSON (or draft) is copied.
+  final ValueChanged<String>? onJsonCopied;
+
   /// Whether the Find panel starts visible.
   ///
   /// Search state itself (query, options, matches) lives in the
@@ -165,7 +175,7 @@ class JsonCode extends StatefulWidget {
   final WidgetBuilder? loadingBuilder;
 
   /// Error state builder.
-  final JsonTreeErrorBuilder? errorBuilder;
+  final JsonEditorErrorBuilder? errorBuilder;
 
   /// Empty state builder.
   final WidgetBuilder? emptyBuilder;
@@ -492,25 +502,32 @@ class _JsonCodeState extends State<JsonCode> {
   TextEditingValue? _lastSavedDraft;
 
   /// Mirrors the current draft into the session (never route storage).
-  void _saveDraft() {
+  ///
+  /// [notify] is false only from `dispose`, where notifying session
+  /// listeners (such as a mode toggle subscribed to the code session)
+  /// during unmount would mark widgets as needing build while the
+  /// framework tree is locked.
+  void _saveDraft({bool notify = true}) {
     if (!_editing || _draftSource == null) {
-      _session.errorMessage = _error;
+      _session.setErrorMessage(_error);
       return;
     }
     _lastSavedDraft = _text.value;
-    _session.saveDraft(
+    final save = notify ? _session.saveDraft : _session.saveDraftSilently;
+    save(
       _text.value,
       baseline: _draftSource!,
       baselineRevision: _draftRevision ?? _doc.contentRevision,
       baselineLoadGeneration: _draftLoadGeneration ?? _doc.loadGeneration,
+      // Cached pristine check (shared with the toolbar): no re-encode on
+      // rebuilds with an unchanged draft.
+      diverged: !_isPristine(_draftSource!),
+      error: _error,
+      collapsedFolds: _text.lines.collapsed,
+      scrollOffset: _editorScroll.hasClients
+          ? _editorScroll.offset
+          : _session.scrollOffset,
     );
-    _session.errorMessage = _error;
-    _session.collapsedFolds
-      ..clear()
-      ..addAll(_text.lines.collapsed);
-    if (_editorScroll.hasClients) {
-      _session.scrollOffset = _editorScroll.offset;
-    }
   }
 
   /// Reacts to external session changes: a draft saved into the session
@@ -568,7 +585,7 @@ class _JsonCodeState extends State<JsonCode> {
   @override
   void dispose() {
     _session.removeListener(_onSessionChanged);
-    if (_document != null) _saveDraft();
+    if (_document != null) _saveDraft(notify: false);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _text.removeListener(_onTextChanged);
     _editorScroll.removeListener(_onEditorScroll);
@@ -769,7 +786,7 @@ class _JsonCodeState extends State<JsonCode> {
       _applying = false;
     }
     if (!result.applied) {
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       setState(
         () => _error =
             result.validation.message ?? strings.edit.errorInvalidValue,
@@ -882,6 +899,15 @@ class _JsonCodeState extends State<JsonCode> {
     }
     final composing = _text.value.composing;
     if (composing.isValid && !composing.isCollapsed) {
+      // IME owns the key while composing: swallow Enter/Tab so the field
+      // neither inserts/commits nor moves focus unexpectedly. Returning
+      // `ignored` would let the platform editor act on the key.
+      final composingKey = event.logicalKey;
+      if (composingKey == LogicalKeyboardKey.enter ||
+          composingKey == LogicalKeyboardKey.numpadEnter ||
+          composingKey == LogicalKeyboardKey.tab) {
+        return KeyEventResult.handled;
+      }
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -1144,7 +1170,7 @@ class _JsonCodeState extends State<JsonCode> {
     _revealCurrentMatch();
   }
 
-  void _onFindOptions(JsonTreeSearchOptions options) {
+  void _onFindOptions(JsonSearchOptions options) {
     _session.updateSearch(
       query: _session.searchQuery,
       options: options,
@@ -1243,7 +1269,7 @@ class _JsonCodeState extends State<JsonCode> {
       final lines = _text.lines;
       lines.collapsed.removeWhere((line) {
         final fold = lines.folds[line]!;
-        return fold.start <= match.start && match.end <= fold.end;
+        return match.start < fold.end && match.end > fold.start;
       });
       _setTextValue(
         _text.value.copyWith(
@@ -1271,7 +1297,7 @@ class _JsonCodeState extends State<JsonCode> {
     final lines = _viewer;
     lines.collapsed.removeWhere((line) {
       final fold = lines.folds[line]!;
-      return fold.start <= match.start && match.end <= fold.end;
+      return match.start < fold.end && match.end > fold.start;
     });
     setState(() {});
     final line = lines.lineAt(match.start);
@@ -1400,6 +1426,9 @@ class _JsonCodeState extends State<JsonCode> {
       );
     } on PlatformException {
       success = false;
+    }
+    if (success) {
+      widget.onJsonCopied?.call(_editing ? _text.text : _prettyText);
     }
     if (!mounted) return;
     _copyTimer?.cancel();

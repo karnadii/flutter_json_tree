@@ -24,14 +24,14 @@ void main() {
   String javaScript(JsonNode node, {String root = 'data'}) =>
       document.formatPath(
         node,
-        format: JsonTreePathFormat.javaScript,
+        format: JsonPathFormat.javaScript,
         javaScriptRoot: root,
       );
 
   String jq(JsonNode node) =>
-      document.formatPath(node, format: JsonTreePathFormat.jq);
+      document.formatPath(node, format: JsonPathFormat.jq);
 
-  group('JsonTreePathFormat', () {
+  group('JsonPathFormat', () {
     test(r'root formats as $, data and .', () {
       final root = document.root!;
       expect(jsonPath(root), r'$');
@@ -56,13 +56,10 @@ void main() {
       final firstItem = array.nodes[1];
       expect(array.formatPath(firstItem), r'$[0]');
       expect(
-        array.formatPath(firstItem, format: JsonTreePathFormat.javaScript),
+        array.formatPath(firstItem, format: JsonPathFormat.javaScript),
         'data[0]',
       );
-      expect(
-        array.formatPath(firstItem, format: JsonTreePathFormat.jq),
-        '.[0]',
-      );
+      expect(array.formatPath(firstItem, format: JsonPathFormat.jq), '.[0]');
     });
 
     test('keys with spaces, dots, quotes, backslashes, unicode, empty '
@@ -114,11 +111,11 @@ void main() {
       final tricky = JsonDocument.parse({'a\n"b\\c\u2028d': 1});
       final node = tricky.nodes[1];
       expect(
-        tricky.formatPath(node, format: JsonTreePathFormat.javaScript),
+        tricky.formatPath(node, format: JsonPathFormat.javaScript),
         'data["a\\n\\"b\\\\c\\u2028d"]',
       );
       expect(
-        tricky.formatPath(node, format: JsonTreePathFormat.jq),
+        tricky.formatPath(node, format: JsonPathFormat.jq),
         '."a\\n\\"b\\\\c\u2028d"',
       );
     });
@@ -147,7 +144,7 @@ void main() {
       final deep = JsonDocument.parse(data, maxDepth: depth + 10);
       final leaf = deep.nodes.lastWhere((node) => node.key == 'leaf');
 
-      final js = deep.formatPath(leaf, format: JsonTreePathFormat.javaScript);
+      final js = deep.formatPath(leaf, format: JsonPathFormat.javaScript);
       expect(js, startsWith('data.n.n'));
       expect('n.'.allMatches(js).length, depth);
       expect(js, endsWith('.leaf'));
@@ -156,7 +153,7 @@ void main() {
       expect(path, startsWith(r'$.n.n'));
       expect(path, endsWith('.leaf'));
 
-      final filter = deep.formatPath(leaf, format: JsonTreePathFormat.jq);
+      final filter = deep.formatPath(leaf, format: JsonPathFormat.jq);
       expect(filter, startsWith('.n.n'));
       expect(filter, endsWith('.leaf'));
     });

@@ -295,14 +295,14 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: false,
+            onEditRejected: (result) => rejected = result,
             options: JsonTableOptions(
               // Deny the second row's name cell via canEdit to force a
               // failed batch.
               canEdit: (node, action) =>
-                  !(action == JsonTreeEditAction.editValue &&
+                  !(action == JsonEditAction.editValue &&
                       node.key == 'name' &&
                       node.value == 'x2'),
-              onEditRejected: (result) => rejected = result,
             ),
           ),
         ),
@@ -411,7 +411,7 @@ void main() {
       editor.treeSession.search('tree-q');
       editor.codeSession.updateSearch(
         query: 'code-q',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         source: 'code-q',
       );
       await tester.pumpWidget(
@@ -424,5 +424,89 @@ void main() {
       expect(editor.treeSession.searchQuery, 'tree-q');
       expect(editor.codeSession.searchQuery, 'code-q');
     });
+
+    testWidgets('replace all fires onChanged exactly once', (tester) async {
+      var changes = 0;
+      await tester.pumpWidget(
+        _wrap(
+          JsonTable(
+            data: [
+              {'name': 'cat', 'count': 1},
+              {'name': 'cat', 'count': 2},
+            ],
+            readOnly: false,
+            onChanged: (_) => changes++,
+          ),
+        ),
+      );
+      await tester.pump();
+      await _openFind(tester);
+      await _search(tester, 'cat');
+      await tester.tap(find.byTooltip('Toggle replace'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindReplaceField')),
+        'dog',
+      );
+      await tester.pump();
+      expect(changes, 0);
+      await tester.tap(find.text('Replace all'));
+      await tester.pump();
+      // The whole batch is one document change, reported once through the
+      // owned widget's onChanged callback (not just listenable ticks).
+      expect(changes, 1);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Text && widget.data == 'dog',
+        ),
+        findsNWidgets(2),
+      );
+    });
+
+    testWidgets(
+      'revealing a match in an off-screen column scrolls horizontally',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 500);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final controller = _controller([
+          {
+            'c0': 'v0',
+            'c1': 'v1',
+            'c2': 'v2',
+            'c3': 'v3',
+            'c4': 'v4',
+            'c5': 'v5',
+            'c6': 'v6',
+            'c7': 'v7',
+            'c8': 'v8',
+            'c9': 'needle-col',
+          },
+        ]);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _wrap(JsonTable.controlled(document: controller, readOnly: true)),
+        );
+        await tester.pump();
+        // The needle cell starts off-screen to the right: it exists in the
+        // tree but cannot be hit at its center inside the viewport.
+        final needleCell = find.byWidgetPredicate(
+          (widget) => widget is Text && widget.data == 'needle-col',
+        );
+        expect(needleCell, findsOneWidget);
+        expect(needleCell.hitTestable(), findsNothing);
+        await _openFind(tester);
+        await _search(tester, 'needle-col');
+        await tester.pump();
+        expect(find.text('1 of 1'), findsOneWidget);
+        // Reveal scrolled horizontally: the cell is now hit-testable at its
+        // center within the 900px viewport.
+        expect(needleCell.hitTestable(), findsOneWidget);
+        final center = tester.getCenter(needleCell.hitTestable());
+        expect(center.dx, greaterThan(0));
+        expect(center.dx, lessThan(900));
+      },
+    );
   });
 }

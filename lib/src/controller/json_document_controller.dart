@@ -106,7 +106,8 @@ class JsonDocumentController extends ChangeNotifier {
   /// A bare controller (or one backing only code/table panes) has none;
   /// tree view state exists only inside these sessions.
   @internal
-  Set<JsonTreeSession> get boundSessions => _sessions;
+  Set<JsonTreeSession> get boundSessions =>
+      Set<JsonTreeSession>.unmodifiable(_sessions);
 
   /// Binds [session] for lifecycle purposes (dispose cascade).
   ///

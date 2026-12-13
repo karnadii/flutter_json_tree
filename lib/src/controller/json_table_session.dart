@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../core/json_node.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 
 /// One Table search match: a primitive cell identified by its row node id
 /// and its column identity (the JSON-encoded typed path segments).
@@ -50,25 +50,32 @@ class JsonTableSearchMatch {
 /// session when none is supplied; `JsonEditorController` keeps one lazy
 /// session for its table mode.
 class JsonTableSession extends ChangeNotifier {
+  JsonNodeId? _targetId;
+  List<Object>? _targetPath;
+  String? _sortIdentity;
+  bool _sortAscending = true;
+  int? _targetLoadGeneration;
+
   /// Node id of the chosen array, when known in the current document.
-  JsonNodeId? targetId;
+  JsonNodeId? get targetId => _targetId;
 
   /// Typed path segments (`String` keys and `int` indices) of the chosen
-  /// array from the root, used to re-resolve the target after a root
-  /// replacement.
-  List<Object>? targetPath;
+  /// array from the root (an unmodifiable copy), used to re-resolve the
+  /// target after a root replacement, or `null` when no target is chosen.
+  List<Object>? get targetPath =>
+      _targetPath == null ? null : List<Object>.unmodifiable(_targetPath!);
 
   /// Identity of the sort column, or `null` for document order.
-  String? sortIdentity;
+  String? get sortIdentity => _sortIdentity;
 
   /// Sort direction for [sortIdentity].
-  bool sortAscending = true;
+  bool get sortAscending => _sortAscending;
 
   /// Load generation the target was chosen in.
-  int? targetLoadGeneration;
+  int? get targetLoadGeneration => _targetLoadGeneration;
 
   String _searchQuery = '';
-  JsonTreeSearchOptions _searchOptions = JsonTreeSearchOptions.defaults;
+  JsonSearchOptions _searchOptions = JsonSearchOptions.defaults;
   String? _searchColumnIdentity;
   bool _filterMatchingRows = false;
   bool _searchVisible = false;
@@ -83,7 +90,7 @@ class JsonTableSession extends ChangeNotifier {
   String get searchQuery => _searchQuery;
 
   /// Current Table search options.
-  JsonTreeSearchOptions get searchOptions => _searchOptions;
+  JsonSearchOptions get searchOptions => _searchOptions;
 
   /// Chosen search scope column identity, or `null` for all displayed
   /// columns.
@@ -123,7 +130,7 @@ class JsonTableSession extends ChangeNotifier {
   }
 
   /// Sets the search options and notifies listeners.
-  void setSearchOptions(JsonTreeSearchOptions options) {
+  void setSearchOptions(JsonSearchOptions options) {
     if (_searchOptions == options) return;
     _searchOptions = options;
     notifyListeners();
@@ -152,6 +159,7 @@ class JsonTableSession extends ChangeNotifier {
 
   /// Sets Find-panel visibility without notifying (used during build-time
   /// revalidation and initialization by the mounted widget).
+  @internal
   void setSearchVisibleSilently(bool visible) => _searchVisible = visible;
 
   /// Replaces the match list computed by the mounted widget (after a
@@ -159,6 +167,7 @@ class JsonTableSession extends ChangeNotifier {
   ///
   /// The active match is preserved by (row id, column identity) identity
   /// when it still exists; otherwise the index is clamped.
+  @internal
   void updateSearchMatchesSilently(
     List<JsonTableSearchMatch> matches,
     String? error,
@@ -262,6 +271,7 @@ class JsonTableSession extends ChangeNotifier {
   /// The anchor survives while its row still exists in [remainingIds],
   /// even when the anchor row itself is not selected (for example after
   /// it was toggled off), so the next Shift-click still ranges from it.
+  @internal
   void intersectSelectionSilently(Set<JsonNodeId> remainingIds) {
     _selectedRowIds.removeWhere((id) => !remainingIds.contains(id));
     final anchor = _selectionAnchorId;
@@ -272,6 +282,7 @@ class JsonTableSession extends ChangeNotifier {
 
   /// Clears the row selection without notifying (used during build-time
   /// revalidation when the target array changes).
+  @internal
   void clearRowSelectionSilently() {
     _selectedRowIds.clear();
     _selectionAnchorId = null;
@@ -286,9 +297,9 @@ class JsonTableSession extends ChangeNotifier {
     required List<Object>? path,
     required int loadGeneration,
   }) {
-    targetId = id;
-    targetPath = path == null ? null : List<Object>.unmodifiable(path);
-    targetLoadGeneration = loadGeneration;
+    _targetId = id;
+    _targetPath = path == null ? null : List<Object>.unmodifiable(path);
+    _targetLoadGeneration = loadGeneration;
     _selectedRowIds.clear();
     _selectionAnchorId = null;
     notifyListeners();
@@ -298,17 +309,31 @@ class JsonTableSession extends ChangeNotifier {
   ///
   /// Selection is kept: rows are tracked by node id.
   void setSort({required String? identity, required bool ascending}) {
-    sortIdentity = identity;
-    sortAscending = ascending;
+    _sortIdentity = identity;
+    _sortAscending = ascending;
     notifyListeners();
+  }
+
+  /// Sets the target without notifying (widget plumbing used during
+  /// build-time revalidation by the mounted widget).
+  @internal
+  void setTargetSilently({
+    required JsonNodeId? id,
+    required List<Object>? path,
+    required int loadGeneration,
+  }) {
+    _targetId = id;
+    _targetPath = path == null ? null : List<Object>.unmodifiable(path);
+    _targetLoadGeneration = loadGeneration;
   }
 
   /// Clears the target and sort without notifying (used during build-time
   /// revalidation by the mounted widget).
+  @internal
   void clearTargetSilently() {
-    targetId = null;
-    targetPath = null;
-    targetLoadGeneration = null;
+    _targetId = null;
+    _targetPath = null;
+    _targetLoadGeneration = null;
   }
 
   /// Resets the session for a fresh document load.
@@ -328,8 +353,8 @@ class JsonTableSession extends ChangeNotifier {
   @internal
   void resetForNewLoadSilently() {
     clearTargetSilently();
-    sortIdentity = null;
-    sortAscending = true;
+    _sortIdentity = null;
+    _sortAscending = true;
     _selectedRowIds.clear();
     _selectionAnchorId = null;
     _searchMatches = const [];

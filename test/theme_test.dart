@@ -65,19 +65,19 @@ void main() {
   });
 
   test('guide style value semantics', () {
-    const a = JsonTreeGuideStyle(
+    const a = JsonEditorGuideStyle(
       visible: true,
-      pattern: JsonTreeGuidePattern.solid,
+      pattern: JsonEditorGuidePattern.solid,
     );
-    const b = JsonTreeGuideStyle(visible: false, width: 2);
+    const b = JsonEditorGuideStyle(visible: false, width: 2);
     expect(a.copyWith(width: 3).width, 3);
     expect(a == b, isFalse);
     expect(a.hashCode, isNot(b.hashCode));
-    expect(JsonTreeGuideStyle.lerp(null, a, 0.5), same(a));
-    expect(JsonTreeGuideStyle.lerp(a, null, 0.5), same(a));
-    expect(JsonTreeGuideStyle.lerp(a, b, 0), a);
-    expect(JsonTreeGuideStyle.lerp(a, b, 1), b);
-    expect(JsonTreeGuideStyle.lerp(a, b, 0.5)!.visible, isFalse);
+    expect(JsonEditorGuideStyle.lerp(null, a, 0.5), same(a));
+    expect(JsonEditorGuideStyle.lerp(a, null, 0.5), same(a));
+    expect(JsonEditorGuideStyle.lerp(a, b, 0), a);
+    expect(JsonEditorGuideStyle.lerp(a, b, 1), b);
+    expect(JsonEditorGuideStyle.lerp(a, b, 0.5)!.visible, isFalse);
   });
 
   test('style composition, factories, getters, lerp and equality', () {
@@ -96,7 +96,7 @@ void main() {
     expect(style.palette.focusRing, scheme.primary);
     expect(style.palette.selectionFill, isNotNull);
     expect(style.guides.visible, isTrue);
-    expect(style.guides.pattern, JsonTreeGuidePattern.dashed);
+    expect(style.guides.pattern, JsonEditorGuidePattern.dashed);
     expect(JsonTreeFormat.defaults.showBrackets, isTrue);
     expect(style.icons.expanded, Icons.expand_more);
     expect(style.icons.collapsed, Icons.chevron_right);
@@ -110,7 +110,7 @@ void main() {
     final copy = style.copyWith(
       palette: JsonEditorPalette.defaults,
       metrics: JsonEditorMetrics.lg,
-      guides: const JsonTreeGuideStyle(visible: false),
+      guides: const JsonEditorGuideStyle(visible: false),
       icons: const JsonEditorIcons(
         expanded: Icons.add,
         collapsed: Icons.remove,
@@ -198,13 +198,13 @@ void main() {
     expect(full.currentMatchFill, isNotNull);
     expect(full.copyWith(matchFill: null).matchFill, full.matchFill);
     final cleared = full.copyWith(
-      clearBackground: true,
-      clearForeground: true,
-      clearActionIcon: true,
-      clearMatchFill: true,
-      clearMatchText: true,
-      clearCurrentMatchFill: true,
-      clearCurrentMatchText: true,
+      background: () => null,
+      foreground: () => null,
+      actionIcon: () => null,
+      matchFill: () => null,
+      matchText: () => null,
+      currentMatchFill: () => null,
+      currentMatchText: () => null,
     );
     expect(cleared.background, isNull);
     expect(cleared.foreground, isNull);
@@ -292,11 +292,11 @@ void main() {
 
   test('foreground participates in palette copyWith, lerp and equality', () {
     final a = JsonEditorPalette.fromColorScheme(const ColorScheme.light());
-    final b = a.copyWith(foreground: const Color(0xFF111111));
+    final b = a.copyWith(foreground: () => const Color(0xFF111111));
     expect(b.foreground, const Color(0xFF111111));
     expect(b == a, isFalse);
     expect(b.hashCode, isNot(a.hashCode));
-    expect(b.copyWith(clearForeground: true).foreground, isNull);
+    expect(b.copyWith(foreground: () => null).foreground, isNull);
     expect(JsonEditorPalette.lerp(a, b, 0)!.foreground, a.foreground);
     expect(JsonEditorPalette.lerp(a, b, 1)!.foreground, b.foreground);
     expect(JsonEditorPalette.lerp(a, b, 0.5)!.foreground, isNot(a.foreground));
@@ -370,10 +370,10 @@ void main() {
       expect(schemePalette.circularReference, isNotNull);
 
       final cleared = schemePalette.copyWith(
-        clearHoverFill: true,
-        clearLink: true,
-        clearError: true,
-        clearCircularReference: true,
+        hoverFill: () => null,
+        link: () => null,
+        error: () => null,
+        circularReference: () => null,
       );
       expect(cleared.hoverFill, isNull);
       expect(cleared.link, isNull);
@@ -406,16 +406,16 @@ void main() {
     },
   );
 
-  test('guide style color, clearColor, lerp and equality', () {
-    const a = JsonTreeGuideStyle(color: Color(0xFF123456));
-    const b = JsonTreeGuideStyle(color: Color(0xFF654321));
-    expect(a.copyWith(clearColor: true).color, isNull);
+  test('guide style color clearing, lerp and equality', () {
+    const a = JsonEditorGuideStyle(color: Color(0xFF123456));
+    const b = JsonEditorGuideStyle(color: Color(0xFF654321));
+    expect(a.copyWith(color: () => null).color, isNull);
     expect(a == b, isFalse);
     expect(a.hashCode, isNot(b.hashCode));
-    expect(JsonTreeGuideStyle.lerp(a, b, 0.5)!.color, isNotNull);
+    expect(JsonEditorGuideStyle.lerp(a, b, 0.5)!.color, isNotNull);
   });
 
-  test('metrics spacing, format fields, and clearFontFamily', () {
+  test('metrics spacing, format fields, and fontFamily clearing', () {
     const base = JsonEditorMetrics();
     expect(base.fontFamily, isNull);
     expect(base.fontFamilyFallback, isNotEmpty);
@@ -423,12 +423,12 @@ void main() {
     expect(base.borderRadius, 12);
 
     final custom = base.copyWith(
-      fontFamily: 'JetBrains Mono',
+      fontFamily: () => 'JetBrains Mono',
       horizontalPadding: 8,
       borderRadius: 6,
     );
     expect(custom.fontFamily, 'JetBrains Mono');
-    expect(custom.copyWith(clearFontFamily: true).fontFamily, isNull);
+    expect(custom.copyWith(fontFamily: () => null).fontFamily, isNull);
     expect(custom == base, isFalse);
     expect(custom.hashCode, isNot(base.hashCode));
     expect(JsonEditorMetrics.lerp(base, custom, 0.5)!.horizontalPadding, 6);
@@ -524,8 +524,8 @@ void main() {
     expect(fromHighlight.actionBackground, isNull);
 
     final cleared = fromScheme.copyWith(
-      clearSelectionBorder: true,
-      clearActionBackground: true,
+      selectionBorder: () => null,
+      actionBackground: () => null,
     );
     expect(cleared.selectionBorder, isNull);
     expect(cleared.actionBackground, isNull);
@@ -534,7 +534,7 @@ void main() {
 
     final mixedPalette = JsonEditorPalette.lerp(
       fromScheme,
-      fromHighlight.copyWith(actionBackground: const Color(0xFF444466)),
+      fromHighlight.copyWith(actionBackground: () => const Color(0xFF444466)),
       0.5,
     )!;
     expect(mixedPalette.selectionBorder, isNotNull);
@@ -566,22 +566,22 @@ void main() {
     expect(checkboxStyle.palette.selectionBorder, const Color(0xFF11AAFF));
     expect(checkboxStyle.palette.actionBackground, const Color(0xFF222233));
 
-    const codeGuides = JsonTreeGuideStyle(layout: JsonTreeGuideLayout.code);
-    const treeGuides = JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree);
-    expect(codeGuides.layout, JsonTreeGuideLayout.code);
+    const codeGuides = JsonEditorGuideStyle(layout: JsonEditorGuideLayout.code);
+    const treeGuides = JsonEditorGuideStyle(layout: JsonEditorGuideLayout.tree);
+    expect(codeGuides.layout, JsonEditorGuideLayout.code);
     expect(treeGuides == codeGuides, isFalse);
     expect(treeGuides.hashCode, isNot(codeGuides.hashCode));
     expect(
-      codeGuides.copyWith(layout: JsonTreeGuideLayout.tree).layout,
-      JsonTreeGuideLayout.tree,
+      codeGuides.copyWith(layout: JsonEditorGuideLayout.tree).layout,
+      JsonEditorGuideLayout.tree,
     );
     expect(
-      JsonTreeGuideStyle.lerp(codeGuides, treeGuides, 0.75)!.layout,
-      JsonTreeGuideLayout.tree,
+      JsonEditorGuideStyle.lerp(codeGuides, treeGuides, 0.75)!.layout,
+      JsonEditorGuideLayout.tree,
     );
     expect(
       const JsonEditorStyle(guides: treeGuides).guides.layout,
-      JsonTreeGuideLayout.tree,
+      JsonEditorGuideLayout.tree,
     );
 
     const icons = JsonEditorIcons.defaults;
@@ -606,9 +606,9 @@ void main() {
 
     const defaultFormat = JsonTreeFormat();
     expect(defaultFormat.rootLabel, isNull);
-    final rootFormat = defaultFormat.copyWith(rootLabel: 'root');
+    final rootFormat = defaultFormat.copyWith(rootLabel: () => 'root');
     expect(rootFormat.rootLabel, 'root');
-    expect(rootFormat.copyWith(clearRootLabel: true).rootLabel, isNull);
+    expect(rootFormat.copyWith(rootLabel: () => null).rootLabel, isNull);
     expect(rootFormat == defaultFormat, isFalse);
     expect(rootFormat.hashCode, isNot(defaultFormat.hashCode));
     expect(

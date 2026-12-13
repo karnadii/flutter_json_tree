@@ -68,7 +68,7 @@ Future<void> _pumpTree(
   double narrowLayoutBreakpoint = 520,
   bool enableSelection = false,
   TextDirection direction = TextDirection.ltr,
-  JsonTreeCanEdit? canEdit,
+  JsonEditorCanEdit? canEdit,
 }) async {
   await tester.pumpWidget(
     _wrap(
@@ -427,8 +427,8 @@ void main() {
         controller,
         editorPresentation: JsonTreeEditorPresentation.modal,
         canEdit: (node, action) =>
-            action != JsonTreeEditAction.editKey &&
-            action != JsonTreeEditAction.changeType,
+            action != JsonEditAction.editKey &&
+            action != JsonEditAction.changeType,
       );
       await _openEditor(tester, _node(controller, 'a'));
 
@@ -555,14 +555,16 @@ void main() {
 
       // validate is a dry run: duplicate key is rejected, original is valid.
       expect(
-        captured!.validate(captured!.initial.copyWith(key: 'b')),
+        captured!.validate(captured!.initial.copyWith(key: () => 'b')),
         isNotNull,
       );
       expect(captured!.validate(captured!.initial), isNull);
       expect(_node(controller, 'a').key, 'a');
 
       // submit applies the change and closes the modal.
-      final error = captured!.submit(captured!.initial.copyWith(value: 'z'));
+      final error = captured!.submit(
+        captured!.initial.copyWith(value: () => 'z'),
+      );
       expect(error, isNull);
       await tester.pumpAndSettle();
       expect(_editor, findsNothing);
@@ -666,8 +668,8 @@ void main() {
         controller,
         width: 400,
         canEdit: (node, action) =>
-            action != JsonTreeEditAction.remove &&
-            action != JsonTreeEditAction.insertAfter,
+            action != JsonEditAction.remove &&
+            action != JsonEditAction.insertAfter,
       );
       await tester.longPress(find.textContaining('a :'));
       await tester.pumpAndSettle();
@@ -723,9 +725,9 @@ void main() {
         value: 1,
       );
       expect(draft.copyWith(), draft);
-      expect(draft.copyWith(key: 'b').key, 'b');
-      expect(draft.copyWith(clearKey: true).key, isNull);
-      expect(draft.copyWith(clearValue: true).value, isNull);
+      expect(draft.copyWith(key: () => 'b').key, 'b');
+      expect(draft.copyWith(key: () => null).key, isNull);
+      expect(draft.copyWith(value: () => null).value, isNull);
       expect(
         draft.copyWith(kind: JsonNodeKind.string).kind,
         JsonNodeKind.string,

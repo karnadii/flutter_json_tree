@@ -526,7 +526,7 @@ void main() {
             data: {'target': 1},
             readOnly: false,
             maxParseNodes: 3,
-            options: JsonTreeOptions(onEditRejected: rejected.add),
+            onEditRejected: rejected.add,
           ),
         ),
       );

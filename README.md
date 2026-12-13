@@ -21,14 +21,14 @@ The tree view itself, in light and dark themes:
 - **Virtualized scrolling:** Fixed-extent `ListView.builder` with incremental subtree splicing on expand/collapse and optional background isolate parsing (`parseInIsolate` / `JsonDocumentController.loadAsync`).
 - **Large documents:** Opt-in chunked range rows (`chunkSize`) page through huge collections slice by slice, and opt-in nested JSON parsing (`parseNestedJsonStrings`) expands JSON-encoded strings in place — size-capped, badged, and editable, with a raw fallback for invalid JSON.
 - **Schema validation:** Opt-in JSON Schema (`schema`) validates the document in the pure-Dart core, marks problem rows with badges and tooltips, supports F8 problem navigation, and assists editing with enum suggestions and required-property hints.
-- **Standalone widgets & switchable editor** — Use `JsonTree`, `JsonCode`, or `JsonTable` for a fixed presentation, or `JsonEditor` to switch between them over one document and one undo history. `JsonEditorController.requestMode` guards transitions (an invalid in-progress tree/table edit refuses the switch and keeps its draft); `JsonModeToggle` (value or `.controlled` form) is the detachable switcher. Editing is opt-in everywhere (`readOnly` defaults to `true`): Code opens directly in its editor when editable (a standalone `JsonCode` only takes focus with `autofocus: true`; `JsonEditor` focuses it for you), keeps syntax colors and folds while typing, applies the whole draft as one undoable edit, and offers a confirmed overwrite when the document moved under a diverged draft. Code pretty-printing uses four spaces by default, configurable via `JsonCodeOptions.indentSpaces`, with optional indent guides (`showIndentGuides`), Enter auto-indent, and opt-in Tab/Shift+Tab indent/outdent (`tabIndents`). Table lists arrays of objects by typed path, flattens nested fields, and supports sorting and inline editing (Tab/Shift+Tab commit and move, Escape cancels, expand button for multiline values, row-number actions to copy/insert/duplicate/remove) plus opt-in whole-row selection (`JsonTableOptions.enableRowSelection`). When a per-node `canEdit` gate is supplied, Code in `JsonEditor` stays read-only. All panes share one toolbar system (history, copy feedback, status) with identical actions in standalone and hosted use.
+- **Standalone widgets & switchable editor** — Use `JsonTree`, `JsonCode`, or `JsonTable` for a fixed presentation, or `JsonEditor` to switch between them over one document and one undo history. `JsonEditorController.requestMode` guards transitions (an invalid in-progress tree/table edit refuses the switch and keeps its draft); `JsonModeToggle` (value or `.controlled` form) is the detachable switcher. Editing is opt-in everywhere (`readOnly` defaults to `true`): Code opens directly in its editor when editable (a standalone `JsonCode` only takes focus with `autofocus: true`; `JsonEditor` focuses it for you), keeps syntax colors and folds while typing, applies the whole draft as one undoable edit, and offers a confirmed overwrite when the document moved under a diverged draft, and the mode toggle's Code segment shows a pending-draft indicator dot (tooltip and semantics from `JsonEditorStrings.codePendingDraft`) while the draft diverges — it clears on Apply or Cancel. Code pretty-printing uses four spaces by default, configurable via `JsonCodeOptions.indentSpaces`, with optional indent guides (`showIndentGuides`), Enter auto-indent, and opt-in Tab/Shift+Tab indent/outdent (`tabIndents`). Table lists arrays of objects by typed path, flattens nested fields, and supports sorting and inline editing (Tab/Shift+Tab commit and move, Escape cancels, expand button for multiline values, row-number actions to copy/insert/duplicate/remove) plus opt-in whole-row selection (`JsonTableOptions.enableRowSelection`), with shared copy settings (`JsonTableOptions.copyIndent`, `copyPathFormats`), selection-bar placement, and a `selectionBarBuilder` slot. When a per-node `canEdit` gate is supplied, Code in `JsonEditor` stays read-only. All panes share one toolbar system (history, copy feedback, status) with identical actions in standalone and hosted use.
 - **Search and filter mode:** `JsonTreeSearchBar` provides case-sensitive (`Aa`), whole-word (`ab`), regular-expression (`.*`), and filter-to-matches toggles, match navigation (`F3` / `Shift+F3`, `Enter` / `Shift+Enter`), scrollbar match markers, and `Ctrl`/`Cmd+F` visibility control. Code (`JsonCode`) and Table (`JsonTable`) share the mode-independent `JsonFindBar` with the same toggles, counter, and shortcuts: Code search runs over the draft source (UTF-16 ranges, multiline and invalid drafts, fold-aware reveal; Replace edits the draft only), and Table search matches primitive cell values with column scope, optional row filtering, and atomic validated Replace All. Each pane keeps independent search state in its session.
 - **JSONPath queries:** Evaluate nodes via `JsonDocumentController.queryJsonPath` / `queryFirstJsonPath` (or `JsonDocument.queryJsonPath` in core) and reveal them through the tree session (`revealJsonPath`, `revealNode`). For escape-free access, `nodeAtPath(['items', 50, 'id'])` / `revealPath` walk plain key/index segments.
 - **Copy paths & depth actions:** `copyPathFormats` copies a node's location as JSONPath (default), a JavaScript accessor, or a jq filter, with one context-menu item per format. The context menu also expands all, collapses all, or collapses to the focused row's depth, and `*` expands the focused collection's subtree.
 - **Full-value viewing:** Hovering a row whose value is truncated shows a themed tooltip with the complete value after a short delay. Primitive rows also offer a "Show full value" context-menu action that opens a selectable, scrollable dialog with Copy and Close, customizable through `fullValueBuilder`.
 - **Sticky parent rows:** `showStickyParents` pins the chain of ancestor collection rows above the viewport while scrolling (VS Code-style sticky scroll), capped by `maxStickyParents`, with push-up at each collection's end, horizontal scrolling, and tap-to-reveal.
-- **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonTreeSelectionIndicator.highlight`) or checkboxes inline at each row's indentation, like a nested Markdown task list (`JsonTreeSelectionIndicator.checkbox`). Tables offer opt-in whole-row selection (`JsonTableOptions.enableRowSelection`) with checkboxes, a tri-state header, Shift ranges, and a matching selection bar (JSON-array copy, atomic Duplicate/Remove).
-- **Adaptive sizing and theming:** `JsonEditorStyle.adaptive`, `JsonEditorMetrics.adaptive`, and `JsonEditorSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonEditorPalette`), sizing (`JsonEditorMetrics`), indent guides (`JsonTreeGuideStyle` with `JsonTreeGuidePattern` and `JsonTreeGuideLayout`), icons (`JsonEditorIcons`), and inherited app defaults (`JsonEditorTheme`). Tree label formatting (`JsonTreeFormat`: brackets, indices, quoted keys, root label) lives in `JsonTreeOptions.format` and never affects Code text or Table columns.
+- **Multi-row selection:** Built-in `JsonTreeSelectionBar` (`Select all`, `Copy selected`, `Clear selection`), click to anchor, `Shift`+click / `Shift`+arrow for contiguous ranges, `Ctrl`/`Cmd`+click for disjoint toggles, and `Ctrl`/`Cmd`+`Shift`+click to add ranges. Parent selection represents subtrees canonically so copied output never duplicates descendants. Displays as row highlights (`JsonEditorSelectionIndicator.highlight`) or checkboxes inline at each row's indentation, like a nested Markdown task list (`JsonEditorSelectionIndicator.checkbox`). Tables offer opt-in whole-row selection (`JsonTableOptions.enableRowSelection`) with checkboxes, a tri-state header, Shift ranges, and a matching selection bar (JSON-array copy, atomic Duplicate/Remove).
+- **Adaptive sizing and theming:** `JsonEditorStyle.adaptive`, `JsonEditorMetrics.adaptive`, and `JsonEditorSize` (`adaptive`, `xs`, `sm`, `md`, `lg`) adjust spacing, hit targets, font size, indentation, and surrounding chrome consistently across rows, search/selection bars, and the footer. Customize colors (`JsonEditorPalette`), sizing (`JsonEditorMetrics`), indent guides (`JsonEditorGuideStyle` with `JsonEditorGuidePattern` and `JsonEditorGuideLayout`), icons (`JsonEditorIcons`), and inherited app defaults (`JsonEditorTheme`). Tree label formatting (`JsonTreeFormat`: brackets, indices, quoted keys, root label) lives in `JsonTreeOptions.format` and never affects Code text or Table columns.
 - **Custom rendering and slots:** Override rows (`rowBuilder`), row overlay actions (`rowActionsBuilder`, `rowActionsVisibility`), context menus (`contextMenuBuilder`), search (`searchBarBuilder`, `noMatchesBuilder`), selection bars (`selectionBarBuilder`), footers (`footerBuilder`), tap behavior (`selectOnRowTap`), toolbars (`toolbarBuilder`), and loading/error/empty states. Slot builders receive a details object and the default widget, so they can wrap, rebuild, or replace the built-in chrome. Tree settings live in `JsonTreeOptions`, Code settings in `JsonCodeOptions`, and Table settings in `JsonTableOptions` — one typed group per pane, shared between standalone and `JsonEditor` use.
 - **Accessibility and localization:** Roving tabindex keyboard navigation, semantic labels and custom semantic actions, live-region announcements, RTL support, and `JsonEditorStrings` / `JsonEditorStringsDelegate`.
 - **Opt-in editing:** With `readOnly: false`, edit inline or in a modal dialog/sheet: set values, rename keys, insert, duplicate, move, change type, cut/copy/paste, undo/redo, and Find & Replace — all undoable, validated, and announced. Hex color strings get a swatch-driven color picker in the modal editor. Collections can be sorted by key or value and any subtree extracted as the document from the context menu; `JsonDocumentController.transformJsonPath` / `filterJsonPath` map or prune by JSONPath as single undo steps. The validator lives on `JsonDocumentController`, so programmatic edits follow the same rules as UI edits.
@@ -156,7 +156,7 @@ When `style` is omitted, every pane checks `JsonEditorTheme.styleOf(context)` an
 
 ## Styling & Theming
 
-Compose `JsonEditorStyle` from `JsonEditorPalette`, `JsonEditorMetrics`, `JsonTreeGuideStyle`, and `JsonEditorIcons`. (Tree label formatting is not part of the shared style; pass `JsonTreeFormat` via `JsonTreeOptions.format` so it can never change Code text or Table columns.)
+Compose `JsonEditorStyle` from `JsonEditorPalette`, `JsonEditorMetrics`, `JsonEditorGuideStyle`, and `JsonEditorIcons`. (Tree label formatting is not part of the shared style; pass `JsonTreeFormat` via `JsonTreeOptions.format` so it can never change Code text or Table columns.)
 
 ```dart
 const style = JsonEditorStyle(
@@ -180,10 +180,10 @@ const style = JsonEditorStyle(
     fontFamily: 'JetBrains Mono',
     borderRadius: 10,
   ),
-  guides: JsonTreeGuideStyle(
+  guides: JsonEditorGuideStyle(
     visible: true,
-    pattern: JsonTreeGuidePattern.solid,
-    layout: JsonTreeGuideLayout.code,
+    pattern: JsonEditorGuidePattern.solid,
+    layout: JsonEditorGuideLayout.code,
     width: 1.2,
   ),
   icons: JsonEditorIcons(
@@ -319,7 +319,7 @@ JsonTree(
     valueBuilder: (context, details) {
     final value = details.node.value;
     if (value is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
-      return JsonTreeValueDisplay(
+      return JsonEditorValueDisplay(
         leading: WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Container(width: 12, height: 12, color: Color(...)),
@@ -327,7 +327,7 @@ JsonTree(
       );
     }
     if (value is bool) {
-      return JsonTreeValueDisplay(
+      return JsonEditorValueDisplay(
         leading: WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Icon(value ? Icons.check_box : Icons.check_box_outline_blank),
@@ -335,7 +335,7 @@ JsonTree(
       );
     }
     if (value is num) {
-      return const JsonTreeValueDisplay(trailing: TextSpan(text: ' ms'));
+      return const JsonEditorValueDisplay(trailing: TextSpan(text: ' ms'));
     }
     return null;
     },
@@ -343,7 +343,7 @@ JsonTree(
 )
 ```
 
-`JsonTreeValueDisplay.text` replaces the displayed value text; search
+`JsonEditorValueDisplay.text` replaces the displayed value text; search
 highlighting still applies to it, and a validated URL keeps its link
 recognizer. `style` merges over the token style, while `leading` and `trailing`
 spans render immediately before and after the value. Widgets in those spans
@@ -398,7 +398,7 @@ if (node != null) {
 final selectedJson = session.encodeSelection(indent: '  ');
 session.search(
   r'^user_\d+$',
-  options: const JsonTreeSearchOptions(
+  options: const JsonSearchOptions(
     regex: true,
     wholeWord: true,
     caseSensitive: true,
@@ -416,11 +416,11 @@ final nameNode = document.queryFirstJsonPath(r'$.users[0].name')!;
 final asJsonPath = document.document.formatPath(nameNode); // $.users[0].name
 final asJs = document.document.formatPath(
   nameNode,
-  format: JsonTreePathFormat.javaScript,
+  format: JsonPathFormat.javaScript,
 ); // data.users[0].name
 final asJq = document.document.formatPath(
   nameNode,
-  format: JsonTreePathFormat.jq,
+  format: JsonPathFormat.jq,
 ); // .users[0].name
 ```
 
@@ -480,7 +480,7 @@ Every slot builder receives a details object with the resolved session/document,
 - **`footerBuilder`:** Receives `focusedNode`, `copyPath`, `showSelectionControls`, `copySelection`, `clearSelection`, `style`, and `strings`, and rebuilds whenever focus moves.
 - **`rowBuilder`:** Return a custom `Widget` for a row, or `null` for default rendering. Inside custom builders, call `data.buildSpans(leadingValueSpan: ...)` and `data.highlightText(...)` to preserve syntax coloring and cross-segment search highlighting.
 - **`expandOnRowTap` / `selectOnRowTap` / `onNodeTap`** (all in `JsonTreeOptions`): Set `expandOnRowTap: false` to restrict toggling to the chevron while still handling taps via `onNodeTap`. With `selectOnRowTap: true` (and `enableSelection: true`), a plain tap toggles selection instead of expanding; the chevron still expands.
-- **`rowActionsBuilder` (`JsonTreeRowActionsBuilder`) / `rowActionsVisibility` / `showDefaultRowActions`** (in `JsonTreeOptions`/`JsonTableOptions`): Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonTreeRowActionsVisibility.always`), or hide the built-in copy actions.
+- **`rowActionsBuilder` (`JsonTreeRowActionsBuilder`) / `rowActionsVisibility` / `showDefaultRowActions`** (in `JsonTreeOptions`/`JsonTableOptions`): Append custom trailing row actions, keep overlay actions always visible on touch devices (`JsonEditorRowActionsVisibility.always`), or hide the built-in copy actions.
 - **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items or compose with the built-in ones it receives as `defaultItems` (`[...defaultItems, item]`), return `null` for the defaults, or return `const []` to suppress menus for a row. On web, hovering the tree suppresses the browser's native context menu so right-click opens only this menu. The default menu copies the path in every `copyPathFormats` entry, offers expand-all, collapse-all, and collapse-to-depth actions, and opens the full value of primitive rows.
 - **`fullValueBuilder`:** Replace the content of the "Show full value" dialog. `JsonTreeFullValueDetails` provides the node, complete value text, working `copy` and `close` callbacks, `style`, and `strings`; the dialog shell, semantic label, and `Escape` handling stay.
 - **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
@@ -510,7 +510,7 @@ Provide translations through the `strings` parameter or register `JsonEditorStri
 
 ## Pure-Dart Core
 
-Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encodeNode`, `encodeSelection`, `queryJsonPath`, `formatPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonTreePathFormat`, `JsonTreeSearchOptions`, and `JsonEditorStrings`:
+Import `package:flutter_json_tree/flutter_json_tree_core.dart` without Flutter UI dependencies to use `JsonDocument` (`JsonDocument.parse`, `encodeNode`, `encodeSelection`, `queryJsonPath`, `formatPath`), `JsonNode`, `JsonNodeId`, `JsonNodeKind`, `kMaxJsonDepth`, `kMaxJsonNodes`, `JsonTreeFormat`, `JsonPathFormat`, `JsonSearchOptions`, and `JsonEditorStrings`:
 
 ```dart
 import 'package:flutter_json_tree/flutter_json_tree_core.dart';
@@ -536,6 +536,21 @@ This release replaces the single-widget API (`JsonTree(viewMode: …)`, `JsonTre
 | `JsonTreeStyle(format: ...)` / `style.format` | `JsonTreeOptions(format: ...)` (tree labels/search only) |
 | `JsonTreeEditBar` / `editBarBuilder` / `showEditBar` | Shared `JsonEditorToolbar` via `toolbarBuilder` / `showToolbar` on every pane |
 | Search/selection/footer bars bound to a controller | Bound to a `JsonTreeSession` (`session:` parameter; `details.session`) |
+| `JsonTreeCanEdit` | `JsonEditorCanEdit` |
+| `JsonTreeEditAction` | `JsonEditAction` |
+| `JsonTreeErrorBuilder` | `JsonEditorErrorBuilder` |
+| `JsonTreeValueBuilder` / `JsonTreeValueDetails` / `JsonTreeValueDisplay` | `JsonEditorValueBuilder` / `JsonEditorValueDetails` / `JsonEditorValueDisplay` |
+| `JsonTreeValueTyping` | `JsonValueTyping` |
+| `JsonTreeRowActionsVisibility` | `JsonEditorRowActionsVisibility` |
+| `JsonTreeSearchOptions` | `JsonSearchOptions` |
+| `JsonTreeGuideStyle` / `JsonTreeGuidePattern` / `JsonTreeGuideLayout` | `JsonEditorGuideStyle` / `JsonEditorGuidePattern` / `JsonEditorGuideLayout` |
+| `JsonTreePathFormat` | `JsonPathFormat` |
+| `JsonTreeSelectionBarPlacement` | `JsonEditorSelectionBarPlacement` (shared by Tree and Table) |
+| `JsonTreeOptions.onEditRejected` / `JsonCodeOptions.onEditRejected` / `JsonTableOptions.onEditRejected` | `onEditRejected:` directly on `JsonTree` / `JsonCode` / `JsonTable` / `JsonEditor` (the host forwards it to the active pane) |
+| `JsonTree.searchBarBuilder` / `JsonTree.noMatchesBuilder` (and the same top-level parameters on `JsonEditor`) | `JsonTreeOptions.searchBarBuilder` / `JsonTreeOptions.noMatchesBuilder` |
+| Hard-coded two-space Table copy and the single default path format | `JsonTableOptions.copyIndent` (same semantics as Tree: `null` = compact), `JsonTableOptions.copyPathFormats`, `JsonTableOptions.selectionBarPlacement`, and `JsonTableOptions.selectionBarBuilder` |
+| `copyWith` parameters such as `clearColor: true` (nullable fields could not be cleared) | `copyWith(color: () => null)` — every nullable `copyWith` parameter is now a `ValueGetter<T?>`: omit to keep, `() => null` to clear, `() => value` to set |
+| Mutable `JsonCodeSession` / `JsonTableSession` fields (`draft`, `targetId`, `sortIdentity`, …) | Read-only getters plus intent methods (`isDiverged`, `setSearchQuery`, `selectTarget`, `setSort`, …); widget plumbing is `@internal` |
 
 ## License
 

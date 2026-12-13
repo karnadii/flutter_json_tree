@@ -9,7 +9,7 @@ import '../core/json_edit.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'json_tree_value_typing.dart';
+import 'json_value_typing.dart';
 import 'row_text_builder.dart';
 
 /// Inline text field for editing a row's key or value.
@@ -65,7 +65,7 @@ class JsonTreeInlineEditor extends StatefulWidget {
   final JsonEditorStrings strings;
 
   /// How typed text maps to JSON values.
-  final JsonTreeValueTyping valueTyping;
+  final JsonValueTyping valueTyping;
 
   /// Fixed row height; the editor never exceeds it.
   final double rowHeight;
@@ -360,7 +360,7 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
         !isKey &&
         !widget.isProvisional &&
         node.kind == JsonNodeKind.string &&
-        widget.valueTyping == JsonTreeValueTyping.preserve;
+        widget.valueTyping == JsonValueTyping.preserve;
 
     return LayoutBuilder(
       builder: (context, constraints) {

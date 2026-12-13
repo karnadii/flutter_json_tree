@@ -1,6 +1,6 @@
 import '../core/json_document.dart';
 import '../core/json_node.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 import '../core/search_matcher.dart';
 import '../core/search_pattern.dart';
 
@@ -19,7 +19,7 @@ class SearchState {
   String? _lowerQuery;
   RegExp? _regExp;
   String? _error;
-  JsonTreeSearchOptions _options = JsonTreeSearchOptions.defaults;
+  JsonSearchOptions _options = JsonSearchOptions.defaults;
 
   /// Whether filter-to-matches mode is active.
   bool filterToMatches = false;
@@ -41,7 +41,7 @@ class SearchState {
   String? get error => _error;
 
   /// Current matching options.
-  JsonTreeSearchOptions get options => _options;
+  JsonSearchOptions get options => _options;
 
   /// Whether a filter is active.
   bool get isFiltered => _query.isNotEmpty;
@@ -111,7 +111,7 @@ class SearchState {
   }
 
   /// Updates matching options and re-applies the current query.
-  set options(JsonTreeSearchOptions value) {
+  set options(JsonSearchOptions value) {
     if (_options == value) return;
     _options = value;
     _clearCache();
@@ -121,7 +121,7 @@ class SearchState {
   }
 
   /// Applies a filter immediately.
-  void filter(String query, {JsonTreeSearchOptions? options}) {
+  void filter(String query, {JsonSearchOptions? options}) {
     if (options != null && options != _options) {
       _options = options;
       _clearCache();

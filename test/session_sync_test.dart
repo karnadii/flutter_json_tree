@@ -345,7 +345,7 @@ void main() {
 
       session.updateSearch(
         query: 'Ada',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         source: controller.encode(indent: '    '),
         resetCurrent: true,
       );

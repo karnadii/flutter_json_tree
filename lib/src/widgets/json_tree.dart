@@ -20,7 +20,7 @@ import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_tree_format.dart';
 import '../core/json_schema.dart' show propertySchemaForKey;
-import '../core/json_tree_path_format.dart';
+import '../core/json_path_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
@@ -42,7 +42,7 @@ import 'json_tree_sticky_parents.dart';
 import 'json_document_host.dart';
 import 'json_editor_options.dart';
 import 'json_editor_toolbar.dart';
-import 'json_tree_value_typing.dart';
+import 'json_value_typing.dart';
 import 'json_tree_web_context_menu.dart';
 import 'row_text_builder.dart';
 
@@ -70,8 +70,6 @@ class JsonTree extends StatefulWidget {
     this.showScrollbar = true,
     this.scrollbarThumbVisibility,
     this.showSearchBar = false,
-    this.searchBarBuilder,
-    this.noMatchesBuilder,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -80,6 +78,7 @@ class JsonTree extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onEditRejected,
     this.maxParseDepth = kMaxJsonDepth,
     this.maxParseNodes = kMaxJsonNodes,
     this.parseInIsolate = false,
@@ -113,8 +112,6 @@ class JsonTree extends StatefulWidget {
     this.showScrollbar = true,
     this.scrollbarThumbVisibility,
     this.showSearchBar = false,
-    this.searchBarBuilder,
-    this.noMatchesBuilder,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -123,6 +120,7 @@ class JsonTree extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onEditRejected,
     this.transitionGuardSink,
   }) : data = null,
        maxParseDepth = kMaxJsonDepth,
@@ -191,14 +189,6 @@ class JsonTree extends StatefulWidget {
   /// [enableSearchShortcut] is `true`.
   final bool showSearchBar;
 
-  /// Builds custom content for the search bar slot.
-  final JsonTreeSearchBarBuilder? searchBarBuilder;
-
-  /// Builds the placeholder shown when a search query hides every row.
-  ///
-  /// When omitted, [JsonEditorStrings.noMatches] is shown.
-  final JsonTreeNoMatchesBuilder? noMatchesBuilder;
-
   /// Whether `Ctrl`/`Cmd`+`F` toggles the search bar visible/hidden.
   final bool enableSearchShortcut;
 
@@ -209,7 +199,7 @@ class JsonTree extends StatefulWidget {
   final WidgetBuilder? loadingBuilder;
 
   /// Error state builder.
-  final JsonTreeErrorBuilder? errorBuilder;
+  final JsonEditorErrorBuilder? errorBuilder;
 
   /// Empty state builder.
   final WidgetBuilder? emptyBuilder;
@@ -222,6 +212,9 @@ class JsonTree extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Called whenever an edit is rejected by validation.
+  final ValueChanged<JsonEditResult>? onEditRejected;
 
   /// Maximum nesting depth accepted when parsing [data] (default
   /// [kMaxJsonDepth]).
@@ -1184,7 +1177,7 @@ class _JsonTreeState extends State<JsonTree> {
     );
   }
 
-  void _copyPath(JsonNode node, [JsonTreePathFormat? format]) {
+  void _copyPath(JsonNode node, [JsonPathFormat? format]) {
     final path = controller.document.formatPath(
       node,
       format: format ?? widget.options.copyPathFormats.first,
@@ -1339,10 +1332,10 @@ class _JsonTreeState extends State<JsonTree> {
     if (!multi && !node.isClosingBracket) {
       final canEdit = !node.isCollection
           ? _isRowEditable(node) ||
-                _canEditAction(node, JsonTreeEditAction.changeType)
+                _canEditAction(node, JsonEditAction.changeType)
           : (node.key != null &&
-                    _canEditAction(node, JsonTreeEditAction.editKey)) ||
-                _canEditAction(node, JsonTreeEditAction.changeType);
+                    _canEditAction(node, JsonEditAction.editKey)) ||
+                _canEditAction(node, JsonEditAction.changeType);
       if (canEdit) {
         actions.add(
           JsonTreeActionSheetAction(
@@ -1359,8 +1352,7 @@ class _JsonTreeState extends State<JsonTree> {
       }
     }
     if (!multi) {
-      if (node.depth > 0 &&
-          _canEditAction(node, JsonTreeEditAction.insertBefore)) {
+      if (node.depth > 0 && _canEditAction(node, JsonEditAction.insertBefore)) {
         actions.add(
           JsonTreeActionSheetAction(
             label: edit.insertBefore,
@@ -1374,8 +1366,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (node.depth > 0 &&
-          _canEditAction(node, JsonTreeEditAction.insertAfter)) {
+      if (node.depth > 0 && _canEditAction(node, JsonEditAction.insertAfter)) {
         actions.add(
           JsonTreeActionSheetAction(
             label: edit.insertAfter,
@@ -1386,7 +1377,7 @@ class _JsonTreeState extends State<JsonTree> {
         );
       }
       if ((node.isCollection || node.isClosingBracket) &&
-          _canEditAction(node, JsonTreeEditAction.insertInside)) {
+          _canEditAction(node, JsonEditAction.insertInside)) {
         actions.add(
           JsonTreeActionSheetAction(
             label: edit.insertInside,
@@ -1400,7 +1391,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditAction(node, JsonTreeEditAction.duplicate)) {
+      if (_canEditAction(node, JsonEditAction.duplicate)) {
         actions.add(
           JsonTreeActionSheetAction(
             label: edit.duplicate,
@@ -1409,7 +1400,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-    } else if (_canEditSelection(JsonTreeEditAction.duplicate)) {
+    } else if (_canEditSelection(JsonEditAction.duplicate)) {
       actions.add(
         JsonTreeActionSheetAction(
           label: edit.duplicateMultiple(count),
@@ -1421,8 +1412,8 @@ class _JsonTreeState extends State<JsonTree> {
 
     final clipboard = <JsonTreeActionSheetAction>[];
     final canCut = multi
-        ? _canEditSelection(JsonTreeEditAction.cut)
-        : _canEditAction(node, JsonTreeEditAction.cut);
+        ? _canEditSelection(JsonEditAction.cut)
+        : _canEditAction(node, JsonEditAction.cut);
     if (canCut) {
       clipboard.add(
         JsonTreeActionSheetAction(
@@ -1441,7 +1432,7 @@ class _JsonTreeState extends State<JsonTree> {
         ),
       );
     }
-    if (_canEditAction(node, JsonTreeEditAction.paste)) {
+    if (_canEditAction(node, JsonEditAction.paste)) {
       clipboard.add(
         JsonTreeActionSheetAction(
           label: edit.paste,
@@ -1461,8 +1452,8 @@ class _JsonTreeState extends State<JsonTree> {
     }
 
     final canRemove = multi
-        ? _canEditSelection(JsonTreeEditAction.remove)
-        : _canEditAction(node, JsonTreeEditAction.remove);
+        ? _canEditSelection(JsonEditAction.remove)
+        : _canEditAction(node, JsonEditAction.remove);
     final viewer = <JsonTreeActionSheetAction>[
       JsonTreeActionSheetAction(
         label: _strings.copyPath,
@@ -1567,7 +1558,7 @@ class _JsonTreeState extends State<JsonTree> {
 
   /// Whether [node] may run [action]: structural limits first, then the
   /// host-provided `JsonTreeOptions.canEdit` gate.
-  bool _canEditAction(JsonNode node, JsonTreeEditAction action) {
+  bool _canEditAction(JsonNode node, JsonEditAction action) {
     if (widget.readOnly) return false;
     if (!_structurallyAllows(node, action)) return false;
     return widget.options.canEdit?.call(node, action) ?? true;
@@ -1582,30 +1573,28 @@ class _JsonTreeState extends State<JsonTree> {
               node.hasNestedJson &&
               nestedStringOriginIsObject(node)));
 
-  bool _structurallyAllows(JsonNode node, JsonTreeEditAction action) {
+  bool _structurallyAllows(JsonNode node, JsonEditAction action) {
     // Chunk rows are view-level slices, not editable document nodes.
     if (node.isRangeChunk) return false;
     final parent = controller.document.parentOf(node);
     return switch (action) {
-      JsonTreeEditAction.editKey =>
+      JsonEditAction.editKey =>
         !node.isClosingBracket &&
             node.key != null &&
             _isObjectLikeForEdit(parent),
-      JsonTreeEditAction.editValue => !node.isClosingBracket,
-      JsonTreeEditAction.changeType =>
+      JsonEditAction.editValue => !node.isClosingBracket,
+      JsonEditAction.changeType =>
         !node.isClosingBracket && !node.isCircularReference,
-      JsonTreeEditAction.insertBefore || JsonTreeEditAction.insertAfter =>
-        node.depth > 0 && !node.isClosingBracket,
-      JsonTreeEditAction.insertInside =>
-        node.isCollection || node.isClosingBracket,
-      JsonTreeEditAction.duplicate ||
-      JsonTreeEditAction.remove ||
-      JsonTreeEditAction.cut => node.depth > 0 && !node.isClosingBracket,
+      JsonEditAction.insertBefore ||
+      JsonEditAction.insertAfter => node.depth > 0 && !node.isClosingBracket,
+      JsonEditAction.insertInside => node.isCollection || node.isClosingBracket,
+      JsonEditAction.duplicate ||
+      JsonEditAction.remove ||
+      JsonEditAction.cut => node.depth > 0 && !node.isClosingBracket,
       // A root primitive has nowhere to receive the pasted value.
-      JsonTreeEditAction.paste => node.depth > 0 || node.isCollection,
-      JsonTreeEditAction.sort => node.isCollection && node.childCount > 1,
-      JsonTreeEditAction.extractSubtree =>
-        node.depth > 0 && !node.isClosingBracket,
+      JsonEditAction.paste => node.depth > 0 || node.isCollection,
+      JsonEditAction.sort => node.isCollection && node.childCount > 1,
+      JsonEditAction.extractSubtree => node.depth > 0 && !node.isClosingBracket,
     };
   }
 
@@ -1613,7 +1602,7 @@ class _JsonTreeState extends State<JsonTree> {
   bool _isMultiSelection(JsonNode node) =>
       controller.selectionCount > 1 && controller.isSelected(node);
 
-  bool _canEditSelection(JsonTreeEditAction action) {
+  bool _canEditSelection(JsonEditAction action) {
     final selected = controller.selectedNodes;
     if (selected.isEmpty) return false;
     return selected.every((node) => _canEditAction(node, action));
@@ -1623,10 +1612,9 @@ class _JsonTreeState extends State<JsonTree> {
   bool _isRowEditable(JsonNode node) {
     if (node.isClosingBracket || node.isCircularReference) return false;
     if (node.isCollection) {
-      return node.key != null &&
-          _canEditAction(node, JsonTreeEditAction.editKey);
+      return node.key != null && _canEditAction(node, JsonEditAction.editKey);
     }
-    return _canEditAction(node, JsonTreeEditAction.editValue);
+    return _canEditAction(node, JsonEditAction.editValue);
   }
 
   VoidCallback? _rowEditAction(JsonNode node) {
@@ -1702,7 +1690,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (field == JsonTreeEditField.key) {
       if (node.key == null ||
           node.isClosingBracket ||
-          !_canEditAction(node, JsonTreeEditAction.editKey)) {
+          !_canEditAction(node, JsonEditAction.editKey)) {
         field = JsonTreeEditField.value;
       }
     }
@@ -1716,17 +1704,16 @@ class _JsonTreeState extends State<JsonTree> {
     if (presentation == _NodeEditorPresentation.inline) {
       if (field == JsonTreeEditField.value) {
         if (node.isCollection || node.isClosingBracket) return;
-        if (!_canEditAction(node, JsonTreeEditAction.editValue)) return;
+        if (!_canEditAction(node, JsonEditAction.editValue)) return;
       }
       _controller.beginEdit(node.id, field: field);
       return;
     }
     final canEditKey =
-        node.key != null && _canEditAction(node, JsonTreeEditAction.editKey);
-    final canChangeType = _canEditAction(node, JsonTreeEditAction.changeType);
+        node.key != null && _canEditAction(node, JsonEditAction.editKey);
+    final canChangeType = _canEditAction(node, JsonEditAction.changeType);
     final canEditValue =
-        !node.isCollection &&
-        _canEditAction(node, JsonTreeEditAction.editValue);
+        !node.isCollection && _canEditAction(node, JsonEditAction.editValue);
     if (!canEditKey && !canChangeType && !canEditValue) return;
     unawaited(
       _openNodeEditor(
@@ -1740,10 +1727,10 @@ class _JsonTreeState extends State<JsonTree> {
 
   VoidCallback? _rowInsertAction(JsonNode node) {
     if (node.isCollection || node.isClosingBracket) {
-      if (!_canEditAction(node, JsonTreeEditAction.insertInside)) return null;
+      if (!_canEditAction(node, JsonEditAction.insertInside)) return null;
       return () => _insertNode(node, inside: true);
     }
-    if (!_canEditAction(node, JsonTreeEditAction.insertAfter)) return null;
+    if (!_canEditAction(node, JsonEditAction.insertAfter)) return null;
     return () => _insertNode(node);
   }
 
@@ -1797,12 +1784,12 @@ class _JsonTreeState extends State<JsonTree> {
     if (node.key != null &&
         draft.key != null &&
         draft.key != node.key &&
-        _canEditAction(node, JsonTreeEditAction.editKey)) {
+        _canEditAction(node, JsonEditAction.editKey)) {
       edits.add(JsonRenameKeyEdit(targetId: node.id, newKey: draft.key!));
     }
-    final valueEditable = _canEditAction(node, JsonTreeEditAction.editValue);
+    final valueEditable = _canEditAction(node, JsonEditAction.editValue);
     final value = _draftJsonValue(draft);
-    if (_canEditAction(node, JsonTreeEditAction.changeType) &&
+    if (_canEditAction(node, JsonEditAction.changeType) &&
         draft.kind != node.kind) {
       edits.add(
         JsonChangeTypeEdit(
@@ -1870,7 +1857,7 @@ class _JsonTreeState extends State<JsonTree> {
       result = controller.applyEdits(edits);
     }
     if (!result.applied) {
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       return (id: null, error: _validationMessage(result.validation));
     }
     _reportStatus(_strings.edit.updatedAnnouncement);
@@ -2011,13 +1998,11 @@ class _JsonTreeState extends State<JsonTree> {
       valueEditorBuilder: widget.options.valueEditorBuilder,
       showKeyField: showKeyField,
       keyEditable:
-          target == null || _canEditAction(target, JsonTreeEditAction.editKey),
+          target == null || _canEditAction(target, JsonEditAction.editKey),
       typeEditable:
-          target == null ||
-          _canEditAction(target, JsonTreeEditAction.changeType),
+          target == null || _canEditAction(target, JsonEditAction.changeType),
       valueEditable:
-          target == null ||
-          _canEditAction(target, JsonTreeEditAction.editValue),
+          target == null || _canEditAction(target, JsonEditAction.editValue),
       autofocusField: field,
       enumValues: enumValues,
       requiredHints: requiredHints,
@@ -2085,7 +2070,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (!result.applied) {
       final message = _validationMessage(result.validation);
       _reportStatus(message);
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       return;
     }
     final target = focusId ?? result.affectedNodeId;
@@ -2178,12 +2163,12 @@ class _JsonTreeState extends State<JsonTree> {
       _isMultiSelection(node) ? controller.selectedNodes : <JsonNode>[node];
 
   /// Whether every node in [targets] allows [action].
-  bool _canEditTargets(List<JsonNode> targets, JsonTreeEditAction action) =>
+  bool _canEditTargets(List<JsonNode> targets, JsonEditAction action) =>
       targets.every((target) => _canEditAction(target, action));
 
   void _removeNode(
     JsonNode node, {
-    JsonTreeEditAction permission = JsonTreeEditAction.remove,
+    JsonEditAction permission = JsonEditAction.remove,
   }) {
     final targets = _editTargetsFor(node);
     if (!_canEditTargets(targets, permission)) return;
@@ -2213,7 +2198,7 @@ class _JsonTreeState extends State<JsonTree> {
     required JsonSortMode mode,
     bool descending = false,
   }) {
-    if (!_canEditAction(node, JsonTreeEditAction.sort)) return;
+    if (!_canEditAction(node, JsonEditAction.sort)) return;
     final result = controller.sortChildren(
       node.id,
       mode: mode,
@@ -2223,7 +2208,7 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   void _extractNode(JsonNode node) {
-    if (!_canEditAction(node, JsonTreeEditAction.extractSubtree)) return;
+    if (!_canEditAction(node, JsonEditAction.extractSubtree)) return;
     final result = controller.extractSubtree(node.id);
     _handleEditResult(
       result,
@@ -2233,7 +2218,7 @@ class _JsonTreeState extends State<JsonTree> {
 
   void _duplicateNode(JsonNode node) {
     final targets = _editTargetsFor(node);
-    if (!_canEditTargets(targets, JsonTreeEditAction.duplicate)) return;
+    if (!_canEditTargets(targets, JsonEditAction.duplicate)) return;
     final JsonEditResult result;
     if (targets.length > 1) {
       result = controller.applyEdits([
@@ -2249,8 +2234,8 @@ class _JsonTreeState extends State<JsonTree> {
   Future<void> _cutNode(JsonNode node) async {
     final multi = _isMultiSelection(node);
     final allowed = multi
-        ? _canEditSelection(JsonTreeEditAction.cut)
-        : _canEditAction(node, JsonTreeEditAction.cut);
+        ? _canEditSelection(JsonEditAction.cut)
+        : _canEditAction(node, JsonEditAction.cut);
     if (!allowed) return;
     final document = controller.document;
     final cutNodes = multi ? controller.selectedNodes : <JsonNode>[node];
@@ -2263,7 +2248,7 @@ class _JsonTreeState extends State<JsonTree> {
     ];
     if (!await _writeClipboard(text, entries)) return;
     if (!mounted) return;
-    _removeNode(node, permission: JsonTreeEditAction.cut);
+    _removeNode(node, permission: JsonEditAction.cut);
   }
 
   void _copyNode(JsonNode node) {
@@ -2275,7 +2260,7 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   Future<void> _pasteNode(JsonNode node, {required bool inside}) async {
-    if (!_canEditAction(node, JsonTreeEditAction.paste)) return;
+    if (!_canEditAction(node, JsonEditAction.paste)) return;
     if (controller.isEditing) return;
     final payload = await readJsonTreeClipboard(
       maxDepth: widget.maxParseDepth,
@@ -2296,7 +2281,7 @@ class _JsonTreeState extends State<JsonTree> {
         ),
       );
       _reportStatus(_validationMessage(rejected.validation));
-      widget.options.onEditRejected?.call(rejected);
+      widget.onEditRejected?.call(rejected);
       return;
     }
     if (payload.entries.isEmpty) return;
@@ -2341,7 +2326,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (pastedId == null) return;
     final pasted = controller.document.nodeById(pastedId);
     if (pasted == null) return;
-    if (!_canEditAction(pasted, JsonTreeEditAction.editKey)) return;
+    if (!_canEditAction(pasted, JsonEditAction.editKey)) return;
     if (_presentationFor(pasted, JsonTreeEditField.key) !=
         _NodeEditorPresentation.inline) {
       return;
@@ -2455,10 +2440,8 @@ class _JsonTreeState extends State<JsonTree> {
     PointerDeviceKind? kind,
   }) {
     final action = inside
-        ? JsonTreeEditAction.insertInside
-        : (before
-              ? JsonTreeEditAction.insertBefore
-              : JsonTreeEditAction.insertAfter);
+        ? JsonEditAction.insertInside
+        : (before ? JsonEditAction.insertBefore : JsonEditAction.insertAfter);
     if (!_canEditAction(node, action)) return;
     final target = _insertionTarget(node, inside: inside, before: before);
     if (target == null) return;
@@ -2510,7 +2493,7 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   void _changeType(JsonNode node, JsonNodeKind kind) {
-    if (!_canEditAction(node, JsonTreeEditAction.changeType)) return;
+    if (!_canEditAction(node, JsonEditAction.changeType)) return;
     if (node.kind == kind) return;
     final result = controller.changeType(
       node.id,
@@ -2552,7 +2535,7 @@ class _JsonTreeState extends State<JsonTree> {
 
   void _toggleBoolean(JsonNode node) {
     if (node.kind != JsonNodeKind.boolean) return;
-    if (!_canEditAction(node, JsonTreeEditAction.editValue)) return;
+    if (!_canEditAction(node, JsonEditAction.editValue)) return;
     final result = controller.setValue(node.id, !(node.value as bool));
     _handleEditResult(
       result,
@@ -2750,7 +2733,7 @@ class _JsonTreeState extends State<JsonTree> {
   /// Local parse check run on every keystroke.
   String? _localInlineError() {
     if (_inlineField != JsonTreeEditField.value) return null;
-    final parsed = parseJsonTreeInlineValue(
+    final parsed = parseJsonInlineValue(
       text: _draftValue,
       node: _nodeForInlineSession(),
       typing: widget.options.valueTyping,
@@ -2766,7 +2749,7 @@ class _JsonTreeState extends State<JsonTree> {
       if (node.key == null || _draftKey == node.key) return null;
       return JsonRenameKeyEdit(targetId: node.id, newKey: _draftKey);
     }
-    final parsed = parseJsonTreeInlineValue(
+    final parsed = parseJsonInlineValue(
       text: _draftValue,
       node: node,
       typing: widget.options.valueTyping,
@@ -2869,7 +2852,7 @@ class _JsonTreeState extends State<JsonTree> {
     }
 
     if (!node.isCollection || _inlineProvisional) {
-      final parsed = parseJsonTreeInlineValue(
+      final parsed = parseJsonInlineValue(
         text: _draftValue,
         node: node,
         typing: widget.options.valueTyping,
@@ -2911,7 +2894,7 @@ class _JsonTreeState extends State<JsonTree> {
         : _controller.applyEdits(edits);
     if (!result.applied) {
       _showInlineError(_validationMessage(result.validation));
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       return;
     }
     _finishInlineSession(restoreFocus: false);
@@ -2923,7 +2906,7 @@ class _JsonTreeState extends State<JsonTree> {
     final result = _controller.commitProvisionalInsert(edits);
     if (!result.applied) {
       _showInlineError(_validationMessage(result.validation));
-      widget.options.onEditRejected?.call(result);
+      widget.onEditRejected?.call(result);
       return;
     }
     _finishInlineSession(restoreFocus: false);
@@ -3101,13 +3084,13 @@ class _JsonTreeState extends State<JsonTree> {
   bool _canBeginEdit(JsonNode node, JsonTreeEditField field) {
     if (widget.readOnly) return false;
     final canEditKey =
-        node.key != null && _canEditAction(node, JsonTreeEditAction.editKey);
+        node.key != null && _canEditAction(node, JsonEditAction.editKey);
     if (field == JsonTreeEditField.key) return canEditKey;
     if (node.isCollection) {
-      return canEditKey || _canEditAction(node, JsonTreeEditAction.changeType);
+      return canEditKey || _canEditAction(node, JsonEditAction.changeType);
     }
-    return _canEditAction(node, JsonTreeEditAction.editValue) ||
-        _canEditAction(node, JsonTreeEditAction.changeType) ||
+    return _canEditAction(node, JsonEditAction.editValue) ||
+        _canEditAction(node, JsonEditAction.changeType) ||
         canEditKey;
   }
 
@@ -3147,28 +3130,28 @@ class _JsonTreeState extends State<JsonTree> {
     final targets = _editTargetsFor(node);
     if (key == LogicalKeyboardKey.delete ||
         (_isApplePlatform && !ctrl && key == LogicalKeyboardKey.backspace)) {
-      if (!_canEditTargets(targets, JsonTreeEditAction.remove)) {
+      if (!_canEditTargets(targets, JsonEditAction.remove)) {
         return KeyEventResult.ignored;
       }
       _removeNode(node);
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.keyD) {
-      if (!_canEditTargets(targets, JsonTreeEditAction.duplicate)) {
+      if (!_canEditTargets(targets, JsonEditAction.duplicate)) {
         return KeyEventResult.ignored;
       }
       _duplicateNode(node);
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.keyX) {
-      if (!_canEditTargets(targets, JsonTreeEditAction.cut)) {
+      if (!_canEditTargets(targets, JsonEditAction.cut)) {
         return KeyEventResult.ignored;
       }
       unawaited(_cutNode(node));
       return KeyEventResult.handled;
     }
     if (ctrl && key == LogicalKeyboardKey.keyV) {
-      if (!_canEditAction(node, JsonTreeEditAction.paste)) {
+      if (!_canEditAction(node, JsonEditAction.paste)) {
         return KeyEventResult.ignored;
       }
       unawaited(_pasteNode(node, inside: false));
@@ -3176,14 +3159,14 @@ class _JsonTreeState extends State<JsonTree> {
     }
     if (ctrl && key == LogicalKeyboardKey.enter) {
       final action = shift
-          ? JsonTreeEditAction.insertBefore
-          : JsonTreeEditAction.insertAfter;
+          ? JsonEditAction.insertBefore
+          : JsonEditAction.insertAfter;
       if (!_canEditAction(node, action)) return KeyEventResult.ignored;
       shift ? _insertNode(node, before: true) : _insertNode(node);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.insert) {
-      if (!_canEditAction(node, JsonTreeEditAction.insertAfter)) {
+      if (!_canEditAction(node, JsonEditAction.insertAfter)) {
         return KeyEventResult.ignored;
       }
       _insertNode(node);
@@ -3193,7 +3176,7 @@ class _JsonTreeState extends State<JsonTree> {
         !shift &&
         key == LogicalKeyboardKey.space &&
         node.kind == JsonNodeKind.boolean) {
-      if (!_canEditAction(node, JsonTreeEditAction.editValue)) {
+      if (!_canEditAction(node, JsonEditAction.editValue)) {
         return KeyEventResult.ignored;
       }
       _toggleBoolean(node);
@@ -3346,7 +3329,7 @@ class _JsonTreeState extends State<JsonTree> {
     }
 
     if (!multi && !node.isClosingBracket) {
-      if (_canEditAction(node, JsonTreeEditAction.editKey)) {
+      if (_canEditAction(node, JsonEditAction.editKey)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.editKey,
@@ -3357,7 +3340,7 @@ class _JsonTreeState extends State<JsonTree> {
         );
       }
       if (!node.isCollection &&
-          _canEditAction(node, JsonTreeEditAction.editValue)) {
+          _canEditAction(node, JsonEditAction.editValue)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.editValue,
@@ -3367,7 +3350,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditAction(node, JsonTreeEditAction.changeType)) {
+      if (_canEditAction(node, JsonEditAction.changeType)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.changeType,
@@ -3381,22 +3364,20 @@ class _JsonTreeState extends State<JsonTree> {
 
     if (!multi) {
       final insertItems = <JsonTreeContextMenuItem>[
-        if (node.depth > 0 &&
-            _canEditAction(node, JsonTreeEditAction.insertBefore))
+        if (node.depth > 0 && _canEditAction(node, JsonEditAction.insertBefore))
           JsonTreeContextMenuItem(
             label: edit.insertBefore,
             icon: icons.insertBefore,
             onSelected: () => _insertNode(node, before: true),
           ),
-        if (node.depth > 0 &&
-            _canEditAction(node, JsonTreeEditAction.insertAfter))
+        if (node.depth > 0 && _canEditAction(node, JsonEditAction.insertAfter))
           JsonTreeContextMenuItem(
             label: edit.insertAfter,
             icon: icons.insertAfter,
             onSelected: () => _insertNode(node),
           ),
         if ((node.isCollection || node.isClosingBracket) &&
-            _canEditAction(node, JsonTreeEditAction.insertInside))
+            _canEditAction(node, JsonEditAction.insertInside))
           JsonTreeContextMenuItem(
             label: edit.insertInside,
             icon: icons.insertInside,
@@ -3412,7 +3393,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditAction(node, JsonTreeEditAction.duplicate)) {
+      if (_canEditAction(node, JsonEditAction.duplicate)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.duplicate,
@@ -3422,7 +3403,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditAction(node, JsonTreeEditAction.sort)) {
+      if (_canEditAction(node, JsonEditAction.sort)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.sort,
@@ -3458,7 +3439,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditAction(node, JsonTreeEditAction.extractSubtree)) {
+      if (_canEditAction(node, JsonEditAction.extractSubtree)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.extractSubtree,
@@ -3467,7 +3448,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditAction(node, JsonTreeEditAction.remove)) {
+      if (_canEditAction(node, JsonEditAction.remove)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.remove,
@@ -3482,7 +3463,7 @@ class _JsonTreeState extends State<JsonTree> {
     }
 
     if (multi) {
-      if (_canEditSelection(JsonTreeEditAction.duplicate)) {
+      if (_canEditSelection(JsonEditAction.duplicate)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.duplicateMultiple(count),
@@ -3492,7 +3473,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditSelection(JsonTreeEditAction.remove)) {
+      if (_canEditSelection(JsonEditAction.remove)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.removeMultiple(count),
@@ -3503,7 +3484,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditSelection(JsonTreeEditAction.cut)) {
+      if (_canEditSelection(JsonEditAction.cut)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.cutMultiple(count),
@@ -3522,7 +3503,7 @@ class _JsonTreeState extends State<JsonTree> {
         ),
       );
     } else {
-      if (_canEditAction(node, JsonTreeEditAction.cut)) {
+      if (_canEditAction(node, JsonEditAction.cut)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.cut,
@@ -3542,7 +3523,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
-      if (_canEditAction(node, JsonTreeEditAction.paste)) {
+      if (_canEditAction(node, JsonEditAction.paste)) {
         items.add(
           JsonTreeContextMenuItem(
             label: edit.paste,
@@ -3702,10 +3683,10 @@ class _JsonTreeState extends State<JsonTree> {
     ];
   }
 
-  String _copyPathLabel(JsonTreePathFormat format) => switch (format) {
-    JsonTreePathFormat.jsonPath => _strings.copyPathAsJsonPath,
-    JsonTreePathFormat.javaScript => _strings.copyPathAsJavaScript,
-    JsonTreePathFormat.jq => _strings.copyPathAsJq,
+  String _copyPathLabel(JsonPathFormat format) => switch (format) {
+    JsonPathFormat.jsonPath => _strings.copyPathAsJsonPath,
+    JsonPathFormat.javaScript => _strings.copyPathAsJavaScript,
+    JsonPathFormat.jq => _strings.copyPathAsJq,
   };
 
   KeyEventResult _onSearchFocusKey(FocusNode node, KeyEvent event) {
@@ -4083,7 +4064,7 @@ class _JsonTreeState extends State<JsonTree> {
           return Semantics(
             liveRegion: true,
             child:
-                widget.noMatchesBuilder?.call(context, query) ??
+                widget.options.noMatchesBuilder?.call(context, query) ??
                 Center(
                   child: Text(
                     _strings.noMatches,
@@ -4255,13 +4236,10 @@ class _JsonTreeState extends State<JsonTree> {
                       readOnly: widget.readOnly,
                       enableEditShortcuts: widget.options.enableEditShortcuts,
                       isEditable: _isRowEditable(node),
-                      canEditKey: _canEditAction(
-                        node,
-                        JsonTreeEditAction.editKey,
-                      ),
+                      canEditKey: _canEditAction(node, JsonEditAction.editKey),
                       canEditValue: _canEditAction(
                         node,
-                        JsonTreeEditAction.editValue,
+                        JsonEditAction.editValue,
                       ),
                       narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
                       onEdit: _rowEditAction(node),
@@ -4271,10 +4249,10 @@ class _JsonTreeState extends State<JsonTree> {
                           ? (position) => _showContextMenu(node, position)
                           : null,
                       onDuplicate:
-                          _canEditAction(node, JsonTreeEditAction.duplicate)
+                          _canEditAction(node, JsonEditAction.duplicate)
                           ? () => _duplicateNode(node)
                           : null,
-                      onRemove: _canEditAction(node, JsonTreeEditAction.remove)
+                      onRemove: _canEditAction(node, JsonEditAction.remove)
                           ? () => _removeNode(node)
                           : null,
                       onEditKey:
@@ -4302,7 +4280,7 @@ class _JsonTreeState extends State<JsonTree> {
                       onInlineSubmitted: _commitInlineSession,
                       onBeginInlineEdit: _beginEdit,
                       onToggleBoolean:
-                          _canEditAction(node, JsonTreeEditAction.editValue)
+                          _canEditAction(node, JsonEditAction.editValue)
                           ? _toggleBoolean
                           : null,
                       horizontalController: _horizontalController,
@@ -4432,7 +4410,11 @@ class _JsonTreeState extends State<JsonTree> {
             : null,
       );
       searchBar =
-          widget.searchBarBuilder?.call(context, details, defaultSearchBar) ??
+          widget.options.searchBarBuilder?.call(
+            context,
+            details,
+            defaultSearchBar,
+          ) ??
           defaultSearchBar;
     }
 
@@ -4540,16 +4522,15 @@ class _JsonTreeState extends State<JsonTree> {
           if (!controller.hasSelection) return const SizedBox.shrink();
           final anchor = controller.selectedNodes.first;
           final duplicateSelection =
-              !widget.readOnly &&
-                  _canEditSelection(JsonTreeEditAction.duplicate)
+              !widget.readOnly && _canEditSelection(JsonEditAction.duplicate)
               ? () => _duplicateNode(anchor)
               : null;
           final cutSelection =
-              !widget.readOnly && _canEditSelection(JsonTreeEditAction.cut)
+              !widget.readOnly && _canEditSelection(JsonEditAction.cut)
               ? () => unawaited(_cutNode(anchor))
               : null;
           final removeSelection =
-              !widget.readOnly && _canEditSelection(JsonTreeEditAction.remove)
+              !widget.readOnly && _canEditSelection(JsonEditAction.remove)
               ? () => _removeNode(anchor)
               : null;
           final defaultSelectionBar = JsonTreeSelectionBar(
@@ -4590,7 +4571,7 @@ class _JsonTreeState extends State<JsonTree> {
     final isFloatingSelectionBar =
         selectionBar != null &&
         widget.options.selectionBarPlacement ==
-            JsonTreeSelectionBarPlacement.floating;
+            JsonEditorSelectionBarPlacement.floating;
     final Widget viewportContent = ColoredBox(
       color: background,
       child: Material(type: MaterialType.transparency, child: tree),

@@ -8,7 +8,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 
 /// Controls when a row's overlay action bar is shown.
-enum JsonTreeRowActionsVisibility {
+enum JsonEditorRowActionsVisibility {
   /// Actions appear while the row is hovered or has keyboard focus.
   ///
   /// This is the default and matches pointer and keyboard use, but leaves the

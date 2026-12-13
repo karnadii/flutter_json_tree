@@ -432,7 +432,7 @@ class _CodeGuidePainter extends CustomPainter {
   final List<_CodeGuideSegment> segments;
 
   /// Dash pattern.
-  final JsonTreeGuidePattern pattern;
+  final JsonEditorGuidePattern pattern;
 
   /// Stroke color.
   final Color color;
@@ -447,13 +447,13 @@ class _CodeGuidePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = width
       ..style = PaintingStyle.stroke;
-    final dashHeight = pattern == JsonTreeGuidePattern.dotted ? 1.0 : 4.0;
-    final dashSpace = pattern == JsonTreeGuidePattern.dotted ? 2.0 : 3.0;
+    final dashHeight = pattern == JsonEditorGuidePattern.dotted ? 1.0 : 4.0;
+    final dashSpace = pattern == JsonEditorGuidePattern.dotted ? 2.0 : 3.0;
     for (final segment in segments) {
       final x = segment.x;
       if (x < 0 || x > size.width) continue;
       if (segment.bottom < 0 || segment.top > size.height) continue;
-      if (pattern == JsonTreeGuidePattern.solid) {
+      if (pattern == JsonEditorGuidePattern.solid) {
         canvas.drawLine(
           Offset(x, segment.top),
           Offset(x, segment.bottom),

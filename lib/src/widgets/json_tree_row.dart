@@ -18,12 +18,12 @@ import '../painters/indent_guide_painter.dart';
 import '../painters/selection_highlight_painter.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
-import '../theme/json_tree_guide_style.dart';
+import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import 'json_tree_inline_editor.dart';
 import 'json_tree_row_data.dart';
-import 'json_tree_value_display.dart';
-import 'json_tree_value_typing.dart';
+import 'json_editor_value_display.dart';
+import 'json_value_typing.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
 
@@ -86,7 +86,7 @@ class JsonTreeRow extends StatefulWidget {
     this.enableContextMenu = true,
     this.enableSelection = false,
     this.expandOnRowTap = true,
-    this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
+    this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.selectOnRowTap = false,
     this.enableTextSelection = false,
     this.readOnly = true,
@@ -110,7 +110,7 @@ class JsonTreeRow extends StatefulWidget {
     this.inlineFocusNode,
     this.inlineError,
     this.inlineProvisional = false,
-    this.valueTyping = JsonTreeValueTyping.preserve,
+    this.valueTyping = JsonValueTyping.preserve,
     this.onInlineChanged,
     this.onInlineSubmitted,
     this.onBeginInlineEdit,
@@ -252,7 +252,7 @@ class JsonTreeRow extends StatefulWidget {
   final JsonTreeRowBuilder? rowBuilder;
 
   /// Custom value display for primitives and collapsed collections.
-  final JsonTreeValueBuilder? valueBuilder;
+  final JsonEditorValueBuilder? valueBuilder;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -264,7 +264,7 @@ class JsonTreeRow extends StatefulWidget {
   final bool expandOnRowTap;
 
   /// When the row's overlay action bar is shown.
-  final JsonTreeRowActionsVisibility rowActionsVisibility;
+  final JsonEditorRowActionsVisibility rowActionsVisibility;
 
   /// Whether a plain tap toggles selection instead of expanding.
   final bool selectOnRowTap;
@@ -345,7 +345,7 @@ class JsonTreeRow extends StatefulWidget {
   final bool inlineProvisional;
 
   /// How inline drafts are converted to JSON values.
-  final JsonTreeValueTyping valueTyping;
+  final JsonValueTyping valueTyping;
 
   /// Called on every inline text change.
   final ValueChanged<String>? onInlineChanged;
@@ -1016,7 +1016,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   /// Only primitive values and collapsed collections qualify; expanded
   /// collections, closing brackets, and circular references keep the default
   /// rendering.
-  JsonTreeValueDisplay? _resolveValueDisplay(
+  JsonEditorValueDisplay? _resolveValueDisplay(
     BuildContext context,
     JsonNode node,
     bool expanded,
@@ -1027,7 +1027,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     if (node.isCollection && expanded) return null;
     return builder(
       context,
-      JsonTreeValueDetails(
+      JsonEditorValueDetails(
         node: node,
         isExpanded: expanded,
         defaultText: defaultRowValueText(
@@ -1048,7 +1048,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   List<bool> _guideFlags() {
     final node = widget.node;
     if (node.depth == 0) return const [];
-    if (widget.style.guides.layout == JsonTreeGuideLayout.code ||
+    if (widget.style.guides.layout == JsonEditorGuideLayout.code ||
         widget.format.showBrackets) {
       // In code-guide layout every expanded ancestor scope encloses this row;
       // when closing brackets are shown every expanded ancestor also closes
@@ -1216,7 +1216,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final showRowActions =
         _isHovered ||
         _hasKeyboardFocus ||
-        widget.rowActionsVisibility == JsonTreeRowActionsVisibility.always;
+        widget.rowActionsVisibility == JsonEditorRowActionsVisibility.always;
     final expanded = widget.session.isExpanded(node);
     final valueDisplay = _resolveValueDisplay(context, node, expanded);
     final leadingOffset = widget.style.metrics.horizontalPadding;

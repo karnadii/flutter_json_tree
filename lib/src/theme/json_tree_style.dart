@@ -3,7 +3,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import 'json_tree_guide_style.dart';
+import 'json_editor_guide_style.dart';
 import 'json_tree_icons.dart';
 import 'json_tree_metrics.dart';
 import 'json_tree_palette.dart';
@@ -32,7 +32,7 @@ class JsonEditorStyle {
   const JsonEditorStyle({
     this.palette = JsonEditorPalette.defaults,
     this.metrics = JsonEditorMetrics.defaults,
-    this.guides = JsonTreeGuideStyle.defaults,
+    this.guides = JsonEditorGuideStyle.defaults,
     this.icons = JsonEditorIcons.defaults,
     this.tokenStyles = JsonEditorTokenStyles.defaults,
     this.selectionIndicator = JsonEditorSelectionIndicator.highlight,
@@ -44,7 +44,7 @@ class JsonEditorStyle {
     ColorScheme scheme, {
     JsonEditorPalette? palette,
     JsonEditorMetrics metrics = JsonEditorMetrics.defaults,
-    JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
+    JsonEditorGuideStyle guides = JsonEditorGuideStyle.defaults,
     JsonEditorIcons icons = JsonEditorIcons.defaults,
     JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
     JsonEditorSelectionIndicator selectionIndicator =
@@ -67,7 +67,7 @@ class JsonEditorStyle {
     Map<String, TextStyle> theme, {
     JsonEditorPalette? palette,
     JsonEditorMetrics metrics = JsonEditorMetrics.defaults,
-    JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
+    JsonEditorGuideStyle guides = JsonEditorGuideStyle.defaults,
     JsonEditorIcons icons = JsonEditorIcons.defaults,
     JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
     JsonEditorSelectionIndicator selectionIndicator =
@@ -91,7 +91,7 @@ class JsonEditorStyle {
     BuildContext context, {
     JsonEditorPalette? palette,
     JsonEditorMetrics? metrics,
-    JsonTreeGuideStyle guides = JsonTreeGuideStyle.defaults,
+    JsonEditorGuideStyle guides = JsonEditorGuideStyle.defaults,
     JsonEditorIcons icons = JsonEditorIcons.defaults,
     JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
     JsonEditorSelectionIndicator selectionIndicator =
@@ -121,7 +121,7 @@ class JsonEditorStyle {
   final JsonEditorMetrics metrics;
 
   /// Indentation guide appearance.
-  final JsonTreeGuideStyle guides;
+  final JsonEditorGuideStyle guides;
 
   /// Customizable icon set.
   final JsonEditorIcons icons;
@@ -186,7 +186,7 @@ class JsonEditorStyle {
   JsonEditorStyle copyWith({
     JsonEditorPalette? palette,
     JsonEditorMetrics? metrics,
-    JsonTreeGuideStyle? guides,
+    JsonEditorGuideStyle? guides,
     JsonEditorIcons? icons,
     JsonEditorTokenStyles? tokenStyles,
     JsonEditorSelectionIndicator? selectionIndicator,
@@ -217,7 +217,7 @@ class JsonEditorStyle {
     return JsonEditorStyle(
       palette: JsonEditorPalette.lerp(a.palette, b.palette, t)!,
       metrics: JsonEditorMetrics.lerp(a.metrics, b.metrics, t)!,
-      guides: JsonTreeGuideStyle.lerp(a.guides, b.guides, t)!,
+      guides: JsonEditorGuideStyle.lerp(a.guides, b.guides, t)!,
       icons: t < 0.5 ? a.icons : b.icons,
       tokenStyles: JsonEditorTokenStyles.lerp(a.tokenStyles, b.tokenStyles, t)!,
       selectionIndicator: t < 0.5 ? a.selectionIndicator : b.selectionIndicator,

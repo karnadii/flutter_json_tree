@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../controller/json_table_session.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
@@ -8,10 +9,10 @@ import 'json_tree_selection_bar.dart';
 
 /// An editing action whose availability can be gated per node.
 ///
-/// Passed to [JsonTreeCanEdit] so hosts can hide or disable editing
+/// Passed to [JsonEditorCanEdit] so hosts can hide or disable editing
 /// affordances for specific nodes while structurally valid actions remain
 /// available by default.
-enum JsonTreeEditAction {
+enum JsonEditAction {
   /// Editing an object property's key.
   editKey,
 
@@ -91,18 +92,16 @@ class JsonTreeEditDraft {
 
   /// Returns a copy with the given fields replaced.
   ///
-  /// Passing `null` for [key] or [value] keeps the current value; set
-  /// [clearKey] or [clearValue] to reset them to `null`.
+  /// For the nullable [key] and [value], omit the parameter to keep the
+  /// current value, pass `() => null` to clear it, or pass a getter to set it.
   JsonTreeEditDraft copyWith({
-    String? key,
+    ValueGetter<String?>? key,
     JsonNodeKind? kind,
-    Object? value,
-    bool clearKey = false,
-    bool clearValue = false,
+    ValueGetter<Object?>? value,
   }) => JsonTreeEditDraft(
-    key: clearKey ? null : key ?? this.key,
+    key: key == null ? this.key : key(),
     kind: kind ?? this.kind,
-    value: clearValue ? null : value ?? this.value,
+    value: value == null ? this.value : value(),
   );
 
   @override
@@ -127,10 +126,7 @@ class JsonTreeEditDraft {
 /// keyboard shortcuts for that node. Structural limits (the root cannot be
 /// removed, closing brackets cannot be edited, and so on) are always enforced
 /// on top of this callback.
-typedef JsonTreeCanEdit = bool Function(
-  JsonNode node,
-  JsonTreeEditAction action,
-);
+typedef JsonEditorCanEdit = bool Function(JsonNode node, JsonEditAction action);
 
 /// Builds the search bar slot shown while search is visible.
 ///
@@ -399,7 +395,7 @@ class JsonTreeSelectionBarDetails {
     this.duplicateSelection,
     this.cutSelection,
     this.removeSelection,
-    this.placement = JsonTreeSelectionBarPlacement.docked,
+    this.placement = JsonEditorSelectionBarPlacement.docked,
     required this.style,
     required this.strings,
   });
@@ -429,9 +425,80 @@ class JsonTreeSelectionBarDetails {
   final VoidCallback? removeSelection;
 
   /// Placement configured for the selection bar.
-  final JsonTreeSelectionBarPlacement placement;
+  final JsonEditorSelectionBarPlacement placement;
 
   /// Resolved style for the surrounding tree.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+}
+
+/// Builds the table row-selection bar slot shown while rows are selected.
+///
+/// The slot is shown only when `JsonTableOptions.enableRowSelection` and
+/// `JsonTableOptions.showSelectionBar` are both `true` and the selection is
+/// not empty. The builder receives the selected rows in display order and
+/// the same selection actions as the built-in bar; wrap
+/// `defaultSelectionBar`, rebuild it, or return a fully custom widget.
+typedef JsonTableSelectionBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTableSelectionBarDetails details,
+  Widget defaultSelectionBar,
+);
+
+/// Context passed to a [JsonTableSelectionBarBuilder].
+@immutable
+class JsonTableSelectionBarDetails {
+  /// Creates table selection bar details.
+  const JsonTableSelectionBarDetails({
+    required this.session,
+    required this.selectionCount,
+    required this.displayedRows,
+    required this.selectedRows,
+    required this.copySelection,
+    required this.selectAll,
+    required this.clearSelection,
+    this.duplicateSelection,
+    this.removeSelection,
+    this.placement = JsonEditorSelectionBarPlacement.docked,
+    required this.style,
+    required this.strings,
+  });
+
+  /// Session supplying live row-selection state.
+  final JsonTableSession session;
+
+  /// Number of selected rows at the time of this build.
+  final int selectionCount;
+
+  /// Every row currently displayed (sorted and filtered), in display order.
+  final List<JsonNode> displayedRows;
+
+  /// Selected rows among [displayedRows], in display order.
+  final List<JsonNode> selectedRows;
+
+  /// Copies the selected full rows as a JSON array to the clipboard.
+  final VoidCallback copySelection;
+
+  /// Selects every displayed (filtered) row.
+  final VoidCallback selectAll;
+
+  /// Clears the row selection.
+  final VoidCallback clearSelection;
+
+  /// Bulk-duplicates the selected rows, or `null` when unavailable
+  /// (read-only).
+  final VoidCallback? duplicateSelection;
+
+  /// Bulk-removes the selected rows, or `null` when unavailable
+  /// (read-only).
+  final VoidCallback? removeSelection;
+
+  /// Placement configured for the selection bar.
+  final JsonEditorSelectionBarPlacement placement;
+
+  /// Resolved style for the surrounding table.
   final JsonEditorStyle style;
 
   /// Resolved localized strings.

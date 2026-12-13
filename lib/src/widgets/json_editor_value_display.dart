@@ -10,16 +10,16 @@ import '../theme/json_tree_style.dart';
 /// collapsed collections, which render a summary such as `{ 3 properties }`.
 /// It is not called for expanded collections, closing brackets, or circular
 /// references. Return `null` to keep the default rendering.
-typedef JsonTreeValueBuilder = JsonTreeValueDisplay? Function(
+typedef JsonEditorValueBuilder = JsonEditorValueDisplay? Function(
   BuildContext context,
-  JsonTreeValueDetails details,
+  JsonEditorValueDetails details,
 );
 
-/// Context passed to [JsonTreeValueBuilder] for a single value.
+/// Context passed to [JsonEditorValueBuilder] for a single value.
 @immutable
-class JsonTreeValueDetails {
+class JsonEditorValueDetails {
   /// Creates value metadata for a custom value builder.
-  const JsonTreeValueDetails({
+  const JsonEditorValueDetails({
     required this.node,
     required this.isExpanded,
     required this.defaultText,
@@ -52,12 +52,12 @@ class JsonTreeValueDetails {
 
   /// The fixed row extent.
   ///
-  /// Widgets placed in [JsonTreeValueDisplay.leading] or
-  /// [JsonTreeValueDisplay.trailing] spans must fit within this height.
+  /// Widgets placed in [JsonEditorValueDisplay.leading] or
+  /// [JsonEditorValueDisplay.trailing] spans must fit within this height.
   final double rowHeight;
 }
 
-/// Replacement value content returned by a [JsonTreeValueBuilder].
+/// Replacement value content returned by a [JsonEditorValueBuilder].
 ///
 /// ```dart
 /// JsonTree(
@@ -65,7 +65,7 @@ class JsonTreeValueDetails {
 ///   valueBuilder: (context, details) {
 ///     final value = details.node.value;
 ///     if (value is String && value.startsWith('#') && value.length == 7) {
-///       return JsonTreeValueDisplay(
+///       return JsonEditorValueDisplay(
 ///         // A color swatch before the value text.
 ///         leading: WidgetSpan(
 ///           alignment: PlaceholderAlignment.middle,
@@ -78,7 +78,7 @@ class JsonTreeValueDetails {
 ///       );
 ///     }
 ///     if (value is bool) {
-///       return JsonTreeValueDisplay(
+///       return JsonEditorValueDisplay(
 ///         // A checkbox icon instead of the raw boolean text.
 ///         leading: WidgetSpan(
 ///           alignment: PlaceholderAlignment.middle,
@@ -91,16 +91,16 @@ class JsonTreeValueDetails {
 ///     }
 ///     if (value is num) {
 ///       // A unit suffix after the number.
-///       return const JsonTreeValueDisplay(trailing: TextSpan(text: ' ms'));
+///       return const JsonEditorValueDisplay(trailing: TextSpan(text: ' ms'));
 ///     }
 ///     return null;
 ///   },
 /// )
 /// ```
 @immutable
-class JsonTreeValueDisplay {
+class JsonEditorValueDisplay {
   /// Creates a value display override.
-  const JsonTreeValueDisplay({
+  const JsonEditorValueDisplay({
     this.text,
     this.style,
     this.leading,

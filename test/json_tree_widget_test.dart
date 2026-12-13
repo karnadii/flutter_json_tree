@@ -128,8 +128,8 @@ void main() {
           data: null,
           emptyBuilder: (_) => const Text('CUSTOM-EMPTY'),
           showSearchBar: true,
-          searchBarBuilder: (_, _, _) => const Text('CUSTOM-SEARCH'),
           options: JsonTreeOptions(
+            searchBarBuilder: (_, _, _) => const Text('CUSTOM-SEARCH'),
             showFooter: true,
             footerBuilder: (_, _, _) => const Text('CUSTOM-FOOTER'),
           ),
@@ -198,7 +198,9 @@ void main() {
         JsonTree(
           data: {'a': 1},
           showSearchBar: true,
-          searchBarBuilder: (_, _, _) => const Text('SEARCH'),
+          options: JsonTreeOptions(
+            searchBarBuilder: (_, _, _) => const Text('SEARCH'),
+          ),
         ),
       ),
     );
@@ -1792,7 +1794,7 @@ void main() {
       const foreground = Color(0xFF123456);
       final style = JsonEditorStyle(
         palette: JsonEditorPalette.defaults.copyWith(
-          foreground: foreground,
+          foreground: () => foreground,
           bracket: const Color(0xFFFF0000),
         ),
       );
@@ -1890,7 +1892,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             style: const JsonEditorStyle(
-              guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree),
+              guides: JsonEditorGuideStyle(layout: JsonEditorGuideLayout.tree),
             ),
             options: JsonTreeOptions(
               format: JsonTreeFormat(showBrackets: false),
@@ -1918,7 +1920,7 @@ void main() {
       final a = painterFor(find.textContaining('a :').first);
       expect(a.guideContinues[0], isTrue);
       final lastChild = painterFor(find.textContaining('[1] :').first);
-      expect(lastChild.layout, JsonTreeGuideLayout.tree);
+      expect(lastChild.layout, JsonEditorGuideLayout.tree);
       expect(lastChild.guideContinues.length, 2);
       expect(lastChild.guideContinues[1], isFalse);
     });
@@ -1944,7 +1946,9 @@ void main() {
               document: controller.documentController,
               session: controller,
               style: const JsonEditorStyle(
-                guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.code),
+                guides: JsonEditorGuideStyle(
+                  layout: JsonEditorGuideLayout.code,
+                ),
               ),
               options: JsonTreeOptions(
                 format: JsonTreeFormat(showBrackets: false),
@@ -1970,7 +1974,7 @@ void main() {
                 as IndentGuidePainter;
 
         final lastArrayItem = painterFor(find.textContaining('[1] :').first);
-        expect(lastArrayItem.layout, JsonTreeGuideLayout.code);
+        expect(lastArrayItem.layout, JsonEditorGuideLayout.code);
         expect(lastArrayItem.guideContinues, [true, true]);
 
         final deepLeaf = painterFor(find.textContaining('leaf :').first);
@@ -1988,7 +1992,7 @@ void main() {
           iconSize: 18,
           guideContinues: const [true],
           isClosingBracket: true,
-          pattern: JsonTreeGuidePattern.solid,
+          pattern: JsonEditorGuidePattern.solid,
           color: const Color(0xFF000000),
           textDirection: TextDirection.ltr,
         );
@@ -2054,7 +2058,7 @@ void main() {
         iconSize: source.iconSize,
         guideContinues: source.guideContinues,
         isClosingBracket: source.isClosingBracket,
-        pattern: JsonTreeGuidePattern.solid,
+        pattern: JsonEditorGuidePattern.solid,
         color: const Color(0xFF000000),
         textDirection: TextDirection.ltr,
       );
@@ -2156,7 +2160,9 @@ void main() {
               document: controller.documentController,
               session: controller,
               style: const JsonEditorStyle(
-                guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.code),
+                guides: JsonEditorGuideStyle(
+                  layout: JsonEditorGuideLayout.code,
+                ),
               ),
               options: JsonTreeOptions(
                 format: JsonTreeFormat(showBrackets: false),
@@ -2177,7 +2183,9 @@ void main() {
               document: controller.documentController,
               session: controller,
               style: const JsonEditorStyle(
-                guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree),
+                guides: JsonEditorGuideStyle(
+                  layout: JsonEditorGuideLayout.tree,
+                ),
               ),
               options: JsonTreeOptions(
                 format: JsonTreeFormat(showBrackets: false),
@@ -2251,7 +2259,7 @@ void main() {
             session: controller,
             style: JsonEditorStyle(
               palette: JsonEditorPalette.defaults.copyWith(
-                actionBackground: const Color(0xFF123456),
+                actionBackground: () => const Color(0xFF123456),
               ),
             ),
           ),
@@ -2434,7 +2442,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        controller.searchOptions = const JsonTreeSearchOptions(regex: true);
+        controller.searchOptions = const JsonSearchOptions(regex: true);
         controller.search('EARLY|LATE');
         await tester.pumpAndSettle();
 

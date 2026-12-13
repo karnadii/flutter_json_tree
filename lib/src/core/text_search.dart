@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-import 'json_tree_search_options.dart';
+import 'json_search_options.dart';
 import 'search_pattern.dart';
 
 /// One match in a plain text source, as UTF-16 code-unit offsets.
@@ -31,7 +31,7 @@ class TextSearchMatch {
 }
 
 /// Compiles [query] for a multiline-capable plain-text search.
-SearchPattern _compile(String query, JsonTreeSearchOptions options) =>
+SearchPattern _compile(String query, JsonSearchOptions options) =>
     compileSearchPattern(query, options, dotAll: true);
 
 /// Finds every match of [query] in [source] with [options].
@@ -44,7 +44,7 @@ SearchPattern _compile(String query, JsonTreeSearchOptions options) =>
 ({List<TextSearchMatch> matches, String? error}) findTextMatches(
   String source,
   String query,
-  JsonTreeSearchOptions options,
+  JsonSearchOptions options,
 ) {
   if (query.isEmpty) return (matches: const [], error: null);
   final compiled = _compile(query, options);
@@ -64,7 +64,7 @@ SearchPattern _compile(String query, JsonTreeSearchOptions options) =>
 /// Zero-width matches are safe: Dart's `allMatches` advances past each
 /// empty match, and the substitution below only ever moves forward over
 /// the snapshot, so replacement text is never rescanned. When
-/// [JsonTreeSearchOptions.regex] is set, capture references (`$&`, `$0`,
+/// [JsonSearchOptions.regex] is set, capture references (`$&`, `$0`,
 /// `$1`-`$9`, `$$`) in [replacement] are expanded per match.
 ///
 /// Each replacement is reported as its snapshot range plus the expanded
@@ -81,7 +81,7 @@ replaceAllTextMatches(
   String source,
   String query,
   String replacement,
-  JsonTreeSearchOptions options,
+  JsonSearchOptions options,
 ) {
   if (query.isEmpty) {
     return (text: source, count: 0, error: null, replacements: const []);
@@ -164,7 +164,7 @@ int mapOffsetThroughReplacements(
   String source,
   String query,
   String replacement,
-  JsonTreeSearchOptions options,
+  JsonSearchOptions options,
   int index,
 ) {
   if (query.isEmpty || index < 0) return null;

@@ -297,7 +297,7 @@ void main() {
 
       session.updateSearch(
         query: 'needle',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         source: source,
       );
       expect(session.searchComputationCount, 1);
@@ -306,7 +306,7 @@ void main() {
       // Identical source instance: zero recomputation.
       session.updateSearch(
         query: 'needle',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         source: source,
       );
       expect(session.searchComputationCount, 1);
@@ -315,7 +315,7 @@ void main() {
       final copy = String.fromCharCodes(source.codeUnits);
       session.updateSearch(
         query: 'needle',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         source: copy,
       );
       expect(session.searchComputationCount, 2);
@@ -387,7 +387,7 @@ void main() {
       await tester.pump();
       session.updateSearch(
         query: 'needle',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         source: document.encode(indent: '    '),
         resetCurrent: true,
       );

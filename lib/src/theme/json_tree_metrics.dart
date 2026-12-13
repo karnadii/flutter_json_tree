@@ -28,7 +28,7 @@ enum JsonEditorSize {
 /// and menus.
 ///
 /// Structural text formatting lives in `JsonTreeFormat`, guide appearance in
-/// `JsonTreeGuideStyle`, icon customization in `JsonEditorIcons`, and colors in
+/// `JsonEditorGuideStyle`, icon customization in `JsonEditorIcons`, and colors in
 /// `JsonEditorPalette`.
 @immutable
 class JsonEditorMetrics {
@@ -153,11 +153,11 @@ class JsonEditorMetrics {
 
   /// Returns a copy with the given fields replaced.
   ///
-  /// Pass `clearFontFamily: true` to reset [fontFamily] to `null`.
+  /// For the nullable [fontFamily], omit the parameter to keep the current
+  /// value, pass `() => null` to clear it, or pass `() => family` to set it.
   JsonEditorMetrics copyWith({
     double? fontSize,
-    String? fontFamily,
-    bool clearFontFamily = false,
+    ValueGetter<String?>? fontFamily,
     List<String>? fontFamilyFallback,
     double? verticalPadding,
     double? horizontalPadding,
@@ -168,7 +168,7 @@ class JsonEditorMetrics {
   }) {
     return JsonEditorMetrics(
       fontSize: fontSize ?? this.fontSize,
-      fontFamily: clearFontFamily ? null : fontFamily ?? this.fontFamily,
+      fontFamily: fontFamily == null ? this.fontFamily : fontFamily(),
       fontFamilyFallback: fontFamilyFallback ?? this.fontFamilyFallback,
       verticalPadding: verticalPadding ?? this.verticalPadding,
       horizontalPadding: horizontalPadding ?? this.horizontalPadding,

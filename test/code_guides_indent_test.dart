@@ -413,5 +413,306 @@ void main() {
       expect(_fieldText(tester), '{"a": 7}');
       expect(controller.toJson(), {'a': 1});
     });
+
+    testWidgets('viewer guides paint only visible lines with folded regions', (
+      tester,
+    ) async {
+      final controller = _controller({
+        'outer': {
+          'inner': {'deep': 1},
+        },
+        'other': 2,
+      });
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonCode.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonCodeOptions(showIndentGuides: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final guides = find.byKey(const ValueKey('jsonCodeIndentGuides'));
+      // One guide painter per visible viewer row (8 lines unfolded).
+      expect(guides.evaluate().length, 8);
+      expect(find.textContaining('deep'), findsOneWidget);
+      // Fold the "outer" collection (line 1): its inner lines leave the
+      // visible set, so their guides go with them.
+      await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
+      await tester.pump();
+      expect(guides.evaluate().length, 4);
+      expect(find.textContaining('deep'), findsNothing);
+      expect(find.textContaining('inner'), findsNothing);
+      expect(find.textContaining('outer'), findsWidgets);
+      // Unfolding restores the rows and their guides.
+      await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
+      await tester.pump();
+      expect(guides.evaluate().length, 8);
+    });
+
+    testWidgets('editor guides survive folding a region', (tester) async {
+      final controller = _controller({
+        'outer': {'inner': 'target'},
+      });
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonCode.controlled(
+            document: controller,
+            readOnly: false,
+            options: const JsonCodeOptions(showIndentGuides: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('jsonCodeIndentGuides')),
+        findsOneWidget,
+      );
+      // The draft source keeps the folded text; only display hides it.
+      expect(_fieldText(tester), contains('target'));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'guides and Enter/Tab work at text scale 2.0 with a custom monospace font',
+      (tester) async {
+        final controller = _controller({
+          'a': {'b': 1},
+        });
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 900,
+                height: 700,
+                child: MediaQuery(
+                  data: const MediaQueryData(
+                    textScaler: TextScaler.linear(2.0),
+                  ),
+                  child: JsonCode.controlled(
+                    document: controller,
+                    readOnly: false,
+                    style: const JsonEditorStyle(
+                      metrics: JsonEditorMetrics(fontFamily: 'CustomMonoXYZ'),
+                    ),
+                    options: const JsonCodeOptions(
+                      indentSpaces: 2,
+                      showIndentGuides: true,
+                      tabIndents: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('jsonCodeIndentGuides')),
+          findsWidgets,
+        );
+        expect(_fieldText(tester), contains('\n  "a"'));
+        await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
+        await tester.pump();
+        // Enter after the opening brace adds one 2-space level.
+        await _setCaret(tester, 1);
+        await _sendEnter(tester);
+        expect(_fieldText(tester), '{\n  \n  "a": {\n    "b": 1\n  }\n}');
+        // Tab at the collapsed caret inserts one level before "b".
+        await _setCaret(tester, _fieldText(tester).indexOf('"b"'));
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(_fieldText(tester), contains('      "b"'));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('editor guides stay aligned after horizontal scrolling', (
+      tester,
+    ) async {
+      final controller = _controller({
+        'a': {'b': 'x' * 100},
+      });
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonCode.controlled(
+            document: controller,
+            readOnly: false,
+            options: const JsonCodeOptions(showIndentGuides: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final guides = find.byKey(const ValueKey('jsonCodeIndentGuides'));
+      final field = find.byKey(const ValueKey('jsonCodeField'));
+      expect(guides, findsOneWidget);
+      final fieldLeftBefore = tester.getRect(field).left;
+      final relativeBefore = tester.getRect(guides).left - fieldLeftBefore;
+      // Scroll the horizontal editor viewport toward the long line.
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(-400, 0),
+      );
+      await tester.pump();
+      final fieldLeftAfter = tester.getRect(field).left;
+      expect(fieldLeftAfter, lessThan(fieldLeftBefore - 50));
+      final relativeAfter = tester.getRect(guides).left - fieldLeftAfter;
+      // Guides are painted in content coordinates inside the same scroll
+      // view, so their offset from the text must not drift when scrolled.
+      expect(relativeAfter, closeTo(relativeBefore, 2.0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Enter replaces a multi-line selection', (tester) async {
+      final controller = _controller({'a': 1});
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{\n    "a": 1,\n    "b": 2\n}',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
+      await tester.pump();
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('jsonCodeField')),
+      );
+      final text = field.controller!.text;
+      final start = text.indexOf('1,');
+      final end = text.indexOf('2');
+      field.controller!.selection = TextSelection(
+        baseOffset: start,
+        extentOffset: end,
+      );
+      await tester.pump();
+      await _sendEnter(tester);
+      // The span from the "1" up to (not including) the "2" is replaced
+      // by a newline carrying line 1's indentation; the caret lands
+      // right after the inserted newline and indentation.
+      expect(_fieldText(tester), '{\n    "a": \n    2\n}');
+      expect(field.controller!.selection.extentOffset, start + 5);
+      expect(field.controller!.selection.isCollapsed, isTrue);
+    });
+
+    testWidgets(
+      'Tab and Shift+Tab ignore the last line when selection ends at column 0',
+      (tester) async {
+        final controller = _controller({'a': 1});
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _wrap(
+            JsonCode.controlled(
+              document: controller,
+              readOnly: false,
+              options: const JsonCodeOptions(tabIndents: true, indentSpaces: 2),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('jsonCodeField')),
+          '{\n  "a": 1,\n  "b": 2\n}',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
+        await tester.pump();
+        final field = tester.widget<TextField>(
+          find.byKey(const ValueKey('jsonCodeField')),
+        );
+
+        void selectEndingAtColumnZero() {
+          final text = field.controller!.text;
+          field.controller!.selection = TextSelection(
+            baseOffset: text.indexOf('"a"'),
+            // Column 0 of the "b" line (its first leading space).
+            extentOffset: text.indexOf('"b"') - 2,
+          );
+        }
+
+        selectEndingAtColumnZero();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        // Only the "a" line is indented; the "b" line ends the selection
+        // at its column 0 and is not touched.
+        expect(_fieldText(tester), '{\n    "a": 1,\n  "b": 2\n}');
+
+        selectEndingAtColumnZero();
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+        await tester.pump();
+        expect(_fieldText(tester), '{\n  "a": 1,\n  "b": 2\n}');
+      },
+    );
+
+    testWidgets(
+      'IME composing text is not corrupted or committed by Enter or Tab',
+      (tester) async {
+        final controller = _controller({'a': 1});
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _wrap(
+            JsonCode.controlled(
+              document: controller,
+              readOnly: false,
+              options: const JsonCodeOptions(tabIndents: true),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
+        await tester.pump();
+        final field = tester.widget<TextField>(
+          find.byKey(const ValueKey('jsonCodeField')),
+        );
+        // Simulate an IME composition: "x" being composed after the 1.
+        final composedText = _fieldText(tester).replaceFirst('1', '1x');
+        final xOffset = composedText.indexOf('x');
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: composedText,
+            selection: TextSelection.collapsed(offset: xOffset + 1),
+            composing: TextRange(start: xOffset, end: xOffset + 1),
+          ),
+        );
+        await tester.pump();
+        expect(field.controller!.text, composedText);
+        expect(field.controller!.value.composing.isValid, isTrue);
+        expect(field.controller!.value.composing.isCollapsed, isFalse);
+
+        // Enter must leave the composition untouched (no auto-indent, no
+        // newline commit).
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(field.controller!.text, composedText);
+        expect(
+          field.controller!.value.composing,
+          TextRange(start: xOffset, end: xOffset + 1),
+        );
+
+        // Tab must neither indent nor move focus away mid-composition.
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(field.controller!.text, composedText);
+        expect(
+          field.controller!.value.composing,
+          TextRange(start: xOffset, end: xOffset + 1),
+        );
+        expect(field.focusNode!.hasFocus, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
