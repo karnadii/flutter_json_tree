@@ -43,7 +43,11 @@ class ExampleConfig {
     this.chunkedRows = false,
     this.validateSchema = false,
     this.codeIndentSpaces = 4,
+    this.codeShowGuides = false,
+    this.codeAutoIndent = true,
+    this.codeTabIndents = false,
     this.flattenNested = true,
+    this.enableTableRowSelection = false,
     this.treeIndentWidth = 0,
   });
 
@@ -156,6 +160,18 @@ class ExampleConfig {
   /// Spaces per indent level in Code mode (2 or 4 quick choices).
   final int codeIndentSpaces;
 
+  /// Whether Code mode paints vertical indent guides.
+  final bool codeShowGuides;
+
+  /// Whether Enter auto-indents in Code mode.
+  final bool codeAutoIndent;
+
+  /// Whether Tab/Shift+Tab indent and outdent in Code mode.
+  final bool codeTabIndents;
+
+  /// Whether whole-row selection is enabled in Table mode.
+  final bool enableTableRowSelection;
+
   /// Whether nested objects/arrays flatten into leaf columns in Table mode.
   final bool flattenNested;
 
@@ -209,6 +225,10 @@ class ExampleConfig {
     bool? chunkedRows,
     bool? validateSchema,
     int? codeIndentSpaces,
+    bool? codeShowGuides,
+    bool? codeAutoIndent,
+    bool? codeTabIndents,
+    bool? enableTableRowSelection,
     bool? flattenNested,
     double? treeIndentWidth,
   }) {
@@ -250,6 +270,11 @@ class ExampleConfig {
       chunkedRows: chunkedRows ?? this.chunkedRows,
       validateSchema: validateSchema ?? this.validateSchema,
       codeIndentSpaces: codeIndentSpaces ?? this.codeIndentSpaces,
+      codeShowGuides: codeShowGuides ?? this.codeShowGuides,
+      codeAutoIndent: codeAutoIndent ?? this.codeAutoIndent,
+      codeTabIndents: codeTabIndents ?? this.codeTabIndents,
+      enableTableRowSelection:
+          enableTableRowSelection ?? this.enableTableRowSelection,
       flattenNested: flattenNested ?? this.flattenNested,
       treeIndentWidth: treeIndentWidth ?? this.treeIndentWidth,
     );
@@ -579,6 +604,28 @@ class ControlsPanel extends StatelessWidget {
                 (v) => onConfigChanged(config.copyWith(codeIndentSpaces: v)),
               ),
               const SizedBox(height: 8),
+              _switchRow(
+                context,
+                'Indent guides',
+                'Vertical lines aligned with leading whitespace',
+                config.codeShowGuides,
+                (v) => onConfigChanged(config.copyWith(codeShowGuides: v)),
+              ),
+              _switchRow(
+                context,
+                'Auto-indent on Enter',
+                'Carry indentation; add a level after { or [',
+                config.codeAutoIndent,
+                (v) => onConfigChanged(config.copyWith(codeAutoIndent: v)),
+              ),
+              _switchRow(
+                context,
+                'Tab indents',
+                'Tab/Shift+Tab indent lines instead of moving focus (Escape leaves the editor)',
+                config.codeTabIndents,
+                (v) => onConfigChanged(config.copyWith(codeTabIndents: v)),
+              ),
+              const SizedBox(height: 8),
               Text(
                 'Code indentation is independent of tree spacing and of '
                 'structured-copy indentation.',
@@ -602,6 +649,15 @@ class ControlsPanel extends StatelessWidget {
                 'Expand nested objects/arrays into leaf columns',
                 config.flattenNested,
                 (v) => onConfigChanged(config.copyWith(flattenNested: v)),
+              ),
+              _switchRow(
+                context,
+                'Row selection',
+                'Checkboxes, ranges, and copy/duplicate/remove for whole rows',
+                config.enableTableRowSelection,
+                (v) => onConfigChanged(
+                  config.copyWith(enableTableRowSelection: v),
+                ),
               ),
               const SizedBox(height: 4),
               Text(

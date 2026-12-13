@@ -88,6 +88,15 @@ class JsonEditorStrings {
     this.pendingDraft = 'Pending draft',
     this.replaceWithDraft = 'Replace document with draft',
     this.replaceWithDraftMessage = 'The document changed since this draft began. Replacing it discards those changes.',
+    this.codeSearchHint = 'Find in code…',
+    this.tableSearchHint = 'Find in table…',
+    this.selectRowTemplate = 'Select row {index}',
+    this.selectAllRows = 'Select all rows',
+    this.tableSearchAllColumns = 'All columns',
+    this.tableHiddenColumnsTemplate = '+{count} hidden',
+    this.tableReplaceRejectedTemplate =
+        'Cannot replace in row {row}, column {column}',
+    this.tableBulkRejected = 'Cannot apply this change to every selected row.',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -319,6 +328,30 @@ class JsonEditorStrings {
   /// Confirmation message for [replaceWithDraft].
   final String replaceWithDraftMessage;
 
+  /// Hint text for the Code pane's Find field.
+  final String codeSearchHint;
+
+  /// Hint text for the Table pane's Find field.
+  final String tableSearchHint;
+
+  /// Template for [selectRowLabel], using the `{index}` placeholder.
+  final String selectRowTemplate;
+
+  /// Label for selecting every (filtered) table row.
+  final String selectAllRows;
+
+  /// Scope label covering every displayed table column.
+  final String tableSearchAllColumns;
+
+  /// Template for [tableHiddenColumns], using the `{count}` placeholder.
+  final String tableHiddenColumnsTemplate;
+
+  /// Template for [tableReplaceRejected], using `{row}` and `{column}`.
+  final String tableReplaceRejectedTemplate;
+
+  /// Shown when a bulk table change is denied for a selected row.
+  final String tableBulkRejected;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -360,6 +393,22 @@ class JsonEditorStrings {
   /// example `Copy selected (3)`).
   String copySelectedCount(int count) =>
       copySelectedCountTemplate.replaceAll('{count}', '$count');
+
+  /// Returns the accessibility label for selecting the table row at
+  /// 1-based [index].
+  String selectRowLabel(int index) =>
+      selectRowTemplate.replaceAll('{index}', '$index');
+
+  /// Returns the label for [count] columns hidden by the table cap.
+  String tableHiddenColumns(int count) =>
+      tableHiddenColumnsTemplate.replaceAll('{count}', '$count');
+
+  /// Returns the rejection message naming the offending table cell at
+  /// 1-based [row] in [column].
+  String tableReplaceRejected({required int row, required String column}) =>
+      tableReplaceRejectedTemplate
+          .replaceAll('{row}', '$row')
+          .replaceAll('{column}', column);
 
   /// Returns the truncated-preview note for [shown] of [total] characters.
   String fullValueTruncated({required int shown, required int total}) =>
@@ -444,6 +493,14 @@ class JsonEditorStrings {
     String? pendingDraft,
     String? replaceWithDraft,
     String? replaceWithDraftMessage,
+    String? codeSearchHint,
+    String? tableSearchHint,
+    String? selectRowTemplate,
+    String? selectAllRows,
+    String? tableSearchAllColumns,
+    String? tableHiddenColumnsTemplate,
+    String? tableReplaceRejectedTemplate,
+    String? tableBulkRejected,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -526,6 +583,17 @@ class JsonEditorStrings {
       replaceWithDraft: replaceWithDraft ?? this.replaceWithDraft,
       replaceWithDraftMessage:
           replaceWithDraftMessage ?? this.replaceWithDraftMessage,
+      codeSearchHint: codeSearchHint ?? this.codeSearchHint,
+      tableSearchHint: tableSearchHint ?? this.tableSearchHint,
+      selectRowTemplate: selectRowTemplate ?? this.selectRowTemplate,
+      selectAllRows: selectAllRows ?? this.selectAllRows,
+      tableSearchAllColumns:
+          tableSearchAllColumns ?? this.tableSearchAllColumns,
+      tableHiddenColumnsTemplate:
+          tableHiddenColumnsTemplate ?? this.tableHiddenColumnsTemplate,
+      tableReplaceRejectedTemplate:
+          tableReplaceRejectedTemplate ?? this.tableReplaceRejectedTemplate,
+      tableBulkRejected: tableBulkRejected ?? this.tableBulkRejected,
       edit: edit ?? this.edit,
     );
   }
@@ -609,6 +677,14 @@ class JsonEditorStrings {
           pendingDraft == other.pendingDraft &&
           replaceWithDraft == other.replaceWithDraft &&
           replaceWithDraftMessage == other.replaceWithDraftMessage &&
+          codeSearchHint == other.codeSearchHint &&
+          tableSearchHint == other.tableSearchHint &&
+          selectRowTemplate == other.selectRowTemplate &&
+          selectAllRows == other.selectAllRows &&
+          tableSearchAllColumns == other.tableSearchAllColumns &&
+          tableHiddenColumnsTemplate == other.tableHiddenColumnsTemplate &&
+          tableReplaceRejectedTemplate == other.tableReplaceRejectedTemplate &&
+          tableBulkRejected == other.tableBulkRejected &&
           edit == other.edit;
 
   @override
@@ -688,6 +764,14 @@ class JsonEditorStrings {
     pendingDraft,
     replaceWithDraft,
     replaceWithDraftMessage,
+    codeSearchHint,
+    tableSearchHint,
+    selectRowTemplate,
+    selectAllRows,
+    tableSearchAllColumns,
+    tableHiddenColumnsTemplate,
+    tableReplaceRejectedTemplate,
+    tableBulkRejected,
     edit,
   ]);
 }

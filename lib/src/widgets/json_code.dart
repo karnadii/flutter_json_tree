@@ -13,12 +13,16 @@ import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_tree_search_options.dart';
+import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/json_tree_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_document_host.dart';
 import 'json_editor_options.dart';
+import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
 
@@ -56,6 +60,9 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSearchBar = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
     this.loadingBuilder,
     this.errorBuilder,
     this.emptyBuilder,
@@ -90,6 +97,9 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSearchBar = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
     this.loadingBuilder,
     this.errorBuilder,
     this.emptyBuilder,
@@ -138,6 +148,18 @@ class JsonCode extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Whether the Find panel starts visible.
+  ///
+  /// Search state itself (query, options, matches) lives in the
+  /// [JsonCodeSession] and is independent of tree search.
+  final bool showSearchBar;
+
+  /// Whether `Ctrl`/`Cmd`+`F` (and the replace shortcut) toggle Find.
+  final bool enableSearchShortcut;
+
+  /// Called when the Find panel is shown or hidden by interaction.
+  final ValueChanged<bool>? onSearchVisibilityChanged;
 
   /// Loading state builder (owned async parses).
   final WidgetBuilder? loadingBuilder;
@@ -189,10 +211,23 @@ class JsonCode extends StatefulWidget {
 class _JsonCodeState extends State<JsonCode> {
   final _text = _CodeBuffer();
   final _editorScroll = ScrollController(keepScrollOffset: false);
+  final _editorHScroll = ScrollController(keepScrollOffset: false);
+
+  /// Measured monospace advance from the last build (for guide/search math).
+  double _charAdvance = 8;
   JsonDocument? _indexedDocument;
   late _CodeLines _viewer;
   int _scrollBlock = 0;
   double _lineHeight = 1;
+  double _codeLineHeight = 1;
+
+  final _viewerVScroll = ScrollController(keepScrollOffset: false);
+  final _viewerHScroll = ScrollController(keepScrollOffset: false);
+  final _searchFocus = FocusNode(debugLabel: 'JsonCode.find');
+  final _replaceFocus = FocusNode(debugLabel: 'JsonCode.replace');
+  late TextEditingController _searchText;
+  late TextEditingController _replaceText;
+  bool _replaceExpanded = false;
 
   void _onEditorScroll() {
     if (!_editing ||
@@ -236,7 +271,20 @@ class _JsonCodeState extends State<JsonCode> {
       if (_ownsSession) _session.dispose();
       _ownsSession = widget.session == null;
       _session = widget.session ?? JsonCodeSession();
+      _searchText.dispose();
+      _replaceText.dispose();
+      _searchText = TextEditingController(text: _session.searchQuery);
+      _replaceText = TextEditingController();
+      _replaceExpanded = false;
       _bound = false;
+    }
+    if (widget.showSearchBar != oldWidget.showSearchBar) {
+      final visible = widget.showSearchBar;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _session.setSearchVisible(visible));
+        widget.onSearchVisibilityChanged?.call(visible);
+      });
     }
     if (widget.readOnly) {
       if (_draftSource != null) {
@@ -279,6 +327,9 @@ class _JsonCodeState extends State<JsonCode> {
     super.initState();
     _ownsSession = widget.session == null;
     _session = widget.session ?? JsonCodeSession();
+    if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
+    _searchText = TextEditingController(text: _session.searchQuery);
+    _replaceText = TextEditingController();
     _editorScroll.addListener(_onEditorScroll);
     _text.addListener(_onTextChanged);
     _lastTextValue = _text.value;
@@ -296,10 +347,22 @@ class _JsonCodeState extends State<JsonCode> {
     }
     _lastTextValue = value;
     final canUndoTyping = _session.canUndoTyping;
-    if (canUndoTyping != _lastCanUndoTyping) {
-      _lastCanUndoTyping = canUndoTyping;
-      if (mounted) setState(() {});
+    var changed = canUndoTyping != _lastCanUndoTyping;
+    if (changed) _lastCanUndoTyping = canUndoTyping;
+    if (_session.searchQuery.isNotEmpty) {
+      final beforeCount = _session.searchMatchCount;
+      final beforeCurrent = _session.currentSearchMatchIndex;
+      _session.updateSearch(
+        query: _session.searchQuery,
+        options: _session.searchOptions,
+        source: value.text,
+      );
+      if (_session.searchMatchCount != beforeCount ||
+          _session.currentSearchMatchIndex != beforeCurrent) {
+        changed = true;
+      }
     }
+    if (changed && mounted) setState(() {});
     if (_error != null) {
       setState(() => _error = null);
     }
@@ -359,6 +422,7 @@ class _JsonCodeState extends State<JsonCode> {
       _error = session.errorMessage;
       _scrollBlock = 0;
       _setTextValue(saved);
+      _refreshSearchSilently();
       _text.lines.collapsed
         ..clear()
         ..addAll(session.collapsedFolds.where(_text.lines.folds.containsKey));
@@ -408,6 +472,13 @@ class _JsonCodeState extends State<JsonCode> {
     _text.removeListener(_onTextChanged);
     _editorScroll.removeListener(_onEditorScroll);
     _editorScroll.dispose();
+    _editorHScroll.dispose();
+    _viewerVScroll.dispose();
+    _viewerHScroll.dispose();
+    _searchText.dispose();
+    _replaceText.dispose();
+    _searchFocus.dispose();
+    _replaceFocus.dispose();
     _focus.dispose();
     _copyTimer?.cancel();
     _text.dispose();
@@ -440,6 +511,7 @@ class _JsonCodeState extends State<JsonCode> {
       ),
     );
     _text.lines.collapsed.clear();
+    _refreshSearchSilently();
   }
 
   void _revertDraft() {
@@ -525,6 +597,7 @@ class _JsonCodeState extends State<JsonCode> {
           selection: const TextSelection.collapsed(offset: 0),
         ),
       );
+      _refreshSearchSilently();
       _saveDraft();
       setState(() => _error = null);
       _focus.requestFocus();
@@ -624,6 +697,7 @@ class _JsonCodeState extends State<JsonCode> {
     final value = _session.undoTypingTo(_text.value);
     if (value == null) return;
     _setTextValue(value);
+    _refreshSearchSilently();
     _saveDraft();
     setState(() {});
     _focus.requestFocus();
@@ -633,9 +707,466 @@ class _JsonCodeState extends State<JsonCode> {
     final value = _session.redoTypingTo(_text.value);
     if (value == null) return;
     _setTextValue(value);
+    _refreshSearchSilently();
     _saveDraft();
     setState(() {});
     _focus.requestFocus();
+  }
+
+  /// Handles Enter auto-indent and (opt-in) Tab/Shift+Tab indentation.
+  ///
+  /// Composing text is always left to the platform editor so IME input is
+  /// preserved.
+  KeyEventResult _onEditorKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !_editing || widget.readOnly) {
+      return KeyEventResult.ignored;
+    }
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _applyEnterIndent();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab) {
+      if (!widget.options.tabIndents) return KeyEventResult.ignored;
+      _applyIndentCommand(outdent: HardwareKeyboard.instance.isShiftPressed);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      // Close the innermost search panel first.
+      if (_session.searchVisible) {
+        _closeFind();
+        return KeyEventResult.handled;
+      }
+      if (widget.options.tabIndents) {
+        // Documented keyboard exit from the editor when Tab is captured.
+        FocusScope.of(context).unfocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Replaces the selection with a newline carrying the current line's
+  /// indentation, plus one level after an opening bracket outside strings.
+  void _applyEnterIndent() {
+    final value = _text.value;
+    final text = value.text;
+    final start = value.selection.start;
+    final end = value.selection.end;
+    if (start < 0 || end > text.length) return;
+    final lines = _text.lines;
+    final line = lines.lineAt(start);
+    final lineStart = lines.starts[line];
+    var indentEnd = lineStart;
+    while (indentEnd < text.length &&
+        (text.codeUnitAt(indentEnd) == 0x20 ||
+            text.codeUnitAt(indentEnd) == 0x09)) {
+      indentEnd++;
+    }
+    final indent = widget.options.autoIndent
+        ? text.substring(lineStart, indentEnd)
+        : '';
+    var extra = '';
+    // Scan this line up to the caret with the tolerant quote rules.
+    var quoted = false;
+    var escaped = false;
+    var lastSignificant = -1;
+    for (var i = lineStart; i < start; i++) {
+      final c = text.codeUnitAt(i);
+      if (quoted) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == 0x5C) {
+          escaped = true;
+        } else if (c == 0x22) {
+          quoted = false;
+        }
+      } else if (c == 0x22) {
+        quoted = true;
+      } else if (c != 0x20 && c != 0x09) {
+        lastSignificant = i;
+      }
+    }
+    if (widget.options.autoIndent &&
+        !quoted &&
+        lastSignificant >= 0 &&
+        (text.codeUnitAt(lastSignificant) == 0x7B ||
+            text.codeUnitAt(lastSignificant) == 0x5B)) {
+      extra = widget.options.indent;
+    }
+    final insertion = '\n$indent$extra';
+    final newText = text.substring(0, start) + insertion + text.substring(end);
+    final caret = start + insertion.length;
+    _session.recordTypingUndo(value);
+    _setTextValue(
+      TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: caret),
+      ),
+    );
+    _refreshSearchSilently();
+    _saveDraft();
+  }
+
+  /// Indents or outdents the caret line / touched lines as one undo step.
+  void _applyIndentCommand({required bool outdent}) {
+    final value = _text.value;
+    final text = value.text;
+    final selection = value.selection;
+    final start = selection.start;
+    final end = selection.end;
+    if (start < 0 || end > text.length) return;
+    final unit = widget.options.indent;
+    final lines = _text.lines;
+
+    // Collapsed caret + indent: insert at the caret (standard editor).
+    if (!outdent && start == end) {
+      final newText = text.substring(0, start) + unit + text.substring(end);
+      _session.recordTypingUndo(value);
+      _setTextValue(
+        TextEditingValue(
+          text: newText,
+          selection: TextSelection.collapsed(offset: start + unit.length),
+        ),
+      );
+      _refreshSearchSilently();
+      _saveDraft();
+      return;
+    }
+
+    final firstLine = lines.lineAt(start);
+    var lastLine = lines.lineAt(end);
+    if (end > start && end == lines.starts[lastLine] && lastLine > firstLine) {
+      lastLine--;
+    }
+
+    // One edit per touched line, applied left to right.
+    final edits = <({int pos, int remove, String insert})>[];
+    for (var line = firstLine; line <= lastLine; line++) {
+      final pos = lines.starts[line];
+      if (!outdent) {
+        edits.add((pos: pos, remove: 0, insert: unit));
+      } else {
+        final lineEnd = lines.endOf(line);
+        var remove = 0;
+        if (pos < lineEnd && text.codeUnitAt(pos) == 0x09) {
+          remove = 1;
+        } else {
+          while (remove < unit.length &&
+              pos + remove < lineEnd &&
+              text.codeUnitAt(pos + remove) == 0x20) {
+            remove++;
+          }
+        }
+        if (remove > 0) edits.add((pos: pos, remove: remove, insert: ''));
+      }
+    }
+    if (edits.isEmpty) return;
+
+    int transform(int offset) {
+      var delta = 0;
+      for (final edit in edits) {
+        if (edit.remove > 0) {
+          if (offset >= edit.pos + edit.remove) {
+            delta -= edit.remove;
+          } else if (offset > edit.pos) {
+            delta += edit.pos - offset;
+          }
+        } else if (edit.pos <= offset) {
+          delta += edit.insert.length;
+        }
+      }
+      return offset + delta;
+    }
+
+    final buffer = StringBuffer();
+    var cursor = 0;
+    for (final edit in edits) {
+      buffer.write(text.substring(cursor, edit.pos));
+      buffer.write(edit.insert);
+      cursor = edit.pos + edit.remove;
+    }
+    buffer.write(text.substring(cursor));
+    final newText = buffer.toString();
+    final newBase = transform(selection.baseOffset).clamp(0, newText.length);
+    final newExtent = transform(selection.extentOffset)
+        .clamp(0, newText.length);
+    _session.recordTypingUndo(value);
+    _setTextValue(
+      TextEditingValue(
+        text: newText,
+        selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
+      ),
+    );
+    _refreshSearchSilently();
+    _saveDraft();
+  }
+
+  /// The text Code search runs over: the draft while editing (including
+  /// invalid text), otherwise the generated read-only source.
+  String get _searchSource => _editing ? _text.text : _prettyText;
+
+  /// Recomputes matches against the current source without notifying
+  /// (build-time use).
+  void _refreshSearchSilently() {
+    _session.updateSearch(
+      query: _session.searchQuery,
+      options: _session.searchOptions,
+      source: _searchSource,
+      notify: false,
+    );
+  }
+
+  /// Opens the Find panel (optionally with the replace row) and focuses it.
+  void _openFind({bool replace = false}) {
+    final wasVisible = _session.searchVisible;
+    _session.setSearchVisible(true);
+    if (replace && _editing && !widget.readOnly) _replaceExpanded = true;
+    if (!wasVisible) widget.onSearchVisibilityChanged?.call(true);
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_session.searchVisible) return;
+      if (_replaceExpanded) {
+        _replaceFocus.requestFocus();
+      } else {
+        _searchFocus.requestFocus();
+        _searchText.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _searchText.text.length,
+        );
+      }
+    });
+  }
+
+  /// Closes the Find panel, clearing the query, and restores editor focus.
+  void _closeFind() {
+    if (!_session.searchVisible) return;
+    _session.setSearchVisible(false);
+    _session.updateSearch(
+      query: '',
+      options: _session.searchOptions,
+      source: _searchSource,
+      resetCurrent: true,
+    );
+    _searchText.clear();
+    _replaceExpanded = false;
+    widget.onSearchVisibilityChanged?.call(false);
+    setState(() {});
+    if (_editing) {
+      _focus.requestFocus();
+    } else {
+      _searchFocus.unfocus();
+    }
+  }
+
+  void _onFindQuery(String query) {
+    _session.updateSearch(
+      query: query,
+      options: _session.searchOptions,
+      source: _searchSource,
+      resetCurrent: true,
+    );
+    setState(() {});
+    _revealCurrentMatch();
+  }
+
+  void _onFindOptions(JsonTreeSearchOptions options) {
+    _session.updateSearch(
+      query: _session.searchQuery,
+      options: options,
+      source: _searchSource,
+      resetCurrent: true,
+    );
+    setState(() {});
+    _revealCurrentMatch();
+  }
+
+  void _nextFindMatch() {
+    _session.nextSearchMatch();
+    setState(() {});
+    _revealCurrentMatch();
+  }
+
+  void _previousFindMatch() {
+    _session.previousSearchMatch();
+    setState(() {});
+    _revealCurrentMatch();
+  }
+
+  /// Replaces the active match in the draft only (one typing-undo step).
+  int _replaceCurrentFromFind(String replacement) {
+    if (widget.readOnly || !_editing) return 0;
+    final result = replaceTextMatchAt(
+      _text.text,
+      _session.searchQuery,
+      replacement,
+      _session.searchOptions,
+      _session.currentSearchMatchIndex,
+    );
+    if (result == null) return 0;
+    _session.recordTypingUndo(_text.value);
+    _setTextValue(
+      TextEditingValue(
+        text: result.text,
+        selection: TextSelection.collapsed(offset: result.end),
+      ),
+    );
+    _session.updateSearch(
+      query: _session.searchQuery,
+      options: _session.searchOptions,
+      source: result.text,
+    );
+    _saveDraft();
+    setState(() {});
+    _revealCurrentMatch();
+    return 1;
+  }
+
+  /// Replaces every match in the draft from one snapshot (one undo step).
+  int _replaceAllFromFind(String replacement) {
+    if (widget.readOnly || !_editing) return 0;
+    final result = replaceAllTextMatches(
+      _text.text,
+      _session.searchQuery,
+      replacement,
+      _session.searchOptions,
+    );
+    if (result.error != null || result.count == 0) return 0;
+    final caret = _text.selection.extentOffset.clamp(0, result.text.length);
+    _session.recordTypingUndo(_text.value);
+    _setTextValue(
+      TextEditingValue(
+        text: result.text,
+        selection: TextSelection.collapsed(offset: caret),
+      ),
+    );
+    _session.updateSearch(
+      query: _session.searchQuery,
+      options: _session.searchOptions,
+      source: result.text,
+    );
+    _saveDraft();
+    setState(() {});
+    _revealCurrentMatch();
+    return result.count;
+  }
+
+  /// Opens only the folds enclosing the active match and scrolls both
+  /// axes to it (editor caret and scroll, or viewer controllers).
+  void _revealCurrentMatch() {
+    final match = _session.currentSearchMatch;
+    if (match == null) return;
+    if (_editing) {
+      final lines = _text.lines;
+      lines.collapsed.removeWhere((line) {
+        final fold = lines.folds[line]!;
+        return fold.start <= match.start && match.end <= fold.end;
+      });
+      _setTextValue(
+        _text.value.copyWith(
+          selection: TextSelection(
+            baseOffset: match.start,
+            extentOffset: match.end,
+          ),
+        ),
+      );
+      _saveDraft();
+      final line = _text.lines.lineAt(match.start);
+      final display = _text.lines.visible.indexOf(line);
+      final column = match.start - _text.lines.starts[line];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _jumpReveal(
+          _editorScroll,
+          display * _codeLineHeight,
+          _editorHScroll,
+          column * _charAdvance,
+        );
+      });
+      return;
+    }
+    final lines = _viewer;
+    lines.collapsed.removeWhere((line) {
+      final fold = lines.folds[line]!;
+      return fold.start <= match.start && match.end <= fold.end;
+    });
+    setState(() {});
+    final line = lines.lineAt(match.start);
+    final column = match.start - lines.starts[line];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final display = _viewer.visible.indexOf(line);
+      if (display < 0) return;
+      _jumpReveal(
+        _viewerVScroll,
+        display * _codeLineHeight,
+        _viewerHScroll,
+        column * _charAdvance,
+      );
+    });
+  }
+
+  void _jumpReveal(
+    ScrollController vertical,
+    double y,
+    ScrollController horizontal,
+    double x,
+  ) {
+    if (vertical.hasClients) {
+      final position = vertical.position;
+      final target = y - position.viewportDimension * 0.35;
+      vertical.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    }
+    if (horizontal.hasClients) {
+      final position = horizontal.position;
+      horizontal.jumpTo(
+        (x - 40).clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    }
+  }
+
+  /// Pane-level `Ctrl`/`Cmd`+`F` and replace-shortcut handling.
+  KeyEventResult _onPaneKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !widget.enableSearchShortcut) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (!widget.readOnly && _isReplaceShortcut(event)) {
+      _openFind(replace: true);
+      return KeyEventResult.handled;
+    }
+    if ((keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        event.logicalKey == LogicalKeyboardKey.keyF) {
+      if (_session.searchVisible) {
+        _closeFind();
+      } else {
+        _openFind();
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  bool _isReplaceShortcut(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    final platform = Theme.of(context).platform;
+    final apple =
+        platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+    if (apple) {
+      return key == LogicalKeyboardKey.keyF &&
+          keyboard.isMetaPressed &&
+          keyboard.isAltPressed;
+    }
+    return key == LogicalKeyboardKey.keyH && keyboard.isControlPressed;
   }
 
   /// Scoped undo: draft typing first while it diverges from its baseline,
@@ -700,6 +1231,12 @@ class _JsonCodeState extends State<JsonCode> {
         _draftIsValidJson &&
         doc.maxHistoryEntries > 0;
     final commands = <JsonEditorCommand>[
+      JsonEditorCommand(
+        id: 'find',
+        label: strings.find,
+        icon: Icons.search_rounded,
+        onInvoke: _openFind,
+      ),
       JsonEditorCommand(
         id: 'copy',
         label: switch (_copySucceeded) {
@@ -852,52 +1389,91 @@ class _JsonCodeState extends State<JsonCode> {
         if (!_editing && _indexedDocument != document) {
           _indexedDocument = document;
           _viewer = _CodeLines(_prettyText);
+          _refreshSearchSilently();
         }
         final stale = _editing && _draftSource != document;
         final error = stale ? strings.draftOutdated : _error;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.showToolbar) _toolbar(context, strings, style, stale),
-            if (error != null)
-              Semantics(
-                liveRegion: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    error,
-                    key: const ValueKey('jsonCodeError'),
-                    style: TextStyle(color: errorColor),
+        return Focus(
+          canRequestFocus: false,
+          onKeyEvent: _onPaneKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.showToolbar) _toolbar(context, strings, style, stale),
+              if (_session.searchVisible)
+                JsonFindBar(
+                  query: _session.searchQuery,
+                  options: _session.searchOptions,
+                  error: _session.searchError,
+                  totalMatches: _session.searchMatchCount,
+                  currentMatchIndex: _session.currentSearchMatchIndex,
+                  onQueryChanged: _onFindQuery,
+                  onOptionsChanged: _onFindOptions,
+                  onPreviousMatch: _previousFindMatch,
+                  onNextMatch: _nextFindMatch,
+                  onClose: _closeFind,
+                  enableReplace: _editing && !widget.readOnly,
+                  replaceExpanded: _replaceExpanded,
+                  onReplaceExpandedChanged: (value) =>
+                      setState(() => _replaceExpanded = value),
+                  onReplace: _replaceCurrentFromFind,
+                  onReplaceAll: _replaceAllFromFind,
+                  canReplace:
+                      _editing &&
+                      !widget.readOnly &&
+                      _session.searchMatchCount > 0,
+                  canReplaceAll:
+                      _editing &&
+                      !widget.readOnly &&
+                      _session.searchMatchCount > 0,
+                  hintText: strings.codeSearchHint,
+                  style: style,
+                  strings: strings,
+                  textController: _searchText,
+                  focusNode: _searchFocus,
+                  replaceController: _replaceText,
+                  replaceFocusNode: _replaceFocus,
+                ),
+              if (error != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      error,
+                      key: const ValueKey('jsonCodeError'),
+                      style: TextStyle(color: errorColor),
+                    ),
                   ),
                 ),
-              ),
-            Expanded(
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: _editing
-                    ? ListenableBuilder(
-                        listenable: _text,
-                        builder: (context, _) => _buildLines(
-                          _text.lines,
+              Expanded(
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: _editing
+                      ? ListenableBuilder(
+                          listenable: _text,
+                          builder: (context, _) => _buildLines(
+                            _text.lines,
+                            baseTextStyle,
+                            foreground,
+                            strings,
+                            style,
+                          ),
+                        )
+                      : _buildLines(
+                          _viewer,
                           baseTextStyle,
                           foreground,
                           strings,
                           style,
                         ),
-                      )
-                    : _buildLines(
-                        _viewer,
-                        baseTextStyle,
-                        foreground,
-                        strings,
-                        style,
-                      ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -921,6 +1497,23 @@ class _JsonCodeState extends State<JsonCode> {
     final advance = painter.width;
     final lineHeight = painter.height;
     painter.dispose();
+    _charAdvance = advance;
+    _codeLineHeight = lineHeight;
+    if (_editing) {
+      final matches = _session.searchMatches;
+      final currentIndex = _session.currentSearchMatchIndex;
+      _text.matchRanges = [
+        for (var i = 0; i < matches.length; i++)
+          (
+            start: matches[i].start,
+            end: matches[i].end,
+            current: i == currentIndex,
+          ),
+      ];
+    }
+    final guideStyle = widget.options.indentGuideStyle;
+    final guidesOn = widget.options.showIndentGuides && guideStyle.visible;
+    final guideColor = guideStyle.color ?? foreground.withValues(alpha: 0.18);
     final gutter = lines.starts.length.toString().length * advance + 42;
     final current = _editing ? lines.lineAt(_text.selection.extentOffset) : -1;
     final muted = foreground.withValues(alpha: 0.62);
@@ -993,6 +1586,8 @@ class _JsonCodeState extends State<JsonCode> {
         if (!_editing) {
           return JsonEditorViewport(
             width: math.max(textWidth + gutter, constraints.maxWidth),
+            horizontalController: _viewerHScroll,
+            verticalController: _viewerVScroll,
             listKey: const ValueKey('jsonCodeList'),
             showScrollbar: widget.showScrollbar,
             thumbVisibility: widget.scrollbarThumbVisibility,
@@ -1000,20 +1595,54 @@ class _JsonCodeState extends State<JsonCode> {
             count: visible.length,
             buildRow: (context, index) {
               final line = visible[index];
-              return Row(
+              final row = Row(
                 children: [
                   marker(line),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text.rich(
                       TextSpan(
-                        children: _highlight(lines.lineText(line), theme),
+                        children: _applyMatchHighlights(
+                          _highlight(lines.lineText(line), theme),
+                          _viewerLineRanges(
+                            lines,
+                            line,
+                            _session.searchMatches,
+                            _session.currentSearchMatchIndex,
+                          ),
+                          theme,
+                        ),
                         style: base,
                       ),
                       maxLines: 1,
                       softWrap: false,
                     ),
                   ),
+                ],
+              );
+              if (!guidesOn) return row;
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      key: const ValueKey('jsonCodeIndentGuides'),
+                      painter: _CodeGuidePainter(
+                        segments: _codeGuideSegments(
+                          lines,
+                          [line],
+                          lineHeight: lineHeight,
+                          advance: advance,
+                          indentSpaces: widget.options.indentSpaces,
+                          textX: gutter + 10,
+                          firstDisplayIndex: index,
+                        ),
+                        pattern: guideStyle.pattern,
+                        color: guideColor,
+                        width: guideStyle.width,
+                      ),
+                    ),
+                  ),
+                  row,
                 ],
               );
             },
@@ -1080,12 +1709,39 @@ class _JsonCodeState extends State<JsonCode> {
             ),
             Expanded(
               child: SingleChildScrollView(
+                controller: _editorHScroll,
                 scrollDirection: Axis.horizontal,
                 child: SizedBox(
                   width: math.max(textWidth, constraints.maxWidth - gutter),
                   child: Padding(
                     padding: const EdgeInsets.only(left: 10),
-                    child: field,
+                    child: Focus(
+                      onKeyEvent: _onEditorKey,
+                      child: Stack(
+                        children: [
+                          if (guidesOn)
+                            Positioned.fill(
+                              child: CustomPaint(
+                                key: const ValueKey('jsonCodeIndentGuides'),
+                                painter: _CodeGuidePainter(
+                                  segments: _codeGuideSegments(
+                                    lines,
+                                    visible,
+                                    lineHeight: lineHeight,
+                                    advance: advance,
+                                    indentSpaces: widget.options.indentSpaces,
+                                    textX: 0,
+                                  ),
+                                  pattern: guideStyle.pattern,
+                                  color: guideColor,
+                                  width: guideStyle.width,
+                                ),
+                              ),
+                            ),
+                          field,
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

@@ -33,6 +33,7 @@ export 'src/theme/json_tree_style.dart';
 export 'src/theme/json_tree_theme.dart';
 export 'src/theme/json_tree_token_styles.dart';
 export 'src/widgets/json_code.dart';
+export 'src/widgets/json_find_bar.dart';
 export 'src/widgets/json_editor.dart';
 export 'src/widgets/json_editor_modes.dart';
 export 'src/widgets/json_editor_options.dart';

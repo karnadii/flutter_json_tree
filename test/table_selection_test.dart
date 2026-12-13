@@ -1,0 +1,573 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_json_tree/flutter_json_tree.dart';
+
+Widget _wrap(WidgetTester tester, Widget child) {
+  tester.view.physicalSize = const Size(1200, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  return MaterialApp(
+    home: Scaffold(body: SizedBox(width: 900, height: 600, child: child)),
+  );
+}
+
+JsonDocumentController _controller(Object? data) =>
+    JsonDocumentController()..load(data);
+
+Finder _rowCheckbox(int rowIndex) =>
+    find.byKey(ValueKey('jsonTableRowCheckbox-$rowIndex'));
+
+void _mockClipboard(List<String> writes) {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'Clipboard.setData') {
+      writes.add((call.arguments as Map)['text'] as String);
+    }
+    return null;
+  });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+}
+
+void main() {
+  group('Phase 7: Table row selection', () {
+    testWidgets('selection is disabled by default', (tester) async {
+      final controller = _controller([
+        {'name': 'Ada'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(document: controller, readOnly: false),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(Checkbox), findsNothing);
+      expect(find.text('0 selected'), findsNothing);
+    });
+
+    testWidgets('checkboxes, tri-state header, and the selection bar', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'Ada'},
+        {'name': 'Bob'},
+        {'name': 'Cid'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Header checkbox + one per row.
+      expect(find.byType(Checkbox), findsNWidgets(4));
+      Checkbox header() =>
+          tester.widget(find.byKey(const ValueKey('jsonTableSelectAll')));
+      expect(header().value, false);
+      final firstId = controller.document.nodeAtPath([0])!.id;
+      await tester.tap(_rowCheckbox(firstId.index));
+      await tester.pump();
+      expect(session.selectedRowCount, 1);
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(header().value, isNull); // indeterminate
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(session.selectedRowCount, 3);
+      expect(header().value, true);
+      expect(find.text('3 selected'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(session.selectedRowCount, 0);
+      expect(find.text('3 selected'), findsNothing);
+    });
+
+    testWidgets('shift-click selects displayed range from the anchor', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+        {'name': 'c'},
+        {'name': 'd'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final ids = [
+        for (var i = 0; i < 4; i++) controller.document.nodeAtPath([i])!.id,
+      ];
+      await tester.tap(_rowCheckbox(ids[1].index));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.tap(_rowCheckbox(ids[3].index));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.pump();
+      expect(session.selectedRowIds, {ids[1], ids[2], ids[3]});
+      // Anchor stayed at the first clicked row.
+      expect(session.selectionAnchorId, ids[1]);
+    });
+
+    testWidgets('keyboard space toggles the focused checkbox', (tester) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final firstId = controller.document.nodeAtPath([0])!.id;
+      await tester.tap(_rowCheckbox(firstId.index));
+      await tester.pump();
+      expect(session.selectedRowCount, 1);
+      // Focus the checkbox's own focus node and press Space.
+      final innerElement = tester.element(
+        find
+            .descendant(
+              of: _rowCheckbox(firstId.index),
+              matching: find.byType(CustomPaint),
+            )
+            .first,
+      );
+      Focus.of(innerElement).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(session.selectedRowCount, 0);
+    });
+
+    testWidgets('selection survives sorting by node id', (tester) async {
+      final controller = _controller([
+        {'name': 'b'},
+        {'name': 'a'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final bId = controller.document.nodeAtPath([0])!.id;
+      await tester.tap(_rowCheckbox(bId.index));
+      await tester.pump();
+      await tester.tap(find.text('name'));
+      await tester.pump();
+      expect(session.selectedRowIds, {bId});
+      expect(find.text('1 selected'), findsOneWidget);
+    });
+
+    testWidgets('filter changes intersect the selection', (tester) async {
+      final controller = _controller([
+        {'name': 'Ada'},
+        {'name': 'Bob'},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(session.selectedRowCount, 2);
+      await tester.tap(find.text('Find'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindField')),
+        'Ada',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Show only matches'));
+      await tester.pump();
+      expect(session.selectedRowCount, 1);
+      // Clearing the filter does not restore hidden selections.
+      await tester.enterText(find.byKey(const ValueKey('jsonFindField')), '');
+      await tester.pump();
+      expect(session.selectedRowCount, 1);
+    });
+
+    testWidgets('switching the target array clears selection', (tester) async {
+      final controller = _controller({
+        'people': [
+          {'name': 'Ada'},
+        ],
+        'pets': [
+          {'name': 'Rex'},
+          {'name': 'Tom'},
+        ],
+      });
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(session.selectedRowCount, 1);
+      // Switch target through the picker.
+      await tester.tap(find.byType(DropdownButton<JsonNodeId>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('pets').last);
+      await tester.pumpAndSettle();
+      expect(session.selectedRowCount, 0);
+      expect(find.text('Rex'), findsOneWidget);
+    });
+
+    testWidgets('copy writes a JSON array of full rows in display order', (
+      tester,
+    ) async {
+      final writes = <String>[];
+      _mockClipboard(writes);
+      String? copied;
+      final controller = _controller([
+        {'name': 'b', 'v': 2},
+        {'name': 'a', 'v': 1},
+        {'name': 'c', 'v': 3},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+            onJsonCopied: (text) => copied = text,
+          ),
+        ),
+      );
+      await tester.pump();
+      // Sort by name ascending so display order is a, b, c.
+      await tester.tap(find.text('name'));
+      await tester.pump();
+      final ids = [
+        for (var i = 0; i < 3; i++) controller.document.nodeAtPath([i])!.id,
+      ];
+      // Select document rows 0 (b) and 2 (c); display order is b before c.
+      await tester.tap(_rowCheckbox(ids[0].index));
+      await tester.pump();
+      await tester.tap(_rowCheckbox(ids[2].index));
+      await tester.pump();
+      await tester.tap(find.text('Copy selected'));
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(1));
+      expect(copied, writes.single);
+      expect(jsonDecode(copied!), [
+        {'name': 'b', 'v': 2},
+        {'name': 'c', 'v': 3},
+      ]);
+    });
+
+    testWidgets('duplicate and remove are one atomic undo step each', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'b'},
+        {'name': 'c'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: false,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      await tester.tap(find.text('Duplicate'));
+      await tester.pump();
+      expect(controller.document.root!.childCount, 6);
+      expect(controller.undoCount, 1);
+      controller.undo();
+      await tester.pump();
+      expect(controller.document.root!.childCount, 3);
+      // The original rows are still selected after undo; clear via the
+      // header, then select first two rows and remove them in one step.
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      final ids = [
+        for (var i = 0; i < 2; i++) controller.document.nodeAtPath([i])!.id,
+      ];
+      for (final id in ids) {
+        await tester.tap(_rowCheckbox(id.index));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      expect(controller.toJson(), [
+        {'name': 'c'},
+      ]);
+      expect(controller.undoCount, 1);
+      controller.undo();
+      await tester.pump();
+      expect(controller.document.root!.childCount, 3);
+    });
+
+    testWidgets('denied bulk mutation changes nothing', (tester) async {
+      final controller = _controller([
+        {'name': 'a'},
+        {'name': 'locked'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: false,
+            options: JsonTableOptions(
+              enableRowSelection: true,
+              canEdit: (node, action) =>
+                  !(action == JsonTreeEditAction.remove &&
+                      node.arrayIndex == 1),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      expect(controller.document.root!.childCount, 2);
+      expect(find.textContaining('every selected row'), findsOneWidget);
+      expect(controller.undoCount, 0);
+    });
+
+    testWidgets('read-only selection bar hides mutation buttons', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'a'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.text('Copy selected'), findsOneWidget);
+      expect(find.text('Duplicate'), findsNothing);
+      expect(find.text('Remove'), findsNothing);
+    });
+
+    testWidgets('hidden rows are never mutated by bulk actions', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'keep-a'},
+        {'name': 'hidden'},
+        {'name': 'keep-b'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: false,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Find'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindField')),
+        'keep',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Show only matches'));
+      await tester.pump();
+      // Select all filtered rows (the two visible ones).
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      await tester.tap(find.text('Duplicate'));
+      await tester.pump();
+      final names = [
+        for (final row
+            in controller.document.root!.childCount == 5
+                ? controller.document.childrenOf(controller.document.root!)
+                : <JsonNode>[])
+          controller.document.nodeAtPath([row.arrayIndex!, 'name'])!.value,
+      ];
+      expect(names, ['keep-a', 'keep-a', 'hidden', 'keep-b', 'keep-b']);
+      expect(controller.undoCount, 1);
+    });
+
+    testWidgets('row menu and cell editing still work with selection', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'Ada'},
+        {'name': 'Bob'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: false,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Cell tap-to-edit still opens the editor.
+      await tester.tap(find.text('Ada'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('jsonTableCellField')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      // Row-number menu still opens.
+      await tester.tap(find.byKey(const ValueKey('jsonTableRowIndex')).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy JSON'), findsWidgets);
+    });
+
+    testWidgets('last cell stays reachable with checkboxes shown', (
+      tester,
+    ) async {
+      final controller = _controller([
+        for (var i = 0; i < 8; i++)
+          {for (var c = 0; c < 8; c++) 'col$c': 'v${i}_$c'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            readOnly: true,
+            options: const JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Scroll the horizontal viewport to the end.
+      final scroller = find.byType(SingleChildScrollView).first;
+      await tester.drag(scroller, const Offset(-1600, 0));
+      await tester.pump();
+      expect(find.text('v0_7'), findsOneWidget);
+      final center = tester.getCenter(find.text('v0_7'));
+      expect(center.dx, lessThan(900));
+      expect(center.dx, greaterThan(0));
+    });
+
+    testWidgets('selection bar works under RTL', (tester) async {
+      final controller = _controller([
+        {'name': 'a'},
+      ]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: SizedBox(
+                width: 900,
+                height: 600,
+                child: JsonTable.controlled(
+                  document: controller,
+                  readOnly: false,
+                  options: const JsonTableOptions(enableRowSelection: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('1 selected'), findsOneWidget);
+    });
+  });
+}

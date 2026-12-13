@@ -14,8 +14,12 @@ import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 
 import '../core/json_document.dart';
+import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
+import '../core/json_tree_search_options.dart';
+import '../core/search_pattern.dart';
+import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
@@ -23,6 +27,7 @@ import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_document_host.dart';
 import 'json_editor_options.dart';
+import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
 import 'json_tree_slot_builders.dart';
@@ -86,6 +91,9 @@ class JsonTable extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSearchBar = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
     this.loadingBuilder,
     this.errorBuilder,
     this.emptyBuilder,
@@ -121,6 +129,9 @@ class JsonTable extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSearchBar = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
     this.loadingBuilder,
     this.errorBuilder,
     this.emptyBuilder,
@@ -178,6 +189,18 @@ class JsonTable extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Whether the Find panel starts visible.
+  ///
+  /// Search state (query, options, scope, filter, matches) lives in the
+  /// [JsonTableSession] and is independent of tree and code search.
+  final bool showSearchBar;
+
+  /// Whether `Ctrl`/`Cmd`+`F` (and the replace shortcut) toggle Find.
+  final bool enableSearchShortcut;
+
+  /// Called when the Find panel is shown or hidden by interaction.
+  final ValueChanged<bool>? onSearchVisibilityChanged;
 
   /// Loading state builder (owned async parses).
   final WidgetBuilder? loadingBuilder;
@@ -242,6 +265,25 @@ class _TableColumn {
 class _JsonTableState extends State<JsonTable> {
   final TextEditingController _cellText = TextEditingController();
   final FocusNode _cellFocus = FocusNode();
+  final ScrollController _tableVScroll = ScrollController(
+    keepScrollOffset: false,
+  );
+  final ScrollController _tableHScroll = ScrollController(
+    keepScrollOffset: false,
+  );
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'JsonTable.find');
+  final FocusNode _replaceFocus = FocusNode(debugLabel: 'JsonTable.replace');
+  late TextEditingController _searchText;
+  late TextEditingController _replaceText;
+  bool _replaceExpanded = false;
+  String? _searchStatus;
+  String? _bulkStatus;
+  JsonNodeId? _lastSelectionTargetId;
+  List<JsonNode> _lastDisplayedRows = const [];
+  List<_TableColumn> _lastColumns = const [];
+  double _lastRowHeight = _kTableRowHeight;
+  double _lastColumnWidth = 160;
+  double _lastIndexWidth = _kTableIndexWidth;
 
   late JsonTableSession _session;
   bool _ownsSession = true;
@@ -271,6 +313,12 @@ class _JsonTableState extends State<JsonTable> {
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _cellText.dispose();
     _cellFocus.dispose();
+    _tableVScroll.dispose();
+    _tableHScroll.dispose();
+    _searchText.dispose();
+    _replaceText.dispose();
+    _searchFocus.dispose();
+    _replaceFocus.dispose();
     if (_ownsSession) _session.dispose();
     super.dispose();
   }
@@ -285,6 +333,9 @@ class _JsonTableState extends State<JsonTable> {
     super.initState();
     _ownsSession = widget.session == null;
     _session = widget.session ?? JsonTableSession();
+    if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
+    _searchText = TextEditingController(text: _session.searchQuery);
+    _replaceText = TextEditingController();
   }
 
   @override
@@ -295,12 +346,29 @@ class _JsonTableState extends State<JsonTable> {
       if (_ownsSession) _session.dispose();
       _ownsSession = widget.session == null;
       _session = widget.session ?? JsonTableSession();
+      _searchText.dispose();
+      _replaceText.dispose();
+      _searchText = TextEditingController(text: _session.searchQuery);
+      _replaceText = TextEditingController();
+      _replaceExpanded = false;
       _resetEdit();
+    }
+    if (widget.showSearchBar != oldWidget.showSearchBar) {
+      final visible = widget.showSearchBar;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _session.setSearchVisible(visible));
+        widget.onSearchVisibilityChanged?.call(visible);
+      });
     }
     if (widget.readOnly ||
         oldWidget.options.flattenNested != widget.options.flattenNested ||
         !_samePath(oldWidget.options.targetPath, widget.options.targetPath)) {
       _resetEdit();
+    }
+    if (oldWidget.options.enableRowSelection &&
+        !widget.options.enableRowSelection) {
+      _session.clearRowSelectionSilently();
     }
   }
 
@@ -488,6 +556,8 @@ class _JsonTableState extends State<JsonTable> {
 
   void _beginEdit(JsonNode row, _TableColumn column, JsonNode? cell) {
     if (!_canEditCell(row, column, cell) || !_leaveCell()) return;
+    // Editing a cell hides the Find panel (query and matches are kept).
+    _session.setSearchVisibleSilently(false);
     final text = cell == null ? '' : _cellDisplayText(cell);
     _activeRowId = row.id;
     _editingInitialValue = cell?.value;
@@ -810,7 +880,45 @@ class _JsonTableState extends State<JsonTable> {
         final columnByIdentity = <String, _TableColumn>{
           for (final column in allColumns) column.identity: column,
         };
-        final displayedRows = _sortedRows(document, rows, columnByIdentity);
+        final sortedRows = _sortedRows(document, rows, columnByIdentity);
+        // Table search: matches are computed over every row in displayed
+        // (sorted) order, then stored silently in the session so they
+        // recompute after edits, undo, sorting, and scope changes.
+        final searchResult = _computeTableMatches(
+          document,
+          sortedRows,
+          columns,
+        );
+        _session.updateSearchMatchesSilently(
+          searchResult.matches,
+          searchResult.error,
+        );
+        final matchedRowIds = <JsonNodeId>{
+          for (final match in searchResult.matches) match.rowId,
+        };
+        final displayedRows =
+            _session.filterMatchingRows &&
+                _session.searchQuery.isNotEmpty &&
+                searchResult.error == null
+            ? [
+                for (final row in sortedRows)
+                  if (matchedRowIds.contains(row.id)) row,
+              ]
+            : sortedRows;
+        _lastDisplayedRows = displayedRows;
+        _lastColumns = columns;
+        if (widget.options.enableRowSelection) {
+          if (_lastSelectionTargetId != null &&
+              _lastSelectionTargetId != target.id) {
+            _session.clearRowSelectionSilently();
+          }
+          _lastSelectionTargetId = target.id;
+          _session.intersectSelectionSilently({
+            for (final row in displayedRows) row.id,
+          });
+        } else {
+          _lastSelectionTargetId = target.id;
+        }
 
         final cellTextStyle = TextStyle(
           fontFamily: style.metrics.fontFamily,
@@ -830,15 +938,20 @@ class _JsonTableState extends State<JsonTable> {
         final indexWidth = math.max(
           _kTableIndexWidth,
           rows.length.toString().length * scaledFont +
-              (widget.options.showRowActions ? 26 : 12),
+              (widget.options.showRowActions ? 26 : 12) +
+              (widget.options.enableRowSelection ? 36 : 0),
         );
         final columnWidth = math.max(64.0, widget.options.columnWidth);
+        _lastRowHeight = rowHeight;
+        _lastColumnWidth = columnWidth;
+        _lastIndexWidth = indexWidth;
 
         Widget headerCell(
           String label, {
           double? width,
           VoidCallback? onTap,
           bool sorted = false,
+          Widget? leading,
         }) {
           final sortLabel = sorted
               ? (_sortAscending
@@ -863,6 +976,7 @@ class _JsonTableState extends State<JsonTable> {
                 ),
                 child: Row(
                   children: [
+                    ?leading,
                     Expanded(
                       child: Text(
                         label,
@@ -1036,13 +1150,53 @@ class _JsonTableState extends State<JsonTable> {
             return JsonEditorViewport(
               key: ValueKey(target.id),
               width: totalWidth,
+              horizontalController: _tableHScroll,
+              verticalController: _tableVScroll,
               rowHeight: rowHeight,
               count: displayedRows.length,
               showScrollbar: widget.showScrollbar,
               thumbVisibility: widget.scrollbarThumbVisibility,
               header: Row(
                 children: [
-                  headerCell(strings.tableRowIndexHeader, width: indexWidth),
+                  headerCell(
+                    strings.tableRowIndexHeader,
+                    width: indexWidth,
+                    leading: widget.options.enableRowSelection
+                        ? Semantics(
+                            label: _headerCheckboxAllSelected(displayedRows)
+                                ? strings.clearSelection
+                                : strings.selectAllRows,
+                            child: Focus(
+                              canRequestFocus: false,
+                              onKeyEvent: (node, event) {
+                                if (event is! KeyDownEvent) {
+                                  return KeyEventResult.ignored;
+                                }
+                                final key = event.logicalKey;
+                                if (key == LogicalKeyboardKey.space ||
+                                    key == LogicalKeyboardKey.enter) {
+                                  _toggleSelectAllFiltered();
+                                  return KeyEventResult.handled;
+                                }
+                                return KeyEventResult.ignored;
+                              },
+                              child: Checkbox(
+                                key: const ValueKey('jsonTableSelectAll'),
+                                value: _headerCheckboxValue(displayedRows),
+                                tristate: true,
+                                semanticLabel:
+                                    _headerCheckboxAllSelected(displayedRows)
+                                    ? strings.clearSelection
+                                    : strings.selectAllRows,
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                onChanged: (_) => _toggleSelectAllFiltered(),
+                              ),
+                            ),
+                          )
+                        : null,
+                  ),
                   for (final column in columns)
                     Tooltip(
                       message: column.label,
@@ -1098,6 +1252,10 @@ class _JsonTableState extends State<JsonTable> {
                   onRemoveRow: (row) => _finishEdit(_doc.remove(row.id)),
                   onCopyValue: _copyValue,
                   onCopyPath: _copyPath,
+                  selectionEnabled: widget.options.enableRowSelection,
+                  rowSelected: _session.selectedRowIds.contains(row.id),
+                  onRowCheckboxChanged: (row, shift) =>
+                      _onRowCheckboxChanged(row, shift),
                 );
               },
             );
@@ -1109,215 +1267,346 @@ class _JsonTableState extends State<JsonTable> {
             final barHeight = math.max(48.0, rowHeight);
             final available = constraints.maxHeight - barHeight;
             final shortEditor = _expandedEditor && available < rowHeight * 4;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (editing != null)
-                  Container(
-                    height: barHeight,
-                    color: accent.withValues(alpha: 0.07),
-                    padding: const EdgeInsetsDirectional.only(
-                      start: 12,
-                      end: 4,
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final wide =
-                            constraints.maxWidth >
-                            widget.narrowLayoutBreakpoint *
-                                MediaQuery.textScalerOf(context).scale(14) /
-                                14;
-                        return Row(
-                          children: [
-                            Flexible(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 340,
-                                ),
-                                child: Tooltip(
-                                  message: path,
-                                  child: Text(
-                                    path,
-                                    textDirection: TextDirection.ltr,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: cellTextStyle,
+            return Focus(
+              canRequestFocus: false,
+              onKeyEvent: _onTablePaneKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (editing != null)
+                    Container(
+                      height: barHeight,
+                      color: accent.withValues(alpha: 0.07),
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 12,
+                        end: 4,
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final wide =
+                              constraints.maxWidth >
+                              widget.narrowLayoutBreakpoint *
+                                  MediaQuery.textScalerOf(context).scale(14) /
+                                  14;
+                          return Row(
+                            children: [
+                              Flexible(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 340,
+                                  ),
+                                  child: Tooltip(
+                                    message: path,
+                                    child: Text(
+                                      path,
+                                      textDirection: TextDirection.ltr,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: cellTextStyle,
+                                    ),
                                   ),
                                 ),
                               ),
+                              if (wide && activeNode != null)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: Text(
+                                    strings.edit.typeName(activeNode.kind),
+                                    style: cellTextStyle.copyWith(color: muted),
+                                  ),
+                                ),
+                              if (!isBoolean)
+                                IconButton(
+                                  tooltip: _expandedEditor
+                                      ? strings.collapseEditor
+                                      : strings.expandEditor,
+                                  icon: Icon(
+                                    _expandedEditor
+                                        ? Icons.close_fullscreen_rounded
+                                        : Icons.open_in_full_rounded,
+                                    size: 18,
+                                    color: foreground,
+                                  ),
+                                  onPressed: () {
+                                    setState(
+                                      () => _expandedEditor = !_expandedEditor,
+                                    );
+                                    _focusEditor();
+                                  },
+                                ),
+                              if (wide) ...[
+                                TextButton(
+                                  onPressed: _cancelEdit,
+                                  child: Text(strings.edit.cancel),
+                                ),
+                                const SizedBox(width: 6),
+                                FilledButton.icon(
+                                  onPressed: _commitEdit,
+                                  icon: const Icon(
+                                    Icons.check_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(strings.edit.apply),
+                                ),
+                              ] else ...[
+                                IconButton(
+                                  tooltip: strings.edit.cancel,
+                                  onPressed: _cancelEdit,
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 20,
+                                    color: foreground,
+                                  ),
+                                ),
+                                IconButton.filled(
+                                  tooltip: strings.edit.apply,
+                                  onPressed: _commitEdit,
+                                  icon: const Icon(
+                                    Icons.check_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                    )
+                  else if (widget.showToolbar)
+                    _buildToolbar(
+                      context,
+                      style: style,
+                      strings: strings,
+                      document: document,
+                      targets: targets,
+                      target: target,
+                    )
+                  else if (target != document.root &&
+                      widget.options.targetPath == null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: SizedBox(
+                        width: 320,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<JsonNodeId>(
+                              value: target.id,
+                              isExpanded: true,
+                              style: cellTextStyle,
+                              dropdownColor: style.palette.background,
+                              iconEnabledColor: foreground,
+                              items: [
+                                for (final node in targets)
+                                  DropdownMenuItem(
+                                    value: node.id,
+                                    child: Text(
+                                      '${document.formatPath(node)}  \u00b7  ${node.childCount} ${strings.childrenLabel(isObject: false, count: node.childCount)}',
+                                      style: cellTextStyle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: targets.length < 2
+                                  ? null
+                                  : (id) => _selectTarget(document, id),
                             ),
-                            if (wide && activeNode != null)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: Text(
-                                  strings.edit.typeName(activeNode.kind),
-                                  style: cellTextStyle.copyWith(color: muted),
-                                ),
-                              ),
-                            if (!isBoolean)
-                              IconButton(
-                                tooltip: _expandedEditor
-                                    ? strings.collapseEditor
-                                    : strings.expandEditor,
-                                icon: Icon(
-                                  _expandedEditor
-                                      ? Icons.close_fullscreen_rounded
-                                      : Icons.open_in_full_rounded,
-                                  size: 18,
-                                  color: foreground,
-                                ),
-                                onPressed: () {
-                                  setState(
-                                    () => _expandedEditor = !_expandedEditor,
-                                  );
-                                  _focusEditor();
-                                },
-                              ),
-                            if (wide) ...[
-                              TextButton(
-                                onPressed: _cancelEdit,
-                                child: Text(strings.edit.cancel),
-                              ),
-                              const SizedBox(width: 6),
-                              FilledButton.icon(
-                                onPressed: _commitEdit,
-                                icon: const Icon(Icons.check_rounded, size: 16),
-                                label: Text(strings.edit.apply),
-                              ),
-                            ] else ...[
-                              IconButton(
-                                tooltip: strings.edit.cancel,
-                                onPressed: _cancelEdit,
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  size: 20,
-                                  color: foreground,
-                                ),
-                              ),
-                              IconButton.filled(
-                                tooltip: strings.edit.apply,
-                                onPressed: _commitEdit,
-                                icon: const Icon(Icons.check_rounded, size: 20),
-                              ),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
-                  )
-                else if (widget.showToolbar)
-                  _buildToolbar(
-                    context,
-                    style: style,
-                    strings: strings,
-                    document: document,
-                    targets: targets,
-                    target: target,
-                  )
-                else if (target != document.root &&
-                    widget.options.targetPath == null)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: SizedBox(
-                      width: 320,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<JsonNodeId>(
-                            value: target.id,
-                            isExpanded: true,
-                            style: cellTextStyle,
-                            dropdownColor: style.palette.background,
-                            iconEnabledColor: foreground,
-                            items: [
-                              for (final node in targets)
-                                DropdownMenuItem(
-                                  value: node.id,
-                                  child: Text(
-                                    '${document.formatPath(node)}  \u00b7  ${node.childCount} ${strings.childrenLabel(isObject: false, count: node.childCount)}',
-                                    style: cellTextStyle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: targets.length < 2
-                                ? null
-                                : (id) => _selectTarget(document, id),
                           ),
                         ),
                       ),
+                    )
+                  else if (!widget.readOnly)
+                    Container(
+                      height: barHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.table_rows_outlined,
+                            color: muted,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${document.formatPath(target)}  \u00b7  ${target.childCount} ${strings.childrenLabel(isObject: false, count: target.childCount)}',
+                              style: cellTextStyle,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  )
-                else if (!widget.readOnly)
-                  Container(
-                    height: barHeight,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Row(
-                      children: [
-                        Icon(Icons.table_rows_outlined, color: muted, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${document.formatPath(target)}  \u00b7  ${target.childCount} ${strings.childrenLabel(isObject: false, count: target.childCount)}',
-                            style: cellTextStyle,
-                            overflow: TextOverflow.ellipsis,
+                  if (_session.searchVisible && editing == null)
+                    JsonFindBar(
+                      query: _session.searchQuery,
+                      options: _session.searchOptions,
+                      error: _session.searchError,
+                      totalMatches: _session.searchMatchCount,
+                      currentMatchIndex: _session.currentSearchMatchIndex,
+                      onQueryChanged: _onTableFindQuery,
+                      onOptionsChanged: _onTableFindOptions,
+                      onPreviousMatch: _previousTableMatch,
+                      onNextMatch: _nextTableMatch,
+                      onClose: _closeTableFind,
+                      enableReplace: !widget.readOnly,
+                      replaceExpanded: _replaceExpanded,
+                      onReplaceExpandedChanged: (value) =>
+                          setState(() => _replaceExpanded = value),
+                      onReplace: _replaceTableCurrent,
+                      onReplaceAll: _replaceTableAll,
+                      canReplace:
+                          !widget.readOnly && _session.searchMatchCount > 0,
+                      canReplaceAll:
+                          !widget.readOnly && _session.searchMatchCount > 0,
+                      hintText: strings.tableSearchHint,
+                      statusMessage: _searchStatus,
+                      trailing: [
+                        SizedBox(
+                          width: 180,
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String?>(
+                              value:
+                                  columns.any(
+                                    (c) =>
+                                        c.identity ==
+                                        _session.searchColumnIdentity,
+                                  )
+                                  ? _session.searchColumnIdentity
+                                  : null,
+                              isExpanded: true,
+                              isDense: true,
+                              style: cellTextStyle,
+                              dropdownColor: style.palette.background,
+                              iconEnabledColor: foreground,
+                              items: [
+                                DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text(
+                                    strings.tableSearchAllColumns,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                for (final column in columns)
+                                  DropdownMenuItem<String?>(
+                                    value: column.identity,
+                                    child: Text(
+                                      column.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                _session.setSearchColumn(value);
+                                _searchStatus = null;
+                                setState(() {});
+                                _revealTableMatch();
+                              },
+                            ),
+                          ),
+                        ),
+                        if (hiddenCount > 0)
+                          Text(
+                            strings.tableHiddenColumns(hiddenCount),
+                            style: cellTextStyle.copyWith(color: muted),
+                          ),
+                        Semantics(
+                          button: true,
+                          toggled: _session.filterMatchingRows,
+                          label: strings.filterToMatches,
+                          child: Tooltip(
+                            message: strings.filterToMatches,
+                            child: IconButton(
+                              icon: Icon(
+                                style.icons.filter,
+                                size: 18,
+                                color: _session.filterMatchingRows
+                                    ? (style.palette.focusRing)
+                                    : muted,
+                              ),
+                              onPressed: () {
+                                _session.setFilterMatchingRows(
+                                  !_session.filterMatchingRows,
+                                );
+                                setState(() {});
+                              },
+                            ),
                           ),
                         ),
                       ],
+                      style: style,
+                      strings: strings,
+                      textController: _searchText,
+                      focusNode: _searchFocus,
+                      replaceController: _replaceText,
+                      replaceFocusNode: _replaceFocus,
                     ),
-                  ),
-                if (_expandedEditor && editing != null)
-                  if (shortEditor)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: editor(),
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: available * 0.5),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: editor(),
-                      ),
+                  if (widget.options.enableRowSelection &&
+                      widget.options.showSelectionBar &&
+                      editing == null &&
+                      _session.hasRowSelection)
+                    _buildTableSelectionBar(
+                      context,
+                      style: style,
+                      strings: strings,
+                      displayedRows: displayedRows,
+                      foreground: foreground,
                     ),
-                if (_cellError != null)
-                  Semantics(
-                    liveRegion: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
+                  if (_expandedEditor && editing != null)
+                    if (shortEditor)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: editor(),
+                        ),
+                      )
+                    else
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: available * 0.5),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: editor(),
+                        ),
                       ),
-                      child: Text(
-                        _cellError!,
-                        style: TextStyle(
-                          color:
-                              style.palette.error ??
-                              Theme.of(context).colorScheme.error,
+                  if (_cellError != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          _cellError!,
+                          style: TextStyle(
+                            color:
+                                style.palette.error ??
+                                Theme.of(context).colorScheme.error,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                if (shortEditor)
-                  const SizedBox.shrink()
-                else if (rows.isEmpty)
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        strings.tableEmpty,
-                        style: TextStyle(color: muted),
+                  if (shortEditor)
+                    const SizedBox.shrink()
+                  else if (rows.isEmpty)
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          strings.tableEmpty,
+                          style: TextStyle(color: muted),
+                        ),
                       ),
-                    ),
-                  )
-                else
-                  Expanded(child: grid),
-              ],
+                    )
+                  else
+                    Expanded(child: grid),
+                ],
+              ),
             );
           },
         );
@@ -1336,8 +1625,642 @@ class _JsonTableState extends State<JsonTable> {
         loadGeneration: _doc.loadGeneration,
       );
       _session.setSort(identity: null, ascending: true);
+      _searchStatus = null;
       _resetEdit();
     });
+  }
+
+  /// Underlying primitive text of [cell] used for table search.
+  static String _cellValueText(JsonNode cell) {
+    return switch (cell.kind) {
+      JsonNodeKind.string => cell.value as String,
+      JsonNodeKind.number || JsonNodeKind.boolean => '${cell.value}',
+      JsonNodeKind.nullValue => 'null',
+      _ => '',
+    };
+  }
+
+  /// Computes matches over all displayed rows in sorted order, then
+  /// column order. Headers, missing cells, collection summaries, and
+  /// columns hidden by `maxColumns` are excluded.
+  ({List<JsonTableSearchMatch> matches, String? error}) _computeTableMatches(
+    JsonDocument document,
+    List<JsonNode> sortedRows,
+    List<_TableColumn> columns,
+  ) {
+    final query = _session.searchQuery;
+    if (query.isEmpty) return (matches: const [], error: null);
+    final compiled = compileSearchPattern(
+      query,
+      _session.searchOptions,
+      dotAll: true,
+    );
+    final pattern = compiled.regExp;
+    if (pattern == null) return (matches: const [], error: compiled.error);
+    final scopeIdentity = _session.searchColumnIdentity;
+    final scopeColumns = scopeIdentity == null
+        ? columns
+        : [
+            for (final column in columns)
+              if (column.identity == scopeIdentity) column,
+          ];
+    final effectiveColumns = scopeColumns.isEmpty ? columns : scopeColumns;
+    final matches = <JsonTableSearchMatch>[];
+    for (final row in sortedRows) {
+      final cells = _cellsForRow(document, row);
+      for (final column in effectiveColumns) {
+        final cell = cells[column.identity];
+        if (cell == null || cell.isCollection || cell.isCircularReference) {
+          continue;
+        }
+        if (pattern.hasMatch(_cellValueText(cell))) {
+          matches.add(
+            JsonTableSearchMatch(
+              rowId: row.id,
+              columnIdentity: column.identity,
+            ),
+          );
+        }
+      }
+    }
+    return (matches: matches, error: null);
+  }
+
+  /// Opens the Table Find panel (committing/discarding a cell edit first
+  /// through the normal leave path) and focuses it.
+  void _openTableFind({bool replace = false}) {
+    if (!_leaveCell()) return;
+    final wasVisible = _session.searchVisible;
+    _session.setSearchVisible(true);
+    if (replace && !widget.readOnly) _replaceExpanded = true;
+    if (!wasVisible) widget.onSearchVisibilityChanged?.call(true);
+    setState(() {});
+    _focusTableFindField();
+  }
+
+  void _focusTableFindField() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_session.searchVisible) return;
+      if (_replaceExpanded) {
+        _replaceFocus.requestFocus();
+      } else {
+        _searchFocus.requestFocus();
+        _searchText.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _searchText.text.length,
+        );
+      }
+    });
+  }
+
+  /// Closes the Find panel, clearing the query (and thus any row filter).
+  void _closeTableFind() {
+    if (!_session.searchVisible) return;
+    _session.setSearchVisible(false);
+    _session.setSearchQuery('');
+    _searchText.clear();
+    _replaceExpanded = false;
+    _searchStatus = null;
+    widget.onSearchVisibilityChanged?.call(false);
+    setState(() {});
+    _searchFocus.unfocus();
+    if (_editingColumn == null) _cellFocus.unfocus();
+  }
+
+  void _onTableFindQuery(String query) {
+    _session.setSearchQuery(query);
+    _searchStatus = null;
+    setState(() {});
+    _revealTableMatch();
+  }
+
+  void _onTableFindOptions(JsonTreeSearchOptions options) {
+    _session.setSearchOptions(options);
+    _searchStatus = null;
+    setState(() {});
+    _revealTableMatch();
+  }
+
+  void _nextTableMatch() {
+    _session.nextSearchMatch();
+    setState(() {});
+    _revealTableMatch();
+  }
+
+  void _previousTableMatch() {
+    _session.previousSearchMatch();
+    setState(() {});
+    _revealTableMatch();
+  }
+
+  /// Scrolls both axes to the active match's cell (runs after the build
+  /// that recomputed matches).
+  void _revealTableMatch() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final match = _session.currentSearchMatch;
+      if (match == null) return;
+      final rowIndex = _lastDisplayedRows.indexWhere(
+        (row) => row.id == match.rowId,
+      );
+      final columnIndex = _lastColumns.indexWhere(
+        (column) => column.identity == match.columnIdentity,
+      );
+      if (rowIndex < 0) return;
+      if (_tableVScroll.hasClients) {
+        final position = _tableVScroll.position;
+        final target =
+            rowIndex * _lastRowHeight - position.viewportDimension * 0.35;
+        _tableVScroll.jumpTo(
+          target.clamp(position.minScrollExtent, position.maxScrollExtent),
+        );
+      }
+      if (_tableHScroll.hasClients && columnIndex >= 0) {
+        final position = _tableHScroll.position;
+        final target = _lastIndexWidth + columnIndex * _lastColumnWidth - 40;
+        _tableHScroll.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+      }
+    });
+  }
+
+  /// Resolves a search [match] against the current document.
+  ({JsonNode row, _TableColumn column, JsonNode? cell})? _resolveTableMatch(
+    JsonTableSearchMatch match,
+  ) {
+    final document = _doc.document;
+    final row = document.nodeById(match.rowId);
+    _TableColumn? column;
+    for (final candidate in _lastColumns) {
+      if (candidate.identity == match.columnIdentity) {
+        column = candidate;
+        break;
+      }
+    }
+    if (row == null || column == null) return null;
+    final cell = _resolveSegments(document, row, column.segments);
+    return (row: row, column: column, cell: cell);
+  }
+
+  void _rejectTableReplace(int rowNumber, String columnLabel) {
+    setState(
+      () =>
+          _searchStatus = _resolveStrings(context)
+              .tableReplaceRejected(row: rowNumber, column: columnLabel),
+    );
+  }
+
+  /// One cell's replacement plan: substituted text, typed value, count.
+  ({Object? value, int count})? _planTableReplacement(
+    JsonNode cell,
+    String replacement,
+  ) {
+    final original = _cellValueText(cell);
+    final substituted = replaceAllTextMatches(
+      original,
+      _session.searchQuery,
+      replacement,
+      _session.searchOptions,
+    );
+    if (substituted.count == 0 || substituted.text == original) return null;
+    final parsed = parseJsonTreeInlineValue(
+      text: substituted.text,
+      node: cell,
+      typing: widget.options.valueTyping,
+      strings: _resolveStrings(context),
+    );
+    if (!parsed.isValid) return null;
+    return (value: parsed.value, count: substituted.count);
+  }
+
+  /// Replaces the active match's cell as one atomic edit.
+  int _replaceTableCurrent(String replacement) {
+    if (widget.readOnly || !_leaveCell()) return 0;
+    final match = _session.currentSearchMatch;
+    if (match == null) return 0;
+    final resolved = _resolveTableMatch(match);
+    if (resolved == null) return 0;
+    final rowNumber = (resolved.row.arrayIndex ?? 0) + 1;
+    final cell = resolved.cell;
+    if (cell == null ||
+        cell.isCollection ||
+        cell.isCircularReference ||
+        !_allowed(cell, JsonTreeEditAction.editValue)) {
+      _rejectTableReplace(rowNumber, resolved.column.label);
+      return 0;
+    }
+    final plan = _planTableReplacement(cell, replacement);
+    if (plan == null) {
+      _rejectTableReplace(rowNumber, resolved.column.label);
+      return 0;
+    }
+    final result = _doc.applyEdits([
+      JsonSetValueEdit(targetId: cell.id, value: plan.value),
+    ]);
+    if (!result.applied) {
+      widget.options.onEditRejected?.call(result);
+      _rejectTableReplace(rowNumber, resolved.column.label);
+      return 0;
+    }
+    _searchStatus = null;
+    setState(() {});
+    _revealTableMatch();
+    return plan.count;
+  }
+
+  /// Replaces every match as one atomic batch.
+  ///
+  /// Every cell is permission- and typing-checked against a snapshot
+  /// first; on any stale, invalid, or denied cell nothing changes, the
+  /// offending cell is reported, and the query is kept.
+  int _replaceTableAll(String replacement) {
+    if (widget.readOnly || !_leaveCell()) return 0;
+    final snapshot = _session.searchMatches;
+    if (snapshot.isEmpty) return 0;
+    final edits = <JsonEdit>[];
+    var total = 0;
+    for (final match in snapshot) {
+      final resolved = _resolveTableMatch(match);
+      if (resolved == null) return 0;
+      final rowNumber = (resolved.row.arrayIndex ?? 0) + 1;
+      final cell = resolved.cell;
+      if (cell == null ||
+          cell.isCollection ||
+          cell.isCircularReference ||
+          !_allowed(cell, JsonTreeEditAction.editValue)) {
+        _rejectTableReplace(rowNumber, resolved.column.label);
+        return 0;
+      }
+      final plan = _planTableReplacement(cell, replacement);
+      if (plan == null) {
+        _rejectTableReplace(rowNumber, resolved.column.label);
+        return 0;
+      }
+      edits.add(JsonSetValueEdit(targetId: cell.id, value: plan.value));
+      total += plan.count;
+    }
+    if (edits.isEmpty) return 0;
+    final result = _doc.applyEdits(edits);
+    if (!result.applied) {
+      widget.options.onEditRejected?.call(result);
+      final first = _resolveTableMatch(snapshot.first);
+      if (first != null) {
+        _rejectTableReplace(
+          (first.row.arrayIndex ?? 0) + 1,
+          first.column.label,
+        );
+      }
+      return 0;
+    }
+    _searchStatus = null;
+    setState(() {});
+    _revealTableMatch();
+    return total;
+  }
+
+  bool _headerCheckboxAllSelected(List<JsonNode> displayed) =>
+      displayed.isNotEmpty &&
+      displayed.every((row) => _session.selectedRowIds.contains(row.id));
+
+  bool? _headerCheckboxValue(List<JsonNode> displayed) {
+    if (displayed.isEmpty) return false;
+    if (_headerCheckboxAllSelected(displayed)) return true;
+    final any = displayed.any(
+      (row) => _session.selectedRowIds.contains(row.id),
+    );
+    return any ? null : false;
+  }
+
+  /// Toggles selection of a row checkbox; Shift extends from the anchor
+  /// in displayed order.
+  void _onRowCheckboxChanged(JsonNode row, bool shift) {
+    if (!widget.options.enableRowSelection) return;
+    _bulkStatus = null;
+    if (shift && _session.selectionAnchorId != null) {
+      final anchorIndex = _lastDisplayedRows.indexWhere(
+        (r) => r.id == _session.selectionAnchorId,
+      );
+      final rowIndex = _lastDisplayedRows.indexWhere((r) => r.id == row.id);
+      if (anchorIndex >= 0 && rowIndex >= 0) {
+        final lo = math.min(anchorIndex, rowIndex);
+        final hi = math.max(anchorIndex, rowIndex);
+        _session.selectRows([
+          for (var i = lo; i <= hi; i++) _lastDisplayedRows[i].id,
+        ]);
+        setState(() {});
+        return;
+      }
+    }
+    _session.toggleRowSelection(row.id);
+    setState(() {});
+  }
+
+  /// Header checkbox: selects every filtered (displayed) row, or clears
+  /// the selection when every displayed row is already selected.
+  void _toggleSelectAllFiltered() {
+    if (!widget.options.enableRowSelection) return;
+    _bulkStatus = null;
+    final displayed = _lastDisplayedRows;
+    if (_headerCheckboxAllSelected(displayed)) {
+      _session.clearRowSelection();
+    } else {
+      _session.selectRows([for (final row in displayed) row.id]);
+    }
+    setState(() {});
+  }
+
+  /// Selected rows in current displayed order (hidden rows excluded).
+  List<JsonNode> _selectedRowsInDisplayOrder(List<JsonNode> displayed) => [
+    for (final row in displayed)
+      if (_session.selectedRowIds.contains(row.id)) row,
+  ];
+
+  /// Copies the selected full row objects as a JSON array, in display
+  /// order (also for a single row).
+  Future<void> _copySelectedRows(List<JsonNode> rows) async {
+    final document = _doc.document;
+    final values = [for (final row in rows) document.subtreeJsonValue(row)];
+    final text = const JsonEncoder.withIndent('  ').convert(values);
+    await _writeClipboard(text);
+    widget.onJsonCopied?.call(text);
+  }
+
+  void _rejectTableBulk() {
+    setState(() => _bulkStatus = _resolveStrings(context).tableBulkRejected);
+  }
+
+  /// Duplicates every selected displayed row as one atomic edit.
+  void _duplicateSelectedRows(List<JsonNode> rows) {
+    if (widget.readOnly || !_leaveCell()) return;
+    for (final row in rows) {
+      if (!_allowed(row, JsonTreeEditAction.duplicate)) {
+        _rejectTableBulk();
+        return;
+      }
+    }
+    final result = _doc.applyEdits([
+      for (final row in rows) JsonDuplicateEdit(targetId: row.id),
+    ]);
+    if (!result.applied) {
+      widget.options.onEditRejected?.call(result);
+      _rejectTableBulk();
+      return;
+    }
+    _bulkStatus = null;
+    setState(() {});
+  }
+
+  /// Removes every selected displayed row as one atomic edit.
+  void _removeSelectedRows(List<JsonNode> rows) {
+    if (widget.readOnly || !_leaveCell()) return;
+    for (final row in rows) {
+      if (!_allowed(row, JsonTreeEditAction.remove)) {
+        _rejectTableBulk();
+        return;
+      }
+    }
+    final result = _doc.applyEdits([
+      for (final row in rows) JsonRemoveEdit(targetId: row.id),
+    ]);
+    if (!result.applied) {
+      widget.options.onEditRejected?.call(result);
+      _rejectTableBulk();
+      return;
+    }
+    _bulkStatus = null;
+    _session.clearRowSelection();
+    setState(() {});
+  }
+
+  /// The selection bar shown while rows are selected (tree-bar look).
+  Widget _buildTableSelectionBar(
+    BuildContext context, {
+    required JsonEditorStyle style,
+    required JsonEditorStrings strings,
+    required List<JsonNode> displayedRows,
+    required Color foreground,
+  }) {
+    final rows = _selectedRowsInDisplayOrder(displayedRows);
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final paletteBg = style.palette.background;
+    final surface = paletteBg != null && paletteBg.a > 0
+        ? paletteBg
+        : Theme.of(context).colorScheme.surface;
+    final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
+    final accent = style.palette.selectionBorder ?? style.palette.focusRing;
+    final errorColor =
+        style.palette.error ?? Theme.of(context).colorScheme.error;
+    final editable = !widget.readOnly;
+    return Material(
+      color: barColor,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: accent.withValues(alpha: 0.45)),
+          ),
+        ),
+        child: Padding(
+          padding: chrome.barPadding,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 860;
+              Widget action({
+                required IconData icon,
+                required String label,
+                required Color color,
+                required VoidCallback onPressed,
+              }) {
+                if (compact) {
+                  return IconButton(
+                    icon: Icon(icon, size: chrome.iconSize, color: color),
+                    tooltip: label,
+                    padding: EdgeInsets.zero,
+                    style: const ButtonStyle(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    constraints: BoxConstraints.tightFor(
+                      width: chrome.buttonExtent,
+                      height: chrome.buttonExtent,
+                    ),
+                    onPressed: onPressed,
+                  );
+                }
+                return TextButton.icon(
+                  onPressed: onPressed,
+                  style: TextButton.styleFrom(
+                    foregroundColor: color,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (style.metrics.horizontalPadding + 4).clamp(
+                        5.0,
+                        10.0,
+                      ),
+                      vertical: (style.metrics.verticalPadding * 0.5 + 1.5)
+                          .clamp(1.5, 6.0),
+                    ),
+                    minimumSize: Size(0, chrome.buttonExtent),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    textStyle: TextStyle(
+                      fontSize: chrome.fontSize,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  icon: Icon(icon, size: chrome.iconSize),
+                  label: Text(label),
+                );
+              }
+
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                        child: SizedBox(
+                          width: 3,
+                          height: (chrome.fontSize + 1.5).clamp(12.0, 16.0),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            strings.selectedCount(rows.length),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: chrome.fontSize,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: foreground,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      action(
+                        icon: style.icons.selectAll,
+                        label: strings.selectAll,
+                        color: foreground,
+                        onPressed: () {
+                          _session.selectRows([
+                            for (final row in displayedRows) row.id,
+                          ]);
+                          setState(() {});
+                        },
+                      ),
+                      const SizedBox(width: 2),
+                      action(
+                        icon: style.icons.copySelected,
+                        label: strings.copySelected,
+                        color: foreground,
+                        onPressed: () => unawaited(_copySelectedRows(rows)),
+                      ),
+                      if (editable) ...[
+                        const SizedBox(width: 2),
+                        action(
+                          icon: style.icons.duplicate,
+                          label: strings.edit.duplicate,
+                          color: foreground,
+                          onPressed: () => _duplicateSelectedRows(rows),
+                        ),
+                        const SizedBox(width: 2),
+                        action(
+                          icon: style.icons.remove,
+                          label: strings.edit.remove,
+                          color: errorColor,
+                          onPressed: () => _removeSelectedRows(rows),
+                        ),
+                      ],
+                      const SizedBox(width: 2),
+                      IconButton(
+                        icon: Icon(
+                          style.icons.clearSelection,
+                          size: chrome.iconSize,
+                          color: foreground.withValues(alpha: 0.85),
+                        ),
+                        tooltip: strings.clearSelection,
+                        padding: EdgeInsets.zero,
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        constraints: BoxConstraints.tightFor(
+                          width: chrome.buttonExtent,
+                          height: chrome.buttonExtent,
+                        ),
+                        onPressed: () {
+                          _bulkStatus = null;
+                          _session.clearRowSelection();
+                          setState(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                  if (_bulkStatus != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          _bulkStatus!,
+                          style: TextStyle(
+                            fontSize: chrome.secondaryFontSize,
+                            color: errorColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Pane-level `Ctrl`/`Cmd`+`F` and replace-shortcut handling.
+  KeyEventResult _onTablePaneKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !widget.enableSearchShortcut) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (!widget.readOnly && _isTableReplaceShortcut(event)) {
+      _openTableFind(replace: true);
+      return KeyEventResult.handled;
+    }
+    if ((keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        event.logicalKey == LogicalKeyboardKey.keyF) {
+      if (_session.searchVisible) {
+        _closeTableFind();
+      } else {
+        _openTableFind();
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  bool _isTableReplaceShortcut(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    final platform = Theme.of(context).platform;
+    final apple =
+        platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+    if (apple) {
+      return key == LogicalKeyboardKey.keyF &&
+          keyboard.isMetaPressed &&
+          keyboard.isAltPressed;
+    }
+    return key == LogicalKeyboardKey.keyH && keyboard.isControlPressed;
   }
 
   /// Builds the shared toolbar (history, copy, target status/picker).
@@ -1356,6 +2279,12 @@ class _JsonTableState extends State<JsonTable> {
         activeRow ??
         (target.childCount > 0 ? document.childrenOf(target).first : null);
     final commands = <JsonEditorCommand>[
+      JsonEditorCommand(
+        id: 'find',
+        label: strings.find,
+        icon: Icons.search_rounded,
+        onInvoke: _openTableFind,
+      ),
       JsonEditorCommand(
         id: 'copy',
         label: strings.copyJson,
@@ -1610,6 +2539,9 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.onRemoveRow,
     required this.onCopyValue,
     required this.onCopyPath,
+    required this.selectionEnabled,
+    required this.rowSelected,
+    required this.onRowCheckboxChanged,
   });
 
   final JsonNode rowNode;
@@ -1645,6 +2577,15 @@ class _JsonTreeTableRow extends StatefulWidget {
   final ValueChanged<JsonNode> onRemoveRow;
   final Future<void> Function(JsonNode node) onCopyValue;
   final Future<void> Function(JsonNode node) onCopyPath;
+
+  /// Whether row-selection checkboxes are shown.
+  final bool selectionEnabled;
+
+  /// Whether this row is selected.
+  final bool rowSelected;
+
+  /// Called with the row and whether Shift was held (range selection).
+  final void Function(JsonNode row, bool shift) onRowCheckboxChanged;
 
   @override
   State<_JsonTreeTableRow> createState() => _JsonTreeTableRowState();
@@ -1850,7 +2791,9 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         (style.palette.background != null && style.palette.background!.a > 0)
         ? style.palette.background!
         : scheme.surface;
-    final rowBackground = (_hovered || _focused) && !_editingThisRow
+    final rowBackground = widget.rowSelected
+        ? Color.alphaBlend(style.palette.selectionFill, baseBg)
+        : (_hovered || _focused) && !_editingThisRow
         ? Color.alphaBlend(hoverColor, baseBg)
         : widget.alternate
         ? foreground.withValues(alpha: 0.028)
@@ -1886,6 +2829,47 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      if (widget.selectionEnabled)
+                        SizedBox(
+                          width: 36,
+                          height: widget.rowHeight,
+                          child: Center(
+                            child: Focus(
+                              canRequestFocus: false,
+                              onKeyEvent: (node, event) {
+                                if (event is! KeyDownEvent) {
+                                  return KeyEventResult.ignored;
+                                }
+                                final key = event.logicalKey;
+                                if (key == LogicalKeyboardKey.space ||
+                                    key == LogicalKeyboardKey.enter) {
+                                  widget.onRowCheckboxChanged(
+                                    row,
+                                    HardwareKeyboard.instance.isShiftPressed,
+                                  );
+                                  return KeyEventResult.handled;
+                                }
+                                return KeyEventResult.ignored;
+                              },
+                              child: Checkbox(
+                                key: ValueKey(
+                                  'jsonTableRowCheckbox-${row.id.index}',
+                                ),
+                                value: widget.rowSelected,
+                                semanticLabel: widget.strings.selectRowLabel(
+                                  (row.arrayIndex ?? 0) + 1,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                onChanged: (_) => widget.onRowCheckboxChanged(
+                                  row,
+                                  HardwareKeyboard.instance.isShiftPressed,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       Flexible(
                         child: Text(
                           '${(row.arrayIndex ?? 0) + 1}',

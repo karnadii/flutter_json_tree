@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
+import '../theme/json_tree_guide_style.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_path_format.dart';
 import 'json_tree_context_menu.dart';
@@ -431,23 +432,54 @@ class JsonTreeOptions {
 }
 
 /// Typed behavior settings for a `JsonCode` pane.
-///
-/// Only settings with working behavior in this release are exposed; code
-/// search, indent guides, and typing commands are additive follow-ups and
-/// deliberately have no placeholder options yet.
 @immutable
 class JsonCodeOptions {
   /// Creates code options. [indentSpaces] must be positive.
-  const JsonCodeOptions({this.indentSpaces = 4, this.onEditRejected})
-    : assert(indentSpaces > 0, 'indentSpaces must be positive');
+  const JsonCodeOptions({
+    this.indentSpaces = 4,
+    this.showIndentGuides = false,
+    this.indentGuideStyle = JsonTreeGuideStyle.defaults,
+    this.autoIndent = true,
+    this.tabIndents = false,
+    this.onEditRejected,
+  }) : assert(indentSpaces > 0, 'indentSpaces must be positive');
 
   /// Number of literal spaces per indent level when pretty-printing.
   ///
   /// Defaults to **4**. Used for the read-only source, the opening draft,
-  /// pristine-draft comparison, and Format. Minify stays compact. Changing
-  /// the count refreshes generated text but leaves a user-edited draft
-  /// untouched until Format or Revert.
+  /// pristine-draft comparison, Format, and the Indent/Outdent commands.
+  /// Minify stays compact. Changing the count refreshes generated text but
+  /// leaves a user-edited draft untouched until Format or Revert. Tree
+  /// indent width (`JsonTreeOptions.indentWidth`) never affects this.
   final int indentSpaces;
+
+  /// Whether vertical indent guides are painted in the viewer and editor.
+  ///
+  /// Off by default to preserve the plain appearance. Guides align with the
+  /// actual leading whitespace of each (possibly incomplete) draft line and
+  /// are painted for visible lines only.
+  final bool showIndentGuides;
+
+  /// Appearance of the Code indent guides (pattern, width, color).
+  ///
+  /// Shares [JsonTreeGuideStyle] with the tree; the style's `visible` flag
+  /// must also be true for guides to paint (see [showIndentGuides]).
+  final JsonTreeGuideStyle indentGuideStyle;
+
+  /// Whether Enter carries the current indentation into the new line and
+  /// adds one [indentSpaces] level after an opening `{` or `[` outside a
+  /// string. Defaults to `true`.
+  final bool autoIndent;
+
+  /// Whether Tab and Shift+Tab indent/outdent instead of moving focus.
+  ///
+  /// Defaults to `false`, which keeps normal Tab focus traversal. When
+  /// `true`, Tab indents the caret line (or every line touched by a
+  /// selection) by [indentSpaces] spaces and Shift+Tab outdents by up to
+  /// one level; each command is one local typing-undo step. Press Escape
+  /// to leave the editor by keyboard (focus returns to the enclosing
+  /// scope) or to close the Find panel first when it is open.
+  final bool tabIndents;
 
   /// Called when the controller rejects an applied draft.
   final ValueChanged<JsonEditResult>? onEditRejected;
@@ -455,12 +487,20 @@ class JsonCodeOptions {
   /// Indentation string for [indentSpaces].
   String get indent => ' ' * indentSpaces;
 
-  /// Returns a copy with [indentSpaces] replaced.
+  /// Returns a copy with the given fields replaced.
   JsonCodeOptions copyWith({
     int? indentSpaces,
+    bool? showIndentGuides,
+    JsonTreeGuideStyle? indentGuideStyle,
+    bool? autoIndent,
+    bool? tabIndents,
     ValueChanged<JsonEditResult>? onEditRejected,
   }) => JsonCodeOptions(
     indentSpaces: indentSpaces ?? this.indentSpaces,
+    showIndentGuides: showIndentGuides ?? this.showIndentGuides,
+    indentGuideStyle: indentGuideStyle ?? this.indentGuideStyle,
+    autoIndent: autoIndent ?? this.autoIndent,
+    tabIndents: tabIndents ?? this.tabIndents,
     onEditRejected: onEditRejected ?? this.onEditRejected,
   );
 
@@ -469,10 +509,21 @@ class JsonCodeOptions {
       identical(this, other) ||
       other is JsonCodeOptions &&
           indentSpaces == other.indentSpaces &&
+          showIndentGuides == other.showIndentGuides &&
+          indentGuideStyle == other.indentGuideStyle &&
+          autoIndent == other.autoIndent &&
+          tabIndents == other.tabIndents &&
           onEditRejected == other.onEditRejected;
 
   @override
-  int get hashCode => Object.hash(indentSpaces, onEditRejected);
+  int get hashCode => Object.hash(
+    indentSpaces,
+    showIndentGuides,
+    indentGuideStyle,
+    autoIndent,
+    tabIndents,
+    onEditRejected,
+  );
 }
 
 /// Typed behavior settings for a `JsonTable` pane.
@@ -484,6 +535,8 @@ class JsonTableOptions {
     this.maxColumns = 24,
     this.flattenNested = true,
     this.targetPath,
+    this.enableRowSelection = false,
+    this.showSelectionBar = true,
     this.showRowActions = true,
     this.rowActionsVisibility = JsonTreeRowActionsVisibility.hoverOrFocus,
     this.valueBuilder,
@@ -515,6 +568,20 @@ class JsonTableOptions {
   /// Unlike node ids, typed segments survive a root replacement such as
   /// Code Apply, so the same array can be re-resolved by location.
   final List<Object>? targetPath;
+
+  /// Whether whole-row multi-selection is enabled (off by default).
+  ///
+  /// When enabled, rows show checkboxes with a tri-state header checkbox,
+  /// Shift-click ranges in displayed order, and a selection bar with
+  /// JSON-array copy and (when editable) Duplicate/Remove. Selection is
+  /// tracked by node id in the `JsonTableSession`, kept through sorting,
+  /// intersected with remaining rows when filtering changes, and cleared
+  /// when the target array changes or on a fresh load.
+  final bool enableRowSelection;
+
+  /// Whether the built-in row-selection bar is shown while rows are
+  /// selected. Requires [enableRowSelection].
+  final bool showSelectionBar;
 
   /// Whether each row shows hover/focus row actions.
   final bool showRowActions;
@@ -548,6 +615,8 @@ class JsonTableOptions {
     int? maxColumns,
     bool? flattenNested,
     List<Object>? targetPath,
+    bool? enableRowSelection,
+    bool? showSelectionBar,
     bool? showRowActions,
     JsonTreeRowActionsVisibility? rowActionsVisibility,
     JsonTreeValueBuilder? valueBuilder,
@@ -562,6 +631,8 @@ class JsonTableOptions {
       maxColumns: maxColumns ?? this.maxColumns,
       flattenNested: flattenNested ?? this.flattenNested,
       targetPath: targetPath ?? this.targetPath,
+      enableRowSelection: enableRowSelection ?? this.enableRowSelection,
+      showSelectionBar: showSelectionBar ?? this.showSelectionBar,
       showRowActions: showRowActions ?? this.showRowActions,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       valueBuilder: valueBuilder ?? this.valueBuilder,
@@ -581,6 +652,8 @@ class JsonTableOptions {
           maxColumns == other.maxColumns &&
           flattenNested == other.flattenNested &&
           listEquals(targetPath, other.targetPath) &&
+          enableRowSelection == other.enableRowSelection &&
+          showSelectionBar == other.showSelectionBar &&
           showRowActions == other.showRowActions &&
           rowActionsVisibility == other.rowActionsVisibility &&
           valueBuilder == other.valueBuilder &&
@@ -596,6 +669,8 @@ class JsonTableOptions {
     maxColumns,
     flattenNested,
     targetPath == null ? null : Object.hashAll(targetPath!),
+    enableRowSelection,
+    showSelectionBar,
     showRowActions,
     rowActionsVisibility,
     valueBuilder,

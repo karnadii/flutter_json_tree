@@ -638,9 +638,17 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   ),
                   codeOptions: JsonCodeOptions(
                     indentSpaces: _config.codeIndentSpaces,
+                    showIndentGuides: _config.codeShowGuides,
+                    indentGuideStyle: JsonTreeGuideStyle(
+                      pattern: _config.guidePattern,
+                      width: 1.2,
+                    ),
+                    autoIndent: _config.codeAutoIndent,
+                    tabIndents: _config.codeTabIndents,
                   ),
                   tableOptions: JsonTableOptions(
                     flattenNested: _config.flattenNested,
+                    enableRowSelection: _config.enableTableRowSelection,
                     valueTyping: _config.valueTyping,
                     valueBuilder: _config.enableValueDisplay
                         ? _buildValueDisplay

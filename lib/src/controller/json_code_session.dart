@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../core/json_document.dart';
+import '../core/json_tree_search_options.dart';
+import '../core/text_search.dart';
 
 /// Holds the draft state of one `JsonCode` pane across unmounts and mode
 /// switches: the edited text and selection, the document revision the draft
@@ -46,6 +48,138 @@ class JsonCodeSession extends ChangeNotifier {
 
   final List<TextEditingValue> _undoStack = <TextEditingValue>[];
   final List<TextEditingValue> _redoStack = <TextEditingValue>[];
+
+  String _searchQuery = '';
+  JsonTreeSearchOptions _searchOptions = JsonTreeSearchOptions.defaults;
+  String _searchError = '';
+  List<TextSearchMatch> _searchMatches = const [];
+  int _currentSearchMatchIndex = -1;
+  bool _searchVisible = false;
+
+  /// Current Code search query (per pane; never shared with tree search).
+  String get searchQuery => _searchQuery;
+
+  /// Current Code search options.
+  JsonTreeSearchOptions get searchOptions => _searchOptions;
+
+  /// Invalid-pattern message for the current search, or `null`.
+  String? get searchError => _searchError.isEmpty ? null : _searchError;
+
+  /// Matches of [searchQuery] in the current source, as UTF-16 offsets.
+  List<TextSearchMatch> get searchMatches =>
+      List<TextSearchMatch>.unmodifiable(_searchMatches);
+
+  /// Number of current matches.
+  int get searchMatchCount => _searchMatches.length;
+
+  /// Index of the active match, or `-1` when there is none.
+  int get currentSearchMatchIndex => _currentSearchMatchIndex;
+
+  /// The active match, or `null` when there is none.
+  TextSearchMatch? get currentSearchMatch =>
+      _currentSearchMatchIndex >= 0 &&
+          _currentSearchMatchIndex < _searchMatches.length
+      ? _searchMatches[_currentSearchMatchIndex]
+      : null;
+
+  /// Whether the Find panel is shown for this pane.
+  bool get searchVisible => _searchVisible;
+
+  /// Sets Find-panel visibility and notifies listeners on change.
+  void setSearchVisible(bool visible) {
+    if (_searchVisible == visible) return;
+    _searchVisible = visible;
+    notifyListeners();
+  }
+
+  /// Sets Find-panel visibility without notifying (used during build-time
+  /// revalidation and initialization by the mounted widget).
+  void setSearchVisibleSilently(bool visible) => _searchVisible = visible;
+
+  /// Recomputes matches for [source] with the given query/options.
+  ///
+  /// With [resetCurrent] the active match resets to the first match (used
+  /// for query or option changes); otherwise the match at the previous
+  /// active start offset is kept when it still exists (used after text
+  /// edits). Listeners are notified only when the match state changed,
+  /// unless [notify] is false (used during build-time revalidation).
+  void updateSearch({
+    required String query,
+    required JsonTreeSearchOptions options,
+    required String source,
+    bool resetCurrent = false,
+    bool notify = true,
+  }) {
+    final previousStart = currentSearchMatch?.start;
+    final previousIndex = _currentSearchMatchIndex;
+    final result = findTextMatches(source, query, options);
+    final changed =
+        query != _searchQuery ||
+        options != _searchOptions ||
+        result.error != (_searchError.isEmpty ? null : _searchError) ||
+        !_sameMatches(result.matches, _searchMatches);
+    _searchQuery = query;
+    _searchOptions = options;
+    _searchError = result.error ?? '';
+    _searchMatches = result.matches;
+    if (_searchMatches.isEmpty) {
+      _currentSearchMatchIndex = -1;
+    } else if (resetCurrent || previousStart == null) {
+      _currentSearchMatchIndex = 0;
+    } else {
+      var found = -1;
+      for (var i = 0; i < _searchMatches.length; i++) {
+        if (_searchMatches[i].start == previousStart) {
+          found = i;
+          break;
+        }
+      }
+      _currentSearchMatchIndex = found >= 0
+          ? found
+          : previousIndex.clamp(0, _searchMatches.length - 1);
+    }
+    if (notify && changed) notifyListeners();
+  }
+
+  /// Moves to the next match, wrapping around, and notifies listeners.
+  void nextSearchMatch() {
+    if (_searchMatches.isEmpty) return;
+    _currentSearchMatchIndex =
+        (_currentSearchMatchIndex + 1) % _searchMatches.length;
+    notifyListeners();
+  }
+
+  /// Moves to the previous match, wrapping around, and notifies listeners.
+  void previousSearchMatch() {
+    if (_searchMatches.isEmpty) return;
+    _currentSearchMatchIndex = _currentSearchMatchIndex <= 0
+        ? _searchMatches.length - 1
+        : _currentSearchMatchIndex - 1;
+    notifyListeners();
+  }
+
+  /// Makes the match at [index] active (clamped) and notifies listeners.
+  void selectSearchMatch(int index) {
+    if (_searchMatches.isEmpty) {
+      if (_currentSearchMatchIndex != -1) {
+        _currentSearchMatchIndex = -1;
+        notifyListeners();
+      }
+      return;
+    }
+    final clamped = index.clamp(0, _searchMatches.length - 1);
+    if (clamped == _currentSearchMatchIndex) return;
+    _currentSearchMatchIndex = clamped;
+    notifyListeners();
+  }
+
+  static bool _sameMatches(List<TextSearchMatch> a, List<TextSearchMatch> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   /// Whether a draft snapshot exists.
   bool get hasDraft => draft != null;
@@ -109,6 +243,10 @@ class JsonCodeSession extends ChangeNotifier {
   }
 
   /// Clears the draft, folds, scroll offset, error, and typing history.
+  ///
+  /// The search query, options, and panel visibility are kept (matches are
+  /// discarded and recomputed against the next source); a fresh load still
+  /// discards the draft itself via [resetForNewLoad].
   void clearDraft() {
     draft = null;
     baselineDocument = null;
@@ -118,6 +256,9 @@ class JsonCodeSession extends ChangeNotifier {
     collapsedFolds.clear();
     scrollOffset = 0;
     clearTypingHistory();
+    _searchMatches = const [];
+    _currentSearchMatchIndex = -1;
+    _searchError = '';
     notifyListeners();
   }
 

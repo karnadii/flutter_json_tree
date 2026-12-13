@@ -176,8 +176,10 @@ class JsonEditor extends StatefulWidget {
   /// Builds custom toolbar content for the active pane.
   final JsonEditorToolbarBuilder? toolbarBuilder;
 
-  /// Whether the tree pane's search bar slot starts visible. Tree only:
-  /// Code and Table have no search in this release.
+  /// Whether the active pane's Find panel starts visible.
+  ///
+  /// Each pane (tree, code, table) keeps its own independent search state
+  /// in its session; this only seeds initial visibility.
   final bool showSearchBar;
 
   /// Builds custom content for the tree pane's search bar slot.
@@ -186,10 +188,10 @@ class JsonEditor extends StatefulWidget {
   /// Builds the placeholder shown when a tree search hides every row.
   final JsonTreeNoMatchesBuilder? noMatchesBuilder;
 
-  /// Whether `Ctrl`/`Cmd`+`F` toggles the tree search bar.
+  /// Whether `Ctrl`/`Cmd`+`F` toggles the active pane's Find panel.
   final bool enableSearchShortcut;
 
-  /// Called when user interaction shows or hides the tree search bar.
+  /// Called when user interaction shows or hides the active pane's Find.
   final ValueChanged<bool>? onSearchVisibilityChanged;
 
   /// Loading state builder (owned async parses).
@@ -388,6 +390,9 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        showSearchBar: widget.showSearchBar,
+        enableSearchShortcut: widget.enableSearchShortcut,
+        onSearchVisibilityChanged: widget.onSearchVisibilityChanged,
         loadingBuilder: widget.loadingBuilder,
         errorBuilder: widget.errorBuilder,
         emptyBuilder: widget.emptyBuilder,
@@ -406,6 +411,9 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        showSearchBar: widget.showSearchBar,
+        enableSearchShortcut: widget.enableSearchShortcut,
+        onSearchVisibilityChanged: widget.onSearchVisibilityChanged,
         loadingBuilder: widget.loadingBuilder,
         errorBuilder: widget.errorBuilder,
         emptyBuilder: widget.emptyBuilder,

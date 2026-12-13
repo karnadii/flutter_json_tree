@@ -124,8 +124,10 @@ Replace superseded APIs directly and migrate package callers in the same release
 
 ### Follow-up features
 
-- ⬜ Code guides, auto-indent and indent/outdent commands
-- ⬜ Code and Table find/replace, Table filtering and row selection
+- ✅ Code guides, auto-indent and indent/outdent commands
+- ✅ Code find/replace over draft source (UTF-16 ranges, fold-aware reveal)
+- ✅ Table find/replace with column scope, row filtering, and validated batch replace
+- ✅ Table row selection (checkboxes, ranges, shared selection bar actions)
 
 ## 0.8.0 — Structural Diff view
 

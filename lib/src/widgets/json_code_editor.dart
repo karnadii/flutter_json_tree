@@ -163,9 +163,134 @@ List<InlineSpan> _highlight(String text, JsonEditorStyle theme) {
   return spans;
 }
 
+/// A match range to highlight, in source (UTF-16) offsets.
+typedef _MatchRange = ({int start, int end, bool current});
+
+/// Splits flat [spans] at [ranges] boundaries and paints match backgrounds.
+List<InlineSpan> _applyMatchHighlights(
+  List<InlineSpan> spans,
+  List<_MatchRange> ranges,
+  JsonEditorStyle theme,
+) {
+  if (ranges.isEmpty) return spans;
+  final palette = theme.palette;
+  final result = <InlineSpan>[];
+  var offset = 0;
+  for (final span in spans) {
+    if (span is! TextSpan || span.text == null) {
+      result.add(span);
+      offset += span.toPlainText().length;
+      continue;
+    }
+    final text = span.text!;
+    final spanStart = offset;
+    final spanEnd = offset + text.length;
+    offset = spanEnd;
+    var cursor = spanStart;
+    for (final range in ranges) {
+      final segStart = math.max(cursor, range.start);
+      final segEnd = math.min(spanEnd, range.end);
+      if (segStart >= segEnd || range.start >= range.end) continue;
+      if (segStart > cursor) {
+        result.add(
+          TextSpan(
+            text: text.substring(cursor - spanStart, segStart - spanStart),
+            style: span.style,
+          ),
+        );
+      }
+      result.add(
+        TextSpan(
+          text: text.substring(segStart - spanStart, segEnd - spanStart),
+          style: span.style?.copyWith(
+            backgroundColor: range.current
+                ? palette.currentMatchFill ?? palette.matchFill
+                : palette.matchFill,
+            color: range.current
+                ? palette.currentMatchText ?? palette.matchText
+                : palette.matchText,
+          ),
+        ),
+      );
+      cursor = segEnd;
+    }
+    if (cursor < spanEnd) {
+      result.add(
+        TextSpan(text: text.substring(cursor - spanStart), style: span.style),
+      );
+    }
+  }
+  return result;
+}
+
+/// Match ranges intersecting viewer [line], mapped into `lineText` offsets
+/// (folded lines map their visible prefix and suffix segments).
+List<_MatchRange> _viewerLineRanges(
+  _CodeLines lines,
+  int line,
+  List<TextSearchMatch> matches,
+  int currentIndex,
+) {
+  if (matches.isEmpty) return const [];
+  final lineStart = lines.starts[line];
+  final collapsed = lines.collapsed.contains(line);
+  final int spanEnd;
+  final _Fold? fold = collapsed ? lines.folds[line] : null;
+  if (fold != null) {
+    spanEnd = lines.endOf(fold.lastLine) + 1;
+  } else {
+    spanEnd = lines.endOf(line) + 1;
+  }
+  final ranges = <_MatchRange>[];
+  for (var i = 0; i < matches.length; i++) {
+    final match = matches[i];
+    final current = i == currentIndex;
+    if (fold == null) {
+      final start = math.max(match.start, lineStart);
+      final end = math.min(match.end, spanEnd - 1);
+      if (start < end) {
+        ranges.add((
+          start: start - lineStart,
+          end: end - lineStart,
+          current: current,
+        ));
+      }
+      continue;
+    }
+    // Visible prefix before the fold.
+    final prefixEnd = math.min(match.end, fold.start);
+    if (match.start < prefixEnd && prefixEnd > lineStart) {
+      final start = math.max(match.start, lineStart);
+      if (start < prefixEnd) {
+        ranges.add((
+          start: start - lineStart,
+          end: prefixEnd - lineStart,
+          current: current,
+        ));
+      }
+    }
+    // Visible suffix after the fold: lineText places it right after '…'.
+    final suffixStart = math.max(match.start, fold.end);
+    final suffixEnd = math.min(match.end, spanEnd - 1);
+    if (suffixStart < suffixEnd) {
+      final base = (fold.start - lineStart) + 1;
+      ranges.add((
+        start: base + (suffixStart - fold.end),
+        end: base + (suffixEnd - fold.end),
+        current: current,
+      ));
+    }
+  }
+  ranges.sort((a, b) => a.start.compareTo(b.start));
+  return ranges;
+}
+
 class _CodeBuffer extends TextEditingController {
   late JsonEditorStyle theme;
   _CodeLines lines = _CodeLines('');
+
+  /// Search-match ranges highlighted over the syntax colors.
+  List<_MatchRange> matchRanges = const [];
 
   // Keep a single platform text input and selection across the whole draft,
   // but limit expensive per-token spans to the viewport and its surroundings.
@@ -232,6 +357,128 @@ class _CodeBuffer extends TextEditingController {
         ],
       );
     }
-    return TextSpan(style: style, children: _colored(displayed));
+    return TextSpan(
+      style: style,
+      children: matchRanges.isEmpty
+          ? _colored(displayed)
+          : _applyMatchHighlights(_colored(displayed), matchRanges, theme),
+    );
   }
+}
+
+/// One vertical indent-guide segment in content coordinates.
+typedef _CodeGuideSegment = ({double x, double top, double bottom});
+
+/// Counts leading indentation levels of [line] in units of [indentSpaces]
+/// spaces (a tab counts as one level).
+int _codeIndentLevels(String line, int indentSpaces) {
+  var spaces = 0;
+  var tabs = 0;
+  for (var i = 0; i < line.length; i++) {
+    final c = line.codeUnitAt(i);
+    if (c == 0x20) {
+      spaces++;
+    } else if (c == 0x09) {
+      tabs++;
+    } else {
+      break;
+    }
+  }
+  return tabs + spaces ~/ indentSpaces;
+}
+
+/// Builds guide segments for [displayLines] (source line indices in display
+/// order) aligned with actual leading whitespace. [textX] is the x of the
+/// first text column; [firstDisplayIndex] is the display index of the first
+/// entry, used to phase-align dashes across rows.
+List<_CodeGuideSegment> _codeGuideSegments(
+  _CodeLines lines,
+  List<int> displayLines, {
+  required double lineHeight,
+  required double advance,
+  required int indentSpaces,
+  required double textX,
+  int firstDisplayIndex = 0,
+}) {
+  final indentPx = indentSpaces * advance;
+  final segments = <_CodeGuideSegment>[];
+  for (var d = 0; d < displayLines.length; d++) {
+    final line = displayLines[d];
+    final raw = lines.source.substring(lines.starts[line], lines.endOf(line));
+    var levels = _codeIndentLevels(raw, indentSpaces);
+    if (raw.trim().isEmpty && levels > 0) levels--;
+    final top = (firstDisplayIndex + d) * lineHeight;
+    for (var level = 1; level <= levels; level++) {
+      segments.add((
+        x: textX + (level - 0.5) * indentPx,
+        top: top,
+        bottom: top + lineHeight,
+      ));
+    }
+  }
+  return segments;
+}
+
+/// Paints Code indent guides reusing the tree guide pattern vocabulary.
+class _CodeGuidePainter extends CustomPainter {
+  const _CodeGuidePainter({
+    required this.segments,
+    required this.pattern,
+    required this.color,
+    required this.width,
+  });
+
+  /// Segments in canvas coordinates.
+  final List<_CodeGuideSegment> segments;
+
+  /// Dash pattern.
+  final JsonTreeGuidePattern pattern;
+
+  /// Stroke color.
+  final Color color;
+
+  /// Stroke width.
+  final double width;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (color == Colors.transparent || segments.isEmpty) return;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = width
+      ..style = PaintingStyle.stroke;
+    final dashHeight = pattern == JsonTreeGuidePattern.dotted ? 1.0 : 4.0;
+    final dashSpace = pattern == JsonTreeGuidePattern.dotted ? 2.0 : 3.0;
+    for (final segment in segments) {
+      final x = segment.x;
+      if (x < 0 || x > size.width) continue;
+      if (segment.bottom < 0 || segment.top > size.height) continue;
+      if (pattern == JsonTreeGuidePattern.solid) {
+        canvas.drawLine(
+          Offset(x, segment.top),
+          Offset(x, segment.bottom),
+          paint,
+        );
+        continue;
+      }
+      final period = dashHeight + dashSpace;
+      final phase = period <= 0 ? 0.0 : segment.top % period;
+      var y = segment.top - phase;
+      while (y < segment.bottom) {
+        final from = y < segment.top ? segment.top : y;
+        final to = (y + dashHeight)
+            .clamp(segment.top, segment.bottom)
+            .toDouble();
+        if (to > from) canvas.drawLine(Offset(x, from), Offset(x, to), paint);
+        y += period;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CodeGuidePainter oldDelegate) =>
+      pattern != oldDelegate.pattern ||
+      color != oldDelegate.color ||
+      width != oldDelegate.width ||
+      !identical(segments, oldDelegate.segments);
 }

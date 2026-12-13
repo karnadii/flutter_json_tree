@@ -15,6 +15,8 @@ class JsonEditorViewport extends StatefulWidget {
     required this.thumbVisibility,
     this.header,
     this.listKey,
+    this.horizontalController,
+    this.verticalController,
   });
 
   /// Width of the complete content, including any gutter or action slots.
@@ -41,18 +43,32 @@ class JsonEditorViewport extends StatefulWidget {
   /// Explicit thumb visibility for both scrollbars.
   final bool? thumbVisibility;
 
+  /// Optional external horizontal scroll controller (for reveal jumps).
+  ///
+  /// When supplied, the viewport does not dispose it.
+  final ScrollController? horizontalController;
+
+  /// Optional external vertical scroll controller (for reveal jumps).
+  ///
+  /// When supplied, the viewport does not dispose it.
+  final ScrollController? verticalController;
+
   @override
   State<JsonEditorViewport> createState() => _JsonEditorViewportState();
 }
 
 class _JsonEditorViewportState extends State<JsonEditorViewport> {
-  final _horizontal = ScrollController(keepScrollOffset: false);
-  final _vertical = ScrollController();
+  final _ownHorizontal = ScrollController(keepScrollOffset: false);
+  final _ownVertical = ScrollController();
+
+  ScrollController get _horizontal =>
+      widget.horizontalController ?? _ownHorizontal;
+  ScrollController get _vertical => widget.verticalController ?? _ownVertical;
 
   @override
   void dispose() {
-    _horizontal.dispose();
-    _vertical.dispose();
+    _ownHorizontal.dispose();
+    _ownVertical.dispose();
     super.dispose();
   }
 

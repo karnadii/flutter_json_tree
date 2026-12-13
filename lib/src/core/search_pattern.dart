@@ -26,8 +26,9 @@ class SearchPattern {
 @internal
 SearchPattern compileSearchPattern(
   String query,
-  JsonTreeSearchOptions options,
-) {
+  JsonTreeSearchOptions options, {
+  bool dotAll = false,
+}) {
   if (options.regex && query.length > options.maxPatternLength) {
     return SearchPattern(
       error:
@@ -40,7 +41,12 @@ SearchPattern compileSearchPattern(
   // in a non-capturing group can turn it into a syntactically valid pattern,
   // which would hide the user's error.
   try {
-    RegExp(pattern, caseSensitive: options.caseSensitive, unicode: true);
+    RegExp(
+      pattern,
+      caseSensitive: options.caseSensitive,
+      unicode: true,
+      dotAll: dotAll,
+    );
   } on FormatException catch (error) {
     return SearchPattern(error: error.message);
   }
@@ -63,11 +69,42 @@ SearchPattern compileSearchPattern(
         pattern,
         caseSensitive: options.caseSensitive,
         unicode: true,
+        dotAll: dotAll,
       ),
     );
   } on FormatException catch (error) {
     return SearchPattern(error: error.message);
   }
+}
+
+/// Expands `$&`, `$0`, `$1`-`$9`, and `$$` in [replacement] for [match].
+///
+/// Shared by the tree find-and-replace core and the plain-text search used
+/// by Code and Table.
+@internal
+String expandRegexReplacement(Match match, String replacement) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < replacement.length; i++) {
+    final char = replacement[i];
+    if (char != r'$' || i + 1 >= replacement.length) {
+      buffer.write(char);
+      continue;
+    }
+    final next = replacement[i + 1];
+    if (next == r'$') {
+      buffer.write(r'$');
+      i++;
+    } else if (next == '&' || next == '0') {
+      buffer.write(match[0] ?? '');
+      i++;
+    } else if (next.codeUnitAt(0) >= 0x31 && next.codeUnitAt(0) <= 0x39) {
+      buffer.write(match.group(int.parse(next)) ?? '');
+      i++;
+    } else {
+      buffer.write(char);
+    }
+  }
+  return buffer.toString();
 }
 
 /// Conservative guard against shapes like `(a+)+`, `(a*)*`, or `(a+)*`,

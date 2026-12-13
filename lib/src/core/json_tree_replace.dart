@@ -283,37 +283,13 @@ Object? _coercePrimitive(JsonNodeKind kind, String text) {
   final buffer = StringBuffer();
   for (final match in pattern.allMatches(source)) {
     buffer.write(source.substring(last, match.start));
-    buffer.write(regex ? _expandReplacement(match, replacement) : replacement);
+    buffer.write(
+      regex ? expandRegexReplacement(match, replacement) : replacement,
+    );
     last = match.end;
     count++;
   }
   if (count == 0) return (text: source, count: 0);
   buffer.write(source.substring(last));
   return (text: buffer.toString(), count: count);
-}
-
-/// Expands `$&`, `$0`, `$1`-`$9`, and `$$` in [replacement] for [match].
-String _expandReplacement(Match match, String replacement) {
-  final buffer = StringBuffer();
-  for (var i = 0; i < replacement.length; i++) {
-    final char = replacement[i];
-    if (char != r'$' || i + 1 >= replacement.length) {
-      buffer.write(char);
-      continue;
-    }
-    final next = replacement[i + 1];
-    if (next == r'$') {
-      buffer.write(r'$');
-      i++;
-    } else if (next == '&' || next == '0') {
-      buffer.write(match[0] ?? '');
-      i++;
-    } else if (next.codeUnitAt(0) >= 0x31 && next.codeUnitAt(0) <= 0x39) {
-      buffer.write(match.group(int.parse(next)) ?? '');
-      i++;
-    } else {
-      buffer.write(char);
-    }
-  }
-  return buffer.toString();
 }
