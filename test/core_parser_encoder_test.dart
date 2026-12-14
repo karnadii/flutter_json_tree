@@ -86,6 +86,36 @@ void main() {
   });
 
   group('node cap', () {
+    test('nested openers and closing rows share the exact node budget', () {
+      final input = {'payload': '{"values":[1]}', 'empty': <int>[]};
+      JsonDocument parse(int limit) => JsonDocument.parse(
+        input,
+        parseNestedJsonStrings: true,
+        maxNodes: limit,
+        maxDepth: 3,
+      );
+
+      // Root, payload, values, 1, ], nested closer, empty, ], }.
+      expect(() => parse(8), throwsFormatException);
+      final document = parse(9);
+      expect(document.depth, 3);
+      expect(document.nodes, hasLength(9));
+      expect(document.nodes[5].hasNestedJson, isTrue);
+      for (var i = 0; i < document.length; i++) {
+        final node = document.nodes[i];
+        expect(node.id.index, i);
+        expect(node.flatIndex, i);
+        expect(document.nodeById(node.id), same(node));
+        if (!node.isCollection) continue;
+        final closer = document.nodes[node.subtreeEndIndex];
+        expect(closer.isClosingBracket, isTrue);
+        expect(closer.parentId, node.id);
+        expect(closer.path, node.path);
+      }
+      expect(() => document.nodes.clear(), throwsUnsupportedError);
+      expect(jsonDecode(document.encode()), input);
+    });
+
     test('default cap constant is one million', () {
       expect(kMaxJsonNodes, 1000000);
     });
