@@ -75,6 +75,21 @@ void main() {
     debugPrint('PROFILE $name $value');
   }
 
+  // Comma-separated scenario tags (parse, tree, modes, table, table-wide,
+  // code, code-large, code-long, fixtures); empty runs everything. Pass
+  // `--dart-define=PROFILE_ONLY=code-large` to run the expensive ones alone.
+  const only = String.fromEnvironment('PROFILE_ONLY');
+  bool enabled(String tag) => only.isEmpty || only.split(',').contains(tag);
+
+  void profileTest(String tag, String description, dynamic Function() body) =>
+      test(description, body, skip: !enabled(tag));
+
+  void profileWidgets(
+    String tag,
+    String description,
+    WidgetTesterCallback body,
+  ) => testWidgets(description, body, skip: !enabled(tag));
+
   List<Map<String, Object?>> data(int items) => List.generate(
     items,
     (i) => {
@@ -125,7 +140,7 @@ void main() {
     return best!;
   }
 
-  test('parse: decoded vs string, nested on/off', () {
+  profileTest('parse', 'parse: decoded vs string, nested on/off', () {
     final decoded = data(10000);
     final encoded = jsonEncode(decoded);
     final nestedData = [
@@ -170,7 +185,7 @@ void main() {
     record('parse', summary);
   });
 
-  test('async submission through installation', () async {
+  profileTest('parse', 'async submission through installation', () async {
     final source = data(10000);
     final controller = JsonDocumentController();
     addTearDown(controller.dispose);
@@ -186,7 +201,7 @@ void main() {
     record('asyncLoad', stats(samples));
   });
 
-  testWidgets('first usable frame at 10k records', (tester) async {
+  profileWidgets('tree', 'first usable frame at 10k records', (tester) async {
     final samples = <int>[];
     for (var i = 0; i < 3; i++) {
       final fixture = data(10000);
@@ -201,7 +216,9 @@ void main() {
     record('treeFirstFrame10k', stats(samples));
   });
 
-  testWidgets('Code typing in a 10k-record draft', (tester) async {
+  profileWidgets('code-large', 'Code typing in a 10k-record draft', (
+    tester,
+  ) async {
     final document = JsonDocumentController()..load(data(10000));
     final session = JsonCodeSession();
     addTearDown(document.dispose);
@@ -260,118 +277,165 @@ void main() {
       'steps': steps,
       ...stats(samples),
     });
-  });
 
-  testWidgets('code typing, invalid input, caret, folds, undo, search', (
-    tester,
-  ) async {
-    final controller = JsonDocumentController()
-      ..load({
-        'a': {'b': 'hello world'},
-        'c': [1, 2, 3],
-      });
-    addTearDown(controller.dispose);
-    final session = JsonCodeSession();
-    addTearDown(session.dispose);
-    await mount(
-      tester,
-      JsonCode.controlled(
-        document: controller,
-        session: session,
-        readOnly: false,
-        autofocus: true,
-      ),
-    );
-    final field = find.byKey(const ValueKey('jsonCodeField'));
-    expect(field, findsOneWidget);
-    final text = tester.widget<TextField>(field).controller!;
-    final summary = <String, Object?>{};
-
-    final fold = find.byKey(const ValueKey('jsonCodeFold-1'));
-    await tester.tap(fold);
-    await pumpFrame(tester);
-    expect(session.collapsedFolds, contains(1));
-    await tester.tap(fold);
-    await pumpFrame(tester);
-    expect(session.collapsedFolds, isEmpty);
-
-    // Ten single-character inserts inside a valid string, each driven
-    // through the mounted window controller and one pumped frame (the same
-    // path platform text input takes after `_onWindowChanged`).
-    final valid = <int>[];
-    var caret = text.text.indexOf('hello') + 2;
-    for (var i = 0; i < 10; i++) {
-      final next = text.text.replaceRange(caret, caret, 'x');
-      final watch = Stopwatch()..start();
-      text.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(offset: caret + 1),
-      );
-      await pumpFrame(tester);
-      watch.stop();
-      valid.add(watch.elapsedMicroseconds);
-      caret++;
-    }
-    expect(session.draft!.text, contains('hexxxxxxxxxxllo'));
-    summary['validCharInserts'] = stats(valid);
-
-    // Invalid intermediate JSON, then recovery.
-    final invalidWatch = Stopwatch()..start();
-    text.value = const TextEditingValue(
-      text: '{"a": "unterminated',
-      selection: TextSelection.collapsed(offset: 18),
-    );
-    await pumpFrame(tester);
-    invalidWatch.stop();
-    expect(session.isValid, isFalse);
-    final recoveryWatch = Stopwatch()..start();
-    text.value = const TextEditingValue(
-      text: '{"a": "ok"}',
-      selection: TextSelection.collapsed(offset: 10),
-    );
-    await pumpFrame(tester);
-    recoveryWatch.stop();
-    summary['invalidIntermediateUs'] = invalidWatch.elapsedMicroseconds;
-    summary['recoveryUs'] = recoveryWatch.elapsedMicroseconds;
-
-    // Caret-only moves: no text change, no line-cache rebuild.
-    final caretMoves = <int>[];
-    for (var i = 0; i < 20; i++) {
-      final watch = Stopwatch()..start();
-      text.selection = TextSelection.collapsed(
-        offset: (1 + i).clamp(0, text.text.length),
-      );
-      await pumpFrame(tester);
-      watch.stop();
-      caretMoves.add(watch.elapsedMicroseconds);
-    }
-    summary['caretOnly'] = stats(caretMoves);
-
-    // Undo the last typing edit.
-    final undoWatch = Stopwatch()..start();
-    tester
-        .widget<JsonEditorToolbar>(find.byType(JsonEditorToolbar))
-        .onUndo
-        ?.call();
-    await pumpFrame(tester);
-    undoWatch.stop();
-    expect(session.draft!.text, '{"a": "unterminated');
-    summary['undoUs'] = undoWatch.elapsedMicroseconds;
-
-    // Active search over the draft, submitted through the session and
-    // measured through the next frame.
+    // Active search: submit a query with thousands of matches, then type
+    // again while the matches are live.
     final searchWatch = Stopwatch()..start();
-    session.setSearchQuery('unterminated');
+    session.setSearchQuery('Item #1');
     await pumpFrame(tester);
     searchWatch.stop();
-    summary['searchUs'] = searchWatch.elapsedMicroseconds;
-    summary['searchMatches'] = session.searchMatchCount;
-    expect(session.searchMatchCount, 1);
-    record('codeInteractions', summary);
-    expect(tester.takeException(), isNull);
+    final matches = session.searchMatchCount;
+    expect(matches, greaterThan(1000));
+    final searching = <int>[];
+    JsonCodePerfCounters.resetTimings();
+    JsonCodePerfCounters.timingEnabled = true;
+    for (var i = 0; i < 12; i++) {
+      final pos = window.text.indexOf('Item #0');
+      expect(pos, isNonNegative);
+      final watch = Stopwatch()..start();
+      window.value = TextEditingValue(
+        text: window.text.replaceRange(pos, pos, 'x'),
+        selection: TextSelection.collapsed(offset: pos + 1),
+      );
+      await pumpFrame(tester);
+      searching.add(watch.elapsedMicroseconds);
+    }
+    JsonCodePerfCounters.timingEnabled = false;
+    expect(
+      session.draft!.text,
+      original.replaceFirst('Item #0', '${'x' * 24}Item #0'),
+    );
+    final searchSteps = <String, Object?>{
+      for (final entry in JsonCodePerfCounters.timings.entries)
+        entry.key: {
+          'totalUs': entry.value,
+          'usPerEdit': (entry.value / searching.length).round(),
+        },
+    };
+    record('codeTypingSearch10k', {
+      'draftChars': original.length,
+      'query': 'Item #1',
+      'matches': matches,
+      'submitUs': searchWatch.elapsedMicroseconds,
+      'steps': searchSteps,
+      ...stats(searching),
+    });
   });
 
-  testWidgets('table query sequence, sort, filter, selection', (tester) async {
+  profileWidgets(
+    'code',
+    'code typing, invalid input, caret, folds, undo, search',
+    (tester) async {
+      final controller = JsonDocumentController()
+        ..load({
+          'a': {'b': 'hello world'},
+          'c': [1, 2, 3],
+        });
+      addTearDown(controller.dispose);
+      final session = JsonCodeSession();
+      addTearDown(session.dispose);
+      await mount(
+        tester,
+        JsonCode.controlled(
+          document: controller,
+          session: session,
+          readOnly: false,
+          autofocus: true,
+        ),
+      );
+      final field = find.byKey(const ValueKey('jsonCodeField'));
+      expect(field, findsOneWidget);
+      final text = tester.widget<TextField>(field).controller!;
+      final summary = <String, Object?>{};
+
+      final fold = find.byKey(const ValueKey('jsonCodeFold-1'));
+      await tester.tap(fold);
+      await pumpFrame(tester);
+      expect(session.collapsedFolds, contains(1));
+      await tester.tap(fold);
+      await pumpFrame(tester);
+      expect(session.collapsedFolds, isEmpty);
+
+      // Ten single-character inserts inside a valid string, each driven
+      // through the mounted window controller and one pumped frame (the same
+      // path platform text input takes after `_onWindowChanged`).
+      final valid = <int>[];
+      var caret = text.text.indexOf('hello') + 2;
+      for (var i = 0; i < 10; i++) {
+        final next = text.text.replaceRange(caret, caret, 'x');
+        final watch = Stopwatch()..start();
+        text.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: caret + 1),
+        );
+        await pumpFrame(tester);
+        watch.stop();
+        valid.add(watch.elapsedMicroseconds);
+        caret++;
+      }
+      expect(session.draft!.text, contains('hexxxxxxxxxxllo'));
+      summary['validCharInserts'] = stats(valid);
+
+      // Invalid intermediate JSON, then recovery.
+      final invalidWatch = Stopwatch()..start();
+      text.value = const TextEditingValue(
+        text: '{"a": "unterminated',
+        selection: TextSelection.collapsed(offset: 18),
+      );
+      await pumpFrame(tester);
+      invalidWatch.stop();
+      expect(session.isValid, isFalse);
+      final recoveryWatch = Stopwatch()..start();
+      text.value = const TextEditingValue(
+        text: '{"a": "ok"}',
+        selection: TextSelection.collapsed(offset: 10),
+      );
+      await pumpFrame(tester);
+      recoveryWatch.stop();
+      summary['invalidIntermediateUs'] = invalidWatch.elapsedMicroseconds;
+      summary['recoveryUs'] = recoveryWatch.elapsedMicroseconds;
+
+      // Caret-only moves: no text change, no line-cache rebuild.
+      final caretMoves = <int>[];
+      for (var i = 0; i < 20; i++) {
+        final watch = Stopwatch()..start();
+        text.selection = TextSelection.collapsed(
+          offset: (1 + i).clamp(0, text.text.length),
+        );
+        await pumpFrame(tester);
+        watch.stop();
+        caretMoves.add(watch.elapsedMicroseconds);
+      }
+      summary['caretOnly'] = stats(caretMoves);
+
+      // Undo the last typing edit.
+      final undoWatch = Stopwatch()..start();
+      tester
+          .widget<JsonEditorToolbar>(find.byType(JsonEditorToolbar))
+          .onUndo
+          ?.call();
+      await pumpFrame(tester);
+      undoWatch.stop();
+      expect(session.draft!.text, '{"a": "unterminated');
+      summary['undoUs'] = undoWatch.elapsedMicroseconds;
+
+      // Active search over the draft, submitted through the session and
+      // measured through the next frame.
+      final searchWatch = Stopwatch()..start();
+      session.setSearchQuery('unterminated');
+      await pumpFrame(tester);
+      searchWatch.stop();
+      summary['searchUs'] = searchWatch.elapsedMicroseconds;
+      summary['searchMatches'] = session.searchMatchCount;
+      expect(session.searchMatchCount, 1);
+      record('codeInteractions', summary);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  profileWidgets('table', 'table query sequence, sort, filter, selection', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -493,107 +557,114 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('tree operations: expand, edit, search, collapse, chunk', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1200, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final controller = JsonDocumentController()..load(data(2000));
-    addTearDown(controller.dispose);
-    final session = JsonTreeSession(document: controller);
-    addTearDown(session.dispose);
-    await mount(
-      tester,
-      JsonTree.controlled(document: controller, session: session),
-    );
-    final summary = <String, Object?>{};
-
-    var watch = Stopwatch()..start();
-    session.expandAll();
-    await pumpFrame(tester);
-    watch.stop();
-    summary['expandAllUs'] = watch.elapsedMicroseconds;
-    summary['expandedRows'] = session.visibleNodes.length;
-
-    final leaf = session.document.nodeAtPath([1000, 'payload', 'value'])!;
-    watch = Stopwatch()..start();
-    controller.setValue(leaf.id, -1);
-    await pumpFrame(tester);
-    watch.stop();
-    summary['scalarEditOneSessionUs'] = watch.elapsedMicroseconds;
-    summary['visibilityRecomputations'] =
-        session.engine.visibilityRecomputations;
-
-    watch = Stopwatch()..start();
-    session.search('Item #1999');
-    await pumpFrame(tester);
-    watch.stop();
-    summary['searchUs'] = watch.elapsedMicroseconds;
-    summary['searchMatches'] = session.visibleMatchCount;
-    session.clearSearch();
-    await pumpFrame(tester);
-
-    final items = session.document.root!;
-    session.setExpanded(items, false);
-    await pumpFrame(tester);
-    watch = Stopwatch()..start();
-    session.filterToMatches = true; // forces a full traversal
-    watch.stop();
-    summary['collapsedFullTraversalUs'] = watch.elapsedMicroseconds;
-    summary['collapsedTraversalVisits'] = session.engine.lastTraversalVisits;
-    summary['documentNodes'] = session.document.length;
-
-    record('treeOperations', summary);
-    expect(tester.takeException(), isNull);
-  });
-
-  test('scalar edits with zero, one and two sessions, then chunking', () {
-    final fixture = JsonDocument.parse(data(10000));
-    final target = fixture.nodeAtPath([5000, 'payload', 'value'])!;
-    final summary = <String, Object?>{};
-    for (var count = 0; count <= 2; count++) {
-      final doc = JsonDocumentController()..setDocument(fixture);
-      final sessions = List.generate(
-        count,
-        (_) => JsonTreeSession(document: doc),
+  profileWidgets(
+    'tree',
+    'tree operations: expand, edit, search, collapse, chunk',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = JsonDocumentController()..load(data(2000));
+      addTearDown(controller.dispose);
+      final session = JsonTreeSession(document: controller);
+      addTearDown(session.dispose);
+      await mount(
+        tester,
+        JsonTree.controlled(document: controller, session: session),
       );
-      try {
-        final samples = <int>[];
-        for (var edit = 0; edit <= 10; edit++) {
-          final watch = Stopwatch()..start();
-          final result = doc.setValue(target.id, -edit - 1);
-          watch.stop();
-          expect(result.applied, isTrue);
-          if (edit > 0) samples.add(watch.elapsedMicroseconds);
-          for (final session in sessions) {
-            expect(session.document.nodeById(target.id)!.value, -edit - 1);
-          }
-        }
-        summary['sessions$count'] = stats(samples);
-      } finally {
-        for (final session in sessions) {
-          session.dispose();
-        }
-        doc.dispose();
-      }
-    }
-    final doc = JsonDocumentController()..setDocument(fixture);
-    final chunked = JsonTreeSession(document: doc, chunkSize: 100);
-    addTearDown(doc.dispose);
-    addTearDown(chunked.dispose);
-    final watch = Stopwatch()..start();
-    chunked.setExpanded(fixture.root!, true);
-    watch.stop();
-    expect(
-      chunked.visibleNodes.where((row) => row.isRangeChunk),
-      hasLength(100),
-    );
-    summary['chunkExpandUs'] = watch.elapsedMicroseconds;
-    record('treeSessionCosts', summary);
-  });
+      final summary = <String, Object?>{};
 
-  testWidgets(
+      var watch = Stopwatch()..start();
+      session.expandAll();
+      await pumpFrame(tester);
+      watch.stop();
+      summary['expandAllUs'] = watch.elapsedMicroseconds;
+      summary['expandedRows'] = session.visibleNodes.length;
+
+      final leaf = session.document.nodeAtPath([1000, 'payload', 'value'])!;
+      watch = Stopwatch()..start();
+      controller.setValue(leaf.id, -1);
+      await pumpFrame(tester);
+      watch.stop();
+      summary['scalarEditOneSessionUs'] = watch.elapsedMicroseconds;
+      summary['visibilityRecomputations'] =
+          session.engine.visibilityRecomputations;
+
+      watch = Stopwatch()..start();
+      session.search('Item #1999');
+      await pumpFrame(tester);
+      watch.stop();
+      summary['searchUs'] = watch.elapsedMicroseconds;
+      summary['searchMatches'] = session.visibleMatchCount;
+      session.clearSearch();
+      await pumpFrame(tester);
+
+      final items = session.document.root!;
+      session.setExpanded(items, false);
+      await pumpFrame(tester);
+      watch = Stopwatch()..start();
+      session.filterToMatches = true; // forces a full traversal
+      watch.stop();
+      summary['collapsedFullTraversalUs'] = watch.elapsedMicroseconds;
+      summary['collapsedTraversalVisits'] = session.engine.lastTraversalVisits;
+      summary['documentNodes'] = session.document.length;
+
+      record('treeOperations', summary);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  profileTest(
+    'tree',
+    'scalar edits with zero, one and two sessions, then chunking',
+    () {
+      final fixture = JsonDocument.parse(data(10000));
+      final target = fixture.nodeAtPath([5000, 'payload', 'value'])!;
+      final summary = <String, Object?>{};
+      for (var count = 0; count <= 2; count++) {
+        final doc = JsonDocumentController()..setDocument(fixture);
+        final sessions = List.generate(
+          count,
+          (_) => JsonTreeSession(document: doc),
+        );
+        try {
+          final samples = <int>[];
+          for (var edit = 0; edit <= 10; edit++) {
+            final watch = Stopwatch()..start();
+            final result = doc.setValue(target.id, -edit - 1);
+            watch.stop();
+            expect(result.applied, isTrue);
+            if (edit > 0) samples.add(watch.elapsedMicroseconds);
+            for (final session in sessions) {
+              expect(session.document.nodeById(target.id)!.value, -edit - 1);
+            }
+          }
+          summary['sessions$count'] = stats(samples);
+        } finally {
+          for (final session in sessions) {
+            session.dispose();
+          }
+          doc.dispose();
+        }
+      }
+      final doc = JsonDocumentController()..setDocument(fixture);
+      final chunked = JsonTreeSession(document: doc, chunkSize: 100);
+      addTearDown(doc.dispose);
+      addTearDown(chunked.dispose);
+      final watch = Stopwatch()..start();
+      chunked.setExpanded(fixture.root!, true);
+      watch.stop();
+      expect(
+        chunked.visibleNodes.where((row) => row.isRangeChunk),
+        hasLength(100),
+      );
+      summary['chunkExpandUs'] = watch.elapsedMicroseconds;
+      record('treeSessionCosts', summary);
+    },
+  );
+
+  profileWidgets(
+    'modes',
     'pending Code draft survives a round trip through Tree and Table',
     (tester) async {
       final doc = JsonDocumentController()..load(data(10));
@@ -632,106 +703,122 @@ void main() {
     },
   );
 
-  testWidgets('wide sparse Table scroll across capped columns', (tester) async {
-    final rows = List.generate(
-      1000,
-      (row) => {
-        for (var col = 0; col < 48; col++)
-          if ((row + col) % 3 != 0) 'k$col': 'cell $row $col',
-      },
-    );
-    final summary = <String, Object?>{};
-    for (final cap in [4, 24]) {
-      await mount(
-        tester,
-        JsonTable(
-          data: rows,
-          options: JsonTableOptions(maxColumns: cap),
-        ),
+  profileWidgets(
+    'table-wide',
+    'wide sparse Table scroll across capped columns',
+    (tester) async {
+      final rows = List.generate(
+        1000,
+        (row) => {
+          for (var col = 0; col < 48; col++)
+            if ((row + col) % 3 != 0) 'k$col': 'cell $row $col',
+        },
       );
-      await pumpFrame(tester);
-      final position = panePosition(tester, JsonTable);
-      final samples = <int>[];
-      for (var step = 1; step <= 20; step++) {
-        final watch = Stopwatch()..start();
-        position.jumpTo(position.maxScrollExtent * step / 20);
+      final summary = <String, Object?>{};
+      for (final cap in [4, 24]) {
+        await mount(
+          tester,
+          JsonTable(
+            data: rows,
+            options: JsonTableOptions(maxColumns: cap),
+          ),
+        );
         await pumpFrame(tester);
-        samples.add(watch.elapsedMicroseconds);
+        final position = panePosition(tester, JsonTable);
+        final samples = <int>[];
+        for (var step = 1; step <= 20; step++) {
+          final watch = Stopwatch()..start();
+          position.jumpTo(position.maxScrollExtent * step / 20);
+          await pumpFrame(tester);
+          samples.add(watch.elapsedMicroseconds);
+        }
+        summary['columns$cap'] = stats(samples);
+        await mount(tester, const SizedBox.shrink());
       }
-      summary['columns$cap'] = stats(samples);
-      await mount(tester, const SizedBox.shrink());
-    }
-    record('wideTableJumps', summary);
-  });
+      record('wideTableJumps', summary);
+    },
+  );
 
-  test('typing history retention: 200 edits on a ~1 MB draft', () {
-    final session = JsonCodeSession();
-    addTearDown(session.dispose);
-    final buffer = StringBuffer('{"rows":[');
-    for (var i = 0; i < 60000; i++) {
-      if (i > 0) buffer.write(',');
-      buffer.write('{"i":$i,"s":"value $i"}');
-    }
-    buffer.write(']}');
-    var value = TextEditingValue(
-      text: buffer.toString(),
-      selection: const TextSelection.collapsed(offset: 0),
-    );
-    final rssBefore = ProcessInfo.currentRss;
-    for (var i = 0; i < 200; i++) {
-      final offset = 12 + i;
-      final next = TextEditingValue(
-        text: value.text.replaceRange(offset, offset, 'x'),
-        selection: TextSelection.collapsed(offset: offset + 1),
+  profileTest(
+    'code-large',
+    'typing history retention: 200 edits on a ~1 MB draft',
+    () {
+      final session = JsonCodeSession();
+      addTearDown(session.dispose);
+      final buffer = StringBuffer('{"rows":[');
+      for (var i = 0; i < 60000; i++) {
+        if (i > 0) buffer.write(',');
+        buffer.write('{"i":$i,"s":"value $i"}');
+      }
+      buffer.write(']}');
+      var value = TextEditingValue(
+        text: buffer.toString(),
+        selection: const TextSelection.collapsed(offset: 0),
       );
-      session.recordTypingUndo(value, next);
-      value = next;
-    }
-    final rssAfter = ProcessInfo.currentRss;
-    record('typingHistory', {
-      'draftChars': value.text.length,
-      'retainedTypingChars': session.typingHistoryRetainedChars,
-      'fullSnapshotCharsIfCopied': value.text.length * 200,
-      // RSS is diagnostic: no forced GC exists here, so this is not a heap
-      // measurement.
-      'rssDeltaBytes': rssAfter - rssBefore,
-      'rssNote': 'diagnostic RSS; no forced GC',
-    });
-    expect(session.typingHistoryRetainedChars, lessThan(10000));
-  });
+      final rssBefore = ProcessInfo.currentRss;
+      for (var i = 0; i < 200; i++) {
+        final offset = 12 + i;
+        final next = TextEditingValue(
+          text: value.text.replaceRange(offset, offset, 'x'),
+          selection: TextSelection.collapsed(offset: offset + 1),
+        );
+        session.recordTypingUndo(value, next);
+        value = next;
+      }
+      final rssAfter = ProcessInfo.currentRss;
+      record('typingHistory', {
+        'draftChars': value.text.length,
+        'retainedTypingChars': session.typingHistoryRetainedChars,
+        'fullSnapshotCharsIfCopied': value.text.length * 200,
+        // RSS is diagnostic: no forced GC exists here, so this is not a heap
+        // measurement.
+        'rssDeltaBytes': rssAfter - rssBefore,
+        'rssNote': 'diagnostic RSS; no forced GC',
+      });
+      expect(session.typingHistoryRetainedChars, lessThan(10000));
+    },
+  );
 
-  test('fixtures: larger, long line, wide, deep, nested', () {
-    final summary = <String, Object?>{};
-    void measure(String name, Object? input, {bool nested = false}) {
-      final watch = Stopwatch()..start();
-      final document = JsonDocument.parse(
-        input,
-        parseNestedJsonStrings: nested,
-      );
-      watch.stop();
-      summary[name] = {
-        'nodes': document.length,
-        'depth': document.depth,
-        'parseUs': watch.elapsedMicroseconds,
+  profileTest(
+    'fixtures',
+    'fixtures: larger, long line, wide, deep, nested',
+    () {
+      final summary = <String, Object?>{};
+      void measure(String name, Object? input, {bool nested = false}) {
+        final watch = Stopwatch()..start();
+        final document = JsonDocument.parse(
+          input,
+          parseNestedJsonStrings: nested,
+        );
+        watch.stop();
+        summary[name] = {
+          'nodes': document.length,
+          'depth': document.depth,
+          'parseUs': watch.elapsedMicroseconds,
+        };
+      }
+
+      measure('records1k', data(1000));
+      measure('records10k', data(10000));
+      measure('records50k', data(50000));
+      measure('singleLongLine', [for (var i = 0; i < 50000; i++) 'value-$i']);
+      final wide = <String, Object?>{
+        for (var i = 0; i < 20000; i++) 'key$i': i,
       };
-    }
+      measure('wideSparse20k', wide);
+      Object? deep = 1;
+      for (var i = 0; i < 200; i++) {
+        deep = {'n': deep};
+      }
+      measure('deep200', deep);
+      measure('nestedString', {'s': '{"x":[1,2,{"y":"z"}]}'}, nested: true);
+      record('fixtures', summary);
+    },
+  );
 
-    measure('records1k', data(1000));
-    measure('records10k', data(10000));
-    measure('records50k', data(50000));
-    measure('singleLongLine', [for (var i = 0; i < 50000; i++) 'value-$i']);
-    final wide = <String, Object?>{for (var i = 0; i < 20000; i++) 'key$i': i};
-    measure('wideSparse20k', wide);
-    Object? deep = 1;
-    for (var i = 0; i < 200; i++) {
-      deep = {'n': deep};
-    }
-    measure('deep200', deep);
-    measure('nestedString', {'s': '{"x":[1,2,{"y":"z"}]}'}, nested: true);
-    record('fixtures', summary);
-  });
-
-  testWidgets('code long single line mounts and scrolls', (tester) async {
+  profileWidgets('code-long', 'code long single line mounts and scrolls', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
