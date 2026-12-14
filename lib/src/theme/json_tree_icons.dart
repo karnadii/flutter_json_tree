@@ -41,7 +41,7 @@ class JsonEditorIcons {
     this.changeType = Icons.swap_horiz_rounded,
     this.cut = Icons.content_cut_rounded,
     this.paste = Icons.content_paste_rounded,
-    this.duplicate = Icons.copy_all_rounded,
+    this.duplicate = Icons.control_point_duplicate_rounded,
     this.remove = Icons.delete_outline_rounded,
     this.undo = Icons.undo_rounded,
     this.redo = Icons.redo_rounded,

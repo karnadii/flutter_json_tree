@@ -749,7 +749,7 @@ void main() {
     expect(icons.changeType, Icons.swap_horiz_rounded);
     expect(icons.cut, Icons.content_cut_rounded);
     expect(icons.paste, Icons.content_paste_rounded);
-    expect(icons.duplicate, Icons.copy_all_rounded);
+    expect(icons.duplicate, Icons.control_point_duplicate_rounded);
     expect(icons.remove, Icons.delete_outline_rounded);
     expect(icons.undo, Icons.undo_rounded);
     expect(icons.redo, Icons.redo_rounded);

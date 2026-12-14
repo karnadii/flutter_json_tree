@@ -2013,8 +2013,6 @@ class _JsonCodeState extends State<JsonCode> {
         ),
       ],
     ];
-    final diverged =
-        _editing && _draftSource != null && !_isPristine(_draftSource!);
     final defaultToolbar = JsonEditorToolbar(
       document: doc,
       readOnly: widget.readOnly,
@@ -2026,7 +2024,7 @@ class _JsonCodeState extends State<JsonCode> {
       undoTooltip: _canUndoTyping ? strings.undoTyping : null,
       redoTooltip: null,
       isDirty: doc.isDirty,
-      statusMessage: diverged ? strings.pendingDraft : null,
+      // Draft state is reported in the status bar, like Tree and Table.
       style: style,
       strings: strings,
       narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
@@ -2044,7 +2042,8 @@ class _JsonCodeState extends State<JsonCode> {
         canRedo: !widget.readOnly && (_canRedoTyping || doc.canRedo),
         isDirty: doc.isDirty,
         markClean: doc.markClean,
-        statusMessage: diverged ? strings.pendingDraft : null,
+        // Draft state is reported in the status bar (see above).
+        statusMessage: null,
         commands: commands,
         style: style,
         strings: strings,
@@ -2161,6 +2160,15 @@ class _JsonCodeState extends State<JsonCode> {
                 style: style,
               ),
             ),
+            if (editing && _session.isDiverged) ...[
+              const SizedBox(width: 12),
+              Flexible(
+                child: JsonEditorStatusBarText(
+                  strings.pendingDraft,
+                  style: style,
+                ),
+              ),
+            ],
           ],
         );
         final builder = widget.statusBarBuilder;

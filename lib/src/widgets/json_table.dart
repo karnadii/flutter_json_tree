@@ -3419,7 +3419,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
     final position = Offset(origin.dx, origin.dy + anchor.size.height);
     // Item order mirrors the Tree context menu's shared actions:
-    // Copy JSON, Copy path, ─, Insert…, Duplicate, ─, Remove.
+    // Insert, Duplicate, Remove, ─, Copy JSON, Copy path.
     final canInsert =
         !widget.readOnly && widget.canAct(JsonEditAction.insertAfter);
     final canDuplicate =
@@ -3431,19 +3431,6 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       position: position,
       style: style,
       items: [
-        JsonEditorMenuItem(
-          label: strings.copyJson,
-          icon: style.icons.copyValue,
-          // Menu-invoked copies only announce (the menu closes); the row
-          // action button does not flash copied feedback for them.
-          onInvoke: () => unawaited(widget.onCopyValue(row)),
-        ),
-        JsonEditorMenuItem(
-          label: strings.copyPath,
-          icon: style.icons.copyPath,
-          onInvoke: () => unawaited(widget.onCopyPath(row)),
-        ),
-        if (hasEditItems) const JsonEditorMenuItem.divider(),
         if (canInsert)
           JsonEditorMenuItem(
             label: strings.edit.insert,
@@ -3465,7 +3452,6 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             },
           ),
         if (canRemove) ...[
-          if (canInsert || canDuplicate) const JsonEditorMenuItem.divider(),
           JsonEditorMenuItem(
             label: strings.edit.remove,
             icon: style.icons.remove,
@@ -3477,6 +3463,19 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             },
           ),
         ],
+        if (hasEditItems) const JsonEditorMenuItem.divider(),
+        JsonEditorMenuItem(
+          label: strings.copyJson,
+          icon: style.icons.copyValue,
+          // Menu-invoked copies only announce (the menu closes); the row
+          // action button does not flash copied feedback for them.
+          onInvoke: () => unawaited(widget.onCopyValue(row)),
+        ),
+        JsonEditorMenuItem(
+          label: strings.copyPath,
+          icon: style.icons.copyPath,
+          onInvoke: () => unawaited(widget.onCopyPath(row)),
+        ),
       ],
     );
   }

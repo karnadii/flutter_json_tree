@@ -332,7 +332,7 @@ void main() {
       expect(at('Copy JSON'), lessThan(at('Copy JSON Path')));
 
       // Table row menu mirrors the shared actions' naming and order:
-      // Copy JSON, Copy path, ─, Insert…, Duplicate, ─, Remove.
+      // Insert, Duplicate, Remove, ─, Copy JSON, Copy path.
       await tester.pumpWidget(
         _wrap(
           tester,
@@ -351,13 +351,13 @@ void main() {
       expect(find.byType(MenuItemButton), findsWidgets);
       expect(find.byType(PopupMenuItem), findsNothing);
       expect(_sharedMenuOrder(tester), [
-        'Copy JSON',
-        'Copy JSON Path',
         'Insert',
         'Duplicate',
         'Remove',
+        'Copy JSON',
+        'Copy JSON Path',
       ]);
-      expect(find.byType(Divider), findsNWidgets(2));
+      expect(find.byType(Divider), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

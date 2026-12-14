@@ -440,6 +440,10 @@ class _JsonFindBarState extends State<JsonFindBar> {
         // Narrow when below the breakpoint or when the measured wide row
         // (field minimum plus scope, counter, navigation, filter, and
         // close) would not fit.
+        // One field width for the find and replace fields, so both line up
+        // and every pane's find bar looks the same regardless of what else
+        // sits in the row (scope, filter, trailing actions).
+        final fieldWidth = (constraints.maxWidth * 0.42).clamp(260.0, 440.0);
         final isNarrow = () {
           if (constraints.maxWidth < widget.narrowLayoutBreakpoint) {
             return true;
@@ -472,12 +476,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
           var minimum =
               barPadding.horizontal +
               (widget.enableReplace ? chrome.buttonExtent + 2 : 0) +
-              12 +
-              chrome.toggleIconSize +
-              6 +
-              56 +
-              (_text.text.isNotEmpty ? chrome.clearButtonExtent + 2 : 0) +
-              (widget.showOptions ? chrome.toggleExtent * 3 + 6 : 0) +
+              fieldWidth +
               8 +
               chrome.buttonExtent +
               2 +
@@ -485,11 +484,14 @@ class _JsonFindBarState extends State<JsonFindBar> {
           if (widget.scope != null) minimum += 200;
           if (widget.showMatchCount) {
             minimum +=
-                measure(
-                  counterText,
-                  TextStyle(
-                    fontSize: chrome.secondaryFontSize,
-                    fontWeight: FontWeight.w600,
+                math.min(
+                  160,
+                  measure(
+                    counterText,
+                    TextStyle(
+                      fontSize: chrome.secondaryFontSize,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ) +
                 12;
@@ -500,7 +502,23 @@ class _JsonFindBarState extends State<JsonFindBar> {
           if (widget.filterToMatches != null) {
             minimum += chrome.buttonExtent + 2;
           }
-          if (widget.trailing.isNotEmpty) minimum += 90;
+          if (widget.trailing.isNotEmpty) minimum += 242;
+          if (widget.enableReplace) {
+            final buttonText = TextStyle(
+              fontSize: chrome.fontSize,
+              fontWeight: FontWeight.w500,
+            );
+            final replaceRowWidth =
+                barPadding.horizontal +
+                chrome.buttonExtent +
+                fieldWidth +
+                4 +
+                measure(strings.edit.replace, buttonText) +
+                measure(strings.edit.replaceAll, buttonText) +
+                chrome.buttonHorizontalPadding * 4 +
+                24;
+            minimum = math.max(minimum, replaceRowWidth);
+          }
           return constraints.maxWidth < minimum;
         }();
 
@@ -712,12 +730,9 @@ class _JsonFindBarState extends State<JsonFindBar> {
               ),
               child: Row(
                 children: [
-                  Icon(
-                    style.icons.replace,
-                    size: chrome.toggleIconSize,
-                    color: foreground.withValues(alpha: 0.7),
-                  ),
-                  const SizedBox(width: 6),
+                  // Keeps the replacement text aligned with the query text
+                  // above it (the find field leads with its search icon).
+                  SizedBox(width: chrome.toggleIconSize + 6),
                   Expanded(
                     child: Focus(
                       onKeyEvent: _onReplaceKey,
@@ -752,19 +767,17 @@ class _JsonFindBarState extends State<JsonFindBar> {
               ),
             ),
           );
+          // Text labels: replace glyphs are ambiguous, and both labels are
+          // short enough to fit even in the narrow layout.
           final replaceButton = JsonEditorChromeButton(
-            icon: style.icons.replace,
             label: strings.edit.replace,
             tooltip: strings.edit.replace,
-            iconOnly: isNarrow,
             onPressed: widget.canReplace ? _performReplace : null,
             style: style,
           );
           final replaceAllButton = JsonEditorChromeButton(
-            icon: style.icons.replaceAll,
             label: strings.edit.replaceAll,
             tooltip: strings.edit.replaceAll,
-            iconOnly: isNarrow,
             onPressed: widget.canReplaceAll ? _performReplaceAll : null,
             style: style,
           );
@@ -783,9 +796,10 @@ class _JsonFindBarState extends State<JsonFindBar> {
           return Row(
             children: [
               SizedBox(width: chrome.buttonExtent),
-              Expanded(child: replaceBox),
+              SizedBox(width: fieldWidth, child: replaceBox),
               const SizedBox(width: 4),
               replaceButton,
+              const SizedBox(width: 2),
               replaceAllButton,
             ],
           );
@@ -797,13 +811,17 @@ class _JsonFindBarState extends State<JsonFindBar> {
             : (rtl && style.icons.collapsed == Icons.chevron_right
                   ? Icons.chevron_left
                   : style.icons.collapsed);
+        // Fixed slot so the replace row can indent by exactly this width.
         final replaceToggle = widget.enableReplace
-            ? JsonEditorChromeButton(
-                icon: replaceToggleIcon,
-                tooltip: strings.edit.toggleReplace,
-                iconOnly: true,
-                onPressed: () => _setReplaceExpanded(!_isReplaceExpanded),
-                style: style,
+            ? SizedBox.square(
+                dimension: chrome.buttonExtent,
+                child: JsonEditorChromeButton(
+                  icon: replaceToggleIcon,
+                  tooltip: strings.edit.toggleReplace,
+                  iconOnly: true,
+                  onPressed: () => _setReplaceExpanded(!_isReplaceExpanded),
+                  style: style,
+                ),
               )
             : null;
         final closeButton = widget.onClose == null
@@ -883,7 +901,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
                   Row(
                     children: [
                       ?replaceToggle,
-                      Expanded(child: inputBox),
+                      SizedBox(width: fieldWidth, child: inputBox),
                       if (widget.scope != null) ...[
                         const SizedBox(width: 8),
                         widget.scope!,
@@ -891,7 +909,11 @@ class _JsonFindBarState extends State<JsonFindBar> {
                       if (widget.showMatchCount ||
                           widget.showMatchNavigation) ...[
                         const SizedBox(width: 8),
-                        if (widget.showMatchCount) Flexible(child: counter),
+                        if (widget.showMatchCount)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 160),
+                            child: counter,
+                          ),
                         if (widget.showMatchCount &&
                             widget.showMatchNavigation &&
                             hasQuery)
@@ -904,7 +926,8 @@ class _JsonFindBarState extends State<JsonFindBar> {
                       ],
                       if (widget.trailing.isNotEmpty) ...[
                         const SizedBox(width: 2),
-                        Flexible(
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 240),
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: Row(
@@ -914,6 +937,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
                           ),
                         ),
                       ],
+                      const Spacer(),
                       if (closeButton != null) ...[
                         const SizedBox(width: 2),
                         closeButton,

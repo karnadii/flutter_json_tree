@@ -553,7 +553,6 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 840;
         final toggle = JsonModeToggle.controlled(controller: _editor);
-        final inTree = _editor.mode == JsonEditorMode.tree;
         final treePane = Column(
           children: [
             if (!isWide)
@@ -703,39 +702,12 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   )
                 : const Text('JsonTree', overflow: TextOverflow.ellipsis),
             actions: [
-              if (inTree)
-                IconButton(
-                  icon: Icon(
-                    _showSearchBar ? Icons.search_off_rounded : Icons.search,
-                  ),
-                  tooltip: _showSearchBar
-                      ? 'Hide Search (Ctrl+F)'
-                      : 'Show Search (Ctrl+F)',
-                  onPressed: () {
-                    final next = !_showSearchBar;
-                    if (!next) _customSearchController.clear();
-                    setState(() => _showSearchBar = next);
-                  },
-                ),
               IconButton(
                 icon: const Icon(Icons.edit_note_rounded),
                 tooltip: 'Edit Custom JSON',
                 onPressed: _openCustomJsonEditor,
               ),
-              if (inTree)
-                ListenableBuilder(
-                  listenable: _controller.expansionListenable,
-                  builder: (context, _) {
-                    final expanded = _controller.areAllExpanded;
-                    return IconButton(
-                      icon: Icon(
-                        expanded ? Icons.unfold_less : Icons.unfold_more,
-                      ),
-                      tooltip: expanded ? 'Collapse All' : 'Expand All',
-                      onPressed: _controller.toggleExpandAll,
-                    );
-                  },
-                ),
+              // Find and expand/collapse live in the package toolbar.
               IconButton(
                 icon: Icon(
                   isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,

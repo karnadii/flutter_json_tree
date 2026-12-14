@@ -127,8 +127,7 @@ class JsonEditorChromeButton extends StatelessWidget {
       final base = switch (variant) {
         JsonEditorChromeButtonVariant.primary => scheme.onPrimary,
         JsonEditorChromeButtonVariant.destructive => errorColor,
-        JsonEditorChromeButtonVariant.toggle =>
-          selected ? foreground : foreground.withValues(alpha: 0.78),
+        JsonEditorChromeButtonVariant.toggle => foreground,
         JsonEditorChromeButtonVariant.secondary => foreground,
       };
       if (states.contains(WidgetState.disabled)) {
@@ -198,16 +197,9 @@ class JsonEditorChromeButton extends StatelessWidget {
           message: effectiveTooltip ?? '',
           child: Material(
             color: selected
-                ? accent.withValues(alpha: 0.2)
+                ? accent.withValues(alpha: 0.22)
                 : Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: radius,
-              side: BorderSide(
-                color: selected
-                    ? accent.withValues(alpha: 0.75)
-                    : Colors.transparent,
-              ),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: radius),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
@@ -222,11 +214,10 @@ class JsonEditorChromeButton extends StatelessWidget {
                     : _reservedWidth(context, chrome, textStyle),
                 child: Center(
                   child: DefaultTextStyle.merge(
-                    style: TextStyle(
-                      color: fg,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      height: 1,
-                    ),
+                    // Same label metrics as every other chrome button; the
+                    // selected state is shown by the tonal fill only, so
+                    // toggling never changes the label's weight or size.
+                    style: textStyle.copyWith(color: fg, height: 1),
                     child: IconTheme.merge(
                       data: IconThemeData(color: fg, size: chrome.iconSize),
                       child: ExcludeSemantics(child: content()),
