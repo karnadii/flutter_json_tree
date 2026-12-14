@@ -36,6 +36,9 @@ import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
 import 'json_editor_value_display.dart';
 import 'row_actions.dart';
+import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_menu.dart';
+import 'chrome/json_editor_notice.dart';
 
 /// Fixed height of every header and data row.
 ///
@@ -315,8 +318,11 @@ class _JsonTableState extends State<JsonTable> {
   late TextEditingController _searchText;
   late TextEditingController _replaceText;
   bool _replaceExpanded = false;
-  String? _searchStatus;
-  String? _bulkStatus;
+  String? _noticeMessage;
+  bool _toolbarCopied = false;
+  Timer? _toolbarCopyTimer;
+  bool _selectionCopied = false;
+  Timer? _selectionCopyTimer;
   JsonNodeId? _lastSelectionTargetId;
   List<JsonNode> _lastDisplayedRows = const [];
   List<_TableColumn> _lastColumns = const [];
@@ -349,6 +355,8 @@ class _JsonTableState extends State<JsonTable> {
   @override
   void dispose() {
     widget.transitionGuardSink?.call(null);
+    _toolbarCopyTimer?.cancel();
+    _selectionCopyTimer?.cancel();
     _session.removeListener(_onSessionChanged);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _cellText.dispose();
@@ -959,6 +967,7 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   void _resetEdit() {
+    _noticeMessage = null;
     widget.transitionGuardSink?.call(null);
     _editingInitialValue = null;
     _editingInitialCaptured = false;
@@ -992,8 +1001,7 @@ class _JsonTableState extends State<JsonTable> {
     if (_editingNodeId != null || _editingRowId != null) {
       _reject(message);
     } else {
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(SnackBar(content: Text(message)));
+      setState(() => _noticeMessage = message);
     }
     widget.onEditRejected?.call(result);
   }
@@ -1741,81 +1749,71 @@ class _JsonTableState extends State<JsonTable> {
                       canReplaceAll:
                           !widget.readOnly && _session.searchMatchCount > 0,
                       hintText: strings.tableSearchHint,
-                      statusMessage: _searchStatus,
-                      trailing: [
-                        SizedBox(
-                          width: 180,
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String?>(
-                              value:
-                                  columns.any(
-                                    (c) =>
-                                        c.identity ==
-                                        _session.searchColumnIdentity,
-                                  )
-                                  ? _session.searchColumnIdentity
-                                  : null,
-                              isExpanded: true,
-                              isDense: true,
-                              style: cellTextStyle,
-                              dropdownColor: style.palette.background,
-                              iconEnabledColor: foreground,
-                              items: [
-                                DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text(
-                                    strings.tableSearchAllColumns,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                      scope: JsonEditorMenuAnchor(
+                        alignment: AlignmentDirectional.topStart,
+                        style: style,
+                        items: [
+                          JsonEditorMenuItem(
+                            label: strings.tableSearchAllColumns,
+                            selected:
+                                _session.searchColumnIdentity == null ||
+                                !columns.any(
+                                  (c) =>
+                                      c.identity ==
+                                      _session.searchColumnIdentity,
                                 ),
-                                for (final column in columns)
-                                  DropdownMenuItem<String?>(
-                                    value: column.identity,
-                                    child: Text(
-                                      column.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (value) {
-                                _session.setSearchColumn(value);
-                                _searchStatus = null;
+                            onInvoke: () {
+                              _session.setSearchColumn(null);
+                              _noticeMessage = null;
+                              setState(() {});
+                              _revealTableMatch();
+                            },
+                          ),
+                          for (final column in columns)
+                            JsonEditorMenuItem(
+                              label: column.label,
+                              selected:
+                                  column.identity ==
+                                  _session.searchColumnIdentity,
+                              onInvoke: () {
+                                _session.setSearchColumn(column.identity);
+                                _noticeMessage = null;
                                 setState(() {});
                                 _revealTableMatch();
                               },
                             ),
-                          ),
-                        ),
+                        ],
+                        childBuilder: (context, controller) {
+                          var scopeLabel = strings.tableSearchAllColumns;
+                          for (final column in columns) {
+                            if (column.identity ==
+                                _session.searchColumnIdentity) {
+                              scopeLabel = column.label;
+                              break;
+                            }
+                          }
+                          return JsonEditorChromeButton(
+                            label: scopeLabel,
+                            trailingIcon: Icons.arrow_drop_down,
+                            tooltip: scopeLabel,
+                            onPressed: () => controller.isOpen
+                                ? controller.close()
+                                : controller.open(),
+                            style: style,
+                          );
+                        },
+                      ),
+                      filterToMatches: _session.filterMatchingRows,
+                      onFilterToMatchesChanged: (value) {
+                        _session.setFilterMatchingRows(value);
+                        setState(() {});
+                      },
+                      trailing: [
                         if (hiddenCount > 0)
                           Text(
                             strings.tableHiddenColumns(hiddenCount),
                             style: cellTextStyle.copyWith(color: muted),
                           ),
-                        Semantics(
-                          button: true,
-                          toggled: _session.filterMatchingRows,
-                          label: strings.filterToMatches,
-                          child: Tooltip(
-                            message: strings.filterToMatches,
-                            child: IconButton(
-                              icon: Icon(
-                                style.icons.filter,
-                                size: 18,
-                                color: _session.filterMatchingRows
-                                    ? (style.palette.focusRing)
-                                    : muted,
-                              ),
-                              onPressed: () {
-                                _session.setFilterMatchingRows(
-                                  !_session.filterMatchingRows,
-                                );
-                                setState(() {});
-                              },
-                            ),
-                          ),
-                        ),
                       ],
                       style: style,
                       strings: strings,
@@ -1824,18 +1822,14 @@ class _JsonTableState extends State<JsonTable> {
                       replaceController: _replaceText,
                       replaceFocusNode: _replaceFocus,
                     ),
-                  if (widget.options.enableRowSelection &&
-                      widget.options.showSelectionBar &&
-                      widget.options.selectionBarPlacement ==
-                          JsonEditorSelectionBarPlacement.docked &&
-                      editing == null &&
-                      _session.hasRowSelection)
-                    _buildTableSelectionBar(
-                      context,
+                  if (_noticeMessage != null)
+                    JsonEditorNotice(
+                      key: const ValueKey('jsonTableNotice'),
+                      message: _noticeMessage!,
+                      severity: JsonEditorNoticeSeverity.error,
+                      onDismiss: () => setState(() => _noticeMessage = null),
                       style: style,
                       strings: strings,
-                      displayedRows: displayedRows,
-                      foreground: foreground,
                     ),
                   if (_expandedEditor && editing != null)
                     if (shortEditor)
@@ -1861,13 +1855,31 @@ class _JsonTableState extends State<JsonTable> {
                           horizontal: 12,
                           vertical: 4,
                         ),
-                        child: Text(
-                          _cellError!,
-                          style: TextStyle(
-                            color:
-                                style.palette.error ??
-                                Theme.of(context).colorScheme.error,
-                          ),
+                        child: Row(
+                          children: [
+                            ExcludeSemantics(
+                              child: Icon(
+                                style.icons.error,
+                                size: JsonEditorChromeMetrics.from(
+                                  style.metrics,
+                                ).iconSize,
+                                color:
+                                    style.palette.error ??
+                                    Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _cellError!,
+                                style: TextStyle(
+                                  color:
+                                      style.palette.error ??
+                                      Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1913,6 +1925,19 @@ class _JsonTableState extends State<JsonTable> {
                             )
                           : grid,
                     ),
+                  if (widget.options.enableRowSelection &&
+                      widget.options.showSelectionBar &&
+                      widget.options.selectionBarPlacement ==
+                          JsonEditorSelectionBarPlacement.docked &&
+                      editing == null &&
+                      _session.hasRowSelection)
+                    _buildTableSelectionBar(
+                      context,
+                      style: style,
+                      strings: strings,
+                      displayedRows: displayedRows,
+                      foreground: foreground,
+                    ),
                 ],
               ),
             );
@@ -1934,7 +1959,7 @@ class _JsonTableState extends State<JsonTable> {
         documentOwner: _doc,
       );
       _session.setSort(identity: null, ascending: true);
-      _searchStatus = null;
+      _noticeMessage = null;
       _resetEdit();
     });
   }
@@ -2029,7 +2054,7 @@ class _JsonTableState extends State<JsonTable> {
     _session.setSearchQuery('');
     _searchText.clear();
     _replaceExpanded = false;
-    _searchStatus = null;
+    _noticeMessage = null;
     widget.onSearchVisibilityChanged?.call(false);
     setState(() {});
     _searchFocus.unfocus();
@@ -2038,14 +2063,14 @@ class _JsonTableState extends State<JsonTable> {
 
   void _onTableFindQuery(String query) {
     _session.setSearchQuery(query);
-    _searchStatus = null;
+    _noticeMessage = null;
     setState(() {});
     _revealTableMatch();
   }
 
   void _onTableFindOptions(JsonSearchOptions options) {
     _session.setSearchOptions(options);
-    _searchStatus = null;
+    _noticeMessage = null;
     setState(() {});
     _revealTableMatch();
   }
@@ -2113,7 +2138,7 @@ class _JsonTableState extends State<JsonTable> {
   void _rejectTableReplace(int rowNumber, String columnLabel) {
     setState(
       () =>
-          _searchStatus = _resolveStrings(context)
+          _noticeMessage = _resolveStrings(context)
               .tableReplaceRejected(row: rowNumber, column: columnLabel),
     );
   }
@@ -2170,7 +2195,7 @@ class _JsonTableState extends State<JsonTable> {
       _rejectTableReplace(rowNumber, resolved.column.label);
       return 0;
     }
-    _searchStatus = null;
+    _noticeMessage = null;
     setState(() {});
     _revealTableMatch();
     return plan.count;
@@ -2220,7 +2245,7 @@ class _JsonTableState extends State<JsonTable> {
       }
       return 0;
     }
-    _searchStatus = null;
+    _noticeMessage = null;
     setState(() {});
     _revealTableMatch();
     return total;
@@ -2243,7 +2268,7 @@ class _JsonTableState extends State<JsonTable> {
   /// in displayed order.
   void _onRowCheckboxChanged(JsonNode row, bool shift) {
     if (!widget.options.enableRowSelection) return;
-    _bulkStatus = null;
+    _noticeMessage = null;
     if (shift && _session.selectionAnchorId != null) {
       final anchorIndex = _lastDisplayedRows.indexWhere(
         (r) => r.id == _session.selectionAnchorId,
@@ -2267,7 +2292,7 @@ class _JsonTableState extends State<JsonTable> {
   /// the selection when every displayed row is already selected.
   void _toggleSelectAllFiltered() {
     if (!widget.options.enableRowSelection) return;
-    _bulkStatus = null;
+    _noticeMessage = null;
     final displayed = _lastDisplayedRows;
     if (_headerCheckboxAllSelected(displayed)) {
       _session.clearRowSelection();
@@ -2283,6 +2308,39 @@ class _JsonTableState extends State<JsonTable> {
       if (_session.selectedRowIds.contains(row.id)) row,
   ];
 
+  void _showToolbarCopied() {
+    _toolbarCopyTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _toolbarCopied = true);
+    _toolbarCopyTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _toolbarCopied = false);
+    });
+  }
+
+  Future<void> _copyToolbarSelection(List<JsonNode> rows) async {
+    await _copySelectedRows(rows);
+    _showToolbarCopied();
+  }
+
+  Future<void> _copyToolbarValue(JsonNode row) async {
+    await _copyValue(row);
+    _showToolbarCopied();
+  }
+
+  Future<void> _copySelectionWithFeedback(List<JsonNode> rows) async {
+    await _copySelectedRows(rows);
+    _showSelectionCopied();
+  }
+
+  void _showSelectionCopied() {
+    _selectionCopyTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _selectionCopied = true);
+    _selectionCopyTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _selectionCopied = false);
+    });
+  }
+
   /// Copies the selected full row objects as a JSON array, in display
   /// order (also for a single row).
   Future<void> _copySelectedRows(List<JsonNode> rows) async {
@@ -2297,7 +2355,7 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   void _rejectTableBulk() {
-    setState(() => _bulkStatus = _resolveStrings(context).tableBulkRejected);
+    setState(() => _noticeMessage = _resolveStrings(context).tableBulkRejected);
   }
 
   /// Duplicates every selected displayed row as one atomic edit.
@@ -2317,7 +2375,7 @@ class _JsonTableState extends State<JsonTable> {
       _rejectTableBulk();
       return;
     }
-    _bulkStatus = null;
+    _noticeMessage = null;
     setState(() {});
   }
 
@@ -2338,7 +2396,7 @@ class _JsonTableState extends State<JsonTable> {
       _rejectTableBulk();
       return;
     }
-    _bulkStatus = null;
+    _noticeMessage = null;
     _session.clearRowSelection();
     setState(() {});
   }
@@ -2360,8 +2418,6 @@ class _JsonTableState extends State<JsonTable> {
         : Theme.of(context).colorScheme.surface;
     final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
     final accent = style.palette.selectionBorder ?? style.palette.focusRing;
-    final errorColor =
-        style.palette.error ?? Theme.of(context).colorScheme.error;
     final editable = !widget.readOnly;
     final Widget defaultBar = Material(
       color: barColor,
@@ -2379,46 +2435,24 @@ class _JsonTableState extends State<JsonTable> {
               Widget action({
                 required IconData icon,
                 required String label,
-                required Color color,
                 required VoidCallback onPressed,
+                bool destructive = false,
+                bool copied = false,
+                bool isCopy = false,
               }) {
-                if (compact) {
-                  return IconButton(
-                    icon: Icon(icon, size: chrome.iconSize, color: color),
-                    tooltip: label,
-                    padding: EdgeInsets.zero,
-                    style: const ButtonStyle(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    constraints: BoxConstraints.tightFor(
-                      width: chrome.buttonExtent,
-                      height: chrome.buttonExtent,
-                    ),
-                    onPressed: onPressed,
-                  );
-                }
-                return TextButton.icon(
+                return JsonEditorChromeButton(
+                  icon: icon,
+                  label: label,
+                  tooltip: label,
+                  iconOnly: compact,
+                  variant: destructive
+                      ? JsonEditorChromeButtonVariant.destructive
+                      : JsonEditorChromeButtonVariant.secondary,
+                  copied: copied,
+                  copiedLabel: isCopy ? strings.copied : null,
+                  copiedIcon: isCopy ? style.icons.copied : null,
                   onPressed: onPressed,
-                  style: TextButton.styleFrom(
-                    foregroundColor: color,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: (style.metrics.horizontalPadding + 4).clamp(
-                        5.0,
-                        10.0,
-                      ),
-                      vertical: (style.metrics.verticalPadding * 0.5 + 1.5)
-                          .clamp(1.5, 6.0),
-                    ),
-                    minimumSize: Size(0, chrome.buttonExtent),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                    textStyle: TextStyle(
-                      fontSize: chrome.fontSize,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  icon: Icon(icon, size: chrome.iconSize),
-                  label: Text(label),
+                  style: style,
                 );
               }
 
@@ -2461,7 +2495,6 @@ class _JsonTableState extends State<JsonTable> {
                       action(
                         icon: style.icons.selectAll,
                         label: strings.selectAll,
-                        color: foreground,
                         onPressed: () {
                           _session.selectRows([
                             for (final row in displayedRows) row.id,
@@ -2473,63 +2506,40 @@ class _JsonTableState extends State<JsonTable> {
                       action(
                         icon: style.icons.copySelected,
                         label: strings.copySelected,
-                        color: foreground,
-                        onPressed: () => unawaited(_copySelectedRows(rows)),
+                        copied: _selectionCopied,
+                        isCopy: true,
+                        onPressed: () =>
+                            unawaited(_copySelectionWithFeedback(rows)),
                       ),
                       if (editable) ...[
                         const SizedBox(width: 2),
                         action(
                           icon: style.icons.duplicate,
                           label: strings.edit.duplicate,
-                          color: foreground,
                           onPressed: () => _duplicateSelectedRows(rows),
                         ),
                         const SizedBox(width: 2),
                         action(
                           icon: style.icons.remove,
                           label: strings.edit.remove,
-                          color: errorColor,
+                          destructive: true,
                           onPressed: () => _removeSelectedRows(rows),
                         ),
                       ],
                       const SizedBox(width: 2),
-                      IconButton(
-                        icon: Icon(
-                          style.icons.clearSelection,
-                          size: chrome.iconSize,
-                          color: foreground.withValues(alpha: 0.85),
-                        ),
+                      JsonEditorChromeButton(
+                        icon: style.icons.clearSelection,
                         tooltip: strings.clearSelection,
-                        padding: EdgeInsets.zero,
-                        style: const ButtonStyle(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        constraints: BoxConstraints.tightFor(
-                          width: chrome.buttonExtent,
-                          height: chrome.buttonExtent,
-                        ),
+                        iconOnly: true,
+                        style: style,
                         onPressed: () {
-                          _bulkStatus = null;
+                          _noticeMessage = null;
                           _session.clearRowSelection();
                           setState(() {});
                         },
                       ),
                     ],
                   ),
-                  if (_bulkStatus != null)
-                    Semantics(
-                      liveRegion: true,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          _bulkStatus!,
-                          style: TextStyle(
-                            fontSize: chrome.secondaryFontSize,
-                            color: errorColor,
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               );
             },
@@ -2563,7 +2573,7 @@ class _JsonTableState extends State<JsonTable> {
           setState(() {});
         },
         clearSelection: () {
-          _bulkStatus = null;
+          _noticeMessage = null;
           _session.clearRowSelection();
           setState(() {});
         },
@@ -2654,6 +2664,8 @@ class _JsonTableState extends State<JsonTable> {
         id: 'find',
         label: strings.find,
         icon: Icons.search_rounded,
+        toggle: true,
+        selected: _session.searchVisible,
         onInvoke: _openTableFind,
       ),
       JsonEditorCommand(
@@ -2662,11 +2674,12 @@ class _JsonTableState extends State<JsonTable> {
         tooltip: copyLabel,
         icon: Icons.copy_rounded,
         enabled: copyEnabled,
+        copied: _toolbarCopied,
         onInvoke: !copyEnabled
             ? null
             : hasSelection
-            ? () => unawaited(_copySelectedRows(selectedRows))
-            : () => unawaited(_copyValue(activeRow!)),
+            ? () => unawaited(_copyToolbarSelection(selectedRows))
+            : () => unawaited(_copyToolbarValue(activeRow!)),
       ),
     ];
     final showPicker = targets.length > 1 && widget.options.targetPath == null;
@@ -2680,7 +2693,7 @@ class _JsonTableState extends State<JsonTable> {
       fontSize: style.metrics.fontSize,
       color: foreground,
     );
-    final trailing = showPicker
+    final modeActions = showPicker
         ? <Widget>[
             SizedBox(
               width: 260,
@@ -2721,7 +2734,7 @@ class _JsonTableState extends State<JsonTable> {
       style: style,
       strings: strings,
       narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
-      trailing: trailing,
+      modeActions: modeActions,
     );
     final builder = widget.toolbarBuilder;
     if (builder == null) return defaultToolbar;
@@ -3104,9 +3117,11 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     if (!mounted || action == null) return;
     switch (action) {
       case 'copyJson':
-        _copyValue();
+        // Menu-invoked copies only announce (the menu closes); the row
+        // action button does not flash copied feedback for them.
+        unawaited(widget.onCopyValue(row));
       case 'copyPath':
-        _copyPath();
+        unawaited(widget.onCopyPath(row));
       case 'insert':
         if (widget.canAct(JsonEditAction.insertAfter)) {
           widget.onInsertRowAfter(row);

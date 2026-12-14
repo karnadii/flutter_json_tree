@@ -11,6 +11,7 @@ import '../theme/json_tree_style.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
+import 'chrome/json_editor_notice.dart';
 
 /// Maximum number of characters a value may have before the inline editor
 /// switches to the modal editor.
@@ -736,33 +737,11 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   Widget _buildErrorBanner(BuildContext context, String message) {
-    final scheme = Theme.of(context).colorScheme;
-    final metrics = _style.metrics;
-    return Container(
+    return JsonEditorNotice(
       key: const ValueKey('jsonTreeNodeEditorError'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontFamily: metrics.fontFamily,
-                fontFamilyFallback: metrics.fontFamilyFallback,
-                fontSize: metrics.fontSize,
-                color: scheme.onErrorContainer,
-              ),
-            ),
-          ),
-        ],
-      ),
+      message: message,
+      severity: JsonEditorNoticeSeverity.error,
+      style: _style,
     );
   }
 }

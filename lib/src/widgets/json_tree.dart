@@ -45,6 +45,7 @@ import 'json_editor_toolbar.dart';
 import 'json_value_typing.dart';
 import 'json_tree_web_context_menu.dart';
 import 'row_text_builder.dart';
+import 'chrome/json_editor_notice.dart';
 
 /// A Flutter widget for displaying JSON in an expandable, searchable tree.
 ///
@@ -344,6 +345,9 @@ class _JsonTreeState extends State<JsonTree> {
   bool _webContextMenuSuppressed = false;
   String? _editStatusMessage;
   Timer? _editStatusTimer;
+  String? _noticeMessage;
+  bool _toolbarCopied = false;
+  Timer? _toolbarCopyTimer;
 
   void _setKeyboardNavigation(bool active) {
     if (_keyboardNavigationActive == active) return;
@@ -633,6 +637,8 @@ class _JsonTreeState extends State<JsonTree> {
     _releaseWebContextMenuSuppression();
     _editStatusTimer?.cancel();
     _editStatusTimer = null;
+    _toolbarCopyTimer?.cancel();
+    _toolbarCopyTimer = null;
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
     widget.transitionGuardSink?.call(null);
@@ -1167,7 +1173,7 @@ class _JsonTreeState extends State<JsonTree> {
   JsonTreeEncodedClipboardEntry _encodedClipboardEntry(JsonNode node) =>
       (key: node.key, encodedJson: controller.document.encodeNode(node));
 
-  void _copyValue(JsonNode node) {
+  void _copyValue(JsonNode node, {VoidCallback? onSuccess}) {
     if (node.isClosingBracket) return;
     final text = node.isRangeChunk
         ? controller.encodeChunk(node, indent: widget.options.copyIndent)
@@ -1180,6 +1186,7 @@ class _JsonTreeState extends State<JsonTree> {
       entries: widget.readOnly || node.isRangeChunk
           ? null
           : [_encodedClipboardEntry(node)],
+      onSuccess: onSuccess,
     );
   }
 
@@ -1191,7 +1198,7 @@ class _JsonTreeState extends State<JsonTree> {
     _copy(path, onCopied: widget.onPathCopied);
   }
 
-  void _copySelection() {
+  void _copySelection({VoidCallback? onSuccess}) {
     if (controller.hasSelection) {
       _copy(
         controller.encodeSelection(indent: widget.options.copyIndent),
@@ -1202,12 +1209,22 @@ class _JsonTreeState extends State<JsonTree> {
                 for (final node in controller.selectedNodes)
                   _encodedClipboardEntry(node),
               ],
+        onSuccess: onSuccess,
       );
     } else {
       final id = _activeId.value;
       final node = id == null ? null : controller.document.nodeById(id);
-      if (node != null) _copyValue(node);
+      if (node != null) _copyValue(node, onSuccess: onSuccess);
     }
+  }
+
+  void _showToolbarCopied() {
+    _toolbarCopyTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _toolbarCopied = true);
+    _toolbarCopyTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _toolbarCopied = false);
+    });
   }
 
   Future<void> _showFullValue(JsonNode node) async {
@@ -1235,18 +1252,28 @@ class _JsonTreeState extends State<JsonTree> {
     String text, {
     required ValueChanged<String>? onCopied,
     List<JsonTreeEncodedClipboardEntry>? entries,
+    VoidCallback? onSuccess,
   }) {
-    unawaited(_copyAsync(text, onCopied: onCopied, entries: entries));
+    unawaited(
+      _copyAsync(
+        text,
+        onCopied: onCopied,
+        entries: entries,
+        onSuccess: onSuccess,
+      ),
+    );
   }
 
   Future<void> _copyAsync(
     String text, {
     required ValueChanged<String>? onCopied,
     List<JsonTreeEncodedClipboardEntry>? entries,
+    VoidCallback? onSuccess,
   }) async {
     if (!await _writeClipboard(text, entries)) return;
     if (!mounted) return;
     onCopied?.call(text);
+    onSuccess?.call();
     if (MediaQuery.supportsAnnounceOf(context)) {
       unawaited(
         SemanticsService.sendAnnouncement(
@@ -2067,6 +2094,19 @@ class _JsonTreeState extends State<JsonTree> {
     _announce(message);
   }
 
+  /// Shows a dismissible error notice for a rejection that happened outside
+  /// an open editor. The notice strip is a live region, so it announces
+  /// itself; any toolbar status is cleared to avoid a duplicate message.
+  void _showNotice(String? message) {
+    _editStatusTimer?.cancel();
+    _editStatusTimer = null;
+    if (!mounted) return;
+    setState(() {
+      _noticeMessage = message;
+      _editStatusMessage = null;
+    });
+  }
+
   /// Handles an edit outcome: reports rejections and focuses the affected row.
   void _handleEditResult(
     JsonEditResult result, {
@@ -2075,10 +2115,11 @@ class _JsonTreeState extends State<JsonTree> {
   }) {
     if (!result.applied) {
       final message = _validationMessage(result.validation);
-      _reportStatus(message);
+      _showNotice(message);
       widget.onEditRejected?.call(result);
       return;
     }
+    if (_noticeMessage != null) _showNotice(null);
     final target = focusId ?? result.affectedNodeId;
     if (target != null) _focusEditedNode(target);
     if (successMessage != null) {
@@ -2286,7 +2327,7 @@ class _JsonTreeState extends State<JsonTree> {
           source: JsonEditValidationSource.builtIn,
         ),
       );
-      _reportStatus(_validationMessage(rejected.validation));
+      _showNotice(_validationMessage(rejected.validation));
       widget.onEditRejected?.call(rejected);
       return;
     }
@@ -3069,7 +3110,7 @@ class _JsonTreeState extends State<JsonTree> {
       _commitInlineSession(focusResult: false);
       return;
     }
-    _announce(error);
+    _showNotice(error);
     _finishInlineSession(restoreFocus: false);
   }
 
@@ -4452,6 +4493,8 @@ class _JsonTreeState extends State<JsonTree> {
               id: 'find',
               label: _strings.find,
               icon: Icons.search_rounded,
+              toggle: true,
+              selected: _isSearchVisible,
               onInvoke: () => _setSearchVisible(!_isSearchVisible),
             ),
             JsonEditorCommand(
@@ -4459,13 +4502,14 @@ class _JsonTreeState extends State<JsonTree> {
               label: copyLabel,
               icon: Icons.copy_rounded,
               enabled: copyEnabled,
+              copied: _toolbarCopied,
               onInvoke: !copyEnabled
                   ? null
                   : () {
                       if (hasSelection) {
-                        _copySelection();
+                        _copySelection(onSuccess: _showToolbarCopied);
                       } else if (focused != null) {
-                        _copyValue(focused);
+                        _copyValue(focused, onSuccess: _showToolbarCopied);
                       }
                     },
             ),
@@ -4643,10 +4687,19 @@ class _JsonTreeState extends State<JsonTree> {
       color: background,
       child: Column(
         children: [
-          ?searchBar,
           ?toolbar,
-          if (!isFloatingSelectionBar) ?selectionBar,
+          ?searchBar,
+          if (_noticeMessage != null)
+            JsonEditorNotice(
+              key: const ValueKey('jsonTreeNotice'),
+              message: _noticeMessage!,
+              severity: JsonEditorNoticeSeverity.error,
+              onDismiss: () => _showNotice(null),
+              style: _style,
+              strings: _strings,
+            ),
           Expanded(key: const ValueKey('jsonTreeViewport'), child: content),
+          if (!isFloatingSelectionBar) ?selectionBar,
           ?footer,
         ],
       ),

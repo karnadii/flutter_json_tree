@@ -142,6 +142,7 @@ void main() {
         controller.dispose();
         document.dispose();
       });
+      _useTallSurface(tester);
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
@@ -149,6 +150,7 @@ void main() {
             session: controller,
             readOnly: false,
           ),
+          width: 1100,
         ),
       );
       await tester.pumpAndSettle();
@@ -194,6 +196,7 @@ void main() {
       });
       var notifications = 0;
       controller.addListener(() => notifications++);
+      _useTallSurface(tester);
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
@@ -201,6 +204,7 @@ void main() {
             session: controller,
             readOnly: false,
           ),
+          width: 1100,
         ),
       );
       await tester.pumpAndSettle();

@@ -1,0 +1,158 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
+
+import '../../l10n/json_tree_strings.dart';
+import '../../theme/chrome_metrics.dart';
+import '../../theme/color_contrast.dart';
+import '../../theme/json_tree_style.dart';
+import '../../theme/json_tree_theme.dart';
+import 'json_chrome_button.dart';
+
+/// Severity of a [JsonEditorNotice].
+enum JsonEditorNoticeSeverity {
+  /// Informational message.
+  info,
+
+  /// Non-blocking conflict or caution.
+  warning,
+
+  /// Rejected edit or invalid input.
+  error,
+}
+
+/// Full-width notice strip shown below the find bar in every pane.
+///
+/// Carries a severity icon, a live-region message, optional trailing actions,
+/// and a dismiss button unless [onDismiss] is `null` (blocking conflicts).
+@internal
+class JsonEditorNotice extends StatelessWidget {
+  /// Creates a notice strip.
+  const JsonEditorNotice({
+    super.key,
+    required this.message,
+    this.severity = JsonEditorNoticeSeverity.error,
+    this.onDismiss,
+    this.actions = const [],
+    this.messageKey,
+    this.style,
+    this.strings,
+  });
+
+  /// Notice text announced to assistive technologies.
+  final String message;
+
+  /// Visual severity.
+  final JsonEditorNoticeSeverity severity;
+
+  /// Dismisses the notice; `null` hides the dismiss button.
+  final VoidCallback? onDismiss;
+
+  /// Trailing actions using the shared chrome button style.
+  final List<Widget> actions;
+
+  /// Key placed on the message [Text] for host continuity.
+  final Key? messageKey;
+
+  /// Visual style override.
+  final JsonEditorStyle? style;
+
+  /// Localized labels (dismiss tooltip).
+  final JsonEditorStrings? strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = JsonEditorTheme.resolve(context, style: this.style);
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final strings =
+        this.strings ??
+        Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
+        JsonEditorStrings.defaults;
+    final scheme = Theme.of(context).colorScheme;
+    final paletteBg = style.palette.background;
+    final surface = paletteBg != null && paletteBg.a > 0
+        ? paletteBg
+        : scheme.surface;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final errorColor = style.palette.error ?? scheme.error;
+    final (icon, severityColor) = switch (severity) {
+      JsonEditorNoticeSeverity.info => (
+        style.icons.info,
+        style.palette.link ?? scheme.primary,
+      ),
+      JsonEditorNoticeSeverity.warning => (
+        style.icons.warning,
+        scheme.tertiary,
+      ),
+      JsonEditorNoticeSeverity.error => (style.icons.error, errorColor),
+    };
+    final background = Color.alphaBlend(
+      severityColor.withValues(alpha: 0.1),
+      surface,
+    );
+    final iconColor = _contrasting(severityColor, background);
+    final textColor = _contrasting(foreground, background);
+
+    return Semantics(
+      liveRegion: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: background,
+          border: Border(
+            bottom: BorderSide(color: foreground.withValues(alpha: 0.14)),
+          ),
+        ),
+        child: Padding(
+          padding: chrome.barPadding,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              ExcludeSemantics(
+                child: Icon(icon, size: chrome.iconSize, color: iconColor),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  key: messageKey,
+                  style: TextStyle(fontSize: chrome.fontSize, color: textColor),
+                ),
+              ),
+              for (final action in actions) ...[
+                const SizedBox(width: 8),
+                action,
+              ],
+              if (onDismiss != null) ...[
+                const SizedBox(width: 8),
+                JsonEditorChromeButton(
+                  icon: style.icons.clearSearch,
+                  tooltip: strings.close,
+                  iconOnly: true,
+                  variant: JsonEditorChromeButtonVariant.secondary,
+                  onPressed: onDismiss,
+                  style: style,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Moves [color] toward black or white until it reaches a 4.5:1 contrast
+  /// ratio against [background].
+  static Color _contrasting(Color color, Color background) {
+    if (contrastRatio(color, background) >= 4.5) return color;
+    final towardBlack = relativeLuminance(background) > 0.18;
+    var result = color;
+    for (var i = 0; i < 12; i++) {
+      result = Color.lerp(
+        result,
+        towardBlack ? Colors.black : Colors.white,
+        0.18,
+      )!;
+      if (contrastRatio(result, background) >= 4.5) return result;
+    }
+    return towardBlack ? Colors.black : Colors.white;
+  }
+}

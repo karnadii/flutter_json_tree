@@ -57,6 +57,7 @@ class JsonEditorIcons {
     this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
     this.error = Icons.error_rounded,
     this.warning = Icons.warning_amber_rounded,
+    this.info = Icons.info_outline_rounded,
   });
 
   /// Icon shown for an expanded collection.
@@ -212,6 +213,9 @@ class JsonEditorIcons {
   /// Icon marking a row with a schema validation warning.
   final IconData warning;
 
+  /// Icon marking an informational notice.
+  final IconData info;
+
   /// The default Material icon set.
   static const JsonEditorIcons defaults = JsonEditorIcons();
 
@@ -268,6 +272,7 @@ class JsonEditorIcons {
     IconData? extractSubtree,
     IconData? error,
     IconData? warning,
+    IconData? info,
   }) {
     return JsonEditorIcons(
       expanded: expanded ?? this.expanded,
@@ -322,6 +327,7 @@ class JsonEditorIcons {
       extractSubtree: extractSubtree ?? this.extractSubtree,
       error: error ?? this.error,
       warning: warning ?? this.warning,
+      info: info ?? this.info,
     );
   }
 
@@ -379,7 +385,8 @@ class JsonEditorIcons {
           sort == other.sort &&
           extractSubtree == other.extractSubtree &&
           error == other.error &&
-          warning == other.warning;
+          warning == other.warning &&
+          info == other.info;
 
   @override
   int get hashCode => Object.hashAll([
@@ -434,5 +441,6 @@ class JsonEditorIcons {
     extractSubtree,
     error,
     warning,
+    info,
   ]);
 }

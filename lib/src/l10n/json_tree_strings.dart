@@ -84,6 +84,7 @@ class JsonEditorStrings {
     this.minifyJson = 'Minify',
     this.invalidJson = 'Invalid JSON',
     this.find = 'Find',
+    this.more = 'More',
     this.undoTyping = 'Undo typing',
     this.undoDocumentChange = 'Undo document change',
     this.pendingDraft = 'Pending draft',
@@ -319,6 +320,9 @@ class JsonEditorStrings {
   /// Label for opening Find where it is supported.
   final String find;
 
+  /// Label for the overflow menu holding commands that do not fit.
+  final String more;
+
   /// Label for undoing local typing in a code draft.
   final String undoTyping;
 
@@ -503,6 +507,7 @@ class JsonEditorStrings {
     String? minifyJson,
     String? invalidJson,
     String? find,
+    String? more,
     String? undoTyping,
     String? undoDocumentChange,
     String? pendingDraft,
@@ -595,6 +600,7 @@ class JsonEditorStrings {
       minifyJson: minifyJson ?? this.minifyJson,
       invalidJson: invalidJson ?? this.invalidJson,
       find: find ?? this.find,
+      more: more ?? this.more,
       undoTyping: undoTyping ?? this.undoTyping,
       undoDocumentChange: undoDocumentChange ?? this.undoDocumentChange,
       pendingDraft: pendingDraft ?? this.pendingDraft,
@@ -693,6 +699,7 @@ class JsonEditorStrings {
           minifyJson == other.minifyJson &&
           invalidJson == other.invalidJson &&
           find == other.find &&
+          more == other.more &&
           undoTyping == other.undoTyping &&
           undoDocumentChange == other.undoDocumentChange &&
           pendingDraft == other.pendingDraft &&
@@ -783,6 +790,7 @@ class JsonEditorStrings {
     minifyJson,
     invalidJson,
     find,
+    more,
     undoTyping,
     undoDocumentChange,
     pendingDraft,

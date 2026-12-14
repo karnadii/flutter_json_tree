@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 
 Widget _wrap(Widget child) => MaterialApp(
-  home: Scaffold(body: SizedBox(width: 900, height: 600, child: child)),
+  // 1200 wide (tests that widen the view get the room the measured
+  // toolbar labels need; the default 800px surface still caps the rest).
+  home: Scaffold(body: SizedBox(width: 1200, height: 600, child: child)),
 );
 
 JsonDocumentController _controller(Object? data) =>
@@ -362,6 +364,10 @@ void main() {
     testWidgets(
       'code draft restores only for the controller it was saved against',
       (tester) async {
+        tester.view.physicalSize = const Size(1400, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
         // Two controllers loaded once each share load generation 1.
         final first = _controller({'a': 1});
         addTearDown(first.dispose);

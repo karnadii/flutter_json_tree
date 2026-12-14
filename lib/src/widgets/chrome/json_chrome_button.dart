@@ -1,0 +1,333 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
+
+import '../../theme/chrome_metrics.dart';
+import '../../theme/json_tree_style.dart';
+import '../../theme/json_tree_theme.dart';
+
+/// Visual variant of a [JsonEditorChromeButton].
+enum JsonEditorChromeButtonVariant {
+  /// Unfilled text-and-icon button.
+  secondary,
+
+  /// Filled button reserved for the primary commit action.
+  primary,
+
+  /// Button in the error color for destructive actions.
+  destructive,
+
+  /// Toggle button with a tonal fill while [JsonEditorChromeButton.selected].
+  toggle,
+}
+
+/// The single button used by every editor bar (toolbar, find bar, selection
+/// bars, notices, and commit strips).
+///
+/// All variants share one height, horizontal padding, corner radius, icon
+/// size, and label font, all derived from [JsonEditorChromeMetrics]. Labeled
+/// buttons never ellipsize their label; callers switch to
+/// [JsonEditorChromeButton.iconOnly] at narrow widths instead. While
+/// [JsonEditorChromeButton.copied] is true the button shows the copied icon
+/// and label without changing width.
+@internal
+class JsonEditorChromeButton extends StatelessWidget {
+  /// Creates a chrome button.
+  const JsonEditorChromeButton({
+    super.key,
+    this.icon,
+    this.label,
+    this.child,
+    this.tooltip,
+    this.onPressed,
+    this.variant = JsonEditorChromeButtonVariant.secondary,
+    this.selected = false,
+    this.iconOnly = false,
+    this.copied = false,
+    this.copiedLabel,
+    this.copiedIcon,
+    this.trailingIcon,
+    this.style,
+    this.extent,
+  });
+
+  /// Leading icon; ignored in favor of [copiedIcon] while [copied].
+  final IconData? icon;
+
+  /// Visible label for labeled buttons.
+  final String? label;
+
+  /// Custom content (for example the `Aa` glyphs of a find toggle).
+  final Widget? child;
+
+  /// Tooltip override; defaults to [label], or the copied label while
+  /// [copied].
+  final String? tooltip;
+
+  /// Called when pressed; `null` disables the button.
+  final VoidCallback? onPressed;
+
+  /// Visual variant.
+  final JsonEditorChromeButtonVariant variant;
+
+  /// Selected state for the [JsonEditorChromeButtonVariant.toggle] variant.
+  final bool selected;
+
+  /// Renders a square icon-only button with a tooltip.
+  final bool iconOnly;
+
+  /// Shows the copied feedback state for about 1.5 seconds (host-timed).
+  final bool copied;
+
+  /// Label shown while [copied]; defaults to [label] when omitted.
+  final String? copiedLabel;
+
+  /// Icon shown while [copied]; defaults to [icon] when omitted.
+  final IconData? copiedIcon;
+
+  /// Icon after the label (for example a dropdown arrow).
+  final IconData? trailingIcon;
+
+  /// Visual style override.
+  final JsonEditorStyle? style;
+
+  /// Square extent override for adornments that live inside a text field
+  /// (the find field's mode toggles and clear button), where the full bar
+  /// button extent would crowd the editable text. Bar buttons leave this
+  /// `null` and use `JsonEditorChromeMetrics.buttonExtent`.
+  final double? extent;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = JsonEditorTheme.resolve(context, style: this.style);
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final errorColor = style.palette.error ?? scheme.error;
+    final accent = style.palette.focusRing;
+    final enabled = onPressed != null;
+    final effectiveIcon = copied && copiedIcon != null ? copiedIcon : icon;
+    final effectiveLabel = copied && copiedLabel != null ? copiedLabel : label;
+    final effectiveTooltip =
+        tooltip ?? (copied && copiedLabel != null ? copiedLabel : label);
+    final effectiveExtent = extent ?? chrome.buttonExtent;
+    final radius = BorderRadius.circular(
+      chrome.buttonRadius.clamp(0.0, effectiveExtent / 2),
+    );
+    final textStyle = TextStyle(
+      fontSize: chrome.fontSize,
+      fontWeight: FontWeight.w500,
+    );
+
+    Color resolveForeground(Set<WidgetState> states) {
+      final base = switch (variant) {
+        JsonEditorChromeButtonVariant.primary => scheme.onPrimary,
+        JsonEditorChromeButtonVariant.destructive => errorColor,
+        JsonEditorChromeButtonVariant.toggle =>
+          selected ? foreground : foreground.withValues(alpha: 0.78),
+        JsonEditorChromeButtonVariant.secondary => foreground,
+      };
+      if (states.contains(WidgetState.disabled)) {
+        return base.withValues(alpha: 0.38);
+      }
+      return base;
+    }
+
+    final buttonStyle = ButtonStyle(
+      foregroundColor: WidgetStateProperty.resolveWith(resolveForeground),
+      iconColor: WidgetStateProperty.resolveWith(resolveForeground),
+      textStyle: WidgetStatePropertyAll(textStyle),
+      minimumSize: WidgetStatePropertyAll(
+        iconOnly
+            ? Size.square(effectiveExtent)
+            : Size(_reservedWidth(context, chrome, textStyle), effectiveExtent),
+      ),
+      padding: WidgetStatePropertyAll(
+        iconOnly
+            ? EdgeInsets.zero
+            : EdgeInsets.symmetric(horizontal: chrome.buttonHorizontalPadding),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: radius),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+
+    Widget content() {
+      if (child != null) return child!;
+      final items = <Widget>[];
+      if (effectiveIcon != null) {
+        items.add(Icon(effectiveIcon, size: chrome.iconSize));
+      }
+      if (effectiveLabel != null && !iconOnly) {
+        if (items.isNotEmpty) items.add(const SizedBox(width: 6));
+        items.add(
+          Text(
+            effectiveLabel,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+          ),
+        );
+      }
+      if (trailingIcon != null && !iconOnly) {
+        if (items.isNotEmpty) items.add(const SizedBox(width: 2));
+        items.add(Icon(trailingIcon, size: chrome.iconSize));
+      }
+      if (items.length == 1) return items.single;
+      return Row(mainAxisSize: MainAxisSize.min, children: items);
+    }
+
+    if (variant == JsonEditorChromeButtonVariant.toggle) {
+      final fg = resolveForeground(
+        enabled
+            ? const <WidgetState>{}
+            : const <WidgetState>{WidgetState.disabled},
+      );
+      return Semantics(
+        button: true,
+        toggled: selected,
+        enabled: enabled,
+        label: effectiveTooltip,
+        child: Tooltip(
+          message: effectiveTooltip ?? '',
+          child: Material(
+            color: selected
+                ? accent.withValues(alpha: 0.2)
+                : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(
+                color: selected
+                    ? accent.withValues(alpha: 0.75)
+                    : Colors.transparent,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: radius,
+              hoverColor: foreground.withValues(alpha: 0.08),
+              focusColor: accent.withValues(alpha: 0.18),
+              child: SizedBox(
+                height: effectiveExtent,
+                width: iconOnly
+                    ? effectiveExtent
+                    : _reservedWidth(context, chrome, textStyle),
+                child: Center(
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(
+                      color: fg,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      height: 1,
+                    ),
+                    child: IconTheme.merge(
+                      data: IconThemeData(color: fg, size: chrome.iconSize),
+                      child: ExcludeSemantics(child: content()),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (iconOnly) {
+      final iconWidget = Icon(
+        effectiveIcon,
+        size: chrome.iconSize,
+        color: resolveForeground(
+          enabled
+              ? const <WidgetState>{}
+              : const <WidgetState>{WidgetState.disabled},
+        ),
+      );
+      if (variant == JsonEditorChromeButtonVariant.primary) {
+        return IconButton.filled(
+          tooltip: effectiveTooltip,
+          icon: iconWidget,
+          style: buttonStyle,
+          onPressed: onPressed,
+        );
+      }
+      return IconButton(
+        tooltip: effectiveTooltip,
+        icon: iconWidget,
+        style: buttonStyle,
+        onPressed: onPressed,
+      );
+    }
+
+    final buttonChild = content();
+    if (variant == JsonEditorChromeButtonVariant.primary) {
+      return FilledButton(
+        onPressed: onPressed,
+        style: buttonStyle.copyWith(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return scheme.onSurface.withValues(alpha: 0.12);
+            }
+            return scheme.primary;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith(resolveForeground),
+        ),
+        child: buttonChild,
+      );
+    }
+    if (variant == JsonEditorChromeButtonVariant.destructive) {
+      return TextButton(
+        onPressed: onPressed,
+        style: buttonStyle,
+        child: buttonChild,
+      );
+    }
+    return TextButton(
+      onPressed: onPressed,
+      style: buttonStyle,
+      child: buttonChild,
+    );
+  }
+
+  /// Button width including padding, reserving the widest of the original
+  /// and copied labels so showing the copied state never resizes the button.
+  double _reservedWidth(
+    BuildContext context,
+    JsonEditorChromeMetrics chrome,
+    TextStyle textStyle,
+  ) {
+    if (iconOnly) return extent ?? chrome.buttonExtent;
+    double labelWidth(String? value) {
+      if (value == null) return 0;
+      final painter = TextPainter(
+        text: TextSpan(text: value, style: textStyle),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final result = painter.width;
+      painter.dispose();
+      return result;
+    }
+
+    var labelPart = labelWidth(label);
+    if (copiedLabel != null) {
+      // Reserve the copied label's width from the start (callers only pass
+      // it on copy buttons) so flipping to the copied state never resizes.
+      final copiedWidth = labelWidth(copiedLabel);
+      if (copiedWidth > labelPart) labelPart = copiedWidth;
+    }
+    var width = labelPart;
+    if (icon != null || (copied && copiedIcon != null)) {
+      width += chrome.iconSize + 6;
+    }
+    if (trailingIcon != null) width += chrome.iconSize + 2;
+    if (child != null) {
+      // Glyph content (Aa/ab/.*) sizes to the button extent.
+      final buttonExtent = extent ?? chrome.buttonExtent;
+      final withPadding = width + chrome.buttonHorizontalPadding * 2;
+      return withPadding > buttonExtent ? withPadding : buttonExtent;
+    }
+    return width + chrome.buttonHorizontalPadding * 2;
+  }
+}

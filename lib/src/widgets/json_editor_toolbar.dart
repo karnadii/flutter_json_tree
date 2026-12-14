@@ -7,6 +7,8 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_menu.dart';
 
 /// A single toolbar action: label, icon, availability, and invocation.
 ///
@@ -25,6 +27,9 @@ class JsonEditorCommand {
     this.enabled = true,
     this.primary = false,
     this.destructive = false,
+    this.toggle = false,
+    this.selected = false,
+    this.copied = false,
     required this.onInvoke,
   });
 
@@ -48,6 +53,19 @@ class JsonEditorCommand {
 
   /// Whether this is a destructive command (Remove/Clear styling).
   final bool destructive;
+
+  /// Whether this command toggles a panel (for example Find) and renders
+  /// with the toggle variant.
+  final bool toggle;
+
+  /// Selected state shown while [toggle] is active.
+  final bool selected;
+
+  /// Whether this is a copy command showing copied feedback right now.
+  ///
+  /// The toolbar renders the copied icon and label for the command while
+  /// keeping its original width.
+  final bool copied;
 
   /// Runs the command. Ignored while disabled (the button is disabled).
   final VoidCallback? onInvoke;
@@ -130,15 +148,16 @@ typedef JsonEditorToolbarBuilder = Widget Function(
 
 /// Shared toolbar for every JSON pane: history, mode commands, status, and
 /// trailing actions with one sizing policy, one action order, and one
-/// compact layout.
+/// responsive layout.
 ///
-/// Wide panes show labeled actions; narrow panes (below
-/// [narrowLayoutBreakpoint] at the current text scale) switch to icons
-/// with localized tooltips. Undo/Redo always lead (in that order), mode
-/// commands follow, and the secondary action then Apply stay pinned to the
-/// trailing edge. Apply is the sole filled primary action; destructive
-/// commands get a distinct label and color. History commands are hidden
-/// entirely in read-only mode.
+/// Order is Undo, Redo, then the pane commands (Find, Copy, mode actions),
+/// optional [modeActions] widgets, flexible status space, and finally the
+/// secondary action paired with the primary Apply command. Labels never
+/// ellipsize: wide panes show labeled buttons, narrower panes switch to
+/// icon-only buttons with tooltips, and the lowest-priority commands
+/// (mode actions first, then Copy, Find, Redo, Undo) move into a trailing
+/// More menu built from the shared menu helper. Apply and its paired
+/// secondary action never overflow and stay together at the trailing edge.
 class JsonEditorToolbar extends StatelessWidget {
   /// Creates a toolbar.
   const JsonEditorToolbar({
@@ -157,6 +176,7 @@ class JsonEditorToolbar extends StatelessWidget {
     this.style,
     this.strings,
     this.trailing = const [],
+    this.modeActions = const [],
     this.narrowLayoutBreakpoint = 520,
     this.padding,
   });
@@ -209,11 +229,40 @@ class JsonEditorToolbar extends StatelessWidget {
   /// Extra widgets appended after the built-in actions.
   final List<Widget> trailing;
 
+  /// Mode action widgets (for example the table target picker) shown after
+  /// the commands and before the flexible space.
+  final List<Widget> modeActions;
+
   /// Width below which labeled actions collapse to icons.
   final double narrowLayoutBreakpoint;
 
   /// Padding around the bar contents; defaults from `style.metrics`.
   final EdgeInsetsGeometry? padding;
+
+  /// Overflow priority tier for [command] (lower drops into More first).
+  static int _priorityTier(JsonEditorCommand command) => switch (command.id) {
+    'copy' => 1,
+    'find' => 2,
+    _ => 0,
+  };
+
+  static double _estimateWidth(Widget widget) {
+    if (widget is SizedBox && widget.width != null) return widget.width!;
+    if (widget is ConstrainedBox && widget.constraints.maxWidth.isFinite) {
+      return widget.constraints.maxWidth;
+    }
+    return 120;
+  }
+
+  static double _estimateWidgets(List<Widget> widgets) {
+    if (widgets.isEmpty) return 0;
+    var total = 0.0;
+    for (var i = 0; i < widgets.length; i++) {
+      if (i > 0) total += 2;
+      total += _estimateWidth(widgets[i]);
+    }
+    return total;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -236,10 +285,42 @@ class JsonEditorToolbar extends StatelessWidget {
     final resolvedPadding = (padding ?? chrome.barPadding).resolve(
       Directionality.of(context),
     );
-    final barHeight = (chrome.buttonExtent + resolvedPadding.vertical)
-        .clamp(32.0, 36.0)
-        .toDouble();
-    final disabledColor = foreground.withValues(alpha: 0.35);
+    final barHeight = math.max(
+      32.0,
+      chrome.buttonExtent + resolvedPadding.vertical,
+    );
+    final textScaler = MediaQuery.textScalerOf(context);
+
+    double measureLabel(String text, {double? fontSize}) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontSize: fontSize ?? chrome.fontSize,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: textScaler,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    double labeledWidth(JsonEditorCommand command) {
+      var labelWidth = measureLabel(command.label);
+      if (command.copied || command.id == 'copy') {
+        // Reserve the copied label's width so the copied state never
+        // resizes the button.
+        final copiedWidth = measureLabel(strings.copied);
+        if (copiedWidth > labelWidth) labelWidth = copiedWidth;
+      }
+      return chrome.buttonHorizontalPadding * 2 +
+          chrome.iconSize +
+          6 +
+          labelWidth;
+    }
 
     return Material(
       color: surface,
@@ -253,19 +334,157 @@ class JsonEditorToolbar extends StatelessWidget {
           height: barHeight,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-              final compact =
-                  constraints.maxWidth < narrowLayoutBreakpoint * scale;
-              final dirtyLabel = Text(
-                strings.edit.unsavedChanges,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: chrome.secondaryFontSize,
-                  fontWeight: FontWeight.w500,
-                  color: foreground.withValues(alpha: 0.8),
-                ),
-              );
+              // The LayoutBuilder sees the full bar width; the row inside
+              // the horizontal padding is what the commands must fit.
+              final available = constraints.maxWidth.isFinite
+                  ? (constraints.maxWidth - resolvedPadding.horizontal).clamp(
+                      0.0,
+                      double.infinity,
+                    )
+                  : narrowLayoutBreakpoint;
+              final scale = textScaler.scale(14) / 14;
+              const gap = 2.0;
+              final historyShown = !readOnly;
+              final historyWidth = historyShown
+                  ? chrome.buttonExtent * 2 + gap + 4
+                  : 0.0;
+              final primaryIndex = commands.indexWhere((c) => c.primary);
+              final pinned = <JsonEditorCommand>{
+                if (primaryIndex >= 0) ...[
+                  commands[primaryIndex],
+                  if (primaryIndex > 0) commands[primaryIndex - 1],
+                ],
+              };
+              final unpinned = [
+                for (final command in commands)
+                  if (!pinned.contains(command)) command,
+              ];
+              final pinnedCommands = [
+                for (final command in commands)
+                  if (pinned.contains(command)) command,
+              ];
+              final modeWidth = _estimateWidgets(modeActions);
+              final trailingWidth = _estimateWidgets(trailing);
+              final dirtyLabeledWidth = resolvedDirty
+                  ? 7 +
+                        6 +
+                        measureLabel(
+                          strings.edit.unsavedChanges,
+                          fontSize: chrome.secondaryFontSize,
+                        )
+                  : 0.0;
+              var labeledTotal =
+                  historyWidth + modeWidth + trailingWidth + dirtyLabeledWidth;
+              for (var i = 0; i < commands.length; i++) {
+                if (i > 0) labeledTotal += gap;
+                labeledTotal += labeledWidth(commands[i]);
+              }
+              if (modeActions.isNotEmpty && commands.isNotEmpty) {
+                labeledTotal += gap;
+              }
+              if (trailing.isNotEmpty &&
+                  (commands.isNotEmpty || modeActions.isNotEmpty)) {
+                labeledTotal += gap;
+              }
+              final labeledStage =
+                  available >= narrowLayoutBreakpoint * scale &&
+                  labeledTotal <= available;
+
+              final visibleUnpinned = List<JsonEditorCommand>.of(unpinned);
+              final overflowed = <JsonEditorCommand>[];
+              var showUndo = historyShown;
+              var showRedo = historyShown;
+              var overflowedUndo = false;
+              var overflowedRedo = false;
+              if (!labeledStage) {
+                double iconTotal() {
+                  final widths = <double>[
+                    if (showUndo) chrome.buttonExtent,
+                    if (showRedo) chrome.buttonExtent,
+                    for (final _ in visibleUnpinned) chrome.buttonExtent,
+                    if (modeActions.isNotEmpty) modeWidth,
+                    if (overflowed.isNotEmpty ||
+                        overflowedUndo ||
+                        overflowedRedo)
+                      chrome.buttonExtent,
+                    for (final _ in pinnedCommands) chrome.buttonExtent,
+                    if (trailing.isNotEmpty) trailingWidth,
+                  ];
+                  var total =
+                      widths.fold<double>(0, (sum, w) => sum + w) +
+                      gap * math.max(0, widths.length - 1);
+                  if (showUndo || showRedo) total += 4;
+                  if (resolvedDirty) total += 7 + 8;
+                  return total;
+                }
+
+                // Drop lowest-priority commands first: mode actions, then
+                // Copy, then Find. History drops only after every command.
+                final droppable = <JsonEditorCommand>[...visibleUnpinned];
+                droppable.sort((a, b) {
+                  final tier = _priorityTier(a).compareTo(_priorityTier(b));
+                  if (tier != 0) return tier;
+                  return commands.indexOf(b).compareTo(commands.indexOf(a));
+                });
+                for (final candidate in droppable) {
+                  if (iconTotal() <= available) break;
+                  visibleUnpinned.remove(candidate);
+                  overflowed.add(candidate);
+                }
+                if (iconTotal() > available && showRedo) {
+                  showRedo = false;
+                  overflowedRedo = true;
+                }
+                if (iconTotal() > available && showUndo) {
+                  showUndo = false;
+                  overflowedUndo = true;
+                }
+              }
+              final hasOverflow =
+                  overflowed.isNotEmpty || overflowedUndo || overflowedRedo;
+              final iconOnly = !labeledStage;
+
+              Widget commandButton(JsonEditorCommand command) {
+                final callback = command.enabled ? command.onInvoke : null;
+                final variant = command.primary
+                    ? JsonEditorChromeButtonVariant.primary
+                    : command.destructive
+                    ? JsonEditorChromeButtonVariant.destructive
+                    : command.toggle
+                    ? JsonEditorChromeButtonVariant.toggle
+                    : JsonEditorChromeButtonVariant.secondary;
+                final isCopy = command.copied || command.id == 'copy';
+                return JsonEditorChromeButton(
+                  icon: command.icon,
+                  label: command.label,
+                  tooltip: command.resolvedTooltip,
+                  variant: variant,
+                  selected: command.selected,
+                  iconOnly: iconOnly,
+                  copied: command.copied,
+                  copiedLabel: isCopy ? strings.copied : null,
+                  copiedIcon: isCopy ? style.icons.copied : null,
+                  onPressed: callback,
+                  style: style,
+                );
+              }
+
+              Widget historyButton({
+                required IconData icon,
+                required String tooltip,
+                required bool enabled,
+                required VoidCallback? callback,
+              }) {
+                return JsonEditorChromeButton(
+                  icon: icon,
+                  tooltip: tooltip,
+                  iconOnly: true,
+                  variant: JsonEditorChromeButtonVariant.secondary,
+                  onPressed: enabled ? callback : null,
+                  style: style,
+                );
+              }
+
               final dirtyDot = DecoratedBox(
                 decoration: BoxDecoration(
                   color: accent,
@@ -278,82 +497,148 @@ class JsonEditorToolbar extends StatelessWidget {
                 ),
               );
 
-              Widget historyButton({
-                required IconData icon,
-                required String tooltip,
-                required bool enabled,
-                required VoidCallback? callback,
-              }) {
-                return IconButton(
-                  icon: Icon(
-                    icon,
-                    size: chrome.iconSize,
-                    color: enabled ? foreground : disabledColor,
+              final children = <Widget>[];
+              void addGap() {
+                if (children.isNotEmpty) {
+                  children.add(const SizedBox(width: gap));
+                }
+              }
+
+              if (showUndo) {
+                children.add(
+                  historyButton(
+                    icon: style.icons.undo,
+                    tooltip: undoTooltip ?? strings.edit.undo,
+                    enabled: resolvedCanUndo,
+                    callback: onUndo ?? doc?.undo,
                   ),
-                  tooltip: tooltip,
-                  padding: EdgeInsets.zero,
-                  style: const ButtonStyle(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                );
+              }
+              if (showRedo) {
+                addGap();
+                children.add(
+                  historyButton(
+                    icon: style.icons.redo,
+                    tooltip: redoTooltip ?? strings.edit.redo,
+                    enabled: resolvedCanRedo,
+                    callback: onRedo ?? doc?.redo,
                   ),
-                  constraints: BoxConstraints.tightFor(
-                    width: chrome.buttonExtent,
-                    height: math.min(chrome.buttonExtent, barHeight),
+                );
+              }
+              for (final command in visibleUnpinned) {
+                addGap();
+                children.add(commandButton(command));
+              }
+              for (final widget in modeActions) {
+                addGap();
+                children.add(widget);
+              }
+              if (hasOverflow) {
+                addGap();
+                final menuItems = <JsonEditorMenuItem>[
+                  if (overflowedUndo)
+                    JsonEditorMenuItem(
+                      label: undoTooltip ?? strings.edit.undo,
+                      icon: style.icons.undo,
+                      enabled: resolvedCanUndo,
+                      onInvoke: onUndo ?? doc?.undo,
+                    ),
+                  if (overflowedRedo)
+                    JsonEditorMenuItem(
+                      label: redoTooltip ?? strings.edit.redo,
+                      icon: style.icons.redo,
+                      enabled: resolvedCanRedo,
+                      onInvoke: onRedo ?? doc?.redo,
+                    ),
+                  for (final command in commands)
+                    if (overflowed.contains(command))
+                      JsonEditorMenuItem(
+                        label: command.label,
+                        icon: command.icon,
+                        enabled: command.enabled,
+                        destructive: command.destructive,
+                        selected: command.toggle && command.selected,
+                        onInvoke: command.onInvoke,
+                      ),
+                ];
+                children.add(
+                  JsonEditorMenuAnchor(
+                    items: menuItems,
+                    alignment: AlignmentDirectional.topEnd,
+                    style: style,
+                    childBuilder: (context, controller) =>
+                        JsonEditorChromeButton(
+                          icon: style.icons.more,
+                          tooltip: strings.more,
+                          iconOnly: true,
+                          onPressed: () => controller.isOpen
+                              ? controller.close()
+                              : controller.open(),
+                          style: style,
+                        ),
                   ),
-                  onPressed: enabled ? callback : null,
                 );
               }
 
-              Widget commandButton(JsonEditorCommand command) {
-                final callback = command.enabled ? command.onInvoke : null;
-                if (compact) {
-                  return command.primary
-                      ? IconButton.filled(
-                          tooltip: command.resolvedTooltip,
-                          icon: Icon(command.icon),
-                          onPressed: callback,
-                        )
-                      : IconButton(
-                          tooltip: command.resolvedTooltip,
-                          icon: Icon(
-                            command.icon,
-                            color: command.destructive
-                                ? (style.palette.error ??
-                                      Theme.of(context).colorScheme.error)
-                                : null,
+              final showStatus =
+                  statusMessage != null &&
+                  statusMessage!.isNotEmpty &&
+                  (labeledStage || available >= 360 * scale);
+              children.add(
+                Expanded(
+                  child: Row(
+                    children: [
+                      if (resolvedDirty) ...[
+                        const SizedBox(width: 6),
+                        if (labeledStage) ...[
+                          dirtyDot,
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              strings.edit.unsavedChanges,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: chrome.secondaryFontSize,
+                                fontWeight: FontWeight.w500,
+                                color: foreground.withValues(alpha: 0.8),
+                              ),
+                            ),
                           ),
-                          onPressed: callback,
-                        );
-                }
-                final label = Text(
-                  command.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                );
-                if (command.primary) {
-                  return FilledButton.icon(
-                    onPressed: callback,
-                    icon: Icon(command.icon, size: 16),
-                    label: label,
-                  );
-                }
-                if (command.destructive) {
-                  final errorColor =
-                      style.palette.error ??
-                      Theme.of(context).colorScheme.error;
-                  return TextButton.icon(
-                    onPressed: callback,
-                    icon: Icon(command.icon, size: 16, color: errorColor),
-                    label: DefaultTextStyle.merge(
-                      style: TextStyle(color: errorColor),
-                      child: label,
-                    ),
-                  );
-                }
-                return TextButton.icon(
-                  onPressed: callback,
-                  icon: Icon(command.icon, size: 16),
-                  label: label,
-                );
+                        ] else
+                          Tooltip(
+                            message: strings.edit.unsavedChanges,
+                            child: dirtyDot,
+                          ),
+                      ],
+                      if (showStatus) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              statusMessage!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: chrome.secondaryFontSize,
+                                color: foreground.withValues(alpha: 0.75),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+              for (final command in pinnedCommands) {
+                addGap();
+                children.add(commandButton(command));
+              }
+              for (final widget in trailing) {
+                addGap();
+                children.add(widget);
               }
 
               return Padding(
@@ -361,69 +646,7 @@ class JsonEditorToolbar extends StatelessWidget {
                   start: resolvedPadding.left,
                   end: resolvedPadding.right,
                 ),
-                child: Row(
-                  children: [
-                    if (!readOnly) ...[
-                      historyButton(
-                        icon: style.icons.undo,
-                        tooltip: undoTooltip ?? strings.edit.undo,
-                        enabled: resolvedCanUndo,
-                        callback: onUndo ?? doc?.undo,
-                      ),
-                      const SizedBox(width: 2),
-                      historyButton(
-                        icon: style.icons.redo,
-                        tooltip: redoTooltip ?? strings.edit.redo,
-                        enabled: resolvedCanRedo,
-                        callback: onRedo ?? doc?.redo,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    for (final command in commands)
-                      Flexible(child: commandButton(command)),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          if (resolvedDirty) ...[
-                            const SizedBox(width: 6),
-                            if (compact)
-                              Tooltip(
-                                message: strings.edit.unsavedChanges,
-                                child: dirtyDot,
-                              )
-                            else ...[
-                              dirtyDot,
-                              const SizedBox(width: 6),
-                              Flexible(child: dirtyLabel),
-                            ],
-                          ],
-                          if (statusMessage != null &&
-                              statusMessage!.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  statusMessage!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: chrome.secondaryFontSize,
-                                    color: foreground.withValues(alpha: 0.75),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (trailing.isNotEmpty) ...[
-                      const SizedBox(width: 4),
-                      ...trailing,
-                    ],
-                  ],
-                ),
+                child: Row(children: children),
               );
             },
           ),

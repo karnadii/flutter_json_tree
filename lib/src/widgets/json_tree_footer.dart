@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +10,7 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_chrome_button.dart';
 
 /// Interactive breadcrumb footer showing the focused node's JSONPath and
 /// optional multi-selection controls.
@@ -78,6 +78,9 @@ class JsonTreeFooter extends StatefulWidget {
 class _JsonTreeFooterState extends State<JsonTreeFooter> {
   final ScrollController _breadcrumbScroll = ScrollController();
   bool _copied = false;
+  bool _selectionCopied = false;
+  Timer? _copyTimer;
+  Timer? _selectionCopyTimer;
 
   @override
   void didUpdateWidget(covariant JsonTreeFooter old) {
@@ -94,8 +97,20 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
 
   @override
   void dispose() {
+    _copyTimer?.cancel();
+    _selectionCopyTimer?.cancel();
     _breadcrumbScroll.dispose();
     super.dispose();
+  }
+
+  void _copySelection() {
+    widget.onCopySelection?.call();
+    _selectionCopyTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _selectionCopied = true);
+    _selectionCopyTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _selectionCopied = false);
+    });
   }
 
   Future<void> _copyPath() async {
@@ -111,19 +126,17 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
       }
     }
     if (!mounted) return;
+    _copyTimer?.cancel();
     setState(() => _copied = true);
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (mounted) setState(() => _copied = false);
+    _copyTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copied = false);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
-    final actionExtent = math.max(style.metrics.actionExtent, 18.0);
-    final actionIconSize = JsonEditorChromeMetrics.rowActionIconSizeFor(
-      actionExtent,
-    ).clamp(13.0, 20.0).toDouble();
     final strings =
         widget.strings ??
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
@@ -245,64 +258,40 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                       ),
                     ),
                     if (widget.onCopySelection != null)
-                      IconButton(
-                        style: const ButtonStyle(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        icon: Icon(
-                          style.icons.copySelected,
-                          size: actionIconSize,
-                          color: textColor,
-                        ),
-                        tooltip: strings.copySelected,
-                        padding: EdgeInsets.zero,
-                        constraints: BoxConstraints.tightFor(
-                          width: actionExtent,
-                          height: actionExtent,
-                        ),
-                        onPressed: widget.onCopySelection,
+                      JsonEditorChromeButton(
+                        icon: style.icons.copySelected,
+                        tooltip: _selectionCopied
+                            ? strings.copied
+                            : strings.copySelected,
+                        iconOnly: true,
+                        copied: _selectionCopied,
+                        copiedIcon: style.icons.copied,
+                        onPressed: _copySelection,
+                        style: style,
                       ),
                     if (widget.onClearSelection != null)
-                      IconButton(
-                        style: const ButtonStyle(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        icon: Icon(
-                          style.icons.clearSelection,
-                          size: actionIconSize,
-                          color: textColor,
-                        ),
+                      JsonEditorChromeButton(
+                        icon: style.icons.clearSelection,
                         tooltip: strings.clearSelection,
-                        padding: EdgeInsets.zero,
-                        constraints: BoxConstraints.tightFor(
-                          width: actionExtent,
-                          height: actionExtent,
-                        ),
+                        iconOnly: true,
                         onPressed: widget.onClearSelection,
+                        style: style,
                       ),
                   ],
                 );
               },
             ),
           if (node != null)
-            IconButton(
-              style: const ButtonStyle(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              icon: Icon(
-                _copied ? style.icons.copied : style.icons.copyPath,
-                size: actionIconSize,
-                color: textColor,
-              ),
-              tooltip: strings.copyPath,
-              padding: EdgeInsets.zero,
-              constraints: BoxConstraints.tightFor(
-                width: actionExtent,
-                height: actionExtent,
-              ),
+            JsonEditorChromeButton(
+              icon: style.icons.copyPath,
+              tooltip: _copied ? strings.copied : strings.copyPath,
+              iconOnly: true,
+              copied: _copied,
+              copiedIcon: style.icons.copied,
               onPressed: () {
                 unawaited(_copyPath());
               },
+              style: style,
             ),
         ],
       ),

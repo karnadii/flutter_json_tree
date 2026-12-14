@@ -8,6 +8,7 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_chrome_button.dart';
 
 /// Where `JsonTree` places the built-in [JsonTreeSelectionBar].
 enum JsonEditorSelectionBarPlacement {
@@ -105,7 +106,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
     _copyTimer?.cancel();
     if (!mounted) return;
     setState(() => _copied = true);
-    _copyTimer = Timer(const Duration(milliseconds: 1200), () {
+    _copyTimer = Timer(const Duration(milliseconds: 1500), () {
       if (mounted) setState(() => _copied = false);
     });
   }
@@ -133,14 +134,6 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
         final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
         final foreground = style.palette.foreground ?? style.palette.bracket;
         final accent = style.palette.selectionBorder ?? style.palette.focusRing;
-        final errorColor =
-            style.palette.error ?? Theme.of(context).colorScheme.error;
-        final buttonExtent = chrome.buttonExtent;
-        final iconSize = chrome.iconSize;
-        final labelPadding = EdgeInsets.symmetric(
-          horizontal: (style.metrics.horizontalPadding + 4).clamp(5.0, 10.0),
-          vertical: (style.metrics.verticalPadding * 0.5 + 1.5).clamp(1.5, 6.0),
-        );
         final hasBulkEdit =
             widget.onDuplicateSelection != null ||
             widget.onCutSelection != null ||
@@ -192,89 +185,68 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
 
             final actions = <Widget>[
               if (widget.onSelectAll != null)
-                _SelectionActionButton(
+                JsonEditorChromeButton(
                   icon: style.icons.selectAll,
                   label: strings.selectAll,
-                  compact: isNarrow,
-                  color: foreground,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
+                  tooltip: strings.selectAll,
+                  iconOnly: isNarrow,
                   onPressed: widget.onSelectAll!,
+                  style: style,
                 ),
               const SizedBox(width: 2),
-              _SelectionActionButton(
-                icon: _copied ? style.icons.copied : style.icons.copySelected,
+              JsonEditorChromeButton(
+                icon: style.icons.copySelected,
                 label: strings.copySelected,
-                compact: isNarrow,
-                color: foreground,
-                extent: buttonExtent,
-                iconSize: iconSize,
-                fontSize: chrome.fontSize,
-                padding: labelPadding,
+                tooltip: strings.copySelected,
+                iconOnly: isNarrow,
+                copied: _copied,
+                copiedLabel: strings.copied,
+                copiedIcon: style.icons.copied,
                 onPressed: _handleCopy,
+                style: style,
               ),
               if (widget.onDuplicateSelection != null) ...[
                 const SizedBox(width: 2),
-                _SelectionActionButton(
+                JsonEditorChromeButton(
                   icon: style.icons.duplicate,
                   label: edit.duplicate,
-                  compact: isNarrow,
-                  color: foreground,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
+                  tooltip: edit.duplicate,
+                  iconOnly: isNarrow,
                   onPressed: widget.onDuplicateSelection!,
+                  style: style,
                 ),
               ],
               if (widget.onCutSelection != null) ...[
                 const SizedBox(width: 2),
-                _SelectionActionButton(
+                JsonEditorChromeButton(
                   icon: style.icons.cut,
                   label: edit.cut,
-                  compact: isNarrow,
-                  color: foreground,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
+                  tooltip: edit.cut,
+                  iconOnly: isNarrow,
                   onPressed: widget.onCutSelection!,
+                  style: style,
                 ),
               ],
               if (widget.onRemoveSelection != null) ...[
                 const SizedBox(width: 2),
-                _SelectionActionButton(
+                JsonEditorChromeButton(
                   icon: style.icons.remove,
                   label: edit.remove,
-                  compact: isNarrow,
-                  color: errorColor,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
+                  tooltip: edit.remove,
+                  iconOnly: isNarrow,
+                  variant: JsonEditorChromeButtonVariant.destructive,
                   onPressed: widget.onRemoveSelection!,
+                  style: style,
                 ),
               ],
               if (widget.onClearSelection != null) ...[
                 const SizedBox(width: 2),
-                IconButton(
-                  icon: Icon(
-                    style.icons.clearSelection,
-                    size: iconSize,
-                    color: foreground.withValues(alpha: 0.85),
-                  ),
+                JsonEditorChromeButton(
+                  icon: style.icons.clearSelection,
                   tooltip: strings.clearSelection,
-                  padding: EdgeInsets.zero,
-                  style: const ButtonStyle(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  constraints: BoxConstraints.tightFor(
-                    width: buttonExtent,
-                    height: buttonExtent,
-                  ),
+                  iconOnly: true,
                   onPressed: widget.onClearSelection,
+                  style: style,
                 ),
               ],
               if (widget.trailing.isNotEmpty) ...[
@@ -350,59 +322,6 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
           },
         );
       },
-    );
-  }
-}
-
-class _SelectionActionButton extends StatelessWidget {
-  const _SelectionActionButton({
-    required this.icon,
-    required this.label,
-    required this.compact,
-    required this.color,
-    required this.extent,
-    required this.iconSize,
-    required this.fontSize,
-    required this.padding,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool compact;
-  final Color color;
-  final double extent;
-  final double iconSize;
-  final double fontSize;
-  final EdgeInsetsGeometry padding;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    if (compact) {
-      return IconButton(
-        icon: Icon(icon, size: iconSize, color: color),
-        tooltip: label,
-        padding: EdgeInsets.zero,
-        style: const ButtonStyle(
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        constraints: BoxConstraints.tightFor(width: extent, height: extent),
-        onPressed: onPressed,
-      );
-    }
-    return TextButton.icon(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: color,
-        padding: padding,
-        minimumSize: Size(0, extent),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
-        textStyle: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500),
-      ),
-      icon: Icon(icon, size: iconSize),
-      label: Text(label),
     );
   }
 }

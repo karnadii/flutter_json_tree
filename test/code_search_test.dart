@@ -5,13 +5,25 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/core/text_search.dart';
 
-Widget _wrap(Widget child, {TextDirection direction = TextDirection.ltr}) =>
-    MaterialApp(
-      home: Directionality(
-        textDirection: direction,
-        child: Scaffold(body: SizedBox(height: 500, child: child)),
-      ),
-    );
+// Wide surface: the toolbar now measures its labeled buttons (the test
+// font is much wider than production fonts), so the labeled layout needs
+// more room than the default 800px surface provides.
+Widget _wrap(
+  WidgetTester tester,
+  Widget child, {
+  TextDirection direction = TextDirection.ltr,
+}) {
+  tester.view.physicalSize = const Size(1600, 1000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  return MaterialApp(
+    home: Directionality(
+      textDirection: direction,
+      child: Scaffold(body: SizedBox(width: 1400, height: 500, child: child)),
+    ),
+  );
+}
 
 JsonDocumentController _controller(Object? data) =>
     JsonDocumentController()..load(data);
@@ -181,7 +193,10 @@ void main() {
       final controller = _controller({'name': 'Ada', 'note': 'Ada Lovelace'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('jsonFindField')), findsNothing);
@@ -211,7 +226,10 @@ void main() {
       final controller = _controller({'a': 1});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('jsonCodeField')));
@@ -240,6 +258,7 @@ void main() {
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
+          tester,
           JsonCode.controlled(
             document: controller,
             readOnly: false,
@@ -276,7 +295,10 @@ void main() {
       final controller = _controller({'a': 1});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.enterText(
@@ -300,7 +322,10 @@ void main() {
       });
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: true)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: true),
+        ),
       );
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
@@ -326,7 +351,10 @@ void main() {
       final controller = _controller({'a': 'cat cat'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.enterText(
@@ -372,7 +400,10 @@ void main() {
       final controller = _controller({'a': 'x'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.enterText(
@@ -416,7 +447,10 @@ void main() {
       final controller = JsonDocumentController()..setDocument(counting);
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.enterText(
@@ -428,7 +462,10 @@ void main() {
       counting.encodeCalls = 0;
       for (var i = 0; i < 3; i++) {
         await tester.pumpWidget(
-          _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+          _wrap(
+            tester,
+            JsonCode.controlled(document: controller, readOnly: false),
+          ),
         );
         await tester.pump();
       }
@@ -441,7 +478,10 @@ void main() {
       final controller = _controller({'a': 'x12 y3'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.tap(find.text('Find'));
@@ -469,7 +509,10 @@ void main() {
       final controller = _controller({'a': 'needle', 'b': 'needle'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: true)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: true),
+        ),
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('jsonCodeList')), findsOneWidget);
@@ -491,7 +534,10 @@ void main() {
       final controller = _controller({'a': 'draft'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.enterText(
@@ -517,7 +563,10 @@ void main() {
       final controller = _controller({'a': 1});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          tester,
+          JsonCode.controlled(document: controller, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.enterText(
@@ -549,7 +598,10 @@ void main() {
       addTearDown(editor.dispose);
       editor.treeSession.search('alpha');
       await tester.pumpWidget(
-        _wrap(JsonEditor.controlled(controller: editor, readOnly: false)),
+        _wrap(
+          tester,
+          JsonEditor.controlled(controller: editor, readOnly: false),
+        ),
       );
       await tester.pump();
       await tester.tap(find.text('Code'));
@@ -575,6 +627,7 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         _wrap(
+          tester,
           JsonCode.controlled(document: controller, readOnly: false),
           direction: TextDirection.rtl,
         ),
@@ -615,7 +668,10 @@ void main() {
         final controller = _controller({'a': 'cat cat'});
         addTearDown(controller.dispose);
         await tester.pumpWidget(
-          _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+          _wrap(
+            tester,
+            JsonCode.controlled(document: controller, readOnly: false),
+          ),
         );
         await tester.pump();
         await tester.enterText(
@@ -668,6 +724,7 @@ void main() {
         addTearDown(session.dispose);
         await tester.pumpWidget(
           _wrap(
+            tester,
             JsonCode.controlled(
               document: controller,
               readOnly: false,
@@ -718,7 +775,10 @@ void main() {
         });
         addTearDown(controller.dispose);
         await tester.pumpWidget(
-          _wrap(JsonCode.controlled(document: controller, readOnly: true)),
+          _wrap(
+            tester,
+            JsonCode.controlled(document: controller, readOnly: true),
+          ),
         );
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));

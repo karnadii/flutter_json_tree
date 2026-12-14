@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +26,8 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
+import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_notice.dart';
 
 part 'json_code_editor.dart';
 
@@ -1461,11 +1464,20 @@ class _JsonCodeState extends State<JsonCode> {
     }
     if (success) {
       widget.onJsonCopied?.call(_editing ? _text.text : _prettyText);
+      if (mounted && MediaQuery.supportsAnnounceOf(context)) {
+        unawaited(
+          SemanticsService.sendAnnouncement(
+            View.of(context),
+            _resolveStrings(context).copied,
+            Directionality.of(context),
+          ),
+        );
+      }
     }
     if (!mounted) return;
     _copyTimer?.cancel();
     setState(() => _copySucceeded = success);
-    _copyTimer = Timer(const Duration(seconds: 2), () {
+    _copyTimer = Timer(const Duration(milliseconds: 1500), () {
       if (mounted) setState(() => _copySucceeded = null);
     });
   }
@@ -1480,32 +1492,22 @@ class _JsonCodeState extends State<JsonCode> {
     final freshLoad =
         _draftLoadGeneration != null &&
         doc.loadGeneration != _draftLoadGeneration;
-    final showOverwrite =
-        _editing &&
-        stale &&
-        !freshLoad &&
-        !widget.readOnly &&
-        _draftIsValidJson &&
-        doc.maxHistoryEntries > 0;
     final commands = <JsonEditorCommand>[
       JsonEditorCommand(
         id: 'find',
         label: strings.find,
         icon: Icons.search_rounded,
+        toggle: true,
+        selected: _session.searchVisible,
         onInvoke: _openFind,
       ),
       JsonEditorCommand(
         id: 'copy',
-        label: switch (_copySucceeded) {
-          true => strings.copied,
-          false => strings.copyFailed,
-          null => strings.copyJson,
-        },
-        icon: switch (_copySucceeded) {
-          true => Icons.check_rounded,
-          false => Icons.error_outline,
-          null => Icons.copy_rounded,
-        },
+        label: _copySucceeded == false ? strings.copyFailed : strings.copyJson,
+        icon: _copySucceeded == false
+            ? Icons.error_outline
+            : Icons.copy_rounded,
+        copied: _copySucceeded == true,
         onInvoke: _copyJson,
       ),
       if (_editing) ...[
@@ -1523,14 +1525,6 @@ class _JsonCodeState extends State<JsonCode> {
           enabled: !freshLoad,
           onInvoke: () => _processDraft(pretty: false),
         ),
-        if (showOverwrite)
-          JsonEditorCommand(
-            id: 'replaceWithDraft',
-            label: strings.replaceWithDraft,
-            icon: Icons.warning_amber_rounded,
-            destructive: true,
-            onInvoke: _confirmOverwrite,
-          ),
         JsonEditorCommand(
           id: 'revert',
           label: strings.revert,
@@ -1589,8 +1583,9 @@ class _JsonCodeState extends State<JsonCode> {
 
   /// Compact commit/discard strip shown in place of the toolbar when
   /// [JsonCode.showToolbar] is false but the draft diverges (or is stale):
-  /// only Revert, the confirmed Replace-with-draft overwrite when offered,
-  /// and Apply, with the same enablement and strings as the full toolbar.
+  /// only Revert and Apply, with the same enablement and strings as the
+  /// full toolbar. The confirmed Replace-with-draft overwrite lives in the
+  /// stale-draft notice instead.
   /// Suppressing the toolbar must never strand a draft with no accessible
   /// route to commit or discard it.
   Widget _commitStrip(
@@ -1603,13 +1598,6 @@ class _JsonCodeState extends State<JsonCode> {
     final freshLoad =
         _draftLoadGeneration != null &&
         doc.loadGeneration != _draftLoadGeneration;
-    final showOverwrite =
-        _editing &&
-        stale &&
-        !freshLoad &&
-        !widget.readOnly &&
-        _draftIsValidJson &&
-        doc.maxHistoryEntries > 0;
     final diverged =
         _editing && _draftSource != null && !_isPristine(_draftSource!);
     return JsonEditorToolbar(
@@ -1620,14 +1608,6 @@ class _JsonCodeState extends State<JsonCode> {
       isDirty: false,
       statusMessage: diverged ? strings.pendingDraft : null,
       commands: [
-        if (showOverwrite)
-          JsonEditorCommand(
-            id: 'replaceWithDraft',
-            label: strings.replaceWithDraft,
-            icon: Icons.warning_amber_rounded,
-            destructive: true,
-            onInvoke: _confirmOverwrite,
-          ),
         JsonEditorCommand(
           id: 'revert',
           label: strings.revert,
@@ -1679,9 +1659,7 @@ class _JsonCodeState extends State<JsonCode> {
   Widget _buildThemed(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
     final strings = _resolveStrings(context);
-    final scheme = Theme.of(context).colorScheme;
     final foreground = style.palette.foreground ?? style.palette.bracket;
-    final errorColor = style.palette.error ?? scheme.error;
     final baseTextStyle = TextStyle(
       fontFamily: style.metrics.fontFamily ?? 'monospace',
       fontFamilyFallback: style.metrics.fontFamilyFallback,
@@ -1726,6 +1704,16 @@ class _JsonCodeState extends State<JsonCode> {
         final diverged =
             _editing && _draftSource != null && !_isPristine(_draftSource!);
         final error = stale ? strings.draftOutdated : _error;
+        final freshLoad =
+            _draftLoadGeneration != null &&
+            _doc.loadGeneration != _draftLoadGeneration;
+        final showOverwrite =
+            _editing &&
+            stale &&
+            !freshLoad &&
+            !widget.readOnly &&
+            _draftIsValidJson &&
+            _doc.maxHistoryEntries > 0;
         return Focus(
           canRequestFocus: false,
           onKeyEvent: _onPaneKey,
@@ -1771,19 +1759,26 @@ class _JsonCodeState extends State<JsonCode> {
                   replaceFocusNode: _replaceFocus,
                 ),
               if (error != null)
-                Semantics(
-                  liveRegion: true,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
-                    child: Text(
-                      error,
-                      key: const ValueKey('jsonCodeError'),
-                      style: TextStyle(color: errorColor),
-                    ),
-                  ),
+                JsonEditorNotice(
+                  message: error,
+                  severity: stale
+                      ? JsonEditorNoticeSeverity.warning
+                      : JsonEditorNoticeSeverity.error,
+                  messageKey: const ValueKey('jsonCodeError'),
+                  onDismiss: stale ? null : () => setState(() => _error = null),
+                  actions: [
+                    if (showOverwrite)
+                      JsonEditorChromeButton(
+                        icon: Icons.warning_amber_rounded,
+                        label: strings.replaceWithDraft,
+                        tooltip: strings.replaceWithDraft,
+                        variant: JsonEditorChromeButtonVariant.destructive,
+                        onPressed: _confirmOverwrite,
+                        style: style,
+                      ),
+                  ],
+                  style: style,
+                  strings: strings,
                 ),
               Expanded(
                 child: Directionality(

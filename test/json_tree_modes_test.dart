@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 Widget _wrap(Widget child) => MaterialApp(
   home: Scaffold(
-    body: Center(child: SizedBox(width: 900, height: 700, child: child)),
+    // 1100 wide: the toolbar measures labeled buttons (test-font widths
+    // are inflated), so the Code toolbar needs extra room to stay labeled.
+    body: Center(child: SizedBox(width: 1100, height: 700, child: child)),
   ),
 );
 
@@ -638,6 +640,7 @@ void main() {
   testWidgets('unapplied code survives mode changes until cancelled', (
     tester,
   ) async {
+    await _useTallSurface(tester);
     final document = JsonDocumentController()
       ..load([
         {'a': 1},

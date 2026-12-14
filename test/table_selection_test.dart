@@ -800,6 +800,8 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Copy selected'));
       await tester.pumpAndSettle();
+      // Let the 1.5s copied feedback expire so the label returns.
+      await tester.pump(const Duration(milliseconds: 1600));
       expect(writes, hasLength(1));
       expect(writes.single, isNot(contains('\n')));
       expect(jsonDecode(writes.single), [
@@ -940,6 +942,8 @@ void main() {
         expect(find.text('Copy row'), findsOneWidget);
         await tester.tap(find.text('Copy row'));
         await tester.pumpAndSettle();
+        // Let the 1.5s copied feedback expire so the label returns.
+        await tester.pump(const Duration(milliseconds: 1600));
         expect(writes, hasLength(1));
         expect(jsonDecode(writes.single), {'name': 'Bob', 'v': 2});
 

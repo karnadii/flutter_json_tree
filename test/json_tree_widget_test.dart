@@ -1827,7 +1827,9 @@ void main() {
       final icon = tester.widget<Icon>(
         find.descendant(of: footer, matching: find.byIcon(Icons.link_rounded)),
       );
-      expect(icon.color, expected);
+      // The copy-path action is now the shared chrome button, which uses
+      // the full foreground (the breadcrumb text keeps its 0.8 alpha).
+      expect(icon.color, foreground);
     });
   });
 

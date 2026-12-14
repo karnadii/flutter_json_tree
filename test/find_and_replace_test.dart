@@ -22,8 +22,8 @@ Widget _wrap(
   ),
 );
 
-Finder get _searchField => find.byKey(const ValueKey('jsonTreeSearchField'));
-Finder get _replaceField => find.byKey(const ValueKey('jsonTreeReplaceField'));
+Finder get _searchField => find.byKey(const ValueKey('jsonFindField'));
+Finder get _replaceField => find.byKey(const ValueKey('jsonFindReplaceField'));
 
 Future<void> _openReplace(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Toggle replace'));
@@ -703,12 +703,12 @@ void main() {
 
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Replace'));
+      await tester.tap(find.widgetWithText(TextButton, 'Replace'));
       await tester.pumpAndSettle();
       expect(find.text('Replaced 1'), findsOneWidget);
       expect(document.encode(), contains('"y"'));
 
-      await tester.tap(find.byTooltip('Replace all'));
+      await tester.tap(find.text('Replace all'));
       await tester.pumpAndSettle();
       expect(find.text('Replaced 1'), findsOneWidget);
       expect(document.encode(), '{"a":"y","b":"y"}');
@@ -735,11 +735,13 @@ void main() {
       await _search(tester, 'x');
       await _openReplace(tester);
 
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Keys'));
       await tester.pumpAndSettle();
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Replace all'));
+      await tester.tap(find.text('Replace all'));
       await tester.pumpAndSettle();
 
       final child = controller.document
@@ -777,16 +779,16 @@ void main() {
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
 
-      final replace = tester.widget<IconButton>(
+      final replace = tester.widget<TextButton>(
         find.ancestor(
-          of: find.byTooltip('Replace'),
-          matching: find.byType(IconButton),
+          of: find.text('Replace'),
+          matching: find.byType(TextButton),
         ),
       );
-      final replaceAll = tester.widget<IconButton>(
+      final replaceAll = tester.widget<TextButton>(
         find.ancestor(
-          of: find.byTooltip('Replace all'),
-          matching: find.byType(IconButton),
+          of: find.text('Replace all'),
+          matching: find.byType(TextButton),
         ),
       );
       expect(replace.onPressed, isNull);
@@ -928,7 +930,7 @@ void main() {
       await _openReplace(tester);
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Replace'));
+      await tester.tap(find.widgetWithText(TextButton, 'Replace'));
       await tester.pumpAndSettle();
 
       final liveRegions = tester

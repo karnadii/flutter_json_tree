@@ -14,6 +14,9 @@ class JsonEditorChromeMetrics {
     required this.secondaryFontSize,
     required this.barPadding,
     required this.buttonExtent,
+    required this.buttonHorizontalPadding,
+    required this.buttonRadius,
+    required this.menuItemHeight,
     required this.toggleExtent,
     required this.clearButtonExtent,
     required this.iconSize,
@@ -38,7 +41,10 @@ class JsonEditorChromeMetrics {
     final horizontalPadding = (metrics.horizontalPadding + 6.0)
         .clamp(6.0, 16.0)
         .toDouble();
-    final buttonExtent = metrics.actionExtent.clamp(20.0, 36.0).toDouble();
+    final buttonExtent = metrics.actionExtent.clamp(32.0, 40.0).toDouble();
+    final buttonHorizontalPadding = (metrics.horizontalPadding + 8.0)
+        .clamp(8.0, 16.0)
+        .toDouble();
     final toggleExtent = metrics.actionExtent.clamp(20.0, 32.0).toDouble();
     final clearButtonExtent = (metrics.actionExtent * 0.9)
         .clamp(18.0, 30.0)
@@ -80,6 +86,9 @@ class JsonEditorChromeMetrics {
         vertical: verticalPadding,
       ),
       buttonExtent: buttonExtent,
+      buttonHorizontalPadding: buttonHorizontalPadding,
+      buttonRadius: metrics.borderRadius,
+      menuItemHeight: metrics.menuItemHeight,
       toggleExtent: toggleExtent,
       clearButtonExtent: clearButtonExtent,
       iconSize: iconSize,
@@ -126,6 +135,15 @@ class JsonEditorChromeMetrics {
 
   /// Square hit-box extent for bar action buttons.
   final double buttonExtent;
+
+  /// Horizontal padding inside labeled chrome buttons.
+  final double buttonHorizontalPadding;
+
+  /// Corner radius shared by chrome buttons, menus, and notices.
+  final double buttonRadius;
+
+  /// Row height for shared menu items.
+  final double menuItemHeight;
 
   /// Square extent for search-bar mode toggle buttons.
   final double toggleExtent;
