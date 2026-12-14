@@ -948,28 +948,78 @@ void main() {
       expect(find.text('Invalid JSON (2:3)'), findsOneWidget);
     });
 
-    testWidgets(
-      'large editors color the scrolled region and keep source offsets',
-      (tester) async {
-        await pumpCode(tester, List.generate(1200, (i) => 'record $i'));
-        await tester.pumpAndSettle();
-        final field = tester.widget<TextField>(find.byType(TextField));
-        final scroll = field.scrollController!;
-        scroll.jumpTo(scroll.position.maxScrollExtent);
-        await tester.pumpAndSettle();
-        final span = draftSpans(tester);
-        expect(span.toPlainText(), field.controller!.text);
-        expect(
-          span.children!.whereType<TextSpan>().any(
-            (s) => s.text == '"record 1199"' && s.style?.color != null,
-          ),
-          isTrue,
-        );
-        expect(span.children!.length, lessThan(1200));
-        expect(find.text('1202'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+    testWidgets('large drafts mount a bounded edit window at the caret', (
+      tester,
+    ) async {
+      final controller = await pumpCode(
+        tester,
+        List.generate(1200, (i) => 'record $i'),
+      );
+      TextField field() =>
+          tester.widget<TextField>(find.byKey(const ValueKey('jsonCodeField')));
+      // Only a window of the 1,202-line draft is laid out in the field.
+      expect(field().controller!.text.split('\n').length, lessThan(700));
+      expect(field().controller!.text, startsWith('['));
+
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('jsonCodeEditorList')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      // Rows outside the window render colored text and line numbers.
+      expect(find.text('1202'), findsOneWidget);
+      final last = find.textContaining('"record 1199"', findRichText: true);
+      expect(last, findsOneWidget);
+
+      // Tapping a far row moves the window there with source offsets.
+      await tester.tapAt(tester.getTopLeft(last) + const Offset(1, 4));
+      await tester.pumpAndSettle();
+      final moved = field().controller!;
+      expect(moved.text, contains('"record 1199"'));
+      expect(moved.text, isNot(contains('"record 0"')));
+
+      moved.value = moved.value.copyWith(
+        text: moved.text.replaceFirst('"record 1199"', '"edited"'),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeAtPath([1199])!.value, 'edited');
+      expect(controller.document.nodeAtPath([0])!.value, 'record 0');
+      expect(controller.document.root!.childCount, 1200);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('select all on a large draft edits the whole draft', (
+      tester,
+    ) async {
+      final controller = await pumpCode(
+        tester,
+        List.generate(1200, (i) => 'record $i'),
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+      // The whole draft is gone, so the window is the (empty) draft.
+      final field = find.byKey(const ValueKey('jsonCodeField'));
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      await tester.enterText(field, '[]');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(controller.document.root!.childCount, 0);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('applying edited text is one undoable step', (tester) async {
       final controller = await pumpCode(tester, {'name': 'Ada'});

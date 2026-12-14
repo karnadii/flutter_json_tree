@@ -17,6 +17,7 @@ class JsonEditorViewport extends StatefulWidget {
     this.listKey,
     this.horizontalController,
     this.verticalController,
+    this.window,
   });
 
   /// Width of the complete content, including any gutter or action slots.
@@ -53,6 +54,14 @@ class JsonEditorViewport extends StatefulWidget {
   /// When supplied, the viewport does not dispose it.
   final ScrollController? verticalController;
 
+  /// Optional box that replaces rows `[start, end)`.
+  ///
+  /// The box is laid out at exactly `(end - start) * rowHeight` and isolated
+  /// in its own repaint boundary, so scrolling only moves it. Code edit mode
+  /// mounts its text field here, around the caret, instead of laying out the
+  /// whole draft in one paragraph.
+  final ({int start, int end, Widget child})? window;
+
   @override
   State<JsonEditorViewport> createState() => _JsonEditorViewportState();
 }
@@ -72,6 +81,49 @@ class _JsonEditorViewportState extends State<JsonEditorViewport> {
     super.dispose();
   }
 
+  Widget _rows(int start, int end) => SliverFixedExtentList(
+    itemExtent: widget.rowHeight,
+    delegate: SliverChildBuilderDelegate(
+      (context, index) => widget.buildRow(context, start + index),
+      childCount: end - start,
+    ),
+  );
+
+  Widget _buildList() {
+    final window = widget.window;
+    if (window == null) {
+      return ListView.builder(
+        key: widget.listKey,
+        controller: _vertical,
+        // Leave the last row clear of the horizontal scrollbar.
+        padding: EdgeInsets.only(bottom: widget.rowHeight),
+        itemExtent: widget.rowHeight,
+        itemCount: widget.count,
+        itemBuilder: widget.buildRow,
+      );
+    }
+    final start = window.start.clamp(0, widget.count);
+    final end = window.end.clamp(start, widget.count);
+    // Keep the three-sliver structure stable (even with empty ranges) so
+    // the window box keeps its element, and with it the text field's focus,
+    // when the window moves.
+    return CustomScrollView(
+      key: widget.listKey,
+      controller: _vertical,
+      slivers: [
+        _rows(0, start),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: (end - start) * widget.rowHeight,
+            child: RepaintBoundary(child: window.child),
+          ),
+        ),
+        _rows(end, widget.count),
+        SliverPadding(padding: EdgeInsets.only(bottom: widget.rowHeight)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final content = SingleChildScrollView(
@@ -83,17 +135,7 @@ class _JsonEditorViewportState extends State<JsonEditorViewport> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ?widget.header,
-            Expanded(
-              child: ListView.builder(
-                key: widget.listKey,
-                controller: _vertical,
-                // Leave the last row clear of the horizontal scrollbar.
-                padding: EdgeInsets.only(bottom: widget.rowHeight),
-                itemExtent: widget.rowHeight,
-                itemCount: widget.count,
-                itemBuilder: widget.buildRow,
-              ),
-            ),
+            Expanded(child: _buildList()),
           ],
         ),
       ),

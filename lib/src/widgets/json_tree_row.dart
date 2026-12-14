@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderProxyBox;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -429,6 +429,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   bool _tooltipAbove = false;
   bool _tooltipAlignEnd = false;
   double? _availableTextWidth;
+
+  void _recordAvailableTextWidth(double width) => _availableTextWidth = width;
 
   // Manual double-tap detection: InkWell.onDoubleTap would delay every single
   // tap by the double-tap timeout, so taps stay immediate and the second tap is
@@ -1336,15 +1338,16 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     // Only the cheap constraint read happens per build; the text measurement
     // itself runs once per hovered row after the tooltip delay.
     final Widget content = widget.allowValueTooltip
-        ? LayoutBuilder(
-            builder: (context, constraints) {
-              _availableTextWidth = constraints.maxWidth;
-              return _buildTooltipAnchor(context, rowContent);
-            },
+        ? _MaxWidthProbe(
+            onLayout: _recordAvailableTextWidth,
+            child: _buildTooltipAnchor(context, rowContent),
           )
         : rowContent;
 
     final body = MouseRegion(
+      cursor: widget.isEditingRow || widget.isSticky
+          ? MouseCursor.defer
+          : SystemMouseCursors.click,
       onEnter: _onHoverEnter,
       onHover: (event) => _hoverPosition = event.position,
       onExit: _onHoverExit,
@@ -1638,8 +1641,12 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           onTap: node.isCollection ? () => widget.onToggle(node) : null,
           child: Listener(
             onPointerDown: (event) => _lastPointerKind = event.kind,
+            // One plain detector per row: an invisible InkWell here built a
+            // focus node, actions, hover region, and a second detector for
+            // every row on every scroll frame.
             child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
               onLongPressStart: widget.enableContextMenu
                   ? (details) => widget.onContextMenu(
                       node,
@@ -1647,26 +1654,18 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                       kind: _lastPointerKind,
                     )
                   : null,
-              child: InkWell(
-                canRequestFocus: false,
-                excludeFromSemantics: true,
-                splashColor: Colors.transparent,
-                highlightColor: Colors.transparent,
-                hoverColor: Colors.transparent,
-                focusColor: Colors.transparent,
-                onTapDown: editing
-                    ? null
-                    : (details) => _currentTapPosition = details.globalPosition,
-                onTap: editing ? null : () => _handleTap(node),
-                onSecondaryTapDown: widget.enableContextMenu
-                    ? (details) => widget.onContextMenu(
-                        node,
-                        details.globalPosition,
-                        kind: details.kind,
-                      )
-                    : null,
-                child: surface,
-              ),
+              onTapDown: editing
+                  ? null
+                  : (details) => _currentTapPosition = details.globalPosition,
+              onTap: editing ? null : () => _handleTap(node),
+              onSecondaryTapDown: widget.enableContextMenu
+                  ? (details) => widget.onContextMenu(
+                      node,
+                      details.globalPosition,
+                      kind: details.kind,
+                    )
+                  : null,
+              child: surface,
             ),
           ),
         ),
@@ -1900,5 +1899,37 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         ),
       ),
     );
+  }
+}
+
+/// Records the maximum width its child is laid out with, without the
+/// build-during-layout cost of a `LayoutBuilder` in every row.
+class _MaxWidthProbe extends SingleChildRenderObjectWidget {
+  const _MaxWidthProbe({required this.onLayout, required super.child});
+
+  final ValueChanged<double> onLayout;
+
+  @override
+  _RenderMaxWidthProbe createRenderObject(BuildContext context) =>
+      _RenderMaxWidthProbe(onLayout);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMaxWidthProbe renderObject,
+  ) {
+    renderObject.onLayout = onLayout;
+  }
+}
+
+class _RenderMaxWidthProbe extends RenderProxyBox {
+  _RenderMaxWidthProbe(this.onLayout);
+
+  ValueChanged<double> onLayout;
+
+  @override
+  void performLayout() {
+    onLayout(constraints.maxWidth);
+    super.performLayout();
   }
 }
