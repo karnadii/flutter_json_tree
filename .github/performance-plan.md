@@ -39,8 +39,8 @@ The prior run yielded zero or one raster sample per scenario. These are UI timin
 - [x] Keep the existing 10,000-record fixture and plain ListView control. Verify the selected scrollable belongs to the pane, has the intended axis and reaches the expected extent. Assert focused Code really has focus and a mounted field. Use a monotonically increasing benchmark clock and separate warm-up from samples.
 - [x] Start a stopwatch **before** `jumpTo`. Record elapsed at return and after `pumpBenchmark`. Report synchronous work, pump and total per step. Separate 240 steps of 50 px from 20 jumps across the extent. Include the first settled frame after the 120 ms Code rebase delay. Count actual offset changes. Preserve existing driver output or version the schema.
 - [x] Add an interaction profile target. Time parse separately from first usable frame and async submission through installation. Warm up once and measure ten parses per input type. For Code, insert one character inside a valid string per pump, then test invalid intermediate JSON, caret-only moves, folds, undo and active search. Confirm the final full draft changed. For Table, time `I`, `It`, `Item`, `Item #2`, `Item #29`, then clear. Verify match counts and displayed rows. Repeat with sorting and filtering. Enable row selection explicitly for select-all, scroll, copy and clear. Time query submission **and** time until correct results appear if debounced.
-- [ ] Include Tree expand/collapse, one scalar edit with 0/1/2 sessions, search, a large collapsed branch and chunking. Exercise mode round-trips with a pending draft. Add progressively larger fixtures, a single very long line, a large folded subtree, wide sparse objects, deep input within limits and nested JSON strings. Keep expensive scenarios separately runnable.
-- [ ] Save raw samples and run metadata under ignored build output. Record revision, Flutter/Dart versions, hardware, platform, viewport, scale, input dimensions, focus, sample count, mean, p50, p90, max and counts above 8.33/16.67 ms. Report raster sample count separately. Use at least three comparable runs and compare median run summaries. Alternate baseline and candidate when results drift. Run debug work counters separately from timed profiles.
+- [x] Include Tree expand/collapse, one scalar edit with 0/1/2 sessions, search, a large collapsed branch and chunking. Exercise mode round-trips with a pending draft. Add progressively larger fixtures, a single very long line, a large folded subtree, wide sparse objects, deep input within limits and nested JSON strings. Keep expensive scenarios separately runnable. The profile target covers every listed scenario; `--dart-define=PROFILE_ONLY=<tags>` (parse, tree, modes, table, table-wide, code, code-large, code-long, fixtures) runs scenarios separately.
+- [x] Save raw samples and run metadata under ignored build output. Record revision, Flutter/Dart versions, hardware, platform, viewport, scale, input dimensions, focus, sample count, mean, p50, p90, max and counts above 8.33/16.67 ms. Report raster sample count separately. Use at least three comparable runs and compare median run summaries. Alternate baseline and candidate when results drift. Run debug work counters separately from timed profiles.
 - [x] Capture retained heap after repeated typing, loading and mode switches, plus peak allocation during parse. Use the same workload and GC procedure across revisions. If tooling cannot measure a metric, label it unmeasured.
 
 **Exit** — Save a baseline before optimization. Keep wall-clock goals diagnostic on uncontrolled machines. Use deterministic counts and correctness assertions as CI gates. Proposed local goals are focused steady-scroll p90 below 16.67 ms, at least 50% lower median typing and Table query latency, and no reproducible regression above 10% in unaffected scenarios. Repeat noisy cases and explain misses. These goals are provisional, not existing guarantees.
@@ -84,7 +84,7 @@ The prior run yielded zero or one raster sample per scenario. These are UI timin
 - [x] Instrument `_onWindowChanged`, `_CodeLines`, `_onTextChanged`, `_saveDraft`, `_isPristine`, `_draftIsValidJson`, session `isValid`, search and rebuilds. Distinguish text changes from selection and composition updates. Record time and counts per operation. Counters now separate text, selection and composition updates, window writes, draft saves, syntax decodes, incremental/full index scans and rebased offsets, plus session validity decodes; per-operation timings now come from the instrumented interaction profile (see Code round 3 below; the mounted status bar shares the widget's decode, so the session validity getter did not decode during the timed loop).
 - [x] Share one syntax result per current text revision across validation, status and pristine checks. Cache errors and offsets too. Keep semantic comparison keyed by baseline identity and formatting inputs. Preserve the existing formatting-only equality rule, invalid JSON handling and unsupported-number behavior. Avoid keeping decoded graphs for old revisions. Use indexed line starts for caret positions.
 - [x] Start with safe edits inside a single unambiguous token. Derive the changed range in the mounted window and translate to source offsets. Reuse unchanged lexical and fold information where safe. Fall back to a complete tolerant scan for uncertain quote, escape, bracket, newline, fold, paste and IME changes. Count suffix offset updates honestly. Compare incremental results against a new full index after seeded edit sequences. `_CodeLines.updated` takes the mounted window's exact replaced range (trimmed inside the window), rebases line starts and fold offsets, copies collapsed fold keys, and falls back for any newline/quote/escape/bracket change. `debugCompareCodeLineIndex` compares starts and folds against a fresh scan after seeded edits (test/code_performance_test.dart).
-- [ ] Profile remaining full-string replacement, decoding, encoding and active search separately. Defer only work whose delay is unobservable to synchronous consumers. Never allow stale `isDiverged`, `isValid`, `canApply`, pending-draft guards or replace targets. Apply, overwrite, mode requests and external document changes must see the current text. If asynchronous work is justified, discard stale results by owner, load, draft revision and options, and cancel pending work on disposal.
+- [x] Profile remaining full-string replacement, decoding, encoding and active search separately. Defer only work whose delay is unobservable to synchronous consumers. Never allow stale `isDiverged`, `isValid`, `canApply`, pending-draft guards or replace targets. Apply, overwrite, mode requests and external document changes must see the current text. If asynchronous work is justified, discard stale results by owner, load, draft revision and options, and cancel pending work on disposal.
 - [x] Test typing at start/middle/end, whitespace-only formatting, returning to the original value, invalid then valid input, escaped quotes, emoji, multi-line paste, external edits, hidden toolbar and stale draft protection. Extend [session_sync_test.dart](../test/session_sync_test.dart), [headless_session_api_test.dart](../test/headless_session_api_test.dart), Code search and mode tests. New coverage: start/middle/end inserts with keyboard undo, invalid-then-valid status, emoji/combining/escaped-quote/multiline replay against snapshots, composition as one undo step, and undo through remount, Apply, Revert and a fresh load. The remaining scenarios are covered by the existing session, search and mode suites.
 
 **Exit** — No syntax rescan on selection-only moves. No duplicate decode for simultaneous validation and pristine checks on one revision. Edits match the full-scan reference, including folds, UTF-16 offsets and status. Report valid and invalid typing latency separately, with and without search.
@@ -580,3 +580,38 @@ document.encode()`) for edits at the start, inside a non-ASCII string, after a
 surrogate pair and at the end, keyboard undo at each, compact vs pretty text,
 reordered keys, `1` vs `1.0`, invalid then valid input, and stale-state
 protection. A mode-restore counter test covers item 76.
+
+## Final profile record (revision 3d1e53b)
+
+Three comparable macOS profile runs (`RUN_LABEL=final1..3`, saved under the
+ignored `example/build/interaction_runs/`, summarized with
+`dart tool/summarize_interaction_runs.dart`). Hardware: MacPro7,1, AMD Ryzen 5
+5600G, 12 logical cores, 32 GiB. Viewport 800x600. Values are medians across the
+three runs, in ms, UI thread only. The interaction profile reports no raster
+samples (only `scroll_perf_test.dart` does, and it is still too sparse to
+claim delivered FPS).
+
+| series | p50 | p90 | max | samples over 16.67 ms |
+|---|---:|---:|---:|---:|
+| codeTyping10k (1.8M chars) | 42.62 | 49.71 | 73.73 | 12/12 |
+| codeTypingSearch10k (1,111 matches live) | 48.46 | 55.01 | 60.04 | 12/12 |
+| codeInteractions valid inserts (small draft) | 3.38 | 4.51 | 4.51 | 0 |
+| codeInteractions caret-only | 2.32 | 3.90 | 5.84 | 0 |
+| codeLongLine scroll | 2.46 | 4.33 | 4.33 | 0 |
+| treeSessionCosts 0 / 1 / 2 sessions | 2.32 / 2.07 / 2.06 | 2.97 / 2.30 / 4.50 | | 0 |
+| tableInteractions.scrollWithSelection | 38.50 | 46.23 | 46.23 | 10/10 |
+| wideTableJumps 4 columns | 29.03 | 34.80 | 35.31 | 20/20 |
+| wideTableJumps 24 columns | 118.26 | 134.80 | 136.09 | 20/20 |
+| parse decoded 10k / string 10k | 30.28 / 44.92 | | | |
+
+**Active search (item 87).** Submitting `Item #1` on the 1.8M draft (1,111
+matches) costs 30 ms once. While the matches stay live, search adds about
+7 ms per keystroke (`search` step) on top of the ~43 ms no-search typing, so
+search is not the dominant cost: the shared JSON decode (~13 ms, in
+`syntaxDecode`) and the rest of the per-edit work still are. Typing on very
+large drafts remains above one frame; the goal is explicitly unmet.
+
+**Still unmet.** Jumping across a wide Table scales with column count (118 ms
+at 24 columns), Table select-all scrolling is ~38 ms per step, and Web/Wasm
+runtime performance remains unprofiled. These need new work (horizontal Table
+virtualization, a bounded cell cache measured again, and a web profile).
