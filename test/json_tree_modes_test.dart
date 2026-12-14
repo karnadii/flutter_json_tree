@@ -296,6 +296,60 @@ void main() {
       expect(dot, findsNothing);
     });
 
+    testWidgets('read-only with a pending draft clears it after build', (
+      tester,
+    ) async {
+      await _useTallSurface(tester);
+      final document = JsonDocumentController()..load({'a': 1});
+      addTearDown(document.dispose);
+      final editor = JsonEditorController(
+        document: document,
+        initialMode: JsonEditorMode.code,
+      );
+      addTearDown(editor.dispose);
+      final dot = find.byKey(const ValueKey('jsonModeTogglePendingDraftDot'));
+      var readOnly = false;
+      late StateSetter updateHost;
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) {
+              updateHost = setState;
+              return Column(
+                children: [
+                  JsonModeToggle.controlled(controller: editor),
+                  Expanded(
+                    child: JsonEditor.controlled(
+                      controller: editor,
+                      readOnly: readOnly,
+                      showModeToggle: false,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a": 2}',
+      );
+      await tester.pump();
+      expect(dot, findsOneWidget);
+      expect(editor.codeSession.isDiverged, isTrue);
+
+      updateHost(() => readOnly = true);
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(editor.codeSession.hasDraft, isFalse);
+      expect(editor.codeSession.isDiverged, isFalse);
+      await tester.pump();
+      expect(dot, findsNothing);
+    });
+
     testWidgets('JsonEditor forwards onEditRejected to the active pane', (
       tester,
     ) async {

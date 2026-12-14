@@ -316,8 +316,12 @@ class _JsonCodeState extends State<JsonCode> {
       if (_draftSource != null) {
         _draftSource = null;
         _error = null;
-        _session.clearDraft();
+        // Runs during didUpdateWidget: a detached mode toggle listening to
+        // this session must not be marked dirty mid-build, so clear silently
+        // and let the post-frame notification update external listeners.
+        _session.clearDraftSilently();
         _text.lines.collapsed.clear();
+        _scheduleDerivedNotify(_session);
       }
       return;
     }
