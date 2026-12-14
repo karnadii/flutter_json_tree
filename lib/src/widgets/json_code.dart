@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -256,9 +257,39 @@ class _JsonCodeState extends State<JsonCode> {
   double _charAdvance = 8;
   JsonDocument? _indexedDocument;
   late _CodeLines _viewer;
-  int _scrollBlock = 0;
-  double _lineHeight = 1;
   double _codeLineHeight = 1;
+
+  /// Most visible lines mounted in the edit field at once. Smaller drafts
+  /// mount whole; larger ones mount a window around the caret, and only
+  /// while the editor is focused.
+  static const _kWindowLines = 600;
+
+  /// Lines kept between the caret and a window edge before re-centering.
+  static const _kWindowMargin = 60;
+
+  /// Text of the mounted edit window (see [_WindowBuffer]).
+  final _window = _WindowBuffer();
+
+  /// Draft source range `[start, end)` shown by [_window]: whole lines, from
+  /// the start of its first visible line to the end of its last one.
+  int _winStart = 0;
+  int _winEnd = 0;
+
+  /// Window text as last synced, to tell user edits from selection moves.
+  String _windowSyncedText = '';
+
+  /// Whether a large draft currently mounts its edit field.
+  bool _windowActive = false;
+
+  /// Guards the draft/window sync against its own notifications.
+  bool _syncingWindow = false;
+  bool _editingFromWindow = false;
+  bool _windowDirty = true;
+  bool _rebaseScheduled = false;
+
+  /// Keeps the window in place on the next sync (Select All selects past
+  /// both window edges; the view must not jump to the selection's end).
+  bool _keepWindowOnce = false;
 
   final _viewerVScroll = ScrollController(keepScrollOffset: false);
   final _viewerHScroll = ScrollController(keepScrollOffset: false);
@@ -267,16 +298,6 @@ class _JsonCodeState extends State<JsonCode> {
   late TextEditingController _searchText;
   late TextEditingController _replaceText;
   bool _replaceExpanded = false;
-
-  void _onEditorScroll() {
-    if (!_editing ||
-        !_editorScroll.hasClients ||
-        _text.lines.starts.length < 400) {
-      return;
-    }
-    final block = _editorScroll.offset ~/ (_lineHeight * 64);
-    if (_scrollBlock != block) setState(() => _scrollBlock = block);
-  }
 
   JsonDocument? _draftSource;
   bool get _editing => _draftSource != null;
@@ -373,7 +394,7 @@ class _JsonCodeState extends State<JsonCode> {
         if (!mounted || widget.readOnly) return;
         setState(_revertDraft);
         _saveDraft();
-        _focus.requestFocus();
+        _focusEditor();
       });
     }
   }
@@ -387,13 +408,314 @@ class _JsonCodeState extends State<JsonCode> {
     if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
     _searchText = TextEditingController(text: _session.searchQuery);
     _replaceText = TextEditingController();
-    _editorScroll.addListener(_onEditorScroll);
+    // An autofocused editor is about to be typed into: mount its window.
+    _windowActive = widget.autofocus;
     _text.addListener(_onTextChanged);
+    _window.addListener(_onWindowChanged);
+    _focus.addListener(_onEditorFocusChanged);
     _lastTextValue = _text.value;
+  }
+
+  /// Whether the draft is too large to keep a whole-draft field mounted.
+  bool get _windowed => _text.lines.visible.length > _kWindowLines;
+
+  /// Whether the edit field is mounted in this frame.
+  bool get _fieldMounted => !_windowed || _windowActive;
+
+  /// Marks the window stale after a draft change that did not come from
+  /// the field, and syncs it now unless a build is in progress (the edit
+  /// layout syncs dirty windows itself while building).
+  void _markWindowDirty() {
+    _windowDirty = true;
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      return;
+    }
+    _syncWindowFromDraft();
+  }
+
+  /// Re-centers the window on the caret and copies the draft slice, the
+  /// mapped selection and composing range, and the display text into it.
+  void _syncWindowFromDraft() {
+    _windowDirty = false;
+    if (_keepWindowOnce) {
+      _keepWindowOnce = false;
+    } else {
+      _placeWindow(_text.lines, _text.lines.visible, _text.selection);
+    }
+    _writeWindow();
+  }
+
+  /// Chooses window bounds around [selection] (whole draft when small).
+  void _placeWindow(
+    _CodeLines lines,
+    List<int> visible,
+    TextSelection selection,
+  ) {
+    if (visible.length <= _kWindowLines) {
+      _winStart = 0;
+      _winEnd = lines.source.length;
+      return;
+    }
+    final extent = selection.isValid
+        ? selection.extentOffset.clamp(0, lines.source.length)
+        : 0;
+    final caret = _displayIndexOf(visible, lines.lineAt(extent));
+    var first = math.max(0, caret - _kWindowLines ~/ 2);
+    final last = math.min(visible.length, first + _kWindowLines);
+    first = math.max(0, last - _kWindowLines);
+    _winStart = lines.starts[visible[first]];
+    final lastLine = visible[last - 1];
+    final fold = lines.collapsed.contains(lastLine)
+        ? lines.folds[lastLine]
+        : null;
+    _winEnd = lines.endOf(fold?.lastLine ?? lastLine);
+  }
+
+  /// Writes the draft slice `[_winStart, _winEnd)` into the window field.
+  void _writeWindow() {
+    final value = _text.value;
+    final source = value.text;
+    _winStart = _winStart.clamp(0, source.length);
+    _winEnd = _winEnd.clamp(_winStart, source.length);
+    final slice = source.substring(_winStart, _winEnd);
+    int local(int offset) => (offset - _winStart).clamp(0, slice.length);
+    final selection = value.selection;
+    final composing = value.composing;
+    final insideComposing =
+        composing.isValid &&
+        composing.start >= _winStart &&
+        composing.end <= _winEnd;
+    final lines = _text.lines;
+    _syncingWindow = true;
+    _window
+      ..display = lines.collapsed.isEmpty
+          ? slice
+          : lines.display.substring(_winStart, _winEnd)
+      ..value = TextEditingValue(
+        text: slice,
+        selection: selection.isValid
+            ? TextSelection(
+                baseOffset: local(selection.baseOffset),
+                extentOffset: local(selection.extentOffset),
+                affinity: selection.affinity,
+              )
+            : const TextSelection.collapsed(offset: 0),
+        composing: insideComposing
+            ? TextRange(
+                start: composing.start - _winStart,
+                end: composing.end - _winStart,
+              )
+            : TextRange.empty,
+      );
+    _syncingWindow = false;
+    _windowSyncedText = slice;
+  }
+
+  /// Whether the draft selection reaches outside the mounted window (for
+  /// example after Select All on a large draft). Edits are then applied to
+  /// the draft directly instead of through the field.
+  bool get _selectionBeyondWindow {
+    final selection = _text.selection;
+    if (!selection.isValid) return false;
+    return selection.start < _winStart || selection.end > _winEnd;
+  }
+
+  /// Applies field edits and selection moves back onto the draft.
+  void _onWindowChanged() {
+    if (_syncingWindow || !_editing) return;
+    final window = _window.value;
+    final draft = _text.value;
+    final textChanged = window.text != _windowSyncedText;
+    if (!textChanged && _selectionBeyondWindow) {
+      // The field shows a clamped slice of a larger selection; keep the
+      // draft selection unless the user actually moved the caret.
+      final clamped = TextSelection(
+        baseOffset: (draft.selection.baseOffset - _winStart).clamp(
+          0,
+          window.text.length,
+        ),
+        extentOffset: (draft.selection.extentOffset - _winStart).clamp(
+          0,
+          window.text.length,
+        ),
+      );
+      if (window.selection.start == clamped.start &&
+          window.selection.end == clamped.end) {
+        return;
+      }
+    }
+    final source = textChanged
+        ? draft.text.replaceRange(_winStart, _winEnd, window.text)
+        : draft.text;
+    final selection = window.selection.isValid
+        ? TextSelection(
+            baseOffset: window.selection.baseOffset + _winStart,
+            extentOffset: window.selection.extentOffset + _winStart,
+            affinity: window.selection.affinity,
+          )
+        : draft.selection;
+    final composing = window.composing.isValid
+        ? TextRange(
+            start: window.composing.start + _winStart,
+            end: window.composing.end + _winStart,
+          )
+        : TextRange.empty;
+    _winEnd = _winStart + window.text.length;
+    _windowSyncedText = window.text;
+    _editingFromWindow = true;
+    final collapsedBefore = _text.lines.collapsed.length;
+    _text.value = TextEditingValue(
+      text: source,
+      selection: selection,
+      composing: composing,
+    );
+    _editingFromWindow = false;
+    if (_text.lines.collapsed.length != collapsedBefore) {
+      // Moving the caret into a fold opened it: the display text changed.
+      _markWindowDirty();
+      return;
+    }
+    if (textChanged && _text.lines.collapsed.isNotEmpty) {
+      _window.display = _text.lines.display.substring(_winStart, _winEnd);
+    }
+    _scheduleRebaseIfNeeded();
+  }
+
+  /// Re-centers the window after the frame when the caret nears an edge.
+  void _scheduleRebaseIfNeeded() {
+    if (!_windowed || _rebaseScheduled) return;
+    final lines = _text.lines;
+    final visible = lines.visible;
+    final caret = _displayIndexOf(
+      visible,
+      lines.lineAt(_text.selection.extentOffset.clamp(0, lines.source.length)),
+    );
+    final first = _displayIndexOf(visible, lines.lineAt(_winStart));
+    final last = _displayIndexOf(visible, lines.lineAt(_winEnd)) + 1;
+    final nearTop = first > 0 && caret < first + _kWindowMargin;
+    final nearBottom = last < visible.length && caret >= last - _kWindowMargin;
+    if (!nearTop && !nearBottom) return;
+    _rebaseScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _rebaseScheduled = false;
+      if (!mounted || !_editing) return;
+      final composing = _text.value.composing;
+      if (composing.isValid && !composing.isCollapsed) return;
+      setState(_syncWindowFromDraft);
+    });
+  }
+
+  /// Unmounts a large draft's field once the editor loses focus.
+  void _onEditorFocusChanged() {
+    if (_focus.hasFocus || !_windowActive) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focus.hasFocus || !_windowActive) return;
+      setState(() => _windowActive = false);
+    });
+  }
+
+  /// Focuses the editor, mounting a large draft's window at the caret.
+  void _focusEditor() {
+    if (_fieldMounted) {
+      _focus.requestFocus();
+      return;
+    }
+    setState(() {
+      _windowActive = true;
+      _syncWindowFromDraft();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  /// Places the caret at [offset] and focuses the editor there.
+  void _activateEditorAt(int offset) {
+    final length = _text.text.length;
+    _text.selection = TextSelection.collapsed(offset: offset.clamp(0, length));
+    _windowActive = true;
+    _syncWindowFromDraft();
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  /// Edits a draft selection that reaches outside the window directly:
+  /// copy, cut, paste, delete, and typed characters.
+  KeyEventResult _onBeyondWindowKey(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final shortcut = keyboard.isControlPressed || keyboard.isMetaPressed;
+    final key = event.logicalKey;
+    final selection = _text.selection;
+    void replace(String text) {
+      final value = _text.value;
+      _text.value = TextEditingValue(
+        text: value.text.replaceRange(selection.start, selection.end, text),
+        selection: TextSelection.collapsed(
+          offset: selection.start + text.length,
+        ),
+      );
+    }
+
+    if (shortcut && key == LogicalKeyboardKey.keyC) {
+      unawaited(
+        Clipboard.setData(
+          ClipboardData(text: selection.textInside(_text.text)),
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+    if (shortcut && key == LogicalKeyboardKey.keyX) {
+      unawaited(
+        Clipboard.setData(
+          ClipboardData(text: selection.textInside(_text.text)),
+        ),
+      );
+      replace('');
+      return KeyEventResult.handled;
+    }
+    if (shortcut && key == LogicalKeyboardKey.keyV) {
+      unawaited(
+        Clipboard.getData(Clipboard.kTextPlain).then((data) {
+          if (!mounted || data?.text == null) return;
+          replace(data!.text!);
+        }),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.backspace ||
+        key == LogicalKeyboardKey.delete) {
+      replace('');
+      return KeyEventResult.handled;
+    }
+    final character = event.character;
+    if (!shortcut &&
+        character != null &&
+        character.isNotEmpty &&
+        character.codeUnitAt(0) >= 0x20 &&
+        character.codeUnitAt(0) != 0x7f) {
+      replace(character);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Select All over the whole draft (the field alone would only select
+  /// the mounted window).
+  void _selectAllDraft() {
+    _keepWindowOnce = true;
+    _text.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _text.text.length,
+    );
   }
 
   /// Records typing-undo snapshots and mirrors the draft into the session.
   void _onTextChanged() {
+    if (!_editingFromWindow) _markWindowDirty();
     final value = _text.value;
     if (_programmaticTextChange) {
       _lastTextValue = value;
@@ -480,7 +802,6 @@ class _JsonCodeState extends State<JsonCode> {
       _draftRevision = session.baselineRevision;
       _draftLoadGeneration = session.baselineLoadGeneration;
       _error = session.errorMessage;
-      _scrollBlock = 0;
       _setTextValue(saved);
       if (!identical(baseline, _doc.document) && _isPristine(baseline)) {
         // The draft never diverged from its baseline, so it follows the
@@ -620,7 +941,9 @@ class _JsonCodeState extends State<JsonCode> {
     if (_document != null) _saveDraft(notify: false);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _text.removeListener(_onTextChanged);
-    _editorScroll.removeListener(_onEditorScroll);
+    _window.removeListener(_onWindowChanged);
+    _focus.removeListener(_onEditorFocusChanged);
+    _window.dispose();
     _editorScroll.dispose();
     _editorHScroll.dispose();
     _viewerVScroll.dispose();
@@ -679,7 +1002,6 @@ class _JsonCodeState extends State<JsonCode> {
     _draftSource = document;
     _draftRevision = _doc.contentRevision;
     _draftLoadGeneration = _doc.loadGeneration;
-    _scrollBlock = 0;
     _session.clearTypingHistory();
     _lastCanUndoTyping = false;
     _setTextValue(
@@ -775,7 +1097,7 @@ class _JsonCodeState extends State<JsonCode> {
       final line = '\n'.allMatches(before).length + 1;
       final column = offset - before.lastIndexOf('\n');
       _text.selection = TextSelection.collapsed(offset: offset);
-      _focus.requestFocus();
+      _focusEditor();
       setState(() => _error = '${strings.invalidJson} ($line:$column)');
       _saveDraft();
       return;
@@ -788,7 +1110,6 @@ class _JsonCodeState extends State<JsonCode> {
       // Format/Minify operate on local draft text only, including stale
       // drafts; they never touch the document.
       _session.recordTypingUndo(_text.value);
-      _scrollBlock = 0;
       _text.lines.collapsed.clear();
       _setTextValue(
         TextEditingValue(
@@ -799,7 +1120,7 @@ class _JsonCodeState extends State<JsonCode> {
       _refreshSearchSilently();
       _saveDraft();
       setState(() => _error = null);
-      _focus.requestFocus();
+      _focusEditor();
       return;
     }
     final root = doc.document.root;
@@ -838,7 +1159,7 @@ class _JsonCodeState extends State<JsonCode> {
     _session.clearTypingHistory();
     _lastCanUndoTyping = false;
     _saveDraft();
-    _focus.requestFocus();
+    _focusEditor();
   }
 
   /// Asks before replacing a changed document with a stale valid draft.
@@ -912,7 +1233,7 @@ class _JsonCodeState extends State<JsonCode> {
     _refreshSearchSilently();
     _saveDraft();
     setState(() {});
-    _focus.requestFocus();
+    _focusEditor();
   }
 
   void _redoTyping() {
@@ -922,7 +1243,7 @@ class _JsonCodeState extends State<JsonCode> {
     _refreshSearchSilently();
     _saveDraft();
     setState(() {});
-    _focus.requestFocus();
+    _focusEditor();
   }
 
   /// Handles Enter auto-indent and (opt-in) Tab/Shift+Tab indentation.
@@ -947,6 +1268,18 @@ class _JsonCodeState extends State<JsonCode> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    if (_windowed &&
+        key == LogicalKeyboardKey.keyA &&
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        !keyboard.isShiftPressed) {
+      _selectAllDraft();
+      return KeyEventResult.handled;
+    }
+    if (_selectionBeyondWindow) {
+      final result = _onBeyondWindowKey(event);
+      if (result == KeyEventResult.handled) return result;
+    }
     if ((key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter) &&
         _isApplyShortcut(event)) {
@@ -1205,7 +1538,7 @@ class _JsonCodeState extends State<JsonCode> {
     widget.onSearchVisibilityChanged?.call(false);
     setState(() {});
     if (_editing) {
-      _focus.requestFocus();
+      _focusEditor();
     } else {
       _searchFocus.unfocus();
     }
@@ -1477,7 +1810,7 @@ class _JsonCodeState extends State<JsonCode> {
   void _cancel() {
     setState(_revertDraft);
     _saveDraft();
-    _focus.requestFocus();
+    _focusEditor();
   }
 
   Future<void> _copyJson() async {
@@ -1794,7 +2127,7 @@ class _JsonCodeState extends State<JsonCode> {
                 ),
               );
         }
-        _text.theme = style;
+        _window.theme = style;
         if (!_editing && _indexedDocument != document) {
           final beforeMatches = _session.searchMatches;
           final beforeError = _session.searchError;
@@ -1961,18 +2294,6 @@ class _JsonCodeState extends State<JsonCode> {
     painter.dispose();
     _charAdvance = advance;
     _codeLineHeight = lineHeight;
-    if (_editing) {
-      final matches = _session.searchMatches;
-      final currentIndex = _session.currentSearchMatchIndex;
-      _text.matchRanges = [
-        for (var i = 0; i < matches.length; i++)
-          (
-            start: matches[i].start,
-            end: matches[i].end,
-            current: i == currentIndex,
-          ),
-      ];
-    }
     final guideStyle = widget.options.indentGuideStyle;
     final guidesOn = widget.options.showIndentGuides && guideStyle.visible;
     final guideColor = guideStyle.color ?? foreground.withValues(alpha: 0.18);
@@ -2030,7 +2351,7 @@ class _JsonCodeState extends State<JsonCode> {
           onTap: () {
             if (_editing) {
               _text.toggle(line);
-              _focus.requestFocus();
+              _focusEditor();
             } else {
               setState(() {
                 if (!lines.collapsed.remove(line)) lines.collapsed.add(line);
@@ -2043,6 +2364,91 @@ class _JsonCodeState extends State<JsonCode> {
     }
 
     final textWidth = longest * advance + 36;
+    final selectionColor =
+        DefaultSelectionStyle.of(context).selectionColor ??
+        Theme.of(context).textSelectionTheme.selectionColor ??
+        Theme.of(context).colorScheme.primary.withValues(alpha: 0.4);
+    final draftSelection = _editing ? _text.selection : null;
+
+    Widget lineRow(int index) {
+      final line = visible[index];
+      var spans = _applyMatchHighlights(
+        _highlight(lines.lineText(line), theme),
+        _viewerLineRanges(
+          lines,
+          line,
+          _session.searchMatches,
+          _session.currentSearchMatchIndex,
+        ),
+        theme,
+      );
+      if (draftSelection != null &&
+          draftSelection.isValid &&
+          !draftSelection.isCollapsed) {
+        spans = _applyBackground(
+          spans,
+          _viewerLineRanges(lines, line, [
+            JsonTextMatch(draftSelection.start, draftSelection.end),
+          ], -1),
+          selectionColor,
+        );
+      }
+      Widget text = Text.rich(
+        TextSpan(children: spans, style: base),
+        maxLines: 1,
+        softWrap: false,
+      );
+      if (_editing && !widget.readOnly) {
+        // Rows outside the mounted window are plain text: a tap mounts
+        // the edit field around the tapped position.
+        text = GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (details) {
+            final column = (details.localPosition.dx / advance).round();
+            final end = lines.collapsed.contains(line)
+                ? lines.folds[line]!.start
+                : lines.endOf(line);
+            _activateEditorAt(
+              math.min(lines.starts[line] + math.max(0, column), end),
+            );
+          },
+          child: text,
+        );
+      }
+      final row = Row(
+        children: [
+          marker(line),
+          const SizedBox(width: 10),
+          Expanded(child: text),
+        ],
+      );
+      if (!guidesOn) return row;
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              key: const ValueKey('jsonCodeIndentGuides'),
+              painter: _CodeGuidePainter(
+                segments: _codeGuideSegments(
+                  lines,
+                  [line],
+                  lineHeight: lineHeight,
+                  advance: advance,
+                  indentSpaces: widget.options.indentSpaces,
+                  textX: gutter + 10,
+                  firstDisplayIndex: index,
+                ),
+                pattern: guideStyle.pattern,
+                color: guideColor,
+                width: guideStyle.width,
+              ),
+            ),
+          ),
+          row,
+        ],
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         if (!_editing) {
@@ -2055,181 +2461,175 @@ class _JsonCodeState extends State<JsonCode> {
             thumbVisibility: widget.scrollbarThumbVisibility,
             rowHeight: lineHeight.ceilToDouble(),
             count: visible.length,
-            buildRow: (context, index) {
-              final line = visible[index];
-              final row = Row(
-                children: [
-                  marker(line),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: _applyMatchHighlights(
-                          _highlight(lines.lineText(line), theme),
-                          _viewerLineRanges(
-                            lines,
-                            line,
-                            _session.searchMatches,
-                            _session.currentSearchMatchIndex,
-                          ),
-                          theme,
-                        ),
-                        style: base,
-                      ),
-                      maxLines: 1,
-                      softWrap: false,
-                    ),
-                  ),
-                ],
-              );
-              if (!guidesOn) return row;
-              return Stack(
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      key: const ValueKey('jsonCodeIndentGuides'),
-                      painter: _CodeGuidePainter(
-                        segments: _codeGuideSegments(
-                          lines,
-                          [line],
-                          lineHeight: lineHeight,
-                          advance: advance,
-                          indentSpaces: widget.options.indentSpaces,
-                          textX: gutter + 10,
-                          firstDisplayIndex: index,
-                        ),
-                        pattern: guideStyle.pattern,
-                        color: guideColor,
-                        width: guideStyle.width,
-                      ),
-                    ),
-                  ),
-                  row,
-                ],
-              );
-            },
+            buildRow: (context, index) => lineRow(index),
           );
         }
-        _lineHeight = lineHeight;
-        final first = (64 * (_scrollBlock - 1)).clamp(0, visible.length - 1);
-        final last = first + 192 + (constraints.maxHeight / lineHeight).ceil();
-        final windowed = visible.length >= 400;
-        _text.firstColored = windowed ? lines.starts[visible[first]] : 0;
-        _text.lastColored = windowed && last < visible.length
-            ? lines.starts[visible[last]]
-            : lines.source.length;
-        final field = CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
-                _keyboardUndo,
-            const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
-                _keyboardUndo,
-            const SingleActivator(
-              LogicalKeyboardKey.keyZ,
-              control: true,
-              shift: true,
-            ): _keyboardRedo,
-            const SingleActivator(
-              LogicalKeyboardKey.keyZ,
-              meta: true,
-              shift: true,
-            ): _keyboardRedo,
-            const SingleActivator(LogicalKeyboardKey.keyY, control: true):
-                _keyboardRedo,
-            const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
-                _keyboardRedo,
-          },
-          child: TextField(
-            key: const ValueKey('jsonCodeField'),
-            controller: _text,
-            scrollController: _editorScroll,
-            focusNode: _focus,
-            autofocus: widget.autofocus,
-            autocorrect: false,
-            enableSuggestions: false,
-            smartQuotesType: SmartQuotesType.disabled,
-            smartDashesType: SmartDashesType.disabled,
-            expands: true,
-            maxLines: null,
-            minLines: null,
-            style: base,
-            strutStyle: strut,
-            keyboardType: TextInputType.multiline,
-            textAlignVertical: TextAlignVertical.top,
-            decoration: null,
-            onChanged: (_) {
-              _saveDraft();
-              if (_error != null) setState(() => _error = null);
-            },
-          ),
-        );
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: gutter,
-              child: ListenableBuilder(
-                listenable: _editorScroll,
-                builder: (context, _) {
-                  final offset = _editorScroll.hasClients
-                      ? _editorScroll.offset
-                      : 0.0;
-                  final first = math.max(0, (offset / lineHeight).floor());
-                  final last = math.min(
-                    visible.length,
-                    ((offset + constraints.maxHeight) / lineHeight).ceil(),
-                  );
-                  return Stack(
-                    children: [
-                      for (var i = first; i < last; i++)
-                        Positioned(
-                          top: i * lineHeight - offset,
-                          child: marker(visible[i]),
-                        ),
-                    ],
-                  );
-                },
+        if (_windowDirty) _syncWindowFromDraft();
+        final mountField = _fieldMounted;
+        final windowFirst = mountField
+            ? _displayIndexOf(visible, lines.lineAt(_winStart))
+            : 0;
+        final windowEnd = mountField
+            ? _displayIndexOf(visible, lines.lineAt(_winEnd)) + 1
+            : 0;
+        final windowLines = visible.sublist(windowFirst, windowEnd);
+        final matches = _session.searchMatches;
+        final currentIndex = _session.currentSearchMatchIndex;
+        _window.matchRanges = [
+          for (var i = 0; i < matches.length; i++)
+            if (matches[i].end > _winStart && matches[i].start < _winEnd)
+              (
+                start: math.max(0, matches[i].start - _winStart),
+                end: math.min(_winEnd, matches[i].end) - _winStart,
+                current: i == currentIndex,
               ),
+        ];
+        Widget? windowBox;
+        if (mountField) {
+          final field = CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+                  _keyboardUndo,
+              const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
+                  _keyboardUndo,
+              const SingleActivator(
+                LogicalKeyboardKey.keyZ,
+                control: true,
+                shift: true,
+              ): _keyboardRedo,
+              const SingleActivator(
+                LogicalKeyboardKey.keyZ,
+                meta: true,
+                shift: true,
+              ): _keyboardRedo,
+              const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                  _keyboardRedo,
+              const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
+                  _keyboardRedo,
+            },
+            child: TextField(
+              key: const ValueKey('jsonCodeField'),
+              controller: _window,
+              focusNode: _focus,
+              autofocus: widget.autofocus,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
+              maxLines: null,
+              style: base,
+              strutStyle: strut,
+              keyboardType: TextInputType.multiline,
+              decoration: null,
+              scrollPadding: EdgeInsets.all(lineHeight * 2),
             ),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _editorHScroll,
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                  width: math.max(textWidth, constraints.maxWidth - gutter),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Focus(
-                      onKeyEvent: _onEditorKey,
-                      child: Stack(
-                        children: [
-                          if (guidesOn)
-                            Positioned.fill(
-                              child: CustomPaint(
-                                key: const ValueKey('jsonCodeIndentGuides'),
-                                painter: _CodeGuidePainter(
-                                  segments: _codeGuideSegments(
-                                    lines,
-                                    visible,
-                                    lineHeight: lineHeight,
-                                    advance: advance,
-                                    indentSpaces: widget.options.indentSpaces,
-                                    textX: 0,
-                                  ),
-                                  pattern: guideStyle.pattern,
-                                  color: guideColor,
-                                  width: guideStyle.width,
-                                ),
+          );
+          windowBox = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: gutter,
+                height: windowLines.length * lineHeight,
+                child: _WindowGutter(
+                  scroll: _editorScroll,
+                  top: windowFirst * lineHeight,
+                  lineHeight: lineHeight,
+                  viewportHeight: constraints.maxHeight,
+                  count: windowLines.length,
+                  builder: (i) => marker(windowLines[i]),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Focus(
+                  onKeyEvent: _onEditorKey,
+                  child: Stack(
+                    children: [
+                      if (guidesOn)
+                        Positioned.fill(
+                          child: CustomPaint(
+                            key: const ValueKey('jsonCodeIndentGuides'),
+                            painter: _CodeGuidePainter(
+                              segments: _codeGuideSegments(
+                                lines,
+                                windowLines,
+                                lineHeight: lineHeight,
+                                advance: advance,
+                                indentSpaces: widget.options.indentSpaces,
+                                textX: 0,
                               ),
+                              pattern: guideStyle.pattern,
+                              color: guideColor,
+                              width: guideStyle.width,
                             ),
-                          field,
-                        ],
-                      ),
-                    ),
+                          ),
+                        ),
+                      field,
+                    ],
                   ),
                 ),
               ),
-            ),
+            ],
+          );
+        }
+        return JsonEditorViewport(
+          width: math.max(textWidth + gutter + 10, constraints.maxWidth),
+          horizontalController: _editorHScroll,
+          verticalController: _editorScroll,
+          listKey: const ValueKey('jsonCodeEditorList'),
+          showScrollbar: widget.showScrollbar,
+          thumbVisibility: widget.scrollbarThumbVisibility,
+          rowHeight: lineHeight,
+          count: visible.length,
+          buildRow: (context, index) => lineRow(index),
+          window: (
+            start: windowFirst,
+            end: windowEnd,
+            child: windowBox ?? const SizedBox.shrink(),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Line-number gutter for the mounted window: builds markers only for the
+/// window lines currently inside the viewport.
+class _WindowGutter extends StatelessWidget {
+  const _WindowGutter({
+    required this.scroll,
+    required this.top,
+    required this.lineHeight,
+    required this.viewportHeight,
+    required this.count,
+    required this.builder,
+  });
+
+  final ScrollController scroll;
+
+  /// Content offset of the window's first line.
+  final double top;
+  final double lineHeight;
+  final double viewportHeight;
+  final int count;
+  final Widget Function(int index) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: scroll,
+      builder: (context, _) {
+        final offset = scroll.hasClients ? scroll.offset : 0.0;
+        final first = math.max(0, ((offset - top) / lineHeight).floor());
+        final last = math.min(
+          count,
+          ((offset + viewportHeight - top) / lineHeight).ceil() + 1,
+        );
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            for (var i = first; i < last; i++)
+              Positioned(top: i * lineHeight, left: 0, child: builder(i)),
           ],
         );
       },

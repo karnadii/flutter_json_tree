@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -3533,23 +3534,31 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       );
     }
     final canEdit = widget.canEditCell(column, cell);
-    Widget content(Widget child) => Container(
-      width: widget.columnWidth,
-      decoration: decoration,
-      child: InkWell(
-        onDoubleTap: canEdit && !isEditing && cell?.kind == JsonNodeKind.boolean
-            ? () => widget.onToggleBoolean(row, column, cell!)
-            : null,
-        onTap: canEdit && !isEditing
-            ? () => widget.onBeginEdit(row, column, cell)
-            : null,
-        child: Container(
-          alignment: AlignmentDirectional.centerStart,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: child,
-        ),
-      ),
-    );
+    Widget content(Widget child) {
+      Widget body = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Align(alignment: AlignmentDirectional.centerStart, child: child),
+      );
+      // Only cells that can start an edit get an ink response (and with it
+      // focus, actions, hover, and tap semantics). Read-only and denied
+      // cells are plain text: a screen of InkWells per scroll frame was
+      // the table's largest build, layout, and semantics cost.
+      if (canEdit && !isEditing) {
+        body = _EditableCell(
+          focusColor: widget.activeColor,
+          onDoubleTap: cell?.kind == JsonNodeKind.boolean
+              ? () => widget.onToggleBoolean(row, column, cell!)
+              : null,
+          onTap: () => widget.onBeginEdit(row, column, cell),
+          child: body,
+        );
+      }
+      return SizedBox(
+        width: widget.columnWidth,
+        child: DecoratedBox(decoration: decoration, child: body),
+      );
+    }
+
     if (cell == null) {
       return content(
         Tooltip(
@@ -3640,6 +3649,100 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               child: text,
             )
           : text,
+    );
+  }
+}
+
+/// A focusable, tappable table cell that starts an edit.
+///
+/// A lighter stand-in for `InkWell` (no ink controller or actions scope),
+/// since every editable cell on screen builds one per scroll frame. Keeps
+/// keyboard access (focus, Enter or Space to edit, a visible focus outline),
+/// the click cursor, and button semantics.
+class _EditableCell extends StatefulWidget {
+  const _EditableCell({
+    required this.onTap,
+    required this.onDoubleTap,
+    required this.focusColor,
+    required this.child,
+  });
+
+  final VoidCallback onTap;
+  final VoidCallback? onDoubleTap;
+  final Color focusColor;
+  final Widget child;
+
+  @override
+  State<_EditableCell> createState() => _EditableCellState();
+}
+
+class _EditableCellState extends State<_EditableCell> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'jsonTableCell');
+  bool _focused = false;
+  bool _focusVisible = false;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _focusNode,
+      includeSemantics: false,
+      onFocusChange: (focused) {
+        final visible =
+            focused &&
+            FocusManager.instance.highlightMode ==
+                FocusHighlightMode.traditional;
+        if (focused != _focused || visible != _focusVisible) {
+          setState(() {
+            _focused = focused;
+            _focusVisible = visible;
+          });
+        }
+      },
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.space) {
+          widget.onTap();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      // One semantics node per cell: Focus's own node is folded in here.
+      child: Semantics(
+        button: true,
+        focusable: true,
+        focused: _focused,
+        onFocus: defaultTargetPlatform == TargetPlatform.iOS
+            ? null
+            : _focusNode.requestFocus,
+        onTap: widget.onTap,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: widget.onTap,
+            onDoubleTap: widget.onDoubleTap,
+            child: _focusVisible
+                ? DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: widget.focusColor, width: 2),
+                    ),
+                    child: widget.child,
+                  )
+                : widget.child,
+          ),
+        ),
+      ),
     );
   }
 }

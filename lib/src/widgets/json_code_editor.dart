@@ -242,8 +242,22 @@ List<_MatchRange> _viewerLineRanges(
     spanEnd = lines.endOf(line) + 1;
   }
   final ranges = <_MatchRange>[];
-  for (var i = 0; i < matches.length; i++) {
+  // Matches are sorted by start and never overlap, so only those ending
+  // after the line start can touch it: binary-search the first one and stop
+  // at the first match starting past the line (or its fold).
+  var lo = 0;
+  var hi = matches.length;
+  while (lo < hi) {
+    final mid = (lo + hi) >> 1;
+    if (matches[mid].end <= lineStart) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  for (var i = lo; i < matches.length; i++) {
     final match = matches[i];
+    if (match.start >= spanEnd) break;
     final current = i == currentIndex;
     if (fold == null) {
       final start = math.max(match.start, lineStart);
@@ -285,28 +299,14 @@ List<_MatchRange> _viewerLineRanges(
   return ranges;
 }
 
+/// The full code draft: the editing model shared by every edit operation.
+///
+/// It is never attached to a text field directly. Rendering virtualizes
+/// lines, and only a bounded window around the caret is mounted in a real
+/// text field (see [_WindowBuffer]), so the cost of a frame does not grow
+/// with the size of the draft.
 class _CodeBuffer extends TextEditingController {
-  late JsonEditorStyle theme;
   _CodeLines lines = _CodeLines('');
-
-  /// Search-match ranges highlighted over the syntax colors.
-  List<_MatchRange> matchRanges = const [];
-
-  // Keep a single platform text input and selection across the whole draft,
-  // but limit expensive per-token spans to the viewport and its surroundings.
-  int firstColored = 0;
-  int lastColored = 0;
-
-  List<InlineSpan> _colored(String displayed) {
-    final start = firstColored.clamp(0, displayed.length);
-    final end = lastColored.clamp(start, displayed.length);
-    if (end <= start) return _highlight(displayed, theme);
-    return [
-      if (start > 0) TextSpan(text: displayed.substring(0, start)),
-      ..._highlight(displayed.substring(start, end), theme),
-      if (end < displayed.length) TextSpan(text: displayed.substring(end)),
-    ];
-  }
 
   @override
   set value(TextEditingValue next) {
@@ -333,6 +333,22 @@ class _CodeBuffer extends TextEditingController {
     }
     notifyListeners();
   }
+}
+
+/// The text of the edit window: a contiguous run of whole visible lines of
+/// the draft, mounted in the only text field.
+///
+/// [display] is the window slice of the draft's display text (collapsed
+/// folds rendered as an ellipsis plus zero-width joiners, so offsets stay
+/// identical to the source).
+class _WindowBuffer extends TextEditingController {
+  late JsonEditorStyle theme;
+
+  /// Window slice of the draft's display text (same length as [text]).
+  String display = '';
+
+  /// Search-match ranges in window offsets, highlighted over the colors.
+  List<_MatchRange> matchRanges = const [];
 
   @override
   TextSpan buildTextSpan({
@@ -340,7 +356,7 @@ class _CodeBuffer extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final displayed = lines.display;
+    final displayed = display.length == text.length ? display : text;
     final composing = value.composing;
     if (withComposing &&
         value.isComposingRangeValid &&
@@ -357,13 +373,82 @@ class _CodeBuffer extends TextEditingController {
         ],
       );
     }
+    final spans = _highlight(displayed, theme);
     return TextSpan(
       style: style,
       children: matchRanges.isEmpty
-          ? _colored(displayed)
-          : _applyMatchHighlights(_colored(displayed), matchRanges, theme),
+          ? spans
+          : _applyMatchHighlights(spans, matchRanges, theme),
     );
   }
+}
+
+/// Index in the ascending [visible] line list of the last entry `<= line`
+/// (the visible line that shows [line], including inside a collapsed fold).
+int _displayIndexOf(List<int> visible, int line) {
+  var lo = 0;
+  var hi = visible.length;
+  while (lo < hi) {
+    final mid = (lo + hi) >> 1;
+    if (visible[mid] <= line) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return math.max(0, lo - 1);
+}
+
+/// Paints [color] behind the text of [spans] inside each of [ranges]
+/// (offsets into the concatenated span text).
+List<InlineSpan> _applyBackground(
+  List<InlineSpan> spans,
+  List<_MatchRange> ranges,
+  Color color,
+) {
+  if (ranges.isEmpty) return spans;
+  final result = <InlineSpan>[];
+  var offset = 0;
+  for (final span in spans) {
+    if (span is! TextSpan || span.text == null) {
+      result.add(span);
+      offset += span.toPlainText().length;
+      continue;
+    }
+    final text = span.text!;
+    final spanStart = offset;
+    final spanEnd = offset + text.length;
+    offset = spanEnd;
+    var cursor = spanStart;
+    for (final range in ranges) {
+      final segStart = math.max(cursor, range.start);
+      final segEnd = math.min(spanEnd, range.end);
+      if (segStart >= segEnd) continue;
+      if (segStart > cursor) {
+        result.add(
+          TextSpan(
+            text: text.substring(cursor - spanStart, segStart - spanStart),
+            style: span.style,
+          ),
+        );
+      }
+      result.add(
+        TextSpan(
+          text: text.substring(segStart - spanStart, segEnd - spanStart),
+          style: (span.style ?? const TextStyle()).copyWith(
+            backgroundColor: color,
+          ),
+        ),
+      );
+      cursor = segEnd;
+    }
+    if (cursor < spanEnd) {
+      result.add(
+        TextSpan(text: text.substring(cursor - spanStart), style: span.style),
+      );
+    }
+  }
+  return result;
 }
 
 /// One vertical indent-guide segment in content coordinates.
