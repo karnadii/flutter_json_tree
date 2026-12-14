@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -10,7 +11,8 @@ import 'package:flutter_json_tree/src/widgets/json_code.dart'
     show
         debugCodeDisplayRange,
         debugCodeLineCachesMatch,
-        debugCompareCodeLineIndex;
+        debugCompareCodeLineIndex,
+        debugCompareCodeLineSequence;
 
 Widget _wrap(Widget child) => MaterialApp(
   home: Scaffold(body: SizedBox(width: 1200, height: 800, child: child)),
@@ -232,6 +234,54 @@ void main() {
     expect(JsonCodePerfCounters.longestLineScans, 0);
   });
 
+  testWidgets('mode restore replays Code state without repeated cache builds', (
+    tester,
+  ) async {
+    _useSurface(tester);
+    final controller = JsonDocumentController()..load(_data());
+    addTearDown(controller.dispose);
+    final editor = JsonEditorController(
+      document: controller,
+      initialMode: JsonEditorMode.code,
+    );
+    addTearDown(editor.dispose);
+    await tester.pumpWidget(
+      _wrap(JsonEditor.controlled(controller: editor, readOnly: false)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('jsonCodeField'));
+    expect(field, findsOneWidget);
+
+    // Collapse a fold so the restore has mapping state to replay.
+    await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
+    await tester.pump();
+    expect(editor.codeSession.collapsedFolds, contains(1));
+
+    JsonCodePerfCounters.reset();
+    expect(editor.requestMode(JsonEditorMode.tree), isTrue);
+    await tester.pumpAndSettle();
+    expect(editor.requestMode(JsonEditorMode.code), isTrue);
+    await tester.pumpAndSettle();
+
+    // A restore is one fresh text revision: at most one mapping build and
+    // one longest-line scan, not one per rebuild of the restored pane.
+    expect(JsonCodePerfCounters.visibleLineBuilds, lessThanOrEqualTo(1));
+    expect(JsonCodePerfCounters.longestLineScans, lessThanOrEqualTo(1));
+    expect(editor.codeSession.collapsedFolds, contains(1));
+
+    // After the restore, caret moves with unchanged folds rebuild nothing.
+    final restored = tester.widget<TextField>(
+      find.byKey(const ValueKey('jsonCodeField')),
+    );
+    JsonCodePerfCounters.reset();
+    restored.controller!.selection = TextSelection.collapsed(
+      offset: restored.controller!.text.length ~/ 2,
+    );
+    await tester.pump();
+    expect(JsonCodePerfCounters.visibleLineBuilds, 0);
+    expect(JsonCodePerfCounters.longestLineScans, 0);
+  });
+
   test('incremental line index matches a full scan after seeded edits', () {
     var source =
         '{\n'
@@ -254,12 +304,29 @@ void main() {
       };
       final result = debugCompareCodeLineIndex(source, after);
       expect(result.matches, isTrue, reason: 'edit $i at $offset');
+      expect(result.cachesMatch, isTrue, reason: 'caches after $i at $offset');
       sawIncremental |= result.incremental;
       sawFull |= !result.incremental;
       source = after;
     }
     expect(sawIncremental, isTrue);
     expect(sawFull, isTrue);
+  });
+
+  test('sequential in-place rebases keep carried caches exact', () {
+    final source =
+        '{\n'
+        '${[for (var i = 0; i < 200; i++) '  "k$i": [$i, {"n": $i}],'].join('\n')}\n'
+        '  "tail": "end"\n}';
+    final result = debugCompareCodeLineSequence(source, [
+      (s) => s.replaceRange(0, 0, 'x'),
+      (s) => s.replaceRange(s.length ~/ 2, s.length ~/ 2, 'yz'),
+      (s) => s.replaceRange(s.length, s.length, ' '),
+      (s) => s.replaceRange(s.indexOf('"k3"'), s.indexOf('"k3"'), 'abc'),
+      (s) => s.replaceRange(4, 4, '  '),
+    ]);
+    expect(result.matches, isTrue);
+    expect(result.cachesMatch, isTrue);
   });
 
   test('cached fold mapping matches a direct recomputation', () {
@@ -297,6 +364,7 @@ void main() {
       source.replaceRange(12, 12, 'abc'),
     );
     expect(result.matches, isTrue);
+    expect(result.cachesMatch, isTrue);
     expect(result.incremental, isTrue);
     expect(JsonCodePerfCounters.fullIndexScans, 0);
     expect(JsonCodePerfCounters.suffixOffsetUpdates, greaterThan(0));
@@ -727,6 +795,129 @@ void main() {
     expect(find.text(JsonEditorStrings.defaults.invalidJson), findsNothing);
   });
 
+  testWidgets('draft validity and divergence match a full-scan reference', (
+    tester,
+  ) async {
+    _useSurface(tester);
+    final controller = JsonDocumentController()
+      ..load({
+        'a': [1, 2, 3],
+        'b': 'héllo 😀',
+        'c': {'nested': true},
+      });
+    addTearDown(controller.dispose);
+    final session = JsonCodeSession();
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      _wrap(
+        JsonCode.controlled(
+          document: controller,
+          session: session,
+          readOnly: false,
+          autofocus: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('jsonCodeField'));
+    final window = tester.widget<TextField>(field).controller!;
+
+    Future<void> submit(String text) async {
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        ),
+      );
+      await tester.pump();
+      expect(session.draft!.text, text);
+      expect(
+        session.isValid,
+        _referenceValid(text),
+        reason: 'validity of ${jsonEncode(text)}',
+      );
+      expect(
+        session.isDiverged,
+        !_referencePristine(
+          text,
+          session.baselineDocument ?? controller.document,
+        ),
+        reason: 'divergence of ${jsonEncode(text)}',
+      );
+    }
+
+    Future<void> undo() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pump();
+    }
+
+    final original = window.text;
+    // Start, inside a non-ASCII string, after a surrogate pair, and end.
+    final offsets = [
+      0,
+      original.indexOf('héllo') + 2,
+      original.indexOf('😀') + 2,
+      original.length,
+    ];
+    for (final offset in offsets) {
+      await submit(original.replaceRange(offset, offset, 'Z'));
+      await undo();
+      expect(session.draft!.text, original, reason: 'undo at $offset');
+      expect(session.isDiverged, isFalse, reason: 'undo divergence at $offset');
+      expect(session.isValid, isTrue);
+    }
+
+    // Formatting-only text (compact instead of pretty) is pristine, and the
+    // exact original text is too.
+    await submit(controller.document.encode());
+    await submit(original);
+
+    // Reordered keys are a change even though the values are equal.
+    await submit(
+      jsonEncode({
+        'b': 'héllo 😀',
+        'a': [1, 2, 3],
+        'c': {'nested': true},
+      }),
+    );
+    // A different number spelling is a change (`1` vs `1.0`).
+    await submit(
+      jsonEncode({
+        'a': [1.0, 2, 3],
+        'b': 'héllo 😀',
+        'c': {'nested': true},
+      }),
+    );
+
+    // Invalid then valid input.
+    await submit('{"a": ');
+    await submit(original);
+
+    // Stale-state protection: a diverged draft goes stale after an external
+    // edit and cannot be applied; after Revert it is pristine again and a
+    // further external edit is followed instead of going stale.
+    await submit(
+      jsonEncode({
+        'a': [9],
+      }),
+    );
+    controller.setValue(controller.document.nodeAtPath(['b'])!.id, 'external');
+    await tester.pump();
+    expect(session.isStale, isTrue);
+    expect(session.canApply, isFalse);
+    expect(session.isDiverged, isTrue);
+    expect(session.revert().succeeded, isTrue);
+    await tester.pump();
+    expect(session.isStale, isFalse);
+    expect(session.isDiverged, isFalse);
+    controller.setValue(controller.document.nodeAtPath(['a'])!.id, [7]);
+    await tester.pump();
+    expect(session.isStale, isFalse);
+    expect(session.draft!.text, controller.document.encode(indent: '    '));
+  });
+
   testWidgets('typing undo survives a remount but not apply, revert or load', (
     tester,
   ) async {
@@ -786,6 +977,23 @@ void main() {
       contains('"b": 2'),
     );
   });
+}
+
+bool _referenceValid(String text) {
+  try {
+    jsonDecode(text);
+    return true;
+  } on FormatException {
+    return false;
+  }
+}
+
+bool _referencePristine(String text, JsonDocument document) {
+  try {
+    return jsonEncode(jsonDecode(text)) == document.encode();
+  } on FormatException {
+    return false;
+  }
 }
 
 ScrollPosition _horizontalPosition(WidgetTester tester, Key listKey) {

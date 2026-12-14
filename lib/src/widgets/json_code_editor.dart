@@ -18,9 +18,7 @@ class _CodeLines {
     _scan();
   }
 
-  _CodeLines._(this.source, this.starts, this.folds, this._collapsed);
-
-  final String source;
+  String source;
   final List<int> starts;
   final Map<int, _Fold> folds;
   final Set<int> _collapsed;
@@ -28,6 +26,7 @@ class _CodeLines {
   List<int>? _visibleCache;
   List<int>? _sortedCollapsedCache;
   int? _longestVisibleCache;
+  int? _longestVisibleLine;
 
   void _scan() {
     final stack = <({int offset, int line, int closer})>[];
@@ -76,7 +75,8 @@ class _CodeLines {
     return true;
   }
 
-  /// Returns the index for [next], reusing this scan when the edit is safe.
+  /// Returns the index for [next], rebasing this scan in place when the edit
+  /// is safe.
   ///
   /// For a lexically neutral edit (no newline, quote, escape or bracket) the
   /// line count and fold structure are unchanged: line starts after the edit
@@ -84,6 +84,10 @@ class _CodeLines {
   /// contain it keep their opener while their closer shifts. Collapsed folds
   /// keep their line keys. Every other edit falls back to a full tolerant
   /// scan, retaining folds by content ([retainFolds]).
+  ///
+  /// The returned instance is this one (mutated) after a safe edit: the
+  /// mounted Code buffer is its only owner, and rebasing in place keeps a
+  /// keystroke from copying every line start and fold.
   _CodeLines updated(String next, {int? changedStart, int? changedEnd}) {
     if (next == source) return this;
     final old = source;
@@ -125,70 +129,117 @@ class _CodeLines {
       return _CodeLines(next)..retainFolds(this);
     }
     final delta = next.length - old.length;
-    final shiftedStarts = <int>[];
-    for (final start in starts) {
-      if (start <= head) {
-        shiftedStarts.add(start);
-      } else if (start >= removedEnd) {
-        shiftedStarts.add(start + delta);
-        JsonCodePerfCounters.suffixOffsetUpdates++;
-      } else {
-        // A line start inside the edit means a removed newline, which the
-        // neutral check already rejected.
-        JsonCodePerfCounters.fullIndexScans++;
-        return _CodeLines(next)..retainFolds(this);
-      }
+    final firstShift = _firstStartAfter(head);
+    if (firstShift < starts.length && starts[firstShift] < removedEnd) {
+      // A line start inside the edit means a removed newline, which the
+      // neutral check already rejected.
+      JsonCodePerfCounters.fullIndexScans++;
+      return _CodeLines(next)..retainFolds(this);
     }
-    final shiftedFolds = <int, _Fold>{};
+    // Decide before mutating: the fallback retains folds from this index.
     var unsafe = false;
     folds.forEach((line, fold) {
-      if (unsafe) return;
+      if (unsafe || removedEnd == head) return;
+      if (fold.end <= head ||
+          fold.start >= removedEnd ||
+          (fold.start <= head && fold.end >= removedEnd)) {
+        return;
+      }
+      unsafe = true;
+    });
+    if (unsafe) {
+      JsonCodePerfCounters.fullIndexScans++;
+      return _CodeLines(next)..retainFolds(this);
+    }
+    for (var i = firstShift; i < starts.length; i++) {
+      starts[i] += delta;
+      JsonCodePerfCounters.suffixOffsetUpdates++;
+    }
+    folds.forEach((line, fold) {
       if (removedEnd == head) {
         // Pure insertion at [head]: before the fold shifts it whole, inside
         // it (boundaries included) only moves the closer.
         if (head < fold.start) {
-          shiftedFolds[line] = (
+          folds[line] = (
             start: fold.start + delta,
             end: fold.end + delta,
             lastLine: fold.lastLine,
           );
           JsonCodePerfCounters.suffixOffsetUpdates += 2;
         } else if (head <= fold.end) {
-          shiftedFolds[line] = (
+          folds[line] = (
             start: fold.start,
             end: fold.end + delta,
             lastLine: fold.lastLine,
           );
           JsonCodePerfCounters.suffixOffsetUpdates++;
-        } else {
-          shiftedFolds[line] = fold;
         }
-      } else if (fold.end <= head) {
-        shiftedFolds[line] = fold;
       } else if (fold.start >= removedEnd) {
-        shiftedFolds[line] = (
+        folds[line] = (
           start: fold.start + delta,
           end: fold.end + delta,
           lastLine: fold.lastLine,
         );
         JsonCodePerfCounters.suffixOffsetUpdates += 2;
       } else if (fold.start <= head && fold.end >= removedEnd) {
-        shiftedFolds[line] = (
+        folds[line] = (
           start: fold.start,
           end: fold.end + delta,
           lastLine: fold.lastLine,
         );
         JsonCodePerfCounters.suffixOffsetUpdates++;
-      } else {
-        unsafe = true;
       }
     });
-    if (unsafe) {
-      JsonCodePerfCounters.fullIndexScans++;
-      return _CodeLines(next)..retainFolds(this);
-    }
+    source = next;
+    _carryDerived(head: head, insertedEnd: insertedEnd);
     JsonCodePerfCounters.incrementalIndexUpdates++;
-    return _CodeLines._(next, shiftedStarts, shiftedFolds, {..._collapsed});
+    return this;
+  }
+
+  /// Index of the first line start greater than [offset] (binary search).
+  int _firstStartAfter(int offset) {
+    var lo = 0;
+    var hi = starts.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (starts[mid] <= offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  /// Keeps the derived caches valid after a neutral in-place rebase.
+  ///
+  /// Line count, fold opener lines and collapsed keys are unchanged, so the
+  /// visible mapping and the sorted collapsed list still hold. The longest
+  /// line only needs a rescan when the edit touched its winner or produced a
+  /// longer line: every other line keeps its length.
+  void _carryDerived({required int head, required int insertedEnd}) {
+    final longest = _longestVisibleCache;
+    if (longest == null) return;
+    if (_collapsed.isNotEmpty) {
+      _longestVisibleCache = null;
+      _longestVisibleLine = null;
+      return;
+    }
+    final first = lineAt(head);
+    final last = lineAt(insertedEnd);
+    final winner = _longestVisibleLine;
+    if (winner != null && winner >= first && winner <= last) {
+      _longestVisibleCache = null;
+      _longestVisibleLine = null;
+      return;
+    }
+    for (var line = first; line <= last; line++) {
+      final count = endOf(line) - starts[line];
+      if (count > _longestVisibleCache!) {
+        _longestVisibleCache = count;
+        _longestVisibleLine = line;
+      }
+    }
   }
 
   /// Collapsed fold opener lines, as a read-only view.
@@ -210,6 +261,7 @@ class _CodeLines {
     _visibleCache = null;
     _sortedCollapsedCache = null;
     _longestVisibleCache = null;
+    _longestVisibleLine = null;
   }
 
   /// Collapses [line] when it opens a fold; returns whether it changed.
@@ -274,14 +326,17 @@ class _CodeLines {
     final cached = _visibleCache;
     if (cached != null) return cached;
     JsonCodePerfCounters.visibleLineBuilds++;
-    return _visibleCache = [
-      for (
-        var i = 0;
-        i < starts.length;
-        i = (isCollapsed(i) ? folds[i]!.lastLine : i) + 1
-      )
-        i,
-    ];
+    return JsonCodePerfCounters.time(
+      'visibleLines',
+      () => _visibleCache = [
+        for (
+          var i = 0;
+          i < starts.length;
+          i = (isCollapsed(i) ? folds[i]!.lastLine : i) + 1
+        )
+          i,
+      ],
+    );
   }
 
   /// Length of the longest visible line as rendered (folded lines count
@@ -290,19 +345,27 @@ class _CodeLines {
     final cached = _longestVisibleCache;
     if (cached != null) return cached;
     JsonCodePerfCounters.longestLineScans++;
-    var longest = 0;
-    if (_collapsed.isEmpty) {
-      for (var i = 0; i < starts.length; i++) {
-        final count = endOf(i) - starts[i];
-        if (count > longest) longest = count;
+    return JsonCodePerfCounters.time('longestLine', () {
+      var longest = 0;
+      var longestLine = 0;
+      if (_collapsed.isEmpty) {
+        for (var i = 0; i < starts.length; i++) {
+          final count = endOf(i) - starts[i];
+          if (count > longest) {
+            longest = count;
+            longestLine = i;
+          }
+        }
+        _longestVisibleLine = longestLine;
+      } else {
+        for (final i in visible) {
+          final count = lineTextLength(i);
+          if (count > longest) longest = count;
+        }
+        _longestVisibleLine = null;
       }
-    } else {
-      for (final i in visible) {
-        final count = lineTextLength(i);
-        if (count > longest) longest = count;
-      }
-    }
-    return _longestVisibleCache = longest;
+      return _longestVisibleCache = longest;
+    });
   }
 
   /// Logical length of [line] as rendered (a collapsed fold is its visible
@@ -439,7 +502,10 @@ final _tokens = RegExp(
   r'"(?:[^"\\\r\n]|\\[^\r\n])*"?(\s*:)?|[{}\[\],:]|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?',
 );
 
-List<InlineSpan> _highlight(String text, JsonEditorStyle theme) {
+List<InlineSpan> _highlight(String text, JsonEditorStyle theme) =>
+    JsonCodePerfCounters.time('highlight', () => _highlightImpl(text, theme));
+
+List<InlineSpan> _highlightImpl(String text, JsonEditorStyle theme) {
   final spans = <InlineSpan>[];
   var cursor = 0;
   for (final token in _tokens.allMatches(text)) {
@@ -632,22 +698,27 @@ class _CodeBuffer extends TextEditingController {
     if (next.text != text) {
       final hint = _pendingHint;
       if (hint == null) _lastHint = null;
-      lines = lines.updated(
-        next.text,
-        changedStart: hint?.start,
-        changedEnd: hint?.end,
+      lines = JsonCodePerfCounters.time(
+        'lineIndex',
+        () => lines.updated(
+          next.text,
+          changedStart: hint?.start,
+          changedEnd: hint?.end,
+        ),
       );
     }
     // Moving the caret inside hidden content (including error navigation)
     // reveals it before another keystroke can modify an invisible value;
     // an IME composition inside a fold is revealed for the same reason.
     final composing = next.composing;
-    lines.openFoldsWhere((line, fold) {
-      bool inside(int offset) => offset > fold.start && offset < fold.end;
-      return inside(next.selection.baseOffset) ||
-          inside(next.selection.extentOffset) ||
-          (composing.isValid &&
-              (inside(composing.start) || inside(composing.end)));
+    JsonCodePerfCounters.time('openFolds', () {
+      lines.openFoldsWhere((line, fold) {
+        bool inside(int offset) => offset > fold.start && offset < fold.end;
+        return inside(next.selection.baseOffset) ||
+            inside(next.selection.extentOffset) ||
+            (composing.isValid &&
+                (inside(composing.start) || inside(composing.end)));
+      });
     });
     super.value = next;
   }
@@ -673,10 +744,14 @@ class _CodeBuffer extends TextEditingController {
         before.codeUnitAt(start + prefix) == after.codeUnitAt(start + prefix)) {
       prefix++;
     }
+    // Compare the replaced range against its replacement, not the text
+    // tails: a window edit in the middle of the draft shares no suffix with
+    // the end of the whole draft.
+    final insertedEnd = start + inserted;
     var suffix = 0;
     while (suffix < limit - prefix &&
         before.codeUnitAt(end - 1 - suffix) ==
-            after.codeUnitAt(after.length - 1 - suffix)) {
+            after.codeUnitAt(insertedEnd - 1 - suffix)) {
       suffix++;
     }
     _pendingHint = (start: start + prefix, end: end - suffix);
@@ -967,9 +1042,10 @@ class _CodeGuidePainter extends CustomPainter {
 /// incremental result with a fresh full scan.
 @internal
 ///
-/// Returns whether line starts and folds match exactly. The perf counters
-/// record whether the update reused the scan or fell back to a full scan.
-({bool matches, bool incremental}) debugCompareCodeLineIndex(
+/// Returns whether line starts and folds match exactly, whether the carried
+/// visible/longest-line caches still match a fresh scan, and whether the perf
+/// counters recorded an in-place rebase rather than a full scan.
+({bool matches, bool cachesMatch, bool incremental}) debugCompareCodeLineIndex(
   String before,
   String after,
 ) {
@@ -978,8 +1054,23 @@ class _CodeGuidePainter extends CustomPainter {
   final updated = base.updated(after);
   final incremental =
       JsonCodePerfCounters.incrementalIndexUpdates != incrementalBefore;
+  final reference = _CodeLines(after);
+  final cachedVisible = updated.visible;
+  final expectedVisible = reference.visible;
+  var visibleMatches = cachedVisible.length == expectedVisible.length;
+  if (visibleMatches) {
+    for (var i = 0; i < cachedVisible.length; i++) {
+      if (cachedVisible[i] != expectedVisible[i]) {
+        visibleMatches = false;
+        break;
+      }
+    }
+  }
   return (
-    matches: _sameLineIndex(updated, _CodeLines(after)),
+    matches: _sameLineIndex(updated, reference),
+    cachesMatch:
+        visibleMatches &&
+        updated.longestVisibleLength == reference.longestVisibleLength,
     incremental: incremental,
   );
 }
@@ -1000,6 +1091,41 @@ bool _sameLineIndex(_CodeLines a, _CodeLines b) {
     }
   }
   return true;
+}
+
+/// Test-only: applies [edits] one after another to a single index whose
+/// derived caches were warmed first, comparing every step with a fresh scan.
+///
+/// Returns whether line starts/folds and the carried visible/longest-line
+/// caches still match the uncached reference after every edit.
+@internal
+({bool matches, bool cachesMatch}) debugCompareCodeLineSequence(
+  String source,
+  Iterable<String Function(String)> edits,
+) {
+  var index = _CodeLines(source);
+  var current = source;
+  // Warm the caches so in-place rebases carry them across edits.
+  index.visible;
+  index.longestVisibleLength;
+  var matches = true;
+  var cachesMatch = true;
+  for (final edit in edits) {
+    final next = edit(current);
+    index = index.updated(next);
+    final reference = _CodeLines(next);
+    matches &= _sameLineIndex(index, reference);
+    final visible = index.visible;
+    final expected = reference.visible;
+    var same = visible.length == expected.length;
+    for (var i = 0; same && i < visible.length; i++) {
+      same = visible[i] == expected[i];
+    }
+    cachesMatch &=
+        same && index.longestVisibleLength == reference.longestVisibleLength;
+    current = next;
+  }
+  return (matches: matches, cachesMatch: cachesMatch);
 }
 
 /// Test-only: display text for `[start, end)` of [source] with [collapsed]

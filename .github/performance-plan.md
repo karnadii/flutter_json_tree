@@ -73,7 +73,7 @@ The prior run yielded zero or one raster sample per scenario. These are UI timin
 - [x] Make `_windowed` read a constant-time visible count. Use `starts.length` when unfolded. Cache the folded display-to-source mapping and longest visible line length by text and fold revision. Reuse them in `_buildLines`, window placement, rebase, search reveal and scrolling. Use direct indexing without folds and binary search with folds.
 - [x] Centralize fold mutations. Audit toggle, clear, caret opening a fold, retain after edit, session restore, undo, Apply, Revert and indent changes. Do not key a cache solely by the mutable set's identity or length. Test replacing one fold with another of equal count.
 - [x] Keep the scroll listener cheap. Preserve focus, offscreen draft selection, IME composition, delayed window following and disposal. Measure rebasing separately before changing timer policy. The listeners only compare a quantized slice block and restart the existing 120 ms settle timer; a horizontal jump writes the window exactly once after settling (`windowSyncs`), and selection moves inside the window never re-slice it. Composition skips rebasing until it ends, and the field is disposed with its controllers.
-- [ ] Add internal counters for mapping builds and longest-line scans. Test focused/unfocused scrolling, selection-only changes, nearest fold boundaries, search reveal, long jumps and mode restore. Check cached results against an uncached reference. Counters (`visibleLineBuilds`, `longestLineScans`, `windowSyncs`) and tests now cover focused far-end scrolling, unfocused viewer scrolling, selection-only changes, search reveal, long jumps and cached fold mappings (visible order, nearest-fold display lookup and longest-line length against direct recomputation, including replacing one fold with another at equal count). A mode-restore counter test is still missing.
+- [x] Add internal counters for mapping builds and longest-line scans. Test focused/unfocused scrolling, selection-only changes, nearest fold boundaries, search reveal, long jumps and mode restore. Check cached results against an uncached reference. Counters (`visibleLineBuilds`, `longestLineScans`, `windowSyncs`) and tests now cover focused far-end scrolling, unfocused viewer scrolling, selection-only changes, search reveal, long jumps and cached fold mappings (visible order, nearest-fold display lookup and longest-line length against direct recomputation, including replacing one fold with another at equal count). A mode-restore counter test now checks that a Code→Tree→Code round trip replays the saved draft and fold with at most one mapping build and one longest-line scan, and that later caret moves add none (test/code_performance_test.dart).
 
 **Exit** — After warm-up, scrolling and caret movement with unchanged folds perform zero full line-map rebuilds or width scans. Reprofile synchronous jump time, total UI time and settlement. Investigate remaining focused spikes separately.
 
@@ -81,7 +81,7 @@ The prior run yielded zero or one raster sample per scenario. These are UI timin
 
 **Depends on 03–04.** Work in the Code widget, editor and [Code session](../lib/src/controller/json_code_session.dart). Split the following into separate changes so speedups are attributable.
 
-- [ ] Instrument `_onWindowChanged`, `_CodeLines`, `_onTextChanged`, `_saveDraft`, `_isPristine`, `_draftIsValidJson`, session `isValid`, search and rebuilds. Distinguish text changes from selection and composition updates. Record time and counts per operation. Counters now separate text, selection and composition updates, window writes, draft saves, syntax decodes, incremental/full index scans and rebased offsets, plus session validity decodes; per-operation timings still come from the interaction profile, which was not rerun.
+- [x] Instrument `_onWindowChanged`, `_CodeLines`, `_onTextChanged`, `_saveDraft`, `_isPristine`, `_draftIsValidJson`, session `isValid`, search and rebuilds. Distinguish text changes from selection and composition updates. Record time and counts per operation. Counters now separate text, selection and composition updates, window writes, draft saves, syntax decodes, incremental/full index scans and rebased offsets, plus session validity decodes; per-operation timings now come from the instrumented interaction profile (see Code round 3 below; the mounted status bar shares the widget's decode, so the session validity getter did not decode during the timed loop).
 - [x] Share one syntax result per current text revision across validation, status and pristine checks. Cache errors and offsets too. Keep semantic comparison keyed by baseline identity and formatting inputs. Preserve the existing formatting-only equality rule, invalid JSON handling and unsupported-number behavior. Avoid keeping decoded graphs for old revisions. Use indexed line starts for caret positions.
 - [x] Start with safe edits inside a single unambiguous token. Derive the changed range in the mounted window and translate to source offsets. Reuse unchanged lexical and fold information where safe. Fall back to a complete tolerant scan for uncertain quote, escape, bracket, newline, fold, paste and IME changes. Count suffix offset updates honestly. Compare incremental results against a new full index after seeded edit sequences. `_CodeLines.updated` takes the mounted window's exact replaced range (trimmed inside the window), rebases line starts and fold offsets, copies collapsed fold keys, and falls back for any newline/quote/escape/bracket change. `debugCompareCodeLineIndex` compares starts and folds against a fresh scan after seeded edits (test/code_performance_test.dart).
 - [ ] Profile remaining full-string replacement, decoding, encoding and active search separately. Defer only work whose delay is unobservable to synchronous consumers. Never allow stale `isDiverged`, `isValid`, `canApply`, pending-draft guards or replace targets. Apply, overwrite, mode requests and external document changes must see the current text. If asynchronous work is justified, discard stale results by owner, load, draft revision and options, and cancel pending work on disposal.
@@ -487,3 +487,96 @@ dart doc --dry-run
 
 The full `flutter test` suite passes; analyze reports no issues; dartdoc reports zero warnings.
 No commit, push, profile run or integration run was made in this round.
+
+### Code round 3: per-step typing attribution on the 10k-record draft
+
+Instrumented with `JsonCodePerfCounters.timingEnabled` (a Stopwatch per step,
+only while enabled; the counters stay internal and are never exported).
+Scenario `codeTyping10k` of
+`example/integration_test/interaction_profile_test.dart`: 12 single-character
+inserts into the mounted window of a 1,800,670-char draft, macOS profile build,
+one pump per edit. Numbers are microseconds per edit and nested rows are
+included in their parent, so do not sum them. One run per column; the machine
+is uncontrolled and unchanged steps varied between runs (up to ~70% for
+`draftReplace`), so only differences far beyond that are treated as real.
+
+| step | baseline µs/edit | after µs/edit |
+|---|---:|---:|
+| whole edit, p50 | 60,680 | 43,410 |
+| whole edit, avg | 65,890 | 59,580 |
+| whole edit, p90 | 85,140 | 91,560 |
+| windowListener (total) | 39,522 | 22,390 |
+| · draftReplace (`replaceRange` of the full draft) | 2,057 | 2,350 |
+| · lineIndex (`_CodeLines.updated`) | 10,723 | 1,249 |
+| · windowApplyEdit (`_CodeBuffer.applyEdit`) | 37,459 | 20,034 |
+| · · textChanged (`_onTextChanged`) | 26,724 | 18,773 |
+| · · · typingUndo (`recordTypingUndo`) | 8 | 2 |
+| · · · saveDraft | 26,714 | 18,769 |
+| · · · · isPristine (`_isPristine`) | 26,704 | 18,762 |
+| · · · · · pristineSyntax (shared decode) | 12,187 | 14,044 |
+| · · · · · · syntaxDecode (`jsonDecode`) | 12,183 | 14,040 |
+| · · · · · pristineEncode (`jsonEncode`) | 14,513 | removed |
+| · · · · · pristineCompare (string compare → structural, incl. one-time baseline decode) | 2,288 | 4,715 |
+| · · · · sessionSave | 7 | 4 |
+| buildLines | 2,894 | 301 |
+| · visibleLines (`_CodeLines.visible`) | 2,576 | 0 (carried) |
+| · longestLine (`longestVisibleLength`) | 157 | 156 |
+| highlight (`buildTextSpan` token regex) | 1,435 | 918 |
+
+The mounted window is 4,617 chars (240 lines). Summing the non-overlapping
+after steps (windowListener 22.4 + buildLines 0.3 + highlight 0.9 + paneBuild
+0.003 ms) leaves ~19.8 ms per edit of frame work outside these synchronous
+steps (baseline residual ~16.8 ms): field and row layout, paint/raster and GC
+are not separately attributed.
+
+**What moved and why.**
+
+- **Line index (10.7 → 1.25 ms).** The window hint was trimmed with the text
+  tails instead of the replaced range, so for a mid-draft window it always
+  spanned the whole window; `_CodeLines.updated` then saw quotes/brackets,
+  fell back to a full 1.8M scan and discarded every derived cache. The hint
+  now compares `before[end-1-i]` with `after[insertedEnd-1-i]`, so a keystroke
+  is a one-character insertion. `updated` now rebases starts and folds in
+  place (the mounted buffer is the only owner), carries the visible mapping
+  and keeps the longest-line cache unless its winner was touched.
+- **Pristine (26.7 → 18.8 ms).** The draft is no longer re-encoded. The
+  decoded draft is compared node by node against a decoded baseline value
+  (cached once per baseline identity), preserving the exact encode-equality
+  rule: object key order matters, `1` differs from `1.0`, `-0.0` differs from
+  `0.0`. Lists are pushed in reverse so the comparison walks in document order
+  and stops at the first difference (near the edit) instead of at the end of
+  the document. Syntax/status/pristine still share one `jsonDecode` per text
+  revision; caches are keyed by text identity, not by a multi-megabyte string
+  equality scan.
+- **Visible mapping and longest line.** Both are now carried across neutral
+  edits instead of rebuilt (2.6 ms + scans per keystroke).
+- **Kept as is:** the full-draft `replaceRange` (2.4 ms) and the shared
+  `jsonDecode` (~14 ms). The decode is the floor for exact validity and the
+  semantic rule, and incremental validity was rejected as unsafe; a rope
+  would not help while the decoder needs contiguous text. Active search on the
+  10k draft was not measured, so item 87 stays open.
+
+**Other Code scenarios, before → after** (same two runs; the "before" column
+is the baseline attribution run, the "after" column the final run):
+
+| scenario | before | after |
+|---|---:|---:|
+| codeTyping10k p50 / p90 / avg (ms) | 60.68 / 85.14 / 65.89 | 43.41 / 91.56 / 59.58 |
+| codeInteractions valid inserts, p50 (ms) | 4.07 | 3.05 |
+| codeInteractions invalid intermediate / recovery (ms) | 6.96 / 4.06 | 3.20 / 2.17 |
+| codeInteractions caret-only, p50 (ms) | 2.74 | 2.20 |
+| codeInteractions undo / search (ms) | 3.66 / 2.99 | 4.23 / 3.91 |
+| codeLongLine mount (ms) | 7.18 | 7.12 |
+| codeLongLine scroll, p50 (ms) | 2.47 | 2.18 |
+
+Small-draft improvements come from the identity caches and the removed
+encode; undo/search differences are within run noise.
+
+**Verification.** `test/code_performance_test.dart` now checks the line index
+and its carried visible/longest caches against a fresh scan after seeded edits
+and after a warm sequence of in-place rebases, and checks draft validity and
+divergence against a full-scan reference (`jsonEncode(jsonDecode(text)) ==
+document.encode()`) for edits at the start, inside a non-ASCII string, after a
+surrogate pair and at the end, keyboard undo at each, compact vs pretty text,
+reordered keys, `1` vs `1.0`, invalid then valid input, and stale-state
+protection. A mode-restore counter test covers item 76.

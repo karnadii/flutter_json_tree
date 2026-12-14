@@ -365,6 +365,13 @@ class _JsonCodeState extends State<JsonCode> {
   ({JsonDocument source, String draft, String indent, bool result})?
   _pristineCache;
 
+  /// Decoded compact value of one baseline document, keyed by identity.
+  ///
+  /// The pristine check compares the decoded draft against this value
+  /// instead of re-encoding the draft on every keystroke. Only the current
+  /// baseline is kept; a different document replaces it.
+  ({JsonDocument source, Object? value})? _baselineValueCache;
+
   /// One decode per draft text revision, shared by validity, status, and
   /// the pristine (formatting-only) comparison. Only the current revision's
   /// decoded value is kept.
@@ -521,7 +528,10 @@ class _JsonCodeState extends State<JsonCode> {
     if (_keepWindowOnce) {
       _keepWindowOnce = false;
     } else {
-      _placeWindow(_text.lines, _text.lines.visible, _text.selection);
+      JsonCodePerfCounters.time(
+        'placeWindow',
+        () => _placeWindow(_text.lines, _text.lines.visible, _text.selection),
+      );
     }
     _writeWindow();
   }
@@ -609,6 +619,10 @@ class _JsonCodeState extends State<JsonCode> {
   /// Display text is sliced directly from the fold mapping, never built for
   /// the whole draft first.
   void _writeWindow() {
+    JsonCodePerfCounters.time('writeWindow', _writeWindowImpl);
+  }
+
+  void _writeWindowImpl() {
     JsonCodePerfCounters.windowSyncs++;
     final value = _text.value;
     final source = value.text;
@@ -659,6 +673,10 @@ class _JsonCodeState extends State<JsonCode> {
 
   /// Applies field edits and selection moves back onto the draft.
   void _onWindowChanged() {
+    JsonCodePerfCounters.time('windowListener', _handleWindowChanged);
+  }
+
+  void _handleWindowChanged() {
     if (_syncingWindow || !_editing) return;
     final window = _window.value;
     final draft = _text.value;
@@ -682,7 +700,10 @@ class _JsonCodeState extends State<JsonCode> {
       }
     }
     final source = textChanged
-        ? draft.text.replaceRange(_winStart, _winEnd, window.text)
+        ? JsonCodePerfCounters.time(
+            'draftReplace',
+            () => draft.text.replaceRange(_winStart, _winEnd, window.text),
+          )
         : draft.text;
     final delta = window.text.length - (_winEnd - _winStart);
     final TextSelection selection;
@@ -722,15 +743,17 @@ class _JsonCodeState extends State<JsonCode> {
     _windowSyncedText = window.text;
     _editingFromWindow = true;
     final collapsedBefore = _text.lines.collapsedCount;
-    _text.applyEdit(
-      TextEditingValue(
-        text: source,
-        selection: selection,
-        composing: composing,
-      ),
-      start: _winStart,
-      end: previousWindowEnd,
-    );
+    JsonCodePerfCounters.time('windowApplyEdit', () {
+      _text.applyEdit(
+        TextEditingValue(
+          text: source,
+          selection: selection,
+          composing: composing,
+        ),
+        start: _winStart,
+        end: previousWindowEnd,
+      );
+    });
     _editingFromWindow = false;
     if (_text.lines.collapsedCount != collapsedBefore) {
       // Moving the caret into a fold opened it: the display text changed.
@@ -994,6 +1017,10 @@ class _JsonCodeState extends State<JsonCode> {
   /// the last committed value to the final one is recorded when composition
   /// ends, so a composed word is one undo step.
   void _onTextChanged() {
+    JsonCodePerfCounters.time('textChanged', _handleTextChanged);
+  }
+
+  void _handleTextChanged() {
     if (!_editingFromWindow) _markWindowDirty();
     final value = _text.value;
     final previous = _observedValue;
@@ -1015,11 +1042,14 @@ class _JsonCodeState extends State<JsonCode> {
     if (!isComposing) {
       if (value.text != _lastTextValue.text) {
         final hint = _lastValueComposing ? null : _text.lastEditHint;
-        _session.recordTypingUndo(
-          _lastTextValue,
-          value,
-          changedStart: hint?.start,
-          changedEnd: hint?.end,
+        JsonCodePerfCounters.time(
+          'typingUndo',
+          () => _session.recordTypingUndo(
+            _lastTextValue,
+            value,
+            changedStart: hint?.start,
+            changedEnd: hint?.end,
+          ),
         );
       }
       _lastTextValue = value;
@@ -1031,10 +1061,13 @@ class _JsonCodeState extends State<JsonCode> {
     if (_session.searchQuery.isNotEmpty) {
       final beforeCount = _session.searchMatchCount;
       final beforeCurrent = _session.currentSearchMatchIndex;
-      _session.updateSearch(
-        query: _session.searchQuery,
-        options: _session.searchOptions,
-        source: value.text,
+      JsonCodePerfCounters.time(
+        'search',
+        () => _session.updateSearch(
+          query: _session.searchQuery,
+          options: _session.searchOptions,
+          source: value.text,
+        ),
       );
       if (_session.searchMatchCount != beforeCount ||
           _session.currentSearchMatchIndex != beforeCurrent) {
@@ -1045,7 +1078,7 @@ class _JsonCodeState extends State<JsonCode> {
     if (_error != null) {
       setState(() => _error = null);
     }
-    _saveDraft();
+    JsonCodePerfCounters.time('saveDraft', _saveDraft);
   }
 
   /// Sets the editor text without recording a typing-undo snapshot.
@@ -1172,21 +1205,28 @@ class _JsonCodeState extends State<JsonCode> {
     }
     _lastSavedDraft = _text.value;
     JsonCodePerfCounters.draftSaves++;
+    final diverged = JsonCodePerfCounters.time(
+      'isPristine',
+      () => !_isPristine(_draftSource!),
+    );
     final save = notify ? _session.saveDraft : _session.saveDraftSilently;
-    save(
-      _text.value,
-      baseline: _draftSource!,
-      baselineRevision: _draftRevision ?? _doc.contentRevision,
-      baselineLoadGeneration: _draftLoadGeneration ?? _doc.loadGeneration,
-      baselineDocumentOwner: _doc,
-      // Cached pristine check (shared with the toolbar): no re-encode on
-      // rebuilds with an unchanged draft.
-      diverged: !_isPristine(_draftSource!),
-      error: _error,
-      collapsedFolds: _text.lines.collapsed,
-      scrollOffset: _editorScroll.hasClients
-          ? _editorScroll.offset
-          : _session.scrollOffset,
+    JsonCodePerfCounters.time(
+      'sessionSave',
+      () => save(
+        _text.value,
+        baseline: _draftSource!,
+        baselineRevision: _draftRevision ?? _doc.contentRevision,
+        baselineLoadGeneration: _draftLoadGeneration ?? _doc.loadGeneration,
+        baselineDocumentOwner: _doc,
+        // Cached pristine check (shared with the toolbar): no re-encode on
+        // rebuilds with an unchanged draft.
+        diverged: diverged,
+        error: _error,
+        collapsedFolds: _text.lines.collapsed,
+        scrollOffset: _editorScroll.hasClients
+            ? _editorScroll.offset
+            : _session.scrollOffset,
+      ),
     );
   }
 
@@ -1235,6 +1275,62 @@ class _JsonCodeState extends State<JsonCode> {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// Whether two decoded JSON values encode to the same compact JSON text.
+  ///
+  /// Equivalent to `jsonEncode(a) == jsonEncode(b)` for values produced by
+  /// `jsonDecode`, without materializing either encoding: object entries are
+  /// compared in insertion order, and numbers by kind so `1` and `1.0` stay
+  /// different (`1` vs `1.0`) and `-0.0` stays different from `0.0`.
+  /// Iterative and allocation-free per node (two explicit stacks), so a deep
+  /// or large draft never recurses.
+  static bool _sameJsonValue(Object? a, Object? b) {
+    final left = <Object?>[a];
+    final right = <Object?>[b];
+    while (left.isNotEmpty) {
+      final x = left.removeLast();
+      final y = right.removeLast();
+      if (x is Map) {
+        if (y is! Map || x.length != y.length) return false;
+        final xKeys = x.keys.iterator;
+        final yKeys = y.keys.iterator;
+        while (xKeys.moveNext()) {
+          if (!yKeys.moveNext() || xKeys.current != yKeys.current) {
+            return false;
+          }
+          left.add(x[xKeys.current]);
+          right.add(y[xKeys.current]);
+        }
+        continue;
+      }
+      if (x is List) {
+        if (y is! List || x.length != y.length) return false;
+        // Push in reverse so children are compared in document order: the
+        // first difference is then found near its source position instead of
+        // at the end of the document.
+        for (var i = x.length - 1; i >= 0; i--) {
+          left.add(x[i]);
+          right.add(y[i]);
+        }
+        continue;
+      }
+      if (x is num) {
+        if (y is! num) return false;
+        if (x is int) {
+          if (y is! int || x != y) return false;
+        } else {
+          if (y is! double ||
+              x != y ||
+              (x == 0 && x.isNegative != y.isNegative)) {
+            return false;
+          }
+        }
+        continue;
+      }
+      if (x != y) return false;
     }
     return true;
   }
@@ -1335,18 +1431,29 @@ class _JsonCodeState extends State<JsonCode> {
     final draft = _text.text;
     final indent = _codeIndent;
     final cached = _pristineCache;
+    // Each draft revision is a fresh string instance, so identity is the
+    // cache key: an equality scan over a multi-megabyte draft per check is
+    // exactly the cost this cache exists to remove.
     if (cached != null &&
         identical(cached.source, source) &&
         cached.indent == indent &&
-        (identical(cached.draft, draft) || cached.draft == draft)) {
+        identical(cached.draft, draft)) {
       return cached.result;
     }
     bool result;
     if (draft == _prettyFor(source)) {
       result = true;
     } else {
-      final syntax = _syntaxFor(draft);
-      result = syntax.valid && jsonEncode(syntax.value) == _compactFor(source);
+      final syntax = JsonCodePerfCounters.time(
+        'pristineSyntax',
+        () => _syntaxFor(draft),
+      );
+      result =
+          syntax.valid &&
+          JsonCodePerfCounters.time(
+            'pristineCompare',
+            () => _sameJsonValue(syntax.value, _baselineValueFor(source)),
+          );
     }
     _pristineCache = (
       source: source,
@@ -1355,6 +1462,23 @@ class _JsonCodeState extends State<JsonCode> {
       result: result,
     );
     return result;
+  }
+
+  /// Decoded compact value of [source], computed once per document.
+  ///
+  /// The pristine check must treat a formatting-only draft as unchanged and a
+  /// reordered object as changed, exactly like comparing compact encodings.
+  /// Comparing decoded values keeps that exact rule while avoiding a full
+  /// re-encode of the draft on every keystroke. Only the current baseline is
+  /// retained; a different document replaces it.
+  Object? _baselineValueFor(JsonDocument source) {
+    final cached = _baselineValueCache;
+    if (cached != null && identical(cached.source, source)) {
+      return cached.value;
+    }
+    final value = jsonDecode(_compactFor(source));
+    _baselineValueCache = (source: source, value: value);
+    return value;
   }
 
   void _onDocumentChanged() {
@@ -1544,18 +1668,23 @@ class _JsonCodeState extends State<JsonCode> {
   /// result, so a keystroke that triggers all three decodes once.
   ({bool valid, Object? value}) _syntaxFor(String draft) {
     final cached = _syntaxCache;
-    if (cached != null &&
-        (identical(cached.draft, draft) || cached.draft == draft)) {
-      return (valid: cached.valid, value: cached.value);
+    final hit = JsonCodePerfCounters.time(
+      'syntaxCacheCheck',
+      () => cached != null && identical(cached.draft, draft),
+    );
+    if (hit) {
+      return (valid: cached!.valid, value: cached.value);
     }
     Object? value;
     var valid = true;
     JsonCodePerfCounters.syntaxDecodes++;
-    try {
-      value = jsonDecode(draft);
-    } on FormatException {
-      valid = false;
-    }
+    JsonCodePerfCounters.time('syntaxDecode', () {
+      try {
+        value = jsonDecode(draft);
+      } on FormatException {
+        valid = false;
+      }
+    });
     _syntaxCache = (draft: draft, valid: valid, value: value);
     return (valid: valid, value: value);
   }
@@ -2580,121 +2709,131 @@ class _JsonCodeState extends State<JsonCode> {
               !widget.readOnly &&
               _draftIsValidJson &&
               _doc.maxHistoryEntries > 0;
-          return Focus(
-            canRequestFocus: false,
-            onKeyEvent: _onPaneKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.showToolbar)
-                  _toolbar(context, strings, style, stale)
-                else if (_editing && !widget.readOnly && (stale || diverged))
-                  _commitStrip(context, strings, style, stale),
-                if (_session.searchVisible)
-                  Builder(
-                    builder: (context) {
-                      final defaultSearchBar = JsonFindBar(
-                        query: _session.searchQuery,
-                        options: _session.searchOptions,
-                        error: _session.searchError,
-                        totalMatches: _session.searchMatchCount,
-                        currentMatchIndex: _session.currentSearchMatchIndex,
-                        onQueryChanged: _onFindQuery,
-                        onOptionsChanged: _onFindOptions,
-                        onPreviousMatch: _previousFindMatch,
-                        onNextMatch: _nextFindMatch,
-                        onClose: _closeFind,
-                        enableReplace: _editing && !widget.readOnly,
-                        replaceExpanded: _replaceExpanded,
-                        onReplaceExpandedChanged: (value) =>
-                            setState(() => _replaceExpanded = value),
-                        onReplace: _session.replaceCurrent,
-                        onReplaceAll: _session.replaceAll,
-                        canReplace:
-                            _editing &&
-                            !widget.readOnly &&
-                            _session.searchMatchCount > 0,
-                        canReplaceAll:
-                            _editing &&
-                            !widget.readOnly &&
-                            _session.searchMatchCount > 0,
-                        hintText: strings.codeSearchHint,
-                        style: style,
-                        strings: strings,
-                        textController: _searchText,
-                        focusNode: _searchFocus,
-                        replaceController: _replaceText,
-                        replaceFocusNode: _replaceFocus,
-                      );
-                      final builder = widget.searchBarBuilder;
-                      return builder?.call(
-                            context,
-                            JsonCodeSearchBarDetails(
-                              session: _session,
-                              focusNode: _searchFocus,
-                              replaceFocusNode: _replaceFocus,
-                              close: _closeFind,
-                              style: style,
-                              strings: strings,
-                              enableReplace: _editing && !widget.readOnly,
-                              isReplaceExpanded: _replaceExpanded,
-                              setReplaceExpanded: (value) =>
-                                  setState(() => _replaceExpanded = value),
-                            ),
-                            defaultSearchBar,
-                          ) ??
-                          defaultSearchBar;
-                    },
-                  ),
-                if (error != null)
-                  JsonEditorNotice(
-                    message: error,
-                    severity: stale
-                        ? JsonEditorNoticeSeverity.warning
-                        : JsonEditorNoticeSeverity.error,
-                    messageKey: const ValueKey('jsonCodeError'),
-                    onDismiss: stale
-                        ? null
-                        : () => setState(() => _error = null),
-                    actions: [
-                      if (showOverwrite)
-                        JsonEditorChromeButton(
-                          icon: Icons.warning_amber_rounded,
-                          label: strings.replaceWithDraft,
-                          tooltip: strings.replaceWithDraft,
-                          variant: JsonEditorChromeButtonVariant.destructive,
-                          onPressed: _confirmOverwrite,
+          return JsonCodePerfCounters.time(
+            'paneBuild',
+            () => Focus(
+              canRequestFocus: false,
+              onKeyEvent: _onPaneKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.showToolbar)
+                    _toolbar(context, strings, style, stale)
+                  else if (_editing && !widget.readOnly && (stale || diverged))
+                    _commitStrip(context, strings, style, stale),
+                  if (_session.searchVisible)
+                    Builder(
+                      builder: (context) {
+                        final defaultSearchBar = JsonFindBar(
+                          query: _session.searchQuery,
+                          options: _session.searchOptions,
+                          error: _session.searchError,
+                          totalMatches: _session.searchMatchCount,
+                          currentMatchIndex: _session.currentSearchMatchIndex,
+                          onQueryChanged: _onFindQuery,
+                          onOptionsChanged: _onFindOptions,
+                          onPreviousMatch: _previousFindMatch,
+                          onNextMatch: _nextFindMatch,
+                          onClose: _closeFind,
+                          enableReplace: _editing && !widget.readOnly,
+                          replaceExpanded: _replaceExpanded,
+                          onReplaceExpandedChanged: (value) =>
+                              setState(() => _replaceExpanded = value),
+                          onReplace: _session.replaceCurrent,
+                          onReplaceAll: _session.replaceAll,
+                          canReplace:
+                              _editing &&
+                              !widget.readOnly &&
+                              _session.searchMatchCount > 0,
+                          canReplaceAll:
+                              _editing &&
+                              !widget.readOnly &&
+                              _session.searchMatchCount > 0,
+                          hintText: strings.codeSearchHint,
                           style: style,
-                        ),
-                    ],
-                    style: style,
-                    strings: strings,
-                  ),
-                Expanded(
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: _editing
-                        ? ListenableBuilder(
-                            listenable: _text,
-                            builder: (context, _) => _buildLines(
-                              _text.lines,
-                              baseTextStyle,
-                              foreground,
-                              strings,
-                              style,
-                            ),
-                          )
-                        : _buildLines(
-                            _viewer,
-                            baseTextStyle,
-                            foreground,
-                            strings,
-                            style,
+                          strings: strings,
+                          textController: _searchText,
+                          focusNode: _searchFocus,
+                          replaceController: _replaceText,
+                          replaceFocusNode: _replaceFocus,
+                        );
+                        final builder = widget.searchBarBuilder;
+                        return builder?.call(
+                              context,
+                              JsonCodeSearchBarDetails(
+                                session: _session,
+                                focusNode: _searchFocus,
+                                replaceFocusNode: _replaceFocus,
+                                close: _closeFind,
+                                style: style,
+                                strings: strings,
+                                enableReplace: _editing && !widget.readOnly,
+                                isReplaceExpanded: _replaceExpanded,
+                                setReplaceExpanded: (value) =>
+                                    setState(() => _replaceExpanded = value),
+                              ),
+                              defaultSearchBar,
+                            ) ??
+                            defaultSearchBar;
+                      },
+                    ),
+                  if (error != null)
+                    JsonEditorNotice(
+                      message: error,
+                      severity: stale
+                          ? JsonEditorNoticeSeverity.warning
+                          : JsonEditorNoticeSeverity.error,
+                      messageKey: const ValueKey('jsonCodeError'),
+                      onDismiss: stale
+                          ? null
+                          : () => setState(() => _error = null),
+                      actions: [
+                        if (showOverwrite)
+                          JsonEditorChromeButton(
+                            icon: Icons.warning_amber_rounded,
+                            label: strings.replaceWithDraft,
+                            tooltip: strings.replaceWithDraft,
+                            variant: JsonEditorChromeButtonVariant.destructive,
+                            onPressed: _confirmOverwrite,
+                            style: style,
                           ),
+                      ],
+                      style: style,
+                      strings: strings,
+                    ),
+                  Expanded(
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: _editing
+                          ? ListenableBuilder(
+                              listenable: _text,
+                              builder: (context, _) =>
+                                  JsonCodePerfCounters.time(
+                                    'buildLines',
+                                    () => _buildLines(
+                                      _text.lines,
+                                      baseTextStyle,
+                                      foreground,
+                                      strings,
+                                      style,
+                                    ),
+                                  ),
+                            )
+                          : JsonCodePerfCounters.time(
+                              'buildLines',
+                              () => _buildLines(
+                                _viewer,
+                                baseTextStyle,
+                                foreground,
+                                strings,
+                                style,
+                              ),
+                            ),
+                    ),
                   ),
-                ),
-                if (widget.showStatusBar) _buildStatusBar(strings, style),
-              ],
+                  if (widget.showStatusBar) _buildStatusBar(strings, style),
+                ],
+              ),
             ),
           );
         },
@@ -2934,17 +3073,22 @@ class _JsonCodeState extends State<JsonCode> {
         final windowEnd = mountField
             ? lines.displayIndexOf(lines.lineAt(_winEnd)) + 1
             : 0;
-        final windowLines = visible.sublist(windowFirst, windowEnd);
-        _window.matchRanges = [
-          for (var i = 0; i < searchMatches.length; i++)
-            if (searchMatches[i].end > _winStart &&
-                searchMatches[i].start < _winEnd)
-              (
-                start: math.max(0, searchMatches[i].start - _winStart),
-                end: math.min(_winEnd, searchMatches[i].end) - _winStart,
-                current: i == currentMatchIndex,
-              ),
-        ];
+        final windowLines = JsonCodePerfCounters.time(
+          'windowLines',
+          () => visible.sublist(windowFirst, windowEnd),
+        );
+        JsonCodePerfCounters.time('matchRanges', () {
+          _window.matchRanges = [
+            for (var i = 0; i < searchMatches.length; i++)
+              if (searchMatches[i].end > _winStart &&
+                  searchMatches[i].start < _winEnd)
+                (
+                  start: math.max(0, searchMatches[i].start - _winStart),
+                  end: math.min(_winEnd, searchMatches[i].end) - _winStart,
+                  current: i == currentMatchIndex,
+                ),
+          ];
+        });
         Widget? windowBox;
         if (mountField) {
           final field = CallbackShortcuts(

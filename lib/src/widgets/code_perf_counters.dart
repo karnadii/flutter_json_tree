@@ -2,7 +2,8 @@
 ///
 /// Not exported from the package barrels. Each counter is incremented only
 /// when the corresponding derived value is actually computed, so a test can
-/// prove that a scroll or caret move with unchanged folds does no work.
+/// prove that a scroll or caret move with unchanged folds does no work, and
+/// the optional Stopwatch table attributes one keystroke's synchronous steps.
 class JsonCodePerfCounters {
   JsonCodePerfCounters._();
 
@@ -48,6 +49,38 @@ class JsonCodePerfCounters {
   /// Test override for the rendered-slice quantization block.
   static int? renderedLineBlockOverride;
 
+  /// Whether per-step Stopwatch timings are recorded.
+  ///
+  /// Off by default (and in normal app runs): every timed site then costs one
+  /// static read and the Stopwatch is never allocated. Tests and profile
+  /// benchmarks turn it on around the Code workload they want attributed.
+  static bool timingEnabled = false;
+
+  /// Accumulated microseconds per step name while [timingEnabled].
+  static final Map<String, int> timings = <String, int>{};
+
+  /// Number of timed calls per step name.
+  static final Map<String, int> timingCalls = <String, int>{};
+
+  /// Runs [action], adding its elapsed time to [name] when timing is on.
+  static T time<T>(String name, T Function() action) {
+    if (!timingEnabled) return action();
+    final watch = Stopwatch()..start();
+    try {
+      return action();
+    } finally {
+      watch.stop();
+      timings[name] = (timings[name] ?? 0) + watch.elapsedMicroseconds;
+      timingCalls[name] = (timingCalls[name] ?? 0) + 1;
+    }
+  }
+
+  /// Clears the timing table (counters are reset by [reset]).
+  static void resetTimings() {
+    timings.clear();
+    timingCalls.clear();
+  }
+
   /// Resets every counter.
   static void reset() {
     syntaxDecodes = 0;
@@ -61,5 +94,6 @@ class JsonCodePerfCounters {
     compositionChanges = 0;
     windowSyncs = 0;
     draftSaves = 0;
+    resetTimings();
   }
 }

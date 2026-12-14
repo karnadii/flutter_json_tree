@@ -36,7 +36,8 @@ export 'src/widgets/json_code.dart'
     hide
         debugCodeDisplayRange,
         debugCodeLineCachesMatch,
-        debugCompareCodeLineIndex;
+        debugCompareCodeLineIndex,
+        debugCompareCodeLineSequence;
 export 'src/widgets/json_find_bar.dart';
 export 'src/widgets/json_editor.dart';
 export 'src/widgets/json_editor_modes.dart';

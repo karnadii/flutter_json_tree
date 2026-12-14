@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/widgets/code_perf_counters.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -225,6 +226,8 @@ void main() {
     expect(original.length, greaterThan(1000000));
     expect(window.text.length, lessThan(original.length));
     final samples = <int>[];
+    JsonCodePerfCounters.resetTimings();
+    JsonCodePerfCounters.timingEnabled = true;
     for (var i = 0; i < 12; i++) {
       final pos = window.text.indexOf('Item #0');
       expect(pos, isNonNegative);
@@ -236,12 +239,27 @@ void main() {
       await pumpFrame(tester);
       samples.add(watch.elapsedMicroseconds);
     }
+    JsonCodePerfCounters.timingEnabled = false;
     expect(
       session.draft!.text,
       original.replaceFirst('Item #0', '${'x' * 12}Item #0'),
     );
     expect(session.isValid, isTrue);
-    record('codeTyping10k', {'draftChars': original.length, ...stats(samples)});
+    final steps = <String, Object?>{};
+    for (final entry in JsonCodePerfCounters.timings.entries) {
+      final calls = JsonCodePerfCounters.timingCalls[entry.key] ?? 1;
+      steps[entry.key] = {
+        'totalUs': entry.value,
+        'calls': calls,
+        'usPerEdit': (entry.value / samples.length).round(),
+      };
+    }
+    record('codeTyping10k', {
+      'draftChars': original.length,
+      'windowChars': window.text.length,
+      'steps': steps,
+      ...stats(samples),
+    });
   });
 
   testWidgets('code typing, invalid input, caret, folds, undo, search', (
