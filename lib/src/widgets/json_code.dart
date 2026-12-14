@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -6,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
 import '../controller/json_code_session.dart';
 import '../controller/json_document_controller.dart';
@@ -16,6 +18,7 @@ import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
+import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
@@ -23,6 +26,7 @@ import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
+import 'code_perf_counters.dart';
 import 'json_document_host.dart';
 import 'json_editor_options.dart';
 import 'json_find_bar.dart';
@@ -265,8 +269,43 @@ class _JsonCodeState extends State<JsonCode> {
   /// the window (a full text layout) stays well under a frame.
   static const _kWindowLines = 240;
 
-  /// Lines kept between the caret and a window edge before re-centering.
-  static const _kWindowMargin = 40;
+  /// Most UTF-16 units mounted in the edit field at once.
+  ///
+  /// The line count alone does not bound a window: a minified draft can be
+  /// one line of several megabytes. A window is clamped around the caret to
+  /// this budget, so the mounted field never holds the whole document.
+  static const _kWindowMaxChars = 64 * 1024;
+
+  /// Source code units kept between the caret and a window edge before the
+  /// window re-centers.
+  ///
+  /// A minified draft is one line, so line-based margins never fire: the
+  /// window follows caret and horizontal viewport offsets instead.
+  static const _kWindowMarginChars = 512;
+
+  /// Most characters of one line laid out per Code row.
+  ///
+  /// The horizontal extent still covers the whole line (so scrolling reaches
+  /// every column), but only the slice near the horizontal viewport is built
+  /// into a paragraph. A multi-megabyte minified line therefore never lays
+  /// out as one document-sized paragraph.
+  static const _kRenderedLineMaxChars = 8192;
+
+  /// Quantization of the rendered line slice: rows rebuild only when a new
+  /// block enters the horizontal viewport, not on every scrolled pixel.
+  static const _kRenderedLineBlock = 4096;
+
+  /// Margin between the visible horizontal range and the rendered slice.
+  static const _kRenderedLineMargin = 1024;
+
+  /// Effective budgets, overridable by internal perf tests.
+  int get _windowMaxChars =>
+      JsonCodePerfCounters.windowMaxCharsOverride ?? _kWindowMaxChars;
+  int get _renderedLineMaxChars =>
+      JsonCodePerfCounters.renderedLineMaxCharsOverride ??
+      _kRenderedLineMaxChars;
+  int get _renderedLineBlock =>
+      JsonCodePerfCounters.renderedLineBlockOverride ?? _kRenderedLineBlock;
 
   /// Delay after the last scroll event before the window follows the
   /// viewport, so it never moves while a fling is still running.
@@ -301,6 +340,12 @@ class _JsonCodeState extends State<JsonCode> {
 
   final _viewerVScroll = ScrollController(keepScrollOffset: false);
   final _viewerHScroll = ScrollController(keepScrollOffset: false);
+
+  /// Rendered-slice block for each pane, updated as its horizontal
+  /// viewport scrolls (see [_renderedLineBlock]).
+  int _viewerSliceBlock = 0;
+  int _editorSliceBlock = 0;
+
   final _searchFocus = FocusNode(debugLabel: 'JsonCode.find');
   final _replaceFocus = FocusNode(debugLabel: 'JsonCode.replace');
   late TextEditingController _searchText;
@@ -319,7 +364,11 @@ class _JsonCodeState extends State<JsonCode> {
   String? _cachedCompactText;
   ({JsonDocument source, String draft, String indent, bool result})?
   _pristineCache;
-  ({String draft, bool result})? _validJsonCache;
+
+  /// One decode per draft text revision, shared by validity, status, and
+  /// the pristine (formatting-only) comparison. Only the current revision's
+  /// decoded value is kept.
+  ({String draft, bool valid, Object? value})? _syntaxCache;
   bool _applying = false;
   bool _draftRestartPending = false;
   String? _error;
@@ -335,6 +384,16 @@ class _JsonCodeState extends State<JsonCode> {
   int? _draftRevision;
   int? _draftLoadGeneration;
   TextEditingValue _lastTextValue = TextEditingValue.empty;
+
+  /// Whether the last observed draft value was an active IME composition.
+  ///
+  /// Window edit hints are only valid relative to the immediately previous
+  /// value; after a composition the undo base is the pre-composition value.
+  bool _lastValueComposing = false;
+
+  /// Last value seen by [_onTextChanged], to distinguish text, selection and
+  /// composition updates in the perf counters.
+  TextEditingValue _observedValue = TextEditingValue.empty;
   bool _programmaticTextChange = false;
 
   /// The bound document controller (set by the document host builder).
@@ -377,7 +436,7 @@ class _JsonCodeState extends State<JsonCode> {
         // this session must not be marked dirty mid-build, so clear silently
         // and let the post-frame notification update external listeners.
         _session.clearDraftSilently();
-        _text.lines.collapsed.clear();
+        _text.lines.clearCollapsed();
         _scheduleDerivedNotify(_session);
       }
       return;
@@ -425,11 +484,19 @@ class _JsonCodeState extends State<JsonCode> {
     _window.addListener(_onWindowChanged);
     _focus.addListener(_onEditorFocusChanged);
     _editorScroll.addListener(_onEditorScrolled);
+    _editorHScroll.addListener(_onEditorHScrolled);
+    _viewerHScroll.addListener(_onViewerHScrolled);
     _lastTextValue = _text.value;
+    _observedValue = _text.value;
   }
 
   /// Whether the draft is too large to keep a whole-draft field mounted.
-  bool get _windowed => _text.lines.visible.length > _kWindowLines;
+  ///
+  /// Either dimension can exceed the budget: many lines, or one very long
+  /// line (a minified draft is a single line).
+  bool get _windowed =>
+      _text.lines.visibleCount > _kWindowLines ||
+      _text.text.length > _windowMaxChars;
 
   /// Whether the edit field is mounted in this frame.
   bool get _fieldMounted => !_windowed || _windowActive;
@@ -465,24 +532,61 @@ class _JsonCodeState extends State<JsonCode> {
     List<int> visible,
     TextSelection selection,
   ) {
-    if (visible.length <= _kWindowLines) {
+    final length = lines.source.length;
+    final extent = selection.isValid
+        ? selection.extentOffset.clamp(0, length)
+        : 0;
+    if (visible.length <= _kWindowLines && length <= _windowMaxChars) {
       _winStart = 0;
-      _winEnd = lines.source.length;
+      _winEnd = length;
       return;
     }
-    final extent = selection.isValid
-        ? selection.extentOffset.clamp(0, lines.source.length)
-        : 0;
     _placeWindowAround(
       lines,
       visible,
-      _displayIndexOf(visible, lines.lineAt(extent)),
+      lines.displayIndexOf(lines.lineAt(extent)),
+      anchorOffset: extent,
     );
   }
 
+  /// Clamps `[_winStart, _winEnd)` to [_windowMaxChars] around [anchor].
+  ///
+  /// Boundaries may fall inside a line: the window is an arbitrary source
+  /// range, and every offset mapping works on slices. Boundaries are snapped
+  /// to grapheme-cluster edges so a mounted field never starts or ends inside
+  /// a surrogate pair or combining sequence, and an active composition is
+  /// always included whole (see [_writeWindow] for the IME exception).
+  void _clampWindowToBudget(int anchor) {
+    final source = _text.text;
+    var start = _winStart;
+    var end = _winEnd;
+    if (end - start > _windowMaxChars) {
+      start = (anchor - _windowMaxChars ~/ 2).clamp(
+        start,
+        end - _windowMaxChars,
+      );
+      end = start + _windowMaxChars;
+    }
+    start = graphemeBoundaryBefore(source, start);
+    end = graphemeBoundaryAfter(source, end);
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      start = math.min(start, graphemeBoundaryBefore(source, composing.start));
+      end = math.max(end, graphemeBoundaryAfter(source, composing.end));
+    }
+    _winStart = start.clamp(0, source.length);
+    _winEnd = end.clamp(_winStart, source.length);
+  }
+
   /// Chooses window bounds centered on display row [center] of a draft
-  /// larger than the window.
-  void _placeWindowAround(_CodeLines lines, List<int> visible, int center) {
+  /// larger than the window, then clamps them around [anchorOffset] (the
+  /// caret, or the visible range when following the viewport).
+  void _placeWindowAround(
+    _CodeLines lines,
+    List<int> visible,
+    int center, {
+    int? anchorOffset,
+  }) {
     var first = math.max(0, center - _kWindowLines ~/ 2);
     final last = math.min(visible.length, first + _kWindowLines);
     first = math.max(0, last - _kWindowLines);
@@ -492,28 +596,38 @@ class _JsonCodeState extends State<JsonCode> {
         ? lines.folds[lastLine]
         : null;
     _winEnd = lines.endOf(fold?.lastLine ?? lastLine);
+    _clampWindowToBudget(
+      (anchorOffset ?? lines.starts[visible[center]]).clamp(_winStart, _winEnd),
+    );
   }
 
   /// Writes the draft slice `[_winStart, _winEnd)` into the window field.
+  ///
+  /// The slice is bounded in UTF-16 units (except while composing: an IME
+  /// composition is mounted whole even past the budget, because truncating
+  /// or rebasing it would corrupt input; it ends when composition ends).
+  /// Display text is sliced directly from the fold mapping, never built for
+  /// the whole draft first.
   void _writeWindow() {
+    JsonCodePerfCounters.windowSyncs++;
     final value = _text.value;
     final source = value.text;
-    _winStart = _winStart.clamp(0, source.length);
-    _winEnd = _winEnd.clamp(_winStart, source.length);
-    final slice = source.substring(_winStart, _winEnd);
-    int local(int offset) => (offset - _winStart).clamp(0, slice.length);
-    final selection = value.selection;
+    var start = _winStart.clamp(0, source.length);
+    var end = _winEnd.clamp(start, source.length);
     final composing = value.composing;
-    final insideComposing =
-        composing.isValid &&
-        composing.start >= _winStart &&
-        composing.end <= _winEnd;
+    if (composing.isValid && !composing.isCollapsed) {
+      start = math.min(start, graphemeBoundaryBefore(source, composing.start));
+      end = math.max(end, graphemeBoundaryAfter(source, composing.end));
+    }
+    _winStart = start;
+    _winEnd = end;
+    final slice = source.substring(start, end);
+    int local(int offset) => (offset - start).clamp(0, slice.length);
+    final selection = value.selection;
     final lines = _text.lines;
     _syncingWindow = true;
     _window
-      ..display = lines.collapsed.isEmpty
-          ? slice
-          : lines.display.substring(_winStart, _winEnd)
+      ..display = lines.hasCollapsed ? lines.displayRange(start, end) : slice
       ..value = TextEditingValue(
         text: slice,
         selection: selection.isValid
@@ -523,10 +637,10 @@ class _JsonCodeState extends State<JsonCode> {
                 affinity: selection.affinity,
               )
             : const TextSelection.collapsed(offset: 0),
-        composing: insideComposing
+        composing: composing.isValid && !composing.isCollapsed
             ? TextRange(
-                start: composing.start - _winStart,
-                end: composing.end - _winStart,
+                start: composing.start - start,
+                end: composing.end - start,
               )
             : TextRange.empty,
       );
@@ -570,54 +684,86 @@ class _JsonCodeState extends State<JsonCode> {
     final source = textChanged
         ? draft.text.replaceRange(_winStart, _winEnd, window.text)
         : draft.text;
-    final selection = window.selection.isValid
-        ? TextSelection(
-            baseOffset: window.selection.baseOffset + _winStart,
-            extentOffset: window.selection.extentOffset + _winStart,
-            affinity: window.selection.affinity,
-          )
-        : draft.selection;
+    final delta = window.text.length - (_winEnd - _winStart);
+    final TextSelection selection;
+    if (!window.selection.isValid) {
+      selection = draft.selection;
+    } else if (textChanged && _selectionBeyondWindow) {
+      // The field can only show a clamped projection of a larger selection:
+      // keep the draft's selection, mapped through the replaced range,
+      // instead of collapsing it to the window.
+      final saved = draft.selection;
+      int map(int offset) {
+        if (offset <= _winStart) return offset;
+        if (offset >= _winEnd) return offset + delta;
+        return _winStart + (offset - _winStart).clamp(0, window.text.length);
+      }
+
+      selection = TextSelection(
+        baseOffset: map(saved.baseOffset),
+        extentOffset: map(saved.extentOffset),
+        affinity: saved.affinity,
+      );
+    } else {
+      selection = TextSelection(
+        baseOffset: window.selection.baseOffset + _winStart,
+        extentOffset: window.selection.extentOffset + _winStart,
+        affinity: window.selection.affinity,
+      );
+    }
     final composing = window.composing.isValid
         ? TextRange(
             start: window.composing.start + _winStart,
             end: window.composing.end + _winStart,
           )
         : TextRange.empty;
+    final previousWindowEnd = _winEnd;
     _winEnd = _winStart + window.text.length;
     _windowSyncedText = window.text;
     _editingFromWindow = true;
-    final collapsedBefore = _text.lines.collapsed.length;
-    _text.value = TextEditingValue(
-      text: source,
-      selection: selection,
-      composing: composing,
+    final collapsedBefore = _text.lines.collapsedCount;
+    _text.applyEdit(
+      TextEditingValue(
+        text: source,
+        selection: selection,
+        composing: composing,
+      ),
+      start: _winStart,
+      end: previousWindowEnd,
     );
     _editingFromWindow = false;
-    if (_text.lines.collapsed.length != collapsedBefore) {
+    if (_text.lines.collapsedCount != collapsedBefore) {
       // Moving the caret into a fold opened it: the display text changed.
       _markWindowDirty();
       return;
     }
-    if (textChanged && _text.lines.collapsed.isNotEmpty) {
-      _window.display = _text.lines.display.substring(_winStart, _winEnd);
+    if (textChanged && _text.lines.hasCollapsed) {
+      _window.display = _text.lines.displayRange(_winStart, _winEnd);
     }
     _scheduleRebaseIfNeeded();
   }
 
-  /// Re-centers the window after the frame when the caret nears an edge.
+  /// Re-centers the window after the frame when the caret or selection nears
+  /// an edge.
+  ///
+  /// Edges are source offsets, not display lines: on a minified draft the
+  /// whole document is one line, so a line-based test would never rebase and
+  /// the caret could leave the mounted window.
   void _scheduleRebaseIfNeeded() {
     if (!_windowed || _rebaseScheduled) return;
-    final lines = _text.lines;
-    final visible = lines.visible;
-    final caret = _displayIndexOf(
-      visible,
-      lines.lineAt(_text.selection.extentOffset.clamp(0, lines.source.length)),
-    );
-    final first = _displayIndexOf(visible, lines.lineAt(_winStart));
-    final last = _displayIndexOf(visible, lines.lineAt(_winEnd)) + 1;
-    final nearTop = first > 0 && caret < first + _kWindowMargin;
-    final nearBottom = last < visible.length && caret >= last - _kWindowMargin;
-    if (!nearTop && !nearBottom) return;
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return;
+    final selection = _text.selection;
+    if (!selection.isValid) return;
+    final length = _text.text.length;
+    final base = selection.baseOffset.clamp(0, length);
+    final extent = selection.extentOffset.clamp(0, length);
+    final first = math.min(base, extent);
+    final last = math.max(base, extent);
+    final nearStart = _winStart > 0 && first < _winStart + _kWindowMarginChars;
+    final nearEnd = _winEnd < length && last > _winEnd - _kWindowMarginChars;
+    final outside = first < _winStart || last > _winEnd;
+    if (!nearStart && !nearEnd && !outside) return;
     _rebaseScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _rebaseScheduled = false;
@@ -628,11 +774,43 @@ class _JsonCodeState extends State<JsonCode> {
     });
   }
 
-  /// Restarts the settle timer on every scroll offset change.
+  /// Restarts the settle timer on every vertical scroll offset change.
   void _onEditorScrolled() {
     if (!_editing || widget.readOnly || !_windowed) return;
     _scrollSettleTimer?.cancel();
     _scrollSettleTimer = Timer(_kScrollSettleDelay, _followViewport);
+  }
+
+  /// Horizontal counterpart of [_onEditorScrolled].
+  ///
+  /// Long lines have no line boundary to follow, so horizontal scrolling is
+  /// what moves the edit window across a minified draft. It also refreshes
+  /// the bounded render slice once a new block enters the viewport.
+  void _onEditorHScrolled() {
+    final block = _sliceBlockFor(_editorHScroll);
+    if (block != _editorSliceBlock && mounted) {
+      setState(() => _editorSliceBlock = block);
+    }
+    if (!_editing || widget.readOnly || !_windowed) return;
+    _scrollSettleTimer?.cancel();
+    _scrollSettleTimer = Timer(_kScrollSettleDelay, _followViewport);
+  }
+
+  /// Refreshes the viewer's bounded render slice as it scrolls.
+  void _onViewerHScrolled() {
+    final block = _sliceBlockFor(_viewerHScroll);
+    if (block != _viewerSliceBlock && mounted) {
+      setState(() => _viewerSliceBlock = block);
+    }
+  }
+
+  /// First quantized character block visible in [controller], minus a
+  /// margin, so a rendered line slice always covers the viewport.
+  int _sliceBlockFor(ScrollController controller) {
+    if (!controller.hasClients || _charAdvance <= 0) return 0;
+    final first = controller.offset / _charAdvance - _kRenderedLineMargin;
+    if (first <= 0) return 0;
+    return (first ~/ _renderedLineBlock) * _renderedLineBlock;
   }
 
   /// Once scrolling settles, mounts the edit window over the rows on
@@ -658,18 +836,43 @@ class _JsonCodeState extends State<JsonCode> {
     final bottom =
         ((position.pixels + position.viewportDimension) / _codeLineHeight)
             .ceil();
-    final first = _displayIndexOf(visible, lines.lineAt(_winStart));
-    final last = _displayIndexOf(visible, lines.lineAt(_winEnd)) + 1;
-    final covered =
+    final first = lines.displayIndexOf(lines.lineAt(_winStart));
+    final last = lines.displayIndexOf(lines.lineAt(_winEnd)) + 1;
+    final verticallyCovered =
         _windowActive &&
         (first == 0 || top >= first) &&
         (last >= visible.length || bottom <= last);
-    if (covered) return;
+    // Horizontal coverage is measured in source offsets, so it also works
+    // when every row is the same single long line.
+    final hPosition = _editorHScroll.hasClients
+        ? _editorHScroll.position
+        : null;
+    final horizontalOffset = hPosition?.pixels ?? 0;
+    final horizontalExtent = hPosition?.viewportDimension ?? 0;
+    final int hStart;
+    final int hEnd;
+    if (_charAdvance > 0) {
+      hStart = (horizontalOffset / _charAdvance).floor();
+      hEnd = ((horizontalOffset + horizontalExtent) / _charAdvance).ceil();
+    } else {
+      hStart = 0;
+      hEnd = 0;
+    }
+    final horizontallyCovered =
+        hEnd <= hStart || (hStart >= _winStart && hEnd <= _winEnd);
+    if (verticallyCovered && horizontallyCovered) return;
     final center = ((top + bottom) ~/ 2).clamp(0, visible.length - 1);
+    final centerLine = visible[center];
+    final horizontalCenter = (hStart + hEnd) ~/ 2;
+    final anchor =
+        (centerLine < lines.starts.length
+                ? lines.starts[centerLine] + horizontalCenter
+                : horizontalCenter)
+            .clamp(0, lines.source.length);
     setState(() {
       _windowActive = true;
       _windowDirty = false;
-      _placeWindowAround(lines, visible, center);
+      _placeWindowAround(lines, visible, center, anchorOffset: anchor);
       _writeWindow();
     });
   }
@@ -719,11 +922,15 @@ class _JsonCodeState extends State<JsonCode> {
     final selection = _text.selection;
     void replace(String text) {
       final value = _text.value;
-      _text.value = TextEditingValue(
-        text: value.text.replaceRange(selection.start, selection.end, text),
-        selection: TextSelection.collapsed(
-          offset: selection.start + text.length,
+      _text.applyEdit(
+        TextEditingValue(
+          text: value.text.replaceRange(selection.start, selection.end, text),
+          selection: TextSelection.collapsed(
+            offset: selection.start + text.length,
+          ),
         ),
+        start: selection.start,
+        end: selection.end,
       );
     }
 
@@ -780,18 +987,44 @@ class _JsonCodeState extends State<JsonCode> {
     );
   }
 
-  /// Records typing-undo snapshots and mirrors the draft into the session.
+  /// Records typing-undo edits and mirrors the draft into the session.
+  ///
+  /// One entry per committed text change. IME composition updates are not
+  /// recorded: undo must never replay a half-composed sequence. The edit from
+  /// the last committed value to the final one is recorded when composition
+  /// ends, so a composed word is one undo step.
   void _onTextChanged() {
     if (!_editingFromWindow) _markWindowDirty();
     final value = _text.value;
+    final previous = _observedValue;
+    _observedValue = value;
+    if (value.text != previous.text) {
+      JsonCodePerfCounters.textChanges++;
+    } else {
+      JsonCodePerfCounters.selectionChanges++;
+    }
+    if (value.composing != previous.composing) {
+      JsonCodePerfCounters.compositionChanges++;
+    }
     if (_programmaticTextChange) {
       _lastTextValue = value;
       return;
     }
-    if (value.text != _lastTextValue.text) {
-      _session.recordTypingUndo(_lastTextValue);
+    final composing = value.composing;
+    final isComposing = composing.isValid && !composing.isCollapsed;
+    if (!isComposing) {
+      if (value.text != _lastTextValue.text) {
+        final hint = _lastValueComposing ? null : _text.lastEditHint;
+        _session.recordTypingUndo(
+          _lastTextValue,
+          value,
+          changedStart: hint?.start,
+          changedEnd: hint?.end,
+        );
+      }
+      _lastTextValue = value;
     }
-    _lastTextValue = value;
+    _lastValueComposing = isComposing;
     final canUndoTyping = _session.canUndoTyping;
     var changed = canUndoTyping != _lastCanUndoTyping;
     if (changed) _lastCanUndoTyping = canUndoTyping;
@@ -821,6 +1054,7 @@ class _JsonCodeState extends State<JsonCode> {
     _text.value = value;
     _programmaticTextChange = false;
     _lastTextValue = _text.value;
+    _lastValueComposing = false;
   }
 
   /// Binds [document] from the host builder and initializes the draft once.
@@ -879,9 +1113,10 @@ class _JsonCodeState extends State<JsonCode> {
         final selection = saved.selection;
         _startDraft();
         _error = null;
-        _text.lines.collapsed
-          ..clear()
-          ..addAll(folds.where(_text.lines.folds.containsKey));
+        _text.lines.clearCollapsed();
+        for (final line in folds) {
+          _text.lines.collapse(line);
+        }
         if (selection.isValid) {
           final length = _text.text.length;
           _setTextValue(
@@ -897,9 +1132,10 @@ class _JsonCodeState extends State<JsonCode> {
         return;
       }
       _refreshSearchSilently();
-      _text.lines.collapsed
-        ..clear()
-        ..addAll(session.collapsedFolds.where(_text.lines.folds.containsKey));
+      _text.lines.clearCollapsed();
+      for (final line in session.collapsedFolds) {
+        _text.lines.collapse(line);
+      }
       _restoreScrollOffset(session.scrollOffset);
       return;
     }
@@ -935,6 +1171,7 @@ class _JsonCodeState extends State<JsonCode> {
       return;
     }
     _lastSavedDraft = _text.value;
+    JsonCodePerfCounters.draftSaves++;
     final save = notify ? _session.saveDraft : _session.saveDraftSilently;
     save(
       _text.value,
@@ -1012,6 +1249,8 @@ class _JsonCodeState extends State<JsonCode> {
     _window.removeListener(_onWindowChanged);
     _focus.removeListener(_onEditorFocusChanged);
     _editorScroll.removeListener(_onEditorScrolled);
+    _editorHScroll.removeListener(_onEditorHScrolled);
+    _viewerHScroll.removeListener(_onViewerHScrolled);
     _scrollSettleTimer?.cancel();
     _window.dispose();
     _editorScroll.dispose();
@@ -1080,7 +1319,7 @@ class _JsonCodeState extends State<JsonCode> {
         selection: const TextSelection.collapsed(offset: 0),
       ),
     );
-    _text.lines.collapsed.clear();
+    _text.lines.clearCollapsed();
     _refreshSearchSilently();
   }
 
@@ -1106,13 +1345,8 @@ class _JsonCodeState extends State<JsonCode> {
     if (draft == _prettyFor(source)) {
       result = true;
     } else {
-      try {
-        result = jsonEncode(jsonDecode(draft)) == _compactFor(source);
-      } on FormatException {
-        result = false;
-      } on JsonUnsupportedObjectError {
-        result = false;
-      }
+      final syntax = _syntaxFor(draft);
+      result = syntax.valid && jsonEncode(syntax.value) == _compactFor(source);
     }
     _pristineCache = (
       source: source,
@@ -1204,14 +1438,13 @@ class _JsonCodeState extends State<JsonCode> {
     if (pretty != null) {
       // Format/Minify operate on local draft text only, including stale
       // drafts; they never touch the document.
-      _session.recordTypingUndo(_text.value);
-      _text.lines.collapsed.clear();
-      _setTextValue(
-        TextEditingValue(
-          text: encoded,
-          selection: const TextSelection.collapsed(offset: 0),
-        ),
+      final formatted = TextEditingValue(
+        text: encoded,
+        selection: const TextSelection.collapsed(offset: 0),
       );
+      _session.recordTypingUndo(_text.value, formatted);
+      _text.lines.clearCollapsed();
+      _setTextValue(formatted);
       _refreshSearchSilently();
       _saveDraft();
       setState(() => _error = null);
@@ -1305,24 +1538,30 @@ class _JsonCodeState extends State<JsonCode> {
     _session.replaceWithDraft();
   }
 
-  /// Whether the current draft parses as JSON values.
-  bool get _draftIsValidJson {
-    final draft = _text.text;
-    final cached = _validJsonCache;
+  /// Decodes [draft] at most once per text revision.
+  ///
+  /// Validity, the status bar, and the pristine check all read the same
+  /// result, so a keystroke that triggers all three decodes once.
+  ({bool valid, Object? value}) _syntaxFor(String draft) {
+    final cached = _syntaxCache;
     if (cached != null &&
         (identical(cached.draft, draft) || cached.draft == draft)) {
-      return cached.result;
+      return (valid: cached.valid, value: cached.value);
     }
-    bool result;
+    Object? value;
+    var valid = true;
+    JsonCodePerfCounters.syntaxDecodes++;
     try {
-      jsonDecode(draft);
-      result = true;
+      value = jsonDecode(draft);
     } on FormatException {
-      result = false;
+      valid = false;
     }
-    _validJsonCache = (draft: draft, result: result);
-    return result;
+    _syntaxCache = (draft: draft, valid: valid, value: value);
+    return (valid: valid, value: value);
   }
+
+  /// Whether the current draft parses as JSON values.
+  bool get _draftIsValidJson => _syntaxFor(_text.text).valid;
 
   bool get _canUndoTyping => _editing && _session.canUndoTyping;
 
@@ -1470,13 +1709,12 @@ class _JsonCodeState extends State<JsonCode> {
     final insertion = '\n$indent$extra';
     final newText = text.substring(0, start) + insertion + text.substring(end);
     final caret = start + insertion.length;
-    _session.recordTypingUndo(value);
-    _setTextValue(
-      TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(offset: caret),
-      ),
+    final next = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: caret),
     );
+    _session.recordTypingUndo(value, next);
+    _setTextValue(next);
     _refreshSearchSilently();
     _error = null;
     _saveDraft();
@@ -1498,13 +1736,12 @@ class _JsonCodeState extends State<JsonCode> {
     // Collapsed caret + indent: insert at the caret (standard editor).
     if (!outdent && start == end) {
       final newText = text.substring(0, start) + unit + text.substring(end);
-      _session.recordTypingUndo(value);
-      _setTextValue(
-        TextEditingValue(
-          text: newText,
-          selection: TextSelection.collapsed(offset: start + unit.length),
-        ),
+      final next = TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: start + unit.length),
       );
+      _session.recordTypingUndo(value, next);
+      _setTextValue(next);
       _refreshSearchSilently();
       _error = null;
       _saveDraft();
@@ -1570,13 +1807,12 @@ class _JsonCodeState extends State<JsonCode> {
     final newBase = transform(selection.baseOffset).clamp(0, newText.length);
     final newExtent = transform(selection.extentOffset)
         .clamp(0, newText.length);
-    _session.recordTypingUndo(value);
-    _setTextValue(
-      TextEditingValue(
-        text: newText,
-        selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
-      ),
+    final next = TextEditingValue(
+      text: newText,
+      selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
     );
+    _session.recordTypingUndo(value, next);
+    _setTextValue(next);
     _refreshSearchSilently();
     _error = null;
     _saveDraft();
@@ -1686,13 +1922,12 @@ class _JsonCodeState extends State<JsonCode> {
       _session.currentSearchMatchIndex,
     );
     if (result == null) return 0;
-    _session.recordTypingUndo(_text.value);
-    _setTextValue(
-      TextEditingValue(
-        text: result.text,
-        selection: TextSelection.collapsed(offset: result.end),
-      ),
+    final replaced = TextEditingValue(
+      text: result.text,
+      selection: TextSelection.collapsed(offset: result.end),
     );
+    _session.recordTypingUndo(_text.value, replaced);
+    _setTextValue(replaced);
     _session.updateSearch(
       query: _session.searchQuery,
       options: _session.searchOptions,
@@ -1723,13 +1958,12 @@ class _JsonCodeState extends State<JsonCode> {
       selection.extentOffset,
       result.replacements,
     ).clamp(0, result.text.length);
-    _session.recordTypingUndo(_text.value);
-    _setTextValue(
-      TextEditingValue(
-        text: result.text,
-        selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
-      ),
+    final replaced = TextEditingValue(
+      text: result.text,
+      selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
     );
+    _session.recordTypingUndo(_text.value, replaced);
+    _setTextValue(replaced);
     _session.updateSearch(
       query: _session.searchQuery,
       options: _session.searchOptions,
@@ -1749,10 +1983,9 @@ class _JsonCodeState extends State<JsonCode> {
     if (match == null) return;
     if (_editing) {
       final lines = _text.lines;
-      lines.collapsed.removeWhere((line) {
-        final fold = lines.folds[line]!;
-        return match.start < fold.end && match.end > fold.start;
-      });
+      lines.openFoldsWhere(
+        (line, fold) => match.start < fold.end && match.end > fold.start,
+      );
       _setTextValue(
         _text.value.copyWith(
           selection: TextSelection(
@@ -1763,7 +1996,7 @@ class _JsonCodeState extends State<JsonCode> {
       );
       _saveDraft();
       final line = _text.lines.lineAt(match.start);
-      final display = _text.lines.visible.indexOf(line);
+      final display = _text.lines.displayIndexOf(line);
       final column = match.start - _text.lines.starts[line];
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -1777,17 +2010,15 @@ class _JsonCodeState extends State<JsonCode> {
       return;
     }
     final lines = _viewer;
-    lines.collapsed.removeWhere((line) {
-      final fold = lines.folds[line]!;
-      return match.start < fold.end && match.end > fold.start;
-    });
+    lines.openFoldsWhere(
+      (line, fold) => match.start < fold.end && match.end > fold.start,
+    );
     setState(() {});
     final line = lines.lineAt(match.start);
     final column = match.start - lines.starts[line];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final display = _viewer.visible.indexOf(line);
-      if (display < 0) return;
+      final display = _viewer.displayIndexOf(line);
       _jumpReveal(
         _viewerVScroll,
         display * _codeLineHeight,
@@ -1885,6 +2116,8 @@ class _JsonCodeState extends State<JsonCode> {
   /// otherwise document history. Never falls through in one command.
   void _toolbarUndo() {
     if (widget.readOnly) return;
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return;
     if (_canUndoTyping) {
       _undoTyping();
       return;
@@ -1895,6 +2128,8 @@ class _JsonCodeState extends State<JsonCode> {
   /// Scoped redo, mirroring [_toolbarUndo].
   void _toolbarRedo() {
     if (widget.readOnly) return;
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return;
     if (_canRedoTyping) {
       _redoTyping();
       return;
@@ -2492,15 +2727,13 @@ class _JsonCodeState extends State<JsonCode> {
     final guideColor = guideStyle.color ?? foreground.withValues(alpha: 0.18);
     final gutter = lines.starts.length.toString().length * advance + 42;
     final current = _editing ? lines.lineAt(_text.selection.extentOffset) : -1;
+    // One snapshot for the whole build: per-line reads are O(1) instead of
+    // copying the match list for every rendered line.
+    final searchMatches = _session.searchMatches;
+    final currentMatchIndex = _session.currentSearchMatchIndex;
     final muted = foreground.withValues(alpha: 0.62);
     final border = foreground.withValues(alpha: 0.12);
-    var longest = 0;
-    for (final i in visible) {
-      final count = lines.collapsed.contains(i)
-          ? lines.lineText(i).length
-          : lines.endOf(i) - lines.starts[i];
-      longest = math.max(count, longest);
-    }
+    final longest = lines.longestVisibleLength;
 
     Widget marker(int line) {
       final collapsed = lines.collapsed.contains(line);
@@ -2547,7 +2780,7 @@ class _JsonCodeState extends State<JsonCode> {
               _focusEditor();
             } else {
               setState(() {
-                if (!lines.collapsed.remove(line)) lines.collapsed.add(line);
+                if (!lines.expand(line)) lines.collapse(line);
               });
             }
           },
@@ -2565,13 +2798,32 @@ class _JsonCodeState extends State<JsonCode> {
 
     Widget lineRow(int index) {
       final line = visible[index];
+      final lineLength = lines.lineTextLength(line);
+      final block = _editing ? _editorSliceBlock : _viewerSliceBlock;
+      final sliceStart = lineLength <= _renderedLineMaxChars
+          ? 0
+          : math.min(block, lineLength - _renderedLineMaxChars);
+      final sliceEnd = math.min(lineLength, sliceStart + _renderedLineMaxChars);
+      // The line ranges are already limited to the slice; shift them to it.
+      List<_MatchRange> shifted(List<_MatchRange> ranges) => [
+        for (final range in ranges)
+          (
+            start: range.start - sliceStart,
+            end: range.end - sliceStart,
+            current: range.current,
+          ),
+      ];
       var spans = _applyMatchHighlights(
-        _highlight(lines.lineText(line), theme),
-        _viewerLineRanges(
-          lines,
-          line,
-          _session.searchMatches,
-          _session.currentSearchMatchIndex,
+        _highlight(lines.lineTextSlice(line, sliceStart, sliceEnd), theme),
+        shifted(
+          _viewerLineRanges(
+            lines,
+            line,
+            searchMatches,
+            currentMatchIndex,
+            from: sliceStart,
+            to: sliceEnd,
+          ),
         ),
         theme,
       );
@@ -2580,9 +2832,16 @@ class _JsonCodeState extends State<JsonCode> {
           !draftSelection.isCollapsed) {
         spans = _applyBackground(
           spans,
-          _viewerLineRanges(lines, line, [
-            JsonTextMatch(draftSelection.start, draftSelection.end),
-          ], -1),
+          shifted(
+            _viewerLineRanges(
+              lines,
+              line,
+              [JsonTextMatch(draftSelection.start, draftSelection.end)],
+              -1,
+              from: sliceStart,
+              to: sliceEnd,
+            ),
+          ),
           selectionColor,
         );
       }
@@ -2591,6 +2850,16 @@ class _JsonCodeState extends State<JsonCode> {
         maxLines: 1,
         softWrap: false,
       );
+      if (sliceStart > 0) {
+        // The slice is laid out at its true column: scrolling reaches every
+        // offset even though only a bounded part is ever built.
+        text = Row(
+          children: [
+            SizedBox(width: sliceStart * advance),
+            Flexible(child: text),
+          ],
+        );
+      }
       if (_editing && !widget.readOnly) {
         // Rows outside the mounted window are plain text: a tap mounts
         // the edit field around the tapped position.
@@ -2660,21 +2929,20 @@ class _JsonCodeState extends State<JsonCode> {
         if (_windowDirty) _syncWindowFromDraft();
         final mountField = _fieldMounted;
         final windowFirst = mountField
-            ? _displayIndexOf(visible, lines.lineAt(_winStart))
+            ? lines.displayIndexOf(lines.lineAt(_winStart))
             : 0;
         final windowEnd = mountField
-            ? _displayIndexOf(visible, lines.lineAt(_winEnd)) + 1
+            ? lines.displayIndexOf(lines.lineAt(_winEnd)) + 1
             : 0;
         final windowLines = visible.sublist(windowFirst, windowEnd);
-        final matches = _session.searchMatches;
-        final currentIndex = _session.currentSearchMatchIndex;
         _window.matchRanges = [
-          for (var i = 0; i < matches.length; i++)
-            if (matches[i].end > _winStart && matches[i].start < _winEnd)
+          for (var i = 0; i < searchMatches.length; i++)
+            if (searchMatches[i].end > _winStart &&
+                searchMatches[i].start < _winEnd)
               (
-                start: math.max(0, matches[i].start - _winStart),
-                end: math.min(_winEnd, matches[i].end) - _winStart,
-                current: i == currentIndex,
+                start: math.max(0, searchMatches[i].start - _winStart),
+                end: math.min(_winEnd, searchMatches[i].end) - _winStart,
+                current: i == currentMatchIndex,
               ),
         ];
         Widget? windowBox;

@@ -15,6 +15,7 @@ environment:
   flutter: '>=3.50.0'
 
 dependencies:
+  characters: ^1.4.0
   flutter:
     sdk: flutter
   material_ui: ^1.11.1

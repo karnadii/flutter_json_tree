@@ -32,14 +32,23 @@ export 'src/theme/json_tree_palette.dart';
 export 'src/theme/json_tree_style.dart';
 export 'src/theme/json_tree_theme.dart';
 export 'src/theme/json_tree_token_styles.dart';
-export 'src/widgets/json_code.dart';
+export 'src/widgets/json_code.dart'
+    hide
+        debugCodeDisplayRange,
+        debugCodeLineCachesMatch,
+        debugCompareCodeLineIndex;
 export 'src/widgets/json_find_bar.dart';
 export 'src/widgets/json_editor.dart';
 export 'src/widgets/json_editor_modes.dart';
 export 'src/widgets/json_editor_options.dart';
 export 'src/widgets/json_editor_toolbar.dart';
 export 'src/widgets/json_table.dart';
-export 'src/widgets/json_tree.dart' hide estimateWidestRowWidth;
+export 'src/widgets/json_tree.dart'
+    hide
+        estimateWidestRowWidth,
+        estimateWidestRow,
+        estimateSingleRowExtent,
+        WidestRowEstimate;
 export 'src/widgets/json_tree_context_menu.dart';
 export 'src/widgets/json_tree_footer.dart';
 export 'src/widgets/json_tree_row_data.dart';

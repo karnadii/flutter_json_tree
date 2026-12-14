@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
@@ -6,6 +7,7 @@ import 'package:meta/meta.dart';
 import '../core/json_document.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
+import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
 
 /// Why a headless Code draft action (see [JsonCodeSession.apply] and
@@ -97,6 +99,151 @@ class JsonCodeDraftResult {
   String toString() =>
       'JsonCodeDraftResult(succeeded: $succeeded, failure: $failure, '
       'message: $message, editResult: $editResult)';
+}
+
+/// One reversible text edit in the typing history.
+///
+/// Stores only the changed range plus the selections and composing ranges on
+/// both sides, instead of two full [TextEditingValue] snapshots. For a 1 MB
+/// draft and 200 small edits the retained text is the changed characters,
+/// not 200 MB.
+@immutable
+class _TypingEdit {
+  const _TypingEdit({
+    required this.start,
+    required this.removed,
+    required this.inserted,
+    required this.beforeSelection,
+    required this.afterSelection,
+    required this.beforeComposing,
+    required this.afterComposing,
+    required this.beforeLength,
+    required this.afterLength,
+  });
+
+  /// Computes the minimal single-range edit turning [before] into [after].
+  ///
+  /// The range is widened to whole grapheme clusters on both sides (the same
+  /// logical boundary in both texts, so the shared prefix and suffix stay
+  /// identical): an undo entry never splits a surrogate pair, a combining
+  /// sequence or an emoji ZWJ sequence even when the intermediate text is
+  /// never shown.
+  factory _TypingEdit.between(
+    TextEditingValue before,
+    TextEditingValue after, {
+    int? changedStart,
+    int? changedEnd,
+  }) {
+    final a = before.text;
+    final b = after.text;
+    final int prefix;
+    final int suffix;
+    if (changedStart != null &&
+        changedEnd != null &&
+        changedStart >= 0 &&
+        changedStart <= changedEnd &&
+        changedEnd <= a.length) {
+      // The caller knows the replaced range (a mounted-window edit), so the
+      // common prefix/suffix need not be rescanned over the whole draft.
+      prefix = changedStart;
+      suffix = (a.length - changedEnd).clamp(0, b.length - prefix);
+    } else {
+      final limit = math.min(a.length, b.length);
+      var head = 0;
+      while (head < limit && a.codeUnitAt(head) == b.codeUnitAt(head)) {
+        head++;
+      }
+      var tail = 0;
+      while (tail < limit - head &&
+          a.codeUnitAt(a.length - 1 - tail) ==
+              b.codeUnitAt(b.length - 1 - tail)) {
+        tail++;
+      }
+      prefix = head;
+      suffix = tail;
+    }
+    // Snap the changed range out to whole characters without splitting the
+    // common prefix/suffix shared by both texts.
+    var start = prefix;
+    while (start > 0 &&
+        (graphemeBoundaryBefore(a, start) != start ||
+            graphemeBoundaryBefore(b, start) != start)) {
+      start--;
+    }
+    var endA = a.length - suffix;
+    var endB = b.length - suffix;
+    while (endA < a.length &&
+        (graphemeBoundaryBefore(a, endA) != endA ||
+            graphemeBoundaryBefore(b, endB) != endB)) {
+      endA++;
+      endB++;
+    }
+    return _TypingEdit(
+      start: start,
+      removed: a.substring(start, endA),
+      inserted: b.substring(start, endB),
+      beforeSelection: before.selection,
+      afterSelection: after.selection,
+      beforeComposing: before.composing,
+      afterComposing: after.composing,
+      beforeLength: a.length,
+      afterLength: b.length,
+    );
+  }
+
+  final int start;
+  final String removed;
+  final String inserted;
+  final TextSelection beforeSelection;
+  final TextSelection afterSelection;
+  final TextRange beforeComposing;
+  final TextRange afterComposing;
+
+  /// Lengths of the texts this edit was recorded between, to reject replay
+  /// on a diverged buffer instead of corrupting it.
+  final int beforeLength;
+  final int afterLength;
+
+  /// Number of UTF-16 units this entry retains.
+  int get retainedLength => removed.length + inserted.length;
+
+  /// Whether [current] is exactly the text this edit produced.
+  bool matchesAfter(TextEditingValue current) =>
+      current.text.length == afterLength &&
+      current.text.startsWith(inserted, start);
+
+  /// Whether [current] is exactly the text this edit consumed.
+  bool matchesBefore(TextEditingValue current) =>
+      current.text.length == beforeLength &&
+      current.text.startsWith(removed, start);
+
+  /// The value before this edit, given the value after it.
+  TextEditingValue undo(TextEditingValue current) => TextEditingValue(
+    text: current.text.replaceRange(start, start + inserted.length, removed),
+    selection: _clampSelection(beforeSelection, beforeLength),
+    composing: _validComposing(beforeComposing, beforeLength),
+  );
+
+  /// The value after this edit, given the value before it.
+  TextEditingValue redo(TextEditingValue current) => TextEditingValue(
+    text: current.text.replaceRange(start, start + removed.length, inserted),
+    selection: _clampSelection(afterSelection, afterLength),
+    composing: _validComposing(afterComposing, afterLength),
+  );
+
+  static TextSelection _clampSelection(TextSelection selection, int length) {
+    if (!selection.isValid) return selection;
+    return TextSelection(
+      baseOffset: selection.baseOffset.clamp(0, length),
+      extentOffset: selection.extentOffset.clamp(0, length),
+      affinity: selection.affinity,
+    );
+  }
+
+  static TextRange _validComposing(TextRange composing, int length) {
+    if (!composing.isValid || composing.end > length) return TextRange.empty;
+    return composing;
+  }
 }
 
 /// Holds the draft state of one `JsonCode` pane across unmounts and mode
@@ -194,13 +341,25 @@ class JsonCodeSession extends ChangeNotifier {
   /// and when no draft exists.
   bool get isDiverged => _isDiverged;
 
-  final List<TextEditingValue> _undoStack = <TextEditingValue>[];
-  final List<TextEditingValue> _redoStack = <TextEditingValue>[];
+  /// Bounded reversible typing edits, oldest first.
+  ///
+  /// Each entry keeps only its changed range (see [_TypingEdit]); the redo
+  /// stack holds edits that were undone, newest last.
+  final List<_TypingEdit> _undoStack = <_TypingEdit>[];
+  final List<_TypingEdit> _redoStack = <_TypingEdit>[];
 
   String _searchQuery = '';
   JsonSearchOptions _searchOptions = JsonSearchOptions.defaults;
   String _searchError = '';
   List<JsonTextMatch> _searchMatches = const [];
+
+  /// Immutable snapshot of [_searchMatches], rebuilt at most once per
+  /// replacement.
+  ///
+  /// The viewer reads the match list per rendered line; copying the whole
+  /// list on every read was O(lines × matches). Because the snapshot is a
+  /// copy, an earlier reference never changes when matches are replaced.
+  List<JsonTextMatch>? _searchMatchesSnapshot;
   int _currentSearchMatchIndex = -1;
   bool _searchVisible = false;
 
@@ -228,7 +387,9 @@ class JsonCodeSession extends ChangeNotifier {
   String? get searchError => _searchError.isEmpty ? null : _searchError;
 
   /// Matches of [searchQuery] in the current source, as UTF-16 offsets.
-  List<JsonTextMatch> get searchMatches =>
+  ///
+  /// Returns one cached immutable snapshot per match-list version.
+  List<JsonTextMatch> get searchMatches => _searchMatchesSnapshot ??=
       List<JsonTextMatch>.unmodifiable(_searchMatches);
 
   /// Number of current matches.
@@ -338,6 +499,7 @@ class JsonCodeSession extends ChangeNotifier {
     _searchOptions = options;
     _searchError = result.error ?? '';
     _searchMatches = result.matches;
+    _searchMatchesSnapshot = null;
     if (_searchMatches.isEmpty) {
       _currentSearchMatchIndex = -1;
     } else if (resetCurrent || previousStart == null) {
@@ -578,6 +740,53 @@ class JsonCodeSession extends ChangeNotifier {
   /// Whether a draft snapshot exists.
   bool get hasDraft => _draft != null;
 
+  /// Source text the cached caret line index and validity result belong to.
+  ///
+  /// Keyed by string identity: selection-only draft updates keep the same
+  /// text instance, so caret moves never rescan the draft.
+  String? _indexedCaretText;
+  List<int>? _caretLineStarts;
+  String? _validText;
+  bool? _validResult;
+  int _validityDecodes = 0;
+
+  /// How many times [isValid] actually decoded the draft text.
+  ///
+  /// Internal test/benchmark hook proving repeated status reads after a
+  /// selection move reuse the memoized result.
+  @internal
+  int get validityDecodeCount => _validityDecodes;
+
+  List<int> _lineStartsFor(String text) {
+    if (identical(text, _indexedCaretText) && _caretLineStarts != null) {
+      return _caretLineStarts!;
+    }
+    final starts = <int>[0];
+    var index = text.indexOf('\n');
+    while (index >= 0) {
+      starts.add(index + 1);
+      index = text.indexOf('\n', index + 1);
+    }
+    _indexedCaretText = text;
+    _caretLineStarts = starts;
+    return starts;
+  }
+
+  int _lineAt(String text, int offset) {
+    final starts = _lineStartsFor(text);
+    var lo = 0;
+    var hi = starts.length;
+    while (lo + 1 < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (starts[mid] <= offset) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
   /// 1-based caret line of the saved draft snapshot, or `null` when no
   /// draft exists.
   ///
@@ -589,7 +798,7 @@ class JsonCodeSession extends ChangeNotifier {
     final draft = _draft;
     if (draft == null) return null;
     final offset = draft.selection.extentOffset.clamp(0, draft.text.length);
-    return draft.text.substring(0, offset).split('\n').length;
+    return _lineAt(draft.text, offset) + 1;
   }
 
   /// 1-based caret column of the saved draft snapshot, or `null` when no
@@ -598,24 +807,31 @@ class JsonCodeSession extends ChangeNotifier {
     final draft = _draft;
     if (draft == null) return null;
     final offset = draft.selection.extentOffset.clamp(0, draft.text.length);
-    final before = draft.text.substring(0, offset);
-    final lastBreak = before.lastIndexOf('\n');
-    return offset - lastBreak;
+    final starts = _lineStartsFor(draft.text);
+    return offset - starts[_lineAt(draft.text, offset)] + 1;
   }
 
   /// Whether the saved draft snapshot parses as JSON.
   ///
   /// `true` when no draft exists (a loaded document is valid by
-  /// construction).
+  /// construction). The result is memoized per text instance so repeated
+  /// status reads after a selection move never decode again.
   bool get isValid {
     final draft = _draft;
     if (draft == null) return true;
+    final cached = _validResult;
+    if (cached != null && identical(draft.text, _validText)) return cached;
+    bool valid;
+    _validityDecodes++;
     try {
       jsonDecode(draft.text);
-      return true;
+      valid = true;
     } on FormatException {
-      return false;
+      valid = false;
     }
+    _validText = draft.text;
+    _validResult = valid;
+    return valid;
   }
 
   /// Whether local typing undo is available.
@@ -624,37 +840,82 @@ class JsonCodeSession extends ChangeNotifier {
   /// Whether local typing redo is available.
   bool get canRedoTyping => _redoStack.isNotEmpty;
 
-  /// Pushes [value] onto the typing undo stack and clears typing redo.
+  /// Retained UTF-16 units in the typing history, as a diagnostic.
   ///
-  /// Callers push the value *before* replacing the editor text (for example
-  /// before Format), so undo returns to the pre-command text.
+  /// Grows with the changed text of each edit, not with draft size times
+  /// step count.
+  @internal
+  int get typingHistoryRetainedChars {
+    var total = 0;
+    for (final edit in _undoStack) {
+      total += edit.retainedLength;
+    }
+    for (final edit in _redoStack) {
+      total += edit.retainedLength;
+    }
+    return total;
+  }
+
+  /// Records one reversible edit from [before] to [after] and clears redo.
+  ///
+  /// Callers pass the value *before* replacing the editor text (for example
+  /// before Format) together with the value they are about to install, so
+  /// undo returns to the pre-command text and redo to the post-command one.
+  /// [changedStart]/[changedEnd] optionally give the replaced source range
+  /// when it is already known (a mounted-window edit), avoiding a whole-draft
+  /// diff; the range is still widened to whole grapheme clusters.
   ///
   /// Widget-to-session plumbing driven by the mounted editor's text
   /// changes.
   @internal
-  void recordTypingUndo(TextEditingValue value) {
-    _undoStack.add(value);
+  void recordTypingUndo(
+    TextEditingValue before,
+    TextEditingValue after, {
+    int? changedStart,
+    int? changedEnd,
+  }) {
+    _undoStack.add(
+      _TypingEdit.between(
+        before,
+        after,
+        changedStart: changedStart,
+        changedEnd: changedEnd,
+      ),
+    );
     if (_undoStack.length > 200) _undoStack.removeAt(0);
     _redoStack.clear();
   }
 
-  /// Restores the most recent typing-undo snapshot, pushing [current] onto
-  /// the redo stack. Returns `null` when nothing can be undone.
+  /// Restores the value before the most recent typing edit. Returns `null`
+  /// when nothing can be undone or the buffer no longer matches the recorded
+  /// edit (the history is then discarded instead of corrupting the text).
   TextEditingValue? undoTypingTo(TextEditingValue current) {
     if (_undoStack.isEmpty) return null;
-    _redoStack.add(current);
-    final value = _undoStack.removeLast();
+    final edit = _undoStack.last;
+    if (!edit.matchesAfter(current)) {
+      clearTypingHistory();
+      return null;
+    }
+    _undoStack.removeLast();
+    _redoStack.add(edit);
+    final value = edit.undo(current);
     _draft = value;
     notifyListeners();
     return value;
   }
 
-  /// Restores the most recent typing-redo snapshot, pushing [current] onto
-  /// the undo stack. Returns `null` when nothing can be redone.
+  /// Restores the value after the most recently undone typing edit. Returns
+  /// `null` when nothing can be redone or the buffer no longer matches.
   TextEditingValue? redoTypingTo(TextEditingValue current) {
     if (_redoStack.isEmpty) return null;
-    _undoStack.add(current);
-    final value = _redoStack.removeLast();
+    final edit = _redoStack.last;
+    if (!edit.matchesBefore(current)) {
+      clearTypingHistory();
+      return null;
+    }
+    _redoStack.removeLast();
+    _undoStack.add(edit);
+    final value = edit.redo(current);
     _draft = value;
     notifyListeners();
     return value;
@@ -782,6 +1043,7 @@ class JsonCodeSession extends ChangeNotifier {
     _scrollOffset = 0;
     clearTypingHistory();
     _searchMatches = const [];
+    _searchMatchesSnapshot = null;
     _currentSearchMatchIndex = -1;
     _searchError = '';
     _lastSearchSource = null;

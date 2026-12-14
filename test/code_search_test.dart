@@ -803,4 +803,29 @@ void main() {
       },
     );
   });
+
+  group('match snapshots', () {
+    test('searchMatches is one immutable snapshot per scan', () {
+      final session = JsonCodeSession();
+      addTearDown(session.dispose);
+      session.updateSearch(
+        query: 'x',
+        options: JsonSearchOptions.defaults,
+        source: 'x x',
+        notify: false,
+      );
+      final before = session.searchMatches;
+      expect(before, hasLength(2));
+      expect(identical(before, session.searchMatches), isTrue);
+
+      session.updateSearch(
+        query: 'x',
+        options: JsonSearchOptions.defaults,
+        source: 'x',
+        notify: false,
+      );
+      expect(before, hasLength(2));
+      expect(session.searchMatches, hasLength(1));
+    });
+  });
 }

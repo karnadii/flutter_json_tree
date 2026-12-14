@@ -4,8 +4,32 @@ part of 'json_code.dart';
 typedef _Fold = ({int start, int end, int lastLine});
 
 /// A tolerant index over the draft. Incomplete tokens are normal while typing.
+///
+/// The visible line list, the longest rendered visible line, and the display
+/// string (folds rendered as an ellipsis plus zero-width joiners) are derived
+/// caches. They are invalidated only by the fold mutators below, never by
+/// reading [collapsed] (an unmodifiable view), so scrolling and caret moves
+/// with unchanged folds rebuild nothing.
 class _CodeLines {
-  _CodeLines(this.source) {
+  _CodeLines(this.source)
+    : starts = [0],
+      folds = <int, _Fold>{},
+      _collapsed = <int>{} {
+    _scan();
+  }
+
+  _CodeLines._(this.source, this.starts, this.folds, this._collapsed);
+
+  final String source;
+  final List<int> starts;
+  final Map<int, _Fold> folds;
+  final Set<int> _collapsed;
+
+  List<int>? _visibleCache;
+  List<int>? _sortedCollapsedCache;
+  int? _longestVisibleCache;
+
+  void _scan() {
     final stack = <({int offset, int line, int closer})>[];
     var quoted = false;
     var escaped = false;
@@ -39,10 +63,186 @@ class _CodeLines {
     }
   }
 
-  final String source;
-  final starts = [0];
-  final folds = <int, _Fold>{};
-  final collapsed = <int>{};
+  /// Whether `[from, to)` of [text] changes no line, quote, escape or
+  /// bracket, so the lexical state and fold structure around it are
+  /// unchanged and only offsets after it move.
+  static bool _lexicallyNeutral(String text, int from, int to) {
+    for (var i = from; i < to; i++) {
+      switch (text.codeUnitAt(i)) {
+        case 10 || 13 || 34 || 92 || 91 || 93 || 123 || 125:
+          return false;
+      }
+    }
+    return true;
+  }
+
+  /// Returns the index for [next], reusing this scan when the edit is safe.
+  ///
+  /// For a lexically neutral edit (no newline, quote, escape or bracket) the
+  /// line count and fold structure are unchanged: line starts after the edit
+  /// shift by the length delta, folds after it shift whole, and folds that
+  /// contain it keep their opener while their closer shifts. Collapsed folds
+  /// keep their line keys. Every other edit falls back to a full tolerant
+  /// scan, retaining folds by content ([retainFolds]).
+  _CodeLines updated(String next, {int? changedStart, int? changedEnd}) {
+    if (next == source) return this;
+    final old = source;
+    final int head;
+    final int removedEnd;
+    final int insertedEnd;
+    if (changedStart != null &&
+        changedEnd != null &&
+        changedStart >= 0 &&
+        changedStart <= changedEnd &&
+        changedEnd <= old.length) {
+      // The caller (the mounted window) knows the replaced range, so no
+      // whole-draft diff is needed. The untouched prefix and suffix are
+      // identical by construction of the window edit.
+      head = changedStart;
+      removedEnd = changedEnd;
+      insertedEnd = head + (next.length - (old.length - (removedEnd - head)));
+      assert(insertedEnd >= head && insertedEnd <= next.length);
+    } else {
+      final limit = math.min(old.length, next.length);
+      var prefix = 0;
+      while (prefix < limit &&
+          old.codeUnitAt(prefix) == next.codeUnitAt(prefix)) {
+        prefix++;
+      }
+      var tail = 0;
+      while (tail < limit - prefix &&
+          old.codeUnitAt(old.length - 1 - tail) ==
+              next.codeUnitAt(next.length - 1 - tail)) {
+        tail++;
+      }
+      head = prefix;
+      removedEnd = old.length - tail;
+      insertedEnd = next.length - tail;
+    }
+    if (!_lexicallyNeutral(old, head, removedEnd) ||
+        !_lexicallyNeutral(next, head, insertedEnd)) {
+      JsonCodePerfCounters.fullIndexScans++;
+      return _CodeLines(next)..retainFolds(this);
+    }
+    final delta = next.length - old.length;
+    final shiftedStarts = <int>[];
+    for (final start in starts) {
+      if (start <= head) {
+        shiftedStarts.add(start);
+      } else if (start >= removedEnd) {
+        shiftedStarts.add(start + delta);
+        JsonCodePerfCounters.suffixOffsetUpdates++;
+      } else {
+        // A line start inside the edit means a removed newline, which the
+        // neutral check already rejected.
+        JsonCodePerfCounters.fullIndexScans++;
+        return _CodeLines(next)..retainFolds(this);
+      }
+    }
+    final shiftedFolds = <int, _Fold>{};
+    var unsafe = false;
+    folds.forEach((line, fold) {
+      if (unsafe) return;
+      if (removedEnd == head) {
+        // Pure insertion at [head]: before the fold shifts it whole, inside
+        // it (boundaries included) only moves the closer.
+        if (head < fold.start) {
+          shiftedFolds[line] = (
+            start: fold.start + delta,
+            end: fold.end + delta,
+            lastLine: fold.lastLine,
+          );
+          JsonCodePerfCounters.suffixOffsetUpdates += 2;
+        } else if (head <= fold.end) {
+          shiftedFolds[line] = (
+            start: fold.start,
+            end: fold.end + delta,
+            lastLine: fold.lastLine,
+          );
+          JsonCodePerfCounters.suffixOffsetUpdates++;
+        } else {
+          shiftedFolds[line] = fold;
+        }
+      } else if (fold.end <= head) {
+        shiftedFolds[line] = fold;
+      } else if (fold.start >= removedEnd) {
+        shiftedFolds[line] = (
+          start: fold.start + delta,
+          end: fold.end + delta,
+          lastLine: fold.lastLine,
+        );
+        JsonCodePerfCounters.suffixOffsetUpdates += 2;
+      } else if (fold.start <= head && fold.end >= removedEnd) {
+        shiftedFolds[line] = (
+          start: fold.start,
+          end: fold.end + delta,
+          lastLine: fold.lastLine,
+        );
+        JsonCodePerfCounters.suffixOffsetUpdates++;
+      } else {
+        unsafe = true;
+      }
+    });
+    if (unsafe) {
+      JsonCodePerfCounters.fullIndexScans++;
+      return _CodeLines(next)..retainFolds(this);
+    }
+    JsonCodePerfCounters.incrementalIndexUpdates++;
+    return _CodeLines._(next, shiftedStarts, shiftedFolds, {..._collapsed});
+  }
+
+  /// Collapsed fold opener lines, as a read-only view.
+  ///
+  /// Mutate folds only through [collapse], [expand], [clearCollapsed], or
+  /// [openFoldsWhere] so the derived caches are invalidated.
+  Set<int> get collapsed => UnmodifiableSetView(_collapsed);
+
+  /// Whether any fold is collapsed.
+  bool get hasCollapsed => _collapsed.isNotEmpty;
+
+  /// Number of collapsed folds.
+  int get collapsedCount => _collapsed.length;
+
+  /// Whether [line]'s fold is collapsed.
+  bool isCollapsed(int line) => _collapsed.contains(line);
+
+  void _invalidateDerived() {
+    _visibleCache = null;
+    _sortedCollapsedCache = null;
+    _longestVisibleCache = null;
+  }
+
+  /// Collapses [line] when it opens a fold; returns whether it changed.
+  bool collapse(int line) {
+    if (!folds.containsKey(line) || !_collapsed.add(line)) return false;
+    _invalidateDerived();
+    return true;
+  }
+
+  /// Expands [line]; returns whether it was collapsed.
+  bool expand(int line) {
+    if (!_collapsed.remove(line)) return false;
+    _invalidateDerived();
+    return true;
+  }
+
+  /// Expands every fold.
+  void clearCollapsed() {
+    if (_collapsed.isEmpty) return;
+    _collapsed.clear();
+    _invalidateDerived();
+  }
+
+  /// Expands folds matching [test]; returns how many were opened.
+  int openFoldsWhere(bool Function(int line, _Fold fold) test) {
+    final before = _collapsed.length;
+    _collapsed.removeWhere((line) {
+      final fold = folds[line];
+      return fold != null && test(line, fold);
+    });
+    if (_collapsed.length != before) _invalidateDerived();
+    return before - _collapsed.length;
+  }
 
   int endOf(int line) =>
       line + 1 == starts.length ? source.length : starts[line + 1] - 1;
@@ -61,44 +261,150 @@ class _CodeLines {
     return lo;
   }
 
-  List<int> get visible => [
-    for (
-      var i = 0;
-      i < starts.length;
-      i = (collapsed.contains(i) ? folds[i]!.lastLine : i) + 1
-    )
-      i,
-  ];
+  /// Number of visible lines without materializing the list when unfolded.
+  int get visibleCount => _collapsed.isEmpty ? starts.length : visible.length;
 
-  String lineText(int line) {
-    if (!collapsed.contains(line)) {
-      return source.substring(starts[line], endOf(line));
-    }
-    final fold = folds[line]!;
-    return '${source.substring(starts[line], fold.start)}…${source.substring(fold.end, endOf(fold.lastLine))}';
+  /// Index in [visible] of the row showing [line].
+  ///
+  /// Direct indexing when nothing is folded; binary search otherwise.
+  int displayIndexOf(int line) =>
+      _collapsed.isEmpty ? line : _displayIndexOf(visible, line);
+
+  List<int> get visible {
+    final cached = _visibleCache;
+    if (cached != null) return cached;
+    JsonCodePerfCounters.visibleLineBuilds++;
+    return _visibleCache = [
+      for (
+        var i = 0;
+        i < starts.length;
+        i = (isCollapsed(i) ? folds[i]!.lastLine : i) + 1
+      )
+        i,
+    ];
   }
 
-  // The actual editing value is always the original JSON. Render the contents
-  // as an ellipsis and zero-width joiners so every caret, clipboard, IME and
-  // undo offset continues to refer to the same source character.
-  String get display {
-    if (collapsed.isEmpty) return source;
-    final output = StringBuffer();
-    var start = 0;
-    for (final line in collapsed.toList()..sort()) {
-      final fold = folds[line]!;
-      if (fold.start < start) continue;
-      output.write(source.substring(start, fold.start));
-      output.write('…');
-      output.write('\u2060' * (fold.end - fold.start - 1));
-      start = fold.end;
+  /// Length of the longest visible line as rendered (folded lines count
+  /// their ellipsized logical text).
+  int get longestVisibleLength {
+    final cached = _longestVisibleCache;
+    if (cached != null) return cached;
+    JsonCodePerfCounters.longestLineScans++;
+    var longest = 0;
+    if (_collapsed.isEmpty) {
+      for (var i = 0; i < starts.length; i++) {
+        final count = endOf(i) - starts[i];
+        if (count > longest) longest = count;
+      }
+    } else {
+      for (final i in visible) {
+        final count = lineTextLength(i);
+        if (count > longest) longest = count;
+      }
     }
-    output.write(source.substring(start));
+    return _longestVisibleCache = longest;
+  }
+
+  /// Logical length of [line] as rendered (a collapsed fold is its visible
+  /// prefix, one ellipsis and its visible suffix).
+  int lineTextLength(int line) {
+    if (!isCollapsed(line)) return endOf(line) - starts[line];
+    final fold = folds[line]!;
+    return (fold.start - starts[line]) + 1 + (endOf(fold.lastLine) - fold.end);
+  }
+
+  /// Rendered text of [line], built without materializing hidden content.
+  String lineText(int line) => lineTextSlice(line, 0, lineTextLength(line));
+
+  /// Rendered text of [line] for logical range `[from, to)`.
+  ///
+  /// Offsets index the same [lineText] mapping, so a huge folded suffix can
+  /// be rendered one bounded slice at a time.
+  String lineTextSlice(int line, int from, int to) {
+    final length = lineTextLength(line);
+    final start = from.clamp(0, length);
+    final end = to.clamp(start, length);
+    if (!isCollapsed(line)) {
+      return source.substring(starts[line] + start, starts[line] + end);
+    }
+    final fold = folds[line]!;
+    final prefixLength = fold.start - starts[line];
+    final buffer = StringBuffer();
+    final prefixEnd = math.min(end, prefixLength);
+    if (start < prefixEnd) {
+      buffer.write(
+        source.substring(starts[line] + start, starts[line] + prefixEnd),
+      );
+    }
+    if (start <= prefixLength && end > prefixLength) buffer.write('…');
+    final suffixStart = math.max(start, prefixLength + 1);
+    if (suffixStart < end) {
+      buffer.write(
+        source.substring(
+          fold.end + suffixStart - prefixLength - 1,
+          fold.end + end - prefixLength - 1,
+        ),
+      );
+    }
+    return buffer.toString();
+  }
+
+  List<int> _sortedCollapsed() {
+    final cached = _sortedCollapsedCache;
+    if (cached != null) return cached;
+    return _sortedCollapsedCache = _collapsed.toList()..sort();
+  }
+
+  /// Display text for source range `[start, end)`, built without
+  /// materializing the whole draft.
+  ///
+  /// Collapsed folds render as an ellipsis plus zero-width joiners so every
+  /// caret, clipboard, IME and undo offset continues to refer to the same
+  /// source character (display length equals source length).
+  String displayRange(int start, int end) {
+    final from = start.clamp(0, source.length);
+    final to = end.clamp(from, source.length);
+    if (_collapsed.isEmpty || from == to) return source.substring(from, to);
+    final sorted = _sortedCollapsed();
+    // First fold that can still intersect [from, to).
+    var lo = 0;
+    var hi = sorted.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (folds[sorted[mid]]!.end <= from) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    final output = StringBuffer();
+    var cursor = from;
+    for (var i = lo; i < sorted.length; i++) {
+      final fold = folds[sorted[i]]!;
+      if (fold.start >= to) break;
+      if (cursor < fold.start) {
+        final visibleEnd = math.min(fold.start, to);
+        output.write(source.substring(cursor, visibleEnd));
+        cursor = visibleEnd;
+      }
+      if (cursor >= to) break;
+      final hiddenEnd = math.min(fold.end, to);
+      if (hiddenEnd <= cursor) continue;
+      if (cursor == fold.start) {
+        output.write('…');
+        cursor++;
+      }
+      if (hiddenEnd > cursor) {
+        output.write('\u2060' * (hiddenEnd - cursor));
+        cursor = hiddenEnd;
+      }
+    }
+    if (cursor < to) output.write(source.substring(cursor, to));
     return output.toString();
   }
 
   void retainFolds(_CodeLines previous) {
-    if (previous.collapsed.isEmpty) return;
+    if (previous._collapsed.isEmpty) return;
     final old = previous.source;
     var head = 0;
     final limit = math.min(old.length, source.length);
@@ -111,7 +417,7 @@ class _CodeLines {
             source.codeUnitAt(source.length - tail - 1)) {
       tail++;
     }
-    for (final line in previous.collapsed) {
+    for (final line in previous._collapsed) {
       final fold = previous.folds[line]!;
       final delta = source.length - old.length;
       if (fold.end >= head && fold.start <= old.length - tail) continue;
@@ -121,7 +427,7 @@ class _CodeLines {
       if (candidate != null &&
           candidate.start == fold.start + shift &&
           candidate.end == fold.end + shift) {
-        collapsed.add(next);
+        collapse(next);
       }
     }
   }
@@ -225,74 +531,76 @@ List<InlineSpan> _applyMatchHighlights(
 
 /// Match ranges intersecting viewer [line], mapped into `lineText` offsets
 /// (folded lines map their visible prefix and suffix segments).
+///
+/// Only matches intersecting the logical range `[from, to)` are visited: a
+/// multi-megabyte line with many matches never builds a range per match.
 List<_MatchRange> _viewerLineRanges(
   _CodeLines lines,
   int line,
   List<JsonTextMatch> matches,
-  int currentIndex,
-) {
+  int currentIndex, {
+  int from = 0,
+  int? to,
+}) {
   if (matches.isEmpty) return const [];
   final lineStart = lines.starts[line];
   final collapsed = lines.collapsed.contains(line);
-  final int spanEnd;
   final _Fold? fold = collapsed ? lines.folds[line] : null;
-  if (fold != null) {
-    spanEnd = lines.endOf(fold.lastLine) + 1;
-  } else {
-    spanEnd = lines.endOf(line) + 1;
+  final logicalLength = lines.lineTextLength(line);
+  final logicalStart = from.clamp(0, logicalLength);
+  final logicalEnd = (to ?? logicalLength).clamp(logicalStart, logicalLength);
+  if (logicalStart >= logicalEnd) return const [];
+
+  // Matches are sorted by start and never overlap, so their ends are sorted
+  // too: binary-search the first one ending after a source offset.
+  int firstEndingAfter(int offset) {
+    var lo = 0;
+    var hi = matches.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (matches[mid].end <= offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
   }
+
   final ranges = <_MatchRange>[];
-  // Matches are sorted by start and never overlap, so only those ending
-  // after the line start can touch it: binary-search the first one and stop
-  // at the first match starting past the line (or its fold).
-  var lo = 0;
-  var hi = matches.length;
-  while (lo < hi) {
-    final mid = (lo + hi) >> 1;
-    if (matches[mid].end <= lineStart) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
+  void collect(int sourceFrom, int sourceTo, int logicalFrom) {
+    if (sourceFrom >= sourceTo) return;
+    for (var i = firstEndingAfter(sourceFrom); i < matches.length; i++) {
+      final match = matches[i];
+      if (match.start >= sourceTo) break;
+      final start = math.max(match.start, sourceFrom);
+      final end = math.min(match.end, sourceTo);
+      if (start >= end) continue;
+      ranges.add((
+        start: logicalFrom + (start - sourceFrom),
+        end: logicalFrom + (end - sourceFrom),
+        current: i == currentIndex,
+      ));
     }
   }
-  for (var i = lo; i < matches.length; i++) {
-    final match = matches[i];
-    if (match.start >= spanEnd) break;
-    final current = i == currentIndex;
-    if (fold == null) {
-      final start = math.max(match.start, lineStart);
-      final end = math.min(match.end, spanEnd - 1);
-      if (start < end) {
-        ranges.add((
-          start: start - lineStart,
-          end: end - lineStart,
-          current: current,
-        ));
-      }
-      continue;
-    }
+
+  if (fold == null) {
+    collect(lineStart + logicalStart, lineStart + logicalEnd, logicalStart);
+  } else {
     // Visible prefix before the fold.
-    final prefixEnd = math.min(match.end, fold.start);
-    if (match.start < prefixEnd && prefixEnd > lineStart) {
-      final start = math.max(match.start, lineStart);
-      if (start < prefixEnd) {
-        ranges.add((
-          start: start - lineStart,
-          end: prefixEnd - lineStart,
-          current: current,
-        ));
-      }
+    final prefixLength = fold.start - lineStart;
+    final prefixEnd = math.min(logicalEnd, prefixLength);
+    if (logicalStart < prefixEnd) {
+      collect(lineStart + logicalStart, lineStart + prefixEnd, logicalStart);
     }
     // Visible suffix after the fold: lineText places it right after '…'.
-    final suffixStart = math.max(match.start, fold.end);
-    final suffixEnd = math.min(match.end, spanEnd - 1);
-    if (suffixStart < suffixEnd) {
-      final base = (fold.start - lineStart) + 1;
-      ranges.add((
-        start: base + (suffixStart - fold.end),
-        end: base + (suffixEnd - fold.end),
-        current: current,
-      ));
+    final suffixStart = math.max(logicalStart, prefixLength + 1);
+    if (suffixStart < logicalEnd) {
+      collect(
+        fold.end + (suffixStart - prefixLength - 1),
+        fold.end + (logicalEnd - prefixLength - 1),
+        suffixStart,
+      );
     }
   }
   ranges.sort((a, b) => a.start.compareTo(b.start));
@@ -308,24 +616,86 @@ List<_MatchRange> _viewerLineRanges(
 class _CodeBuffer extends TextEditingController {
   _CodeLines lines = _CodeLines('');
 
+  /// Exact source range replaced by the current [applyEdit], so the line
+  /// index rebases its suffix instead of diffing the whole draft.
+  ({int start, int end})? _pendingHint;
+
+  /// Exact changed range of the last [applyEdit], in source offsets.
+  ({int start, int end, int insertedEnd})? _lastHint;
+
+  /// Exact changed range of the last [applyEdit], or `null` after any other
+  /// text change.
+  ({int start, int end, int insertedEnd})? get lastEditHint => _lastHint;
+
   @override
   set value(TextEditingValue next) {
-    if (next.text != text) lines = _CodeLines(next.text)..retainFolds(lines);
+    if (next.text != text) {
+      final hint = _pendingHint;
+      if (hint == null) _lastHint = null;
+      lines = lines.updated(
+        next.text,
+        changedStart: hint?.start,
+        changedEnd: hint?.end,
+      );
+    }
     // Moving the caret inside hidden content (including error navigation)
-    // reveals it before another keystroke can modify an invisible value.
-    lines.collapsed.removeWhere((line) {
-      final fold = lines.folds[line]!;
+    // reveals it before another keystroke can modify an invisible value;
+    // an IME composition inside a fold is revealed for the same reason.
+    final composing = next.composing;
+    lines.openFoldsWhere((line, fold) {
       bool inside(int offset) => offset > fold.start && offset < fold.end;
       return inside(next.selection.baseOffset) ||
-          inside(next.selection.extentOffset);
+          inside(next.selection.extentOffset) ||
+          (composing.isValid &&
+              (inside(composing.start) || inside(composing.end)));
     });
     super.value = next;
   }
 
+  /// Applies [next], which replaced source range `[start, end)`.
+  ///
+  /// The replaced range is trimmed to the part that actually changed inside
+  /// it (bounded by the mounted window), so an edit keeps only its changed
+  /// characters in the undo history and the line index only rebases what
+  /// follows it.
+  void applyEdit(
+    TextEditingValue next, {
+    required int start,
+    required int end,
+  }) {
+    final before = text;
+    final after = next.text;
+    final removed = end - start;
+    final inserted = after.length - (before.length - removed);
+    final limit = math.min(removed, inserted);
+    var prefix = 0;
+    while (prefix < limit &&
+        before.codeUnitAt(start + prefix) == after.codeUnitAt(start + prefix)) {
+      prefix++;
+    }
+    var suffix = 0;
+    while (suffix < limit - prefix &&
+        before.codeUnitAt(end - 1 - suffix) ==
+            after.codeUnitAt(after.length - 1 - suffix)) {
+      suffix++;
+    }
+    _pendingHint = (start: start + prefix, end: end - suffix);
+    _lastHint = (
+      start: start + prefix,
+      end: end - suffix,
+      insertedEnd: after.length - suffix,
+    );
+    try {
+      value = next;
+    } finally {
+      _pendingHint = null;
+    }
+  }
+
   void toggle(int line) {
     final fold = lines.folds[line]!;
-    if (!lines.collapsed.remove(line)) {
-      lines.collapsed.add(line);
+    if (!lines.expand(line)) {
+      lines.collapse(line);
       if (selection.start < fold.end && selection.end > fold.start) {
         selection = TextSelection.collapsed(offset: fold.start);
         return;
@@ -454,13 +824,23 @@ List<InlineSpan> _applyBackground(
 /// One vertical indent-guide segment in content coordinates.
 typedef _CodeGuideSegment = ({double x, double top, double bottom});
 
-/// Counts leading indentation levels of [line] in units of [indentSpaces]
-/// spaces (a tab counts as one level).
-int _codeIndentLevels(String line, int indentSpaces) {
+/// Counts leading indentation levels of `[start, end)` in [source] in units
+/// of [indentSpaces] spaces (a tab counts as one level).
+///
+/// Stops after [maxLevels] levels so a line with megabytes of indentation
+/// never costs more than the deepest guide that can be painted.
+int _codeIndentLevels(
+  String source,
+  int start,
+  int end,
+  int indentSpaces, {
+  int maxLevels = 200,
+}) {
   var spaces = 0;
   var tabs = 0;
-  for (var i = 0; i < line.length; i++) {
-    final c = line.codeUnitAt(i);
+  final limit = math.min(end, start + maxLevels * indentSpaces + 1);
+  for (var i = start; i < limit; i++) {
+    final c = source.codeUnitAt(i);
     if (c == 0x20) {
       spaces++;
     } else if (c == 0x09) {
@@ -469,7 +849,18 @@ int _codeIndentLevels(String line, int indentSpaces) {
       break;
     }
   }
-  return tabs + spaces ~/ indentSpaces;
+  return math.min(tabs + spaces ~/ indentSpaces, maxLevels);
+}
+
+/// Whether `[start, end)` contains only whitespace, scanning at most
+/// [scanLimit] code units (a line longer than that is not treated as blank).
+bool _codeLineIsBlank(String source, int start, int end, int scanLimit) {
+  final limit = math.min(end, start + scanLimit);
+  for (var i = start; i < limit; i++) {
+    final c = source.codeUnitAt(i);
+    if (c != 0x20 && c != 0x09) return false;
+  }
+  return limit == end;
 }
 
 /// Builds guide segments for [displayLines] (source line indices in display
@@ -489,9 +880,13 @@ List<_CodeGuideSegment> _codeGuideSegments(
   final segments = <_CodeGuideSegment>[];
   for (var d = 0; d < displayLines.length; d++) {
     final line = displayLines[d];
-    final raw = lines.source.substring(lines.starts[line], lines.endOf(line));
-    var levels = _codeIndentLevels(raw, indentSpaces);
-    if (raw.trim().isEmpty && levels > 0) levels--;
+    final start = lines.starts[line];
+    final end = lines.endOf(line);
+    var levels = _codeIndentLevels(lines.source, start, end, indentSpaces);
+    if (levels > 0 &&
+        _codeLineIsBlank(lines.source, start, end, levels * indentSpaces + 1)) {
+      levels--;
+    }
     final top = (firstDisplayIndex + d) * lineHeight;
     for (var level = 1; level <= levels; level++) {
       segments.add((
@@ -566,4 +961,99 @@ class _CodeGuidePainter extends CustomPainter {
       color != oldDelegate.color ||
       width != oldDelegate.width ||
       !identical(segments, oldDelegate.segments);
+}
+
+/// Test-only: applies [after] to an index built for [before] and compares the
+/// incremental result with a fresh full scan.
+@internal
+///
+/// Returns whether line starts and folds match exactly. The perf counters
+/// record whether the update reused the scan or fell back to a full scan.
+({bool matches, bool incremental}) debugCompareCodeLineIndex(
+  String before,
+  String after,
+) {
+  final base = _CodeLines(before);
+  final incrementalBefore = JsonCodePerfCounters.incrementalIndexUpdates;
+  final updated = base.updated(after);
+  final incremental =
+      JsonCodePerfCounters.incrementalIndexUpdates != incrementalBefore;
+  return (
+    matches: _sameLineIndex(updated, _CodeLines(after)),
+    incremental: incremental,
+  );
+}
+
+bool _sameLineIndex(_CodeLines a, _CodeLines b) {
+  if (a.starts.length != b.starts.length) return false;
+  for (var i = 0; i < a.starts.length; i++) {
+    if (a.starts[i] != b.starts[i]) return false;
+  }
+  if (a.folds.length != b.folds.length) return false;
+  for (final entry in a.folds.entries) {
+    final other = b.folds[entry.key];
+    if (other == null ||
+        other.start != entry.value.start ||
+        other.end != entry.value.end ||
+        other.lastLine != entry.value.lastLine) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Test-only: display text for `[start, end)` of [source] with [collapsed]
+/// fold opener lines collapsed.
+@internal
+String debugCodeDisplayRange(
+  String source,
+  Set<int> collapsed,
+  int start,
+  int end,
+) {
+  final lines = _CodeLines(source);
+  for (final line in collapsed) {
+    lines.collapse(line);
+  }
+  return lines.displayRange(start, end);
+}
+
+/// Test-only: collapses [collapsed] folds on [source] and checks the cached
+/// visible mapping, nearest-fold display lookup and longest-line length
+/// against direct recomputation.
+@internal
+bool debugCodeLineCachesMatch(String source, Iterable<int> collapsed) {
+  final lines = _CodeLines(source);
+  for (final line in collapsed) {
+    lines.collapse(line);
+  }
+  final reference = <int>[
+    for (
+      var i = 0;
+      i < lines.starts.length;
+      i = (lines.isCollapsed(i) ? lines.folds[i]!.lastLine : i) + 1
+    )
+      i,
+  ];
+  final cached = lines.visible;
+  if (cached.length != reference.length) return false;
+  for (var i = 0; i < reference.length; i++) {
+    if (cached[i] != reference[i]) return false;
+  }
+  var longest = 0;
+  for (final line in reference) {
+    final count = lines.lineTextLength(line);
+    if (count > longest) longest = count;
+  }
+  if (lines.longestVisibleLength != longest) return false;
+  // Nearest fold boundary: the display index is the last visible line at or
+  // before the source line.
+  var display = 0;
+  for (var line = 0; line < lines.starts.length; line++) {
+    while (display + 1 < reference.length && reference[display + 1] <= line) {
+      display++;
+    }
+    if (lines.displayIndexOf(line) != display) return false;
+  }
+  return true;
 }
