@@ -375,7 +375,8 @@ class _JsonTableState extends State<JsonTable> {
   JsonDocument? _lastDocument;
   Object? _editingInitialValue;
   bool _editingInitialCaptured = false;
-  JsonNodeId? _activeRowId;
+  // The active row lives in the session (`activeRowId`): the mounted
+  // pane reports it so headless bars can target Copy at it.
 
   JsonDocumentController get _doc => _document!;
 
@@ -396,6 +397,7 @@ class _JsonTableState extends State<JsonTable> {
     _toolbarCopyTimer?.cancel();
     _selectionCopyTimer?.cancel();
     _statusCopyTimer?.cancel();
+    _session.unregisterHeadlessHandlers();
     _session.removeListener(_onSessionChanged);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _cellText.dispose();
@@ -421,6 +423,7 @@ class _JsonTableState extends State<JsonTable> {
     _ownsSession = widget.session == null;
     _session = widget.session ?? JsonTableSession();
     _session.addListener(_onSessionChanged);
+    _registerSessionHandlers(_session);
     if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
     _searchText = TextEditingController(text: _session.searchQuery);
     _replaceText = TextEditingController();
@@ -431,11 +434,13 @@ class _JsonTableState extends State<JsonTable> {
     super.didUpdateWidget(oldWidget);
     if (widget.session != oldWidget.session) {
       widget.transitionGuardSink?.call(null);
+      _session.unregisterHeadlessHandlers();
       _session.removeListener(_onSessionChanged);
       if (_ownsSession) _session.dispose();
       _ownsSession = widget.session == null;
       _session = widget.session ?? JsonTableSession();
       _session.addListener(_onSessionChanged);
+      _registerSessionHandlers(_session);
       _derivedValid = false;
       _searchText.dispose();
       _replaceText.dispose();
@@ -576,7 +581,6 @@ class _JsonTableState extends State<JsonTable> {
     final owner = _session.targetDocumentOwner;
     if (owner != null && !identical(owner, _doc)) {
       _session.resetForNewLoadSilently();
-      _activeRowId = null;
       _lastSelectionTargetId = null;
     }
     final beforeTargetId = _session.targetId;
@@ -588,9 +592,24 @@ class _JsonTableState extends State<JsonTable> {
     final beforeCurrent = _session.currentSearchMatchIndex;
     final beforeSelected = _session.selectedRowIds;
     final beforeAnchor = _session.selectionAnchorId;
+    final beforeRowCount = _session.rowCount;
+    final beforeDisplayedRowCount = _session.displayedRowCount;
+    final beforeFormattedTargetPath = _session.formattedTargetPath;
 
     final targets = _targets(document);
     if (targets.isEmpty) {
+      _session.setStatusSilently(
+        formattedTargetPath: null,
+        rowCount: 0,
+        displayedRowCount: 0,
+      );
+      _lastDisplayedRows = const [];
+      _lastColumns = const [];
+      if (beforeRowCount != 0 ||
+          beforeDisplayedRowCount != 0 ||
+          beforeFormattedTargetPath != null) {
+        _scheduleDerivedNotify(_session);
+      }
       final derived = _TableDerived(
         targets: targets,
         target: null,
@@ -648,6 +667,11 @@ class _JsonTableState extends State<JsonTable> {
         : sortedRows;
     _lastDisplayedRows = displayedRows;
     _lastColumns = columns;
+    _session.setStatusSilently(
+      formattedTargetPath: document.formatPath(target),
+      rowCount: rows.length,
+      displayedRowCount: displayedRows.length,
+    );
     if (widget.options.enableRowSelection) {
       if (_lastSelectionTargetId != null &&
           _lastSelectionTargetId != target.id) {
@@ -667,7 +691,10 @@ class _JsonTableState extends State<JsonTable> {
         beforeError != _session.searchError ||
         beforeCurrent != _session.currentSearchMatchIndex ||
         !_sameIds(beforeSelected, _session.selectedRowIds) ||
-        beforeAnchor != _session.selectionAnchorId;
+        beforeAnchor != _session.selectionAnchorId ||
+        beforeRowCount != _session.rowCount ||
+        beforeDisplayedRowCount != _session.displayedRowCount ||
+        beforeFormattedTargetPath != _session.formattedTargetPath;
     if (derivedChanged) _scheduleDerivedNotify(_session);
 
     final derived = _TableDerived(
@@ -758,7 +785,6 @@ class _JsonTableState extends State<JsonTable> {
     _lastDocument = document;
     if (freshLoad) {
       _session.resetForNewLoad();
-      _activeRowId = null;
     }
     if (!identityChanged && !freshLoad) return;
     _ensureDerived(document);
@@ -921,7 +947,7 @@ class _JsonTableState extends State<JsonTable> {
     // Editing a cell hides the Find panel (query and matches are kept).
     _session.setSearchVisibleSilently(false);
     final text = cell == null ? '' : _cellDisplayText(cell);
-    _activeRowId = row.id;
+    _session.setActiveRow(row.id);
     _editingInitialValue = cell?.value;
     _editingInitialCaptured = cell != null;
     setState(() {
@@ -1740,8 +1766,10 @@ class _JsonTableState extends State<JsonTable> {
                           replaceExpanded: _replaceExpanded,
                           onReplaceExpandedChanged: (value) =>
                               setState(() => _replaceExpanded = value),
-                          onReplace: _replaceTableCurrent,
-                          onReplaceAll: _replaceTableAll,
+                          onReplace: (replacement) =>
+                              _session.replaceCurrent(replacement).count,
+                          onReplaceAll: (replacement) =>
+                              _session.replaceAll(replacement).count,
                           canReplace:
                               !widget.readOnly && _session.searchMatchCount > 0,
                           canReplaceAll:
@@ -2195,12 +2223,31 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   /// Replaces the active match's cell as one atomic edit.
-  int _replaceTableCurrent(String replacement) {
-    if (widget.readOnly || !_leaveCell()) return 0;
+  ///
+  /// The find bar's Replace action and [JsonTableSession.replaceCurrent]
+  /// share this handler; the session result's `count` is what the find
+  /// bar's `int` callback returns.
+  JsonTableEditResult _replaceCurrentFromSession(String replacement) {
+    if (widget.readOnly) {
+      return const JsonTableEditResult.failure(JsonTableEditFailure.readOnly);
+    }
+    if (!_leaveCell()) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.cellEditOpen,
+      );
+    }
     final match = _session.currentSearchMatch;
-    if (match == null) return 0;
+    if (match == null) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.noSearchMatch,
+      );
+    }
     final resolved = _resolveTableMatch(match);
-    if (resolved == null) return 0;
+    if (resolved == null) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.noSearchMatch,
+      );
+    }
     final rowNumber = (resolved.row.arrayIndex ?? 0) + 1;
     final cell = resolved.cell;
     if (cell == null ||
@@ -2208,12 +2255,18 @@ class _JsonTableState extends State<JsonTable> {
         cell.isCircularReference ||
         !_allowed(cell, JsonEditAction.editValue)) {
       _rejectTableReplace(rowNumber, resolved.column.label);
-      return 0;
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.rejected,
+        message: _noticeMessage,
+      );
     }
     final plan = _planTableReplacement(cell, replacement);
     if (plan == null) {
       _rejectTableReplace(rowNumber, resolved.column.label);
-      return 0;
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.rejected,
+        message: _noticeMessage,
+      );
     }
     final result = _doc.applyEdits([
       JsonSetValueEdit(targetId: cell.id, value: plan.value),
@@ -2221,28 +2274,49 @@ class _JsonTableState extends State<JsonTable> {
     if (!result.applied) {
       widget.onEditRejected?.call(result);
       _rejectTableReplace(rowNumber, resolved.column.label);
-      return 0;
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.rejected,
+        message: _noticeMessage,
+        editResult: result,
+      );
     }
     _noticeMessage = null;
     setState(() {});
     _revealTableMatch();
-    return plan.count;
+    return JsonTableEditResult.success(count: plan.count, editResult: result);
   }
 
   /// Replaces every match as one atomic batch.
   ///
   /// Every cell is permission- and typing-checked against a snapshot
   /// first; on any stale, invalid, or denied cell nothing changes, the
-  /// offending cell is reported, and the query is kept.
-  int _replaceTableAll(String replacement) {
-    if (widget.readOnly || !_leaveCell()) return 0;
+  /// offending cell is reported, and the query is kept. The find bar's
+  /// Replace all action and [JsonTableSession.replaceAll] share this
+  /// handler.
+  JsonTableEditResult _replaceAllFromSession(String replacement) {
+    if (widget.readOnly) {
+      return const JsonTableEditResult.failure(JsonTableEditFailure.readOnly);
+    }
+    if (!_leaveCell()) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.cellEditOpen,
+      );
+    }
     final snapshot = _session.searchMatches;
-    if (snapshot.isEmpty) return 0;
+    if (snapshot.isEmpty) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.noSearchMatch,
+      );
+    }
     final edits = <JsonEdit>[];
     var total = 0;
     for (final match in snapshot) {
       final resolved = _resolveTableMatch(match);
-      if (resolved == null) return 0;
+      if (resolved == null) {
+        return const JsonTableEditResult.failure(
+          JsonTableEditFailure.noSearchMatch,
+        );
+      }
       final rowNumber = (resolved.row.arrayIndex ?? 0) + 1;
       final cell = resolved.cell;
       if (cell == null ||
@@ -2250,17 +2324,27 @@ class _JsonTableState extends State<JsonTable> {
           cell.isCircularReference ||
           !_allowed(cell, JsonEditAction.editValue)) {
         _rejectTableReplace(rowNumber, resolved.column.label);
-        return 0;
+        return JsonTableEditResult.failure(
+          JsonTableEditFailure.rejected,
+          message: _noticeMessage,
+        );
       }
       final plan = _planTableReplacement(cell, replacement);
       if (plan == null) {
         _rejectTableReplace(rowNumber, resolved.column.label);
-        return 0;
+        return JsonTableEditResult.failure(
+          JsonTableEditFailure.rejected,
+          message: _noticeMessage,
+        );
       }
       edits.add(JsonSetValueEdit(targetId: cell.id, value: plan.value));
       total += plan.count;
     }
-    if (edits.isEmpty) return 0;
+    if (edits.isEmpty) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.noSearchMatch,
+      );
+    }
     final result = _doc.applyEdits(edits);
     if (!result.applied) {
       widget.onEditRejected?.call(result);
@@ -2271,12 +2355,16 @@ class _JsonTableState extends State<JsonTable> {
           first.column.label,
         );
       }
-      return 0;
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.rejected,
+        message: _noticeMessage,
+        editResult: result,
+      );
     }
     _noticeMessage = null;
     setState(() {});
     _revealTableMatch();
-    return total;
+    return JsonTableEditResult.success(count: total, editResult: result);
   }
 
   bool _headerCheckboxAllSelected(List<JsonNode> displayed) =>
@@ -2325,9 +2413,17 @@ class _JsonTableState extends State<JsonTable> {
     if (_headerCheckboxAllSelected(displayed)) {
       _session.clearRowSelection();
     } else {
-      _session.selectRows([for (final row in displayed) row.id]);
+      _session.selectAllDisplayedRows();
     }
     setState(() {});
+  }
+
+  /// Selects every currently displayed row (the headless
+  /// [JsonTableSession.selectAllDisplayedRows] handler and the
+  /// selection bar's Select all action).
+  void _selectAllDisplayedRowsFromSession() {
+    if (!widget.options.enableRowSelection) return;
+    _session.selectRows([for (final row in _lastDisplayedRows) row.id]);
   }
 
   /// Selected rows in current displayed order (hidden rows excluded).
@@ -2345,8 +2441,8 @@ class _JsonTableState extends State<JsonTable> {
     });
   }
 
-  Future<void> _copyToolbarSelection(List<JsonNode> rows) async {
-    await _copySelectedRows(rows);
+  Future<void> _copyToolbarSelection() async {
+    await _copySelectedRows();
     _showToolbarCopied();
   }
 
@@ -2355,8 +2451,19 @@ class _JsonTableState extends State<JsonTable> {
     _showToolbarCopied();
   }
 
-  Future<void> _copySelectionWithFeedback(List<JsonNode> rows) async {
-    await _copySelectedRows(rows);
+  /// Toolbar Copy with no selection and no custom `onCopyValue` hook:
+  /// copies [JsonTableSession.copyTargetText] (the active row).
+  Future<void> _copyToolbarTarget() async {
+    final text = _session.copyTargetText();
+    if (text != null) {
+      await _writeClipboard(text);
+      widget.onJsonCopied?.call(text);
+    }
+    _showToolbarCopied();
+  }
+
+  Future<void> _copySelectionWithFeedback() async {
+    await _copySelectedRows();
     _showSelectionCopied();
   }
 
@@ -2370,16 +2477,59 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   /// Copies the selected full row objects as a JSON array, in display
-  /// order (also for a single row).
-  Future<void> _copySelectedRows(List<JsonNode> rows) async {
-    final document = _doc.document;
-    final values = [for (final row in rows) document.subtreeJsonValue(row)];
-    final indent = widget.options.copyIndent;
-    final text = indent == null
-        ? jsonEncode(values)
-        : JsonEncoder.withIndent(indent).convert(values);
+  /// order (also for a single row), via
+  /// [JsonTableSession.encodeSelectedRows] — the same text headless
+  /// Copy actions produce.
+  Future<void> _copySelectedRows() async {
+    final text = _session.encodeSelectedRows();
+    if (text == null) return;
     await _writeClipboard(text);
     widget.onJsonCopied?.call(text);
+  }
+
+  /// Effective copy indent for a headless encode: an explicit [indent]
+  /// wins (empty means compact), otherwise the pane's `copyIndent`.
+  String? _effectiveCopyIndent(String? indent) =>
+      indent ?? widget.options.copyIndent;
+
+  String _encodeRowsAsArray(List<JsonNode> rows, String? indent) {
+    final document = _doc.document;
+    final values = [for (final row in rows) document.subtreeJsonValue(row)];
+    return indent == null || indent.isEmpty
+        ? jsonEncode(values)
+        : JsonEncoder.withIndent(indent).convert(values);
+  }
+
+  /// The active displayed row, or `null` (the toolbar Copy fallback).
+  JsonNode? _activeDisplayedRow() {
+    final activeId = _session.activeRowId;
+    if (activeId == null) return null;
+    for (final row in _lastDisplayedRows) {
+      if (row.id == activeId) return row;
+    }
+    return null;
+  }
+
+  String? _encodeSelectedRowsFromSession({String? indent}) {
+    final rows = _selectedRowsInDisplayOrder(_lastDisplayedRows);
+    if (rows.isEmpty) return null;
+    return _encodeRowsAsArray(rows, _effectiveCopyIndent(indent));
+  }
+
+  String? _encodeActiveRowFromSession({String? indent}) {
+    final row = _activeDisplayedRow();
+    if (row == null) return null;
+    final effective = _effectiveCopyIndent(indent);
+    return _doc.document.encodeNode(
+      row,
+      indent: effective == null || effective.isEmpty ? null : effective,
+    );
+  }
+
+  String? _copyTargetTextFromSession() {
+    final selected = _encodeSelectedRowsFromSession();
+    if (selected != null) return selected;
+    return _encodeActiveRowFromSession();
   }
 
   void _rejectTableBulk() {
@@ -2387,12 +2537,31 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   /// Duplicates every selected displayed row as one atomic edit.
-  void _duplicateSelectedRows(List<JsonNode> rows) {
-    if (widget.readOnly || !_leaveCell()) return;
+  ///
+  /// The selection bar's Duplicate action and
+  /// [JsonTableSession.duplicateSelectedRows] share this handler.
+  JsonTableEditResult _duplicateSelectedRowsFromSession() {
+    if (widget.readOnly) {
+      return const JsonTableEditResult.failure(JsonTableEditFailure.readOnly);
+    }
+    if (!_leaveCell()) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.cellEditOpen,
+      );
+    }
+    final rows = _selectedRowsInDisplayOrder(_lastDisplayedRows);
+    if (rows.isEmpty) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.noSelection,
+      );
+    }
     for (final row in rows) {
       if (!_allowed(row, JsonEditAction.duplicate)) {
         _rejectTableBulk();
-        return;
+        return JsonTableEditResult.failure(
+          JsonTableEditFailure.rejected,
+          message: _noticeMessage,
+        );
       }
     }
     final result = _doc.applyEdits([
@@ -2401,19 +2570,43 @@ class _JsonTableState extends State<JsonTable> {
     if (!result.applied) {
       widget.onEditRejected?.call(result);
       _rejectTableBulk();
-      return;
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.rejected,
+        message: _noticeMessage,
+        editResult: result,
+      );
     }
     _noticeMessage = null;
     setState(() {});
+    return JsonTableEditResult.success(count: rows.length, editResult: result);
   }
 
   /// Removes every selected displayed row as one atomic edit.
-  void _removeSelectedRows(List<JsonNode> rows) {
-    if (widget.readOnly || !_leaveCell()) return;
+  ///
+  /// The selection bar's Remove action and
+  /// [JsonTableSession.removeSelectedRows] share this handler.
+  JsonTableEditResult _removeSelectedRowsFromSession() {
+    if (widget.readOnly) {
+      return const JsonTableEditResult.failure(JsonTableEditFailure.readOnly);
+    }
+    if (!_leaveCell()) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.cellEditOpen,
+      );
+    }
+    final rows = _selectedRowsInDisplayOrder(_lastDisplayedRows);
+    if (rows.isEmpty) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.noSelection,
+      );
+    }
     for (final row in rows) {
       if (!_allowed(row, JsonEditAction.remove)) {
         _rejectTableBulk();
-        return;
+        return JsonTableEditResult.failure(
+          JsonTableEditFailure.rejected,
+          message: _noticeMessage,
+        );
       }
     }
     final result = _doc.applyEdits([
@@ -2422,11 +2615,32 @@ class _JsonTableState extends State<JsonTable> {
     if (!result.applied) {
       widget.onEditRejected?.call(result);
       _rejectTableBulk();
-      return;
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.rejected,
+        message: _noticeMessage,
+        editResult: result,
+      );
     }
     _noticeMessage = null;
     _session.clearRowSelection();
     setState(() {});
+    return JsonTableEditResult.success(count: rows.length, editResult: result);
+  }
+
+  /// Registers this pane's row operations as the session's headless
+  /// handlers, so the public [JsonTableSession] actions and the
+  /// built-in bars run the identical code paths.
+  void _registerSessionHandlers(JsonTableSession session) {
+    session.registerHeadlessHandlers(
+      encodeSelectedRows: _encodeSelectedRowsFromSession,
+      encodeActiveRow: _encodeActiveRowFromSession,
+      copyTargetText: _copyTargetTextFromSession,
+      replaceCurrent: _replaceCurrentFromSession,
+      replaceAll: _replaceAllFromSession,
+      duplicateSelectedRows: _duplicateSelectedRowsFromSession,
+      removeSelectedRows: _removeSelectedRowsFromSession,
+      selectAllDisplayedRows: _selectAllDisplayedRowsFromSession,
+    );
   }
 
   /// The selection bar shown while rows are selected (tree-bar look).
@@ -2524,9 +2738,7 @@ class _JsonTableState extends State<JsonTable> {
                         icon: style.icons.selectAll,
                         label: strings.selectAll,
                         onPressed: () {
-                          _session.selectRows([
-                            for (final row in displayedRows) row.id,
-                          ]);
+                          _session.selectAllDisplayedRows();
                           setState(() {});
                         },
                       ),
@@ -2537,21 +2749,21 @@ class _JsonTableState extends State<JsonTable> {
                         copied: _selectionCopied,
                         isCopy: true,
                         onPressed: () =>
-                            unawaited(_copySelectionWithFeedback(rows)),
+                            unawaited(_copySelectionWithFeedback()),
                       ),
                       if (editable) ...[
                         const SizedBox(width: 2),
                         action(
                           icon: style.icons.duplicate,
                           label: strings.edit.duplicate,
-                          onPressed: () => _duplicateSelectedRows(rows),
+                          onPressed: _session.duplicateSelectedRows,
                         ),
                         const SizedBox(width: 2),
                         action(
                           icon: style.icons.remove,
                           label: strings.edit.remove,
                           destructive: true,
-                          onPressed: () => _removeSelectedRows(rows),
+                          onPressed: _session.removeSelectedRows,
                         ),
                       ],
                       const SizedBox(width: 2),
@@ -2595,9 +2807,9 @@ class _JsonTableState extends State<JsonTable> {
         selectionCount: rows.length,
         displayedRows: List<JsonNode>.unmodifiable(displayedRows),
         selectedRows: List<JsonNode>.unmodifiable(rows),
-        copySelection: () => unawaited(_copySelectedRows(rows)),
+        copySelection: () => unawaited(_copySelectedRows()),
         selectAll: () {
-          _session.selectRows([for (final row in displayedRows) row.id]);
+          _session.selectAllDisplayedRows();
           setState(() {});
         },
         clearSelection: () {
@@ -2605,10 +2817,8 @@ class _JsonTableState extends State<JsonTable> {
           _session.clearRowSelection();
           setState(() {});
         },
-        duplicateSelection: editable
-            ? () => _duplicateSelectedRows(rows)
-            : null,
-        removeSelection: editable ? () => _removeSelectedRows(rows) : null,
+        duplicateSelection: editable ? _session.duplicateSelectedRows : null,
+        removeSelection: editable ? _session.removeSelectedRows : null,
         placement: placement,
         style: style,
         strings: strings,
@@ -2813,7 +3023,7 @@ class _JsonTableState extends State<JsonTable> {
         ? _selectedRowsInDisplayOrder(displayedRows)
         : const <JsonNode>[];
     JsonNode? activeRow;
-    final activeId = _activeRowId;
+    final activeId = _session.activeRowId;
     if (selectedRows.isEmpty && activeId != null) {
       for (final row in displayedRows) {
         if (row.id == activeId) {
@@ -2843,11 +3053,17 @@ class _JsonTableState extends State<JsonTable> {
         icon: Icons.copy_rounded,
         enabled: copyEnabled,
         copied: _toolbarCopied,
+        // Copy routes through the session's headless text getters
+        // (selected rows, else the active row) — except that a custom
+        // `onCopyValue` hook keeps intercepting the single-row copy,
+        // exactly as row-action copies do.
         onInvoke: !copyEnabled
             ? null
             : hasSelection
-            ? () => unawaited(_copyToolbarSelection(selectedRows))
-            : () => unawaited(_copyToolbarValue(activeRow!)),
+            ? () => unawaited(_copyToolbarSelection())
+            : widget.options.onCopyValue != null
+            ? () => unawaited(_copyToolbarValue(activeRow!))
+            : _copyToolbarTarget,
       ),
     ];
     final showPicker = targets.length > 1 && widget.options.targetPath == null;

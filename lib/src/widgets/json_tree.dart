@@ -448,6 +448,7 @@ class _JsonTreeState extends State<JsonTree> {
     final documentSwapped = _bound && !identical(_documentState, document);
     if (!_bound || sessionSwapped || documentSwapped) {
       if (_bound) {
+        _sessionState?.unregisterHeadlessHandlers();
         _detachControllerListeners();
         widget.transitionGuardSink?.call(null);
         _resetInlineSession(clearText: false);
@@ -481,6 +482,7 @@ class _JsonTreeState extends State<JsonTree> {
       _boundWidgetSession = suppliedSession;
       _documentState = document;
       _engineState = _session.engine;
+      _registerSessionHandlers(_session);
       final chunkSize = widget.options.chunkSize;
       if (chunkSize != null && _session.chunkSize != chunkSize) {
         _session.chunkSize = chunkSize;
@@ -675,6 +677,7 @@ class _JsonTreeState extends State<JsonTree> {
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
     widget.transitionGuardSink?.call(null);
+    _sessionState?.unregisterHeadlessHandlers();
     if (_bound) _detachControllerListeners();
     if (_ownsSession) _sessionState?.dispose();
     // The document controller is owned (and disposed) by JsonDocumentHost
@@ -2309,6 +2312,61 @@ class _JsonTreeState extends State<JsonTree> {
       result = controller.duplicate(node.id);
     }
     _handleEditResult(result);
+  }
+
+  /// Registers this pane's focus/visibility/bulk-edit operations as the
+  /// session's headless handlers, so the public [JsonTreeSession]
+  /// getters/actions and the built-in bars run the identical code
+  /// paths (including the read-only/`canEdit` gates below).
+  void _registerSessionHandlers(JsonTreeSession session) {
+    session.registerHeadlessHandlers(
+      focusedNode: _focusedNodeFromSession,
+      searchVisible: () => _isSearchVisible,
+      setSearchVisible: _setSearchVisible,
+      duplicateSelected: _duplicateSelectedFromSession,
+      removeSelected: _removeSelectedFromSession,
+      copyTargetText: _copyTargetTextFromSession,
+    );
+  }
+
+  /// The footer/active row resolved against the current document.
+  JsonNode? _focusedNodeFromSession() {
+    final engine = _engineState;
+    if (engine == null) return null;
+    final id = _footerId.value ?? _activeId.value;
+    if (id == null) return null;
+    return engine.document.nodeById(id);
+  }
+
+  void _duplicateSelectedFromSession() {
+    if (widget.readOnly || !controller.hasSelection) return;
+    if (!_canEditSelection(JsonEditAction.duplicate)) return;
+    _duplicateNode(controller.selectedNodes.first);
+  }
+
+  void _removeSelectedFromSession() {
+    if (widget.readOnly || !controller.hasSelection) return;
+    if (!_canEditSelection(JsonEditAction.remove)) return;
+    _removeNode(controller.selectedNodes.first);
+  }
+
+  /// Toolbar Copy text: selection else focused node, mirroring
+  /// [_copyValue]'s encoding (chunk slices, collections, raw
+  /// primitives) with the pane's copy indent unless overridden.
+  String? _copyTargetTextFromSession({String? indent}) {
+    final effective = indent ?? widget.options.copyIndent;
+    if (controller.hasSelection) {
+      return controller.encodeSelection(indent: effective);
+    }
+    final node = _focusedNodeFromSession();
+    if (node == null || node.isClosingBracket) return null;
+    if (node.isRangeChunk) {
+      return controller.encodeChunk(node, indent: effective);
+    }
+    if (node.isCollection || node.isCircularReference) {
+      return controller.encodeNode(node, indent: effective);
+    }
+    return '${node.value}';
   }
 
   Future<void> _cutNode(JsonNode node) async {
@@ -4452,8 +4510,9 @@ class _JsonTreeState extends State<JsonTree> {
               label: _strings.find,
               icon: Icons.search_rounded,
               toggle: true,
-              selected: _isSearchVisible,
-              onInvoke: () => _setSearchVisible(!_isSearchVisible),
+              selected: _session.searchVisible,
+              onInvoke: () =>
+                  _session.setSearchVisible(!_session.searchVisible),
             ),
             JsonEditorCommand(
               id: 'copy',
@@ -4475,13 +4534,13 @@ class _JsonTreeState extends State<JsonTree> {
               id: 'expandAll',
               label: _strings.expandAll,
               icon: Icons.unfold_more_rounded,
-              onInvoke: controller.expandAll,
+              onInvoke: _session.expandAll,
             ),
             JsonEditorCommand(
               id: 'collapseAll',
               label: _strings.collapseAll,
               icon: Icons.unfold_less_rounded,
-              onInvoke: controller.collapseAll,
+              onInvoke: _session.collapseAll,
             ),
           ];
           final defaultToolbar = JsonEditorToolbar(
@@ -4531,7 +4590,7 @@ class _JsonTreeState extends State<JsonTree> {
           final anchor = controller.selectedNodes.first;
           final duplicateSelection =
               !widget.readOnly && _canEditSelection(JsonEditAction.duplicate)
-              ? () => _duplicateNode(anchor)
+              ? _session.duplicateSelected
               : null;
           final cutSelection =
               !widget.readOnly && _canEditSelection(JsonEditAction.cut)
@@ -4539,7 +4598,7 @@ class _JsonTreeState extends State<JsonTree> {
               : null;
           final removeSelection =
               !widget.readOnly && _canEditSelection(JsonEditAction.remove)
-              ? () => _removeNode(anchor)
+              ? _session.removeSelected
               : null;
           final defaultSelectionBar = JsonTreeSelectionBar(
             session: _session,

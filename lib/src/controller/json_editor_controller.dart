@@ -68,6 +68,15 @@ class JsonEditorController extends ChangeNotifier {
   /// Whether the table session has been created.
   bool get hasTableSession => _tableSession != null;
 
+  /// Whether a code draft has been created and diverges from the
+  /// document (see [JsonCodeSession.isDiverged]).
+  ///
+  /// `false` until the code session exists, so reading this never
+  /// creates the lazy session. Hosts use it for pending-draft
+  /// indicators (for example `JsonModeToggle.hasPendingCodeDraft`)
+  /// without reaching into the session.
+  bool get hasPendingCodeDraft => _codeSession?.isDiverged ?? false;
+
   /// Requests a switch to [next]. Returns whether the switch happened.
   ///
   /// Requests for the current mode are harmless and return `true`. When a

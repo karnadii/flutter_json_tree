@@ -483,6 +483,62 @@ Every slot builder receives a details object with the resolved session/document,
 - **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
 - **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`) is a thin adapter over the shared `JsonFindBar` bound to a `JsonTreeSession`; `JsonTreeSelectionBar` and `JsonTreeFooter` (`JsonTreeFooter(session: session)`) also bind to a session, and each can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`. `JsonEditorToolbar` is the detachable shared toolbar (explicit commands + callbacks), and `JsonFindBar` can be driven standalone through its plain values and callbacks.
 
+## Custom chrome / headless
+
+Every built-in bar is optional, and every built-in bar action is a public, documented method or getter on the pane's session — the built-in toolbar, find bar, selection bar, and status bar call the same methods your own chrome can. Hide all of them and drive the panes from app-owned widgets with a `ListenableBuilder` over the session (plus the document/editor controllers for undo/redo and mode):
+
+```dart
+final document = JsonDocumentController()..load(data);
+final editor = JsonEditorController(document: document);
+
+JsonEditor.controlled(
+  controller: editor,
+  readOnly: false,
+  showToolbar: false,
+  showSearchBar: false,
+  showSelectionBar: false,
+  showStatusBar: false, // every built-in bar hidden
+)
+
+// Your own toolbar, driven only by the public session API:
+ListenableBuilder(
+  listenable: Listenable.merge([
+    editor.codeSession,
+    editor.tableSession,
+    editor.treeSession,
+  ]),
+  builder: (context, _) => Wrap(children: [
+    TextButton(
+      onPressed: editor.codeSession.canApply
+          ? () => editor.codeSession.apply()
+          : null,
+      child: const Text('Apply'),
+    ),
+    TextButton(
+      onPressed: () => editor.codeSession.revert(),
+      child: const Text('Revert'),
+    ),
+    TextButton(
+      onPressed: () => editor.tableSession.duplicateSelectedRows(),
+      child: const Text('Duplicate'),
+    ),
+    TextButton(
+      onPressed: () => editor.treeSession.expandAll(),
+      child: const Text('Expand all'),
+    ),
+  ]),
+)
+```
+
+The surfaces by pane:
+
+- **`JsonCodeSession`**: `apply()` / `revert()` / `format()` / `minify()` / `replaceWithDraft()` returning a `JsonCodeDraftResult` (`succeeded`, a `JsonCodeDraftFailure` reason such as `staleDraft` or `invalidJson`, a localized `message`, and the rejected/accepted `JsonEditResult`); `replaceCurrent(String)` / `replaceAll(String)` find-and-replace in the draft (one local typing-undo step each); `copyText` (draft while editing, else document text); status getters `canApply`, `isStale` / `hasConflict`, `errorMessage`, `caretLine` / `caretColumn`, `isValid`, and `hasMountedEditor`. Actions need a mounted Code pane (the live draft buffer) and are no-op `notMounted` failures without one; `replaceWithDraft()` performs the confirmed overwrite immediately — confirmation and any revision re-check are the caller's job (`isStale`). Note Code keeps its compact Revert/Apply commit strip while a draft diverges even with `showToolbar: false`, so a hidden-toolbar app always has a built-in commit route unless it provides its own.
+- **`JsonTableSession`**: `encodeSelectedRows({String? indent})`, `encodeActiveRow()`, and `copyTargetText()` (selected displayed rows, else the active displayed row, else `null` — the toolbar Copy rule); `activeRowId` / `setActiveRow`; `replaceCurrent(String)` / `replaceAll(String)` (atomic batch), `duplicateSelectedRows()`, and `removeSelectedRows()` returning a `JsonTableEditResult` with a `JsonTableEditFailure` reason and affected count; `selectAllDisplayedRows()`; status getters `formattedTargetPath`, `rowCount`, `displayedRowCount`, `searchMatchCount`, and `currentSearchMatchIndex` (`targetPath` keeps the typed segments). Row actions need a mounted Table pane.
+- **`JsonTreeSession`**: the existing `expandAll()` / `collapseAll()`, `encodeSelection` / `encodeNode`, `search` / `nextMatch` / `previousMatch` / `replaceCurrent` / `replaceAll`, `filterToMatches` (with `setFilterToMatches`), and `searchOptions` scope, plus `focusedNode` / `focusedPath`, `encodeFocusedNode`, `encodeCopyTarget`, `searchVisible` / `setSearchVisible`, and the permission-gated `duplicateSelected()` / `removeSelected()` bulk edits.
+- **`JsonEditorController`**: `mode`, `requestMode`, and `hasPendingCodeDraft`, with the lazy per-mode sessions (`treeSession`, `codeSession`, `tableSession`).
+
+The example app's **Custom chrome** toggle demonstrates the whole path against the showcased `JsonEditor`.
+
 ## Keyboard Shortcuts
 
 | Shortcut                                               | Action                                                                                                   |

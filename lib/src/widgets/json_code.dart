@@ -339,11 +339,13 @@ class _JsonCodeState extends State<JsonCode> {
   void didUpdateWidget(JsonCode oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.session != oldWidget.session) {
+      _session.unregisterHeadlessHandlers();
       _session.removeListener(_onSessionChanged);
       if (_ownsSession) _session.dispose();
       _ownsSession = widget.session == null;
       _session = widget.session ?? JsonCodeSession();
       _session.addListener(_onSessionChanged);
+      _registerSessionHandlers(_session);
       _searchText.dispose();
       _replaceText.dispose();
       _searchText = TextEditingController(text: _session.searchQuery);
@@ -405,6 +407,7 @@ class _JsonCodeState extends State<JsonCode> {
     _ownsSession = widget.session == null;
     _session = widget.session ?? JsonCodeSession();
     _session.addListener(_onSessionChanged);
+    _registerSessionHandlers(_session);
     if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
     _searchText = TextEditingController(text: _session.searchQuery);
     _replaceText = TextEditingController();
@@ -937,6 +940,7 @@ class _JsonCodeState extends State<JsonCode> {
 
   @override
   void dispose() {
+    _session.unregisterHeadlessHandlers();
     _session.removeListener(_onSessionChanged);
     if (_document != null) _saveDraft(notify: false);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
@@ -1074,16 +1078,35 @@ class _JsonCodeState extends State<JsonCode> {
     _saveDraft();
   }
 
-  void _processDraft({bool? pretty, bool overwrite = false}) {
+  /// The one draft-processing path behind the built-in toolbar commands,
+  /// the `Ctrl`/`Cmd`+`Enter` shortcut, the confirmed overwrite, and the
+  /// public [JsonCodeSession] headless actions (which delegate here via
+  /// the registered handlers): `pretty: true` formats, `pretty: false`
+  /// minifies, and `pretty: null` applies (with `overwrite` allowing a
+  /// stale draft through). Results drive the headless API; the built-in
+  /// UI ignores them because it surfaces the same outcomes inline.
+  JsonCodeDraftResult _processDraft({bool? pretty, bool overwrite = false}) {
+    if (_document == null) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+    }
     final strings = _resolveStrings(context);
     final doc = _doc;
-    if (widget.readOnly) return;
+    if (widget.readOnly) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.readOnly);
+    }
+    if (!_editing) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
+    }
     final freshLoad =
         _draftLoadGeneration != null &&
         doc.loadGeneration != _draftLoadGeneration;
-    if (freshLoad) return;
+    if (freshLoad) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.freshLoad);
+    }
     final stale = _draftSource != doc.document;
-    if (pretty == null && stale && !overwrite) return;
+    if (pretty == null && stale && !overwrite) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.staleDraft);
+    }
     final Object? decoded;
     final String encoded;
     try {
@@ -1100,11 +1123,17 @@ class _JsonCodeState extends State<JsonCode> {
       _focusEditor();
       setState(() => _error = '${strings.invalidJson} ($line:$column)');
       _saveDraft();
-      return;
+      return JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.invalidJson,
+        message: _error,
+      );
     } on JsonUnsupportedObjectError {
       setState(() => _error = strings.edit.invalidNumber);
       _saveDraft();
-      return;
+      return JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.unsupportedValue,
+        message: _error,
+      );
     }
     if (pretty != null) {
       // Format/Minify operate on local draft text only, including stale
@@ -1121,13 +1150,17 @@ class _JsonCodeState extends State<JsonCode> {
       _saveDraft();
       setState(() => _error = null);
       _focusEditor();
-      return;
+      return const JsonCodeDraftResult.success();
     }
     final root = doc.document.root;
-    if (root == null) return;
+    if (root == null) {
+      return const JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.noDocumentRoot,
+      );
+    }
     if (_compactFor(doc.document) == encoded) {
       _cancel();
-      return;
+      return const JsonCodeDraftResult.success();
     }
     _applying = true;
     final JsonEditResult result;
@@ -1145,7 +1178,11 @@ class _JsonCodeState extends State<JsonCode> {
             result.validation.message ?? strings.edit.errorInvalidValue,
       );
       _saveDraft();
-      return;
+      return JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.rejected,
+        message: _error,
+        editResult: result,
+      );
     }
     // Stay in the editor on the applied document, draft text as typed.
     // Apply resets local typing history; document undo from here is the
@@ -1160,6 +1197,7 @@ class _JsonCodeState extends State<JsonCode> {
     _lastCanUndoTyping = false;
     _saveDraft();
     _focusEditor();
+    return JsonCodeDraftResult.success(editResult: result);
   }
 
   /// Asks before replacing a changed document with a stale valid draft.
@@ -1198,7 +1236,7 @@ class _JsonCodeState extends State<JsonCode> {
       _saveDraft();
       return;
     }
-    _processDraft(overwrite: true);
+    _session.replaceWithDraft();
   }
 
   /// Whether the current draft parses as JSON values.
@@ -1286,14 +1324,7 @@ class _JsonCodeState extends State<JsonCode> {
       // Ctrl+Enter (Cmd+Enter on Apple platforms) applies the draft with
       // the toolbar Apply enablement, and never inserts a newline. This
       // keeps a commit route available when the toolbar is hidden.
-      final doc = _doc;
-      final freshLoad =
-          _draftLoadGeneration != null &&
-          doc.loadGeneration != _draftLoadGeneration;
-      final stale = _draftSource != doc.document;
-      if (!stale && !freshLoad) {
-        _processDraft();
-      }
+      _session.apply();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter ||
@@ -1813,17 +1844,98 @@ class _JsonCodeState extends State<JsonCode> {
     _focusEditor();
   }
 
+  /// Registers this pane's draft operations as the session's headless
+  /// handlers, so the public [JsonCodeSession] actions and the built-in
+  /// bars run the identical code paths against the live editor buffer.
+  /// Draft mutation goes through `_text.value` (`_setTextValue`), which
+  /// resyncs the mounted edit window via `_onTextChanged` — the windowed
+  /// editor machinery is untouched.
+  void _registerSessionHandlers(JsonCodeSession session) {
+    session.registerHeadlessHandlers(
+      apply: () => _processDraft(),
+      revert: _revertFromSession,
+      format: () => _processDraft(pretty: true),
+      minify: () => _processDraft(pretty: false),
+      replaceWithDraft: _replaceWithDraftFromSession,
+      replaceCurrent: _replaceCurrentFromFind,
+      replaceAll: _replaceAllFromFind,
+      copyText: () =>
+          _editing ? _text.text : (_document == null ? null : _prettyText),
+      canApply: _canApplyFromSession,
+      isStale: _isStaleFromSession,
+    );
+  }
+
+  JsonCodeDraftResult _revertFromSession() {
+    if (widget.readOnly) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.readOnly);
+    }
+    if (!_editing) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
+    }
+    _cancel();
+    return const JsonCodeDraftResult.success();
+  }
+
+  /// The confirmed overwrite behind [JsonCodeSession.replaceWithDraft]:
+  /// the same gates as the built-in notice action (stale, valid,
+  /// same-load draft with history enabled in an editable pane), then the
+  /// shared [_processDraft] path. Confirmation is the caller's job.
+  JsonCodeDraftResult _replaceWithDraftFromSession() {
+    if (_document == null) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+    }
+    if (widget.readOnly) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.readOnly);
+    }
+    if (!_editing) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
+    }
+    final doc = _doc;
+    final freshLoad =
+        _draftLoadGeneration != null &&
+        doc.loadGeneration != _draftLoadGeneration;
+    if (freshLoad) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.freshLoad);
+    }
+    if (_draftSource == doc.document) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notStale);
+    }
+    if (!_draftIsValidJson) {
+      return const JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.invalidJson,
+      );
+    }
+    if (doc.maxHistoryEntries <= 0) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.rejected);
+    }
+    return _processDraft(overwrite: true);
+  }
+
+  /// Toolbar Apply enablement, read live: editing, editable, not stale,
+  /// and not a fresh load.
+  bool _canApplyFromSession() {
+    if (_document == null || widget.readOnly || !_editing) return false;
+    final doc = _doc;
+    final freshLoad =
+        _draftLoadGeneration != null &&
+        doc.loadGeneration != _draftLoadGeneration;
+    return !freshLoad && _draftSource == doc.document;
+  }
+
+  bool _isStaleFromSession() =>
+      _document != null && _editing && _draftSource != _doc.document;
+
   Future<void> _copyJson() async {
+    final text = _session.copyText;
     var success = true;
     try {
-      await Clipboard.setData(
-        ClipboardData(text: _editing ? _text.text : _prettyText),
-      );
+      await Clipboard.setData(ClipboardData(text: text));
     } on PlatformException {
       success = false;
     }
     if (success) {
-      widget.onJsonCopied?.call(_editing ? _text.text : _prettyText);
+      widget.onJsonCopied?.call(text);
       if (mounted && MediaQuery.supportsAnnounceOf(context)) {
         unawaited(
           SemanticsService.sendAnnouncement(
@@ -1876,20 +1988,20 @@ class _JsonCodeState extends State<JsonCode> {
           label: strings.formatJson,
           icon: Icons.format_align_left_rounded,
           enabled: !freshLoad,
-          onInvoke: () => _processDraft(pretty: true),
+          onInvoke: _session.format,
         ),
         JsonEditorCommand(
           id: 'minify',
           label: strings.minifyJson,
           icon: Icons.compress_rounded,
           enabled: !freshLoad,
-          onInvoke: () => _processDraft(pretty: false),
+          onInvoke: _session.minify,
         ),
         JsonEditorCommand(
           id: 'revert',
           label: strings.revert,
           icon: Icons.close_rounded,
-          onInvoke: _cancel,
+          onInvoke: _session.revert,
         ),
         JsonEditorCommand(
           id: 'apply',
@@ -1897,7 +2009,7 @@ class _JsonCodeState extends State<JsonCode> {
           icon: Icons.check_rounded,
           primary: true,
           enabled: !stale && !freshLoad,
-          onInvoke: () => _processDraft(),
+          onInvoke: _session.apply,
         ),
       ],
     ];
@@ -1972,7 +2084,7 @@ class _JsonCodeState extends State<JsonCode> {
           id: 'revert',
           label: strings.revert,
           icon: Icons.close_rounded,
-          onInvoke: _cancel,
+          onInvoke: _session.revert,
         ),
         JsonEditorCommand(
           id: 'apply',
@@ -1980,7 +2092,7 @@ class _JsonCodeState extends State<JsonCode> {
           icon: Icons.check_rounded,
           primary: true,
           enabled: !stale && !freshLoad,
-          onInvoke: () => _processDraft(),
+          onInvoke: _session.apply,
         ),
       ],
       style: style,
@@ -2183,8 +2295,8 @@ class _JsonCodeState extends State<JsonCode> {
                       replaceExpanded: _replaceExpanded,
                       onReplaceExpandedChanged: (value) =>
                           setState(() => _replaceExpanded = value),
-                      onReplace: _replaceCurrentFromFind,
-                      onReplaceAll: _replaceAllFromFind,
+                      onReplace: _session.replaceCurrent,
+                      onReplaceAll: _session.replaceAll,
                       canReplace:
                           _editing &&
                           !widget.readOnly &&

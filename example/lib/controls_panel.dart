@@ -49,6 +49,7 @@ class ExampleConfig {
     this.flattenNested = true,
     this.enableTableRowSelection = false,
     this.treeIndentWidth = 0,
+    this.customChrome = false,
   });
 
   /// Selected index in [exampleDatasets].
@@ -178,6 +179,10 @@ class ExampleConfig {
   /// Tree indent width in logical pixels; 0 means the size preset.
   final double treeIndentWidth;
 
+  /// Whether every built-in bar is hidden and the showcase drives the
+  /// editor through the public session/controller API instead.
+  final bool customChrome;
+
   /// Path formats passed to `JsonTree.copyPathFormats`.
   ///
   /// JSONPath is always first, so it stays the default copy format.
@@ -231,6 +236,7 @@ class ExampleConfig {
     bool? enableTableRowSelection,
     bool? flattenNested,
     double? treeIndentWidth,
+    bool? customChrome,
   }) {
     return ExampleConfig(
       datasetIndex: datasetIndex ?? this.datasetIndex,
@@ -277,6 +283,7 @@ class ExampleConfig {
           enableTableRowSelection ?? this.enableTableRowSelection,
       flattenNested: flattenNested ?? this.flattenNested,
       treeIndentWidth: treeIndentWidth ?? this.treeIndentWidth,
+      customChrome: customChrome ?? this.customChrome,
     );
   }
 }
@@ -861,6 +868,22 @@ class ControlsPanel extends StatelessWidget {
             ],
           ),
         ],
+        const SizedBox(height: 12),
+        _controlCard(
+          context,
+          title: 'Custom chrome',
+          icon: Icons.web_asset_off_outlined,
+          children: [
+            _switchRow(
+              context,
+              'Custom chrome',
+              'Hide every built-in bar; drive the editor from the '
+                  'showcase toolbar via the public session API',
+              config.customChrome,
+              (v) => onConfigChanged(config.copyWith(customChrome: v)),
+            ),
+          ],
+        ),
         if (mode == JsonEditorMode.tree) ...[
           const SizedBox(height: 12),
           _controlCard(

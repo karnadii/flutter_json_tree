@@ -4,8 +4,100 @@ import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 
 import '../core/json_document.dart';
+import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
 import '../core/text_search.dart';
+
+/// Why a headless Code draft action (see [JsonCodeSession.apply] and
+/// friends) did not run.
+enum JsonCodeDraftFailure {
+  /// No `JsonCode` pane is mounted for this session, so the action has no
+  /// live draft or document to act on.
+  notMounted,
+
+  /// The mounted pane is read-only (`JsonCode.readOnly` is `true`).
+  readOnly,
+
+  /// The mounted pane is not editing (no live draft exists).
+  notEditing,
+
+  /// The draft is stale: the document changed since the draft began, so
+  /// ordinary Apply is refused (see [JsonCodeSession.replaceWithDraft]).
+  staleDraft,
+
+  /// The draft belongs to a previous document load and was discarded.
+  freshLoad,
+
+  /// The draft is not valid JSON.
+  invalidJson,
+
+  /// The decoded draft contains a value JSON cannot re-encode.
+  unsupportedValue,
+
+  /// The draft is not stale, so there is no confirmed overwrite to perform.
+  notStale,
+
+  /// The document root is missing.
+  noDocumentRoot,
+
+  /// The document controller rejected the edit; see
+  /// [JsonCodeDraftResult.editResult].
+  rejected,
+}
+
+/// Outcome of a headless Code draft action ([JsonCodeSession.apply],
+/// [JsonCodeSession.revert], [JsonCodeSession.format],
+/// [JsonCodeSession.minify], [JsonCodeSession.replaceWithDraft]).
+///
+/// On success, [failure] is `null`. On failure, [failure] names the reason
+/// and [message] carries the localized, user-presentable detail when the
+/// mounted pane produced one (for example the `line:column` parse error or
+/// the validator's rejection message); [editResult] carries the rejected
+/// [JsonEditResult] when the document controller refused the edit.
+@immutable
+class JsonCodeDraftResult {
+  /// A successful action. [editResult] is set for Apply/Replace-with-draft
+  /// commits and `null` for local draft actions (Revert, Format, Minify).
+  const JsonCodeDraftResult.success({this.editResult, this.message})
+    : succeeded = true,
+      failure = null;
+
+  /// A failed action with the given [failure] reason.
+  const JsonCodeDraftResult.failure(
+    this.failure, {
+    this.message,
+    this.editResult,
+  }) : succeeded = false;
+
+  /// Whether the action succeeded.
+  final bool succeeded;
+
+  /// Why the action failed, or `null` on success.
+  final JsonCodeDraftFailure? failure;
+
+  /// Localized detail for [failure], when available.
+  final String? message;
+
+  /// The document edit result for Apply commits and rejections, or `null`.
+  final JsonEditResult? editResult;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JsonCodeDraftResult &&
+          succeeded == other.succeeded &&
+          failure == other.failure &&
+          message == other.message &&
+          editResult == other.editResult;
+
+  @override
+  int get hashCode => Object.hash(succeeded, failure, message, editResult);
+
+  @override
+  String toString() =>
+      'JsonCodeDraftResult(succeeded: $succeeded, failure: $failure, '
+      'message: $message, editResult: $editResult)';
+}
 
 /// Holds the draft state of one `JsonCode` pane across unmounts and mode
 /// switches: the edited text and selection, the document revision the draft
@@ -25,6 +117,15 @@ import '../core/text_search.dart';
 /// away. Standalone `JsonCode` widgets create and dispose an internal
 /// session when none is supplied; `JsonEditorController` keeps one lazy
 /// session for its code mode.
+///
+/// The session also carries the headless draft actions ([apply], [revert],
+/// [format], [minify], [replaceWithDraft], [replaceCurrent], [replaceAll],
+/// [copyText], [canApply], [isStale]) so an app can hide every built-in bar
+/// and drive the pane from its own UI with a `ListenableBuilder`; the
+/// mounted pane registers the live-draft handlers behind them, and the
+/// built-in bars call the same methods. Without a mounted pane the
+/// actions are no-ops returning a [JsonCodeDraftFailure.notMounted]
+/// failure (see [hasMountedEditor]).
 class JsonCodeSession extends ChangeNotifier {
   TextEditingValue? _draft;
   JsonDocument? _baselineDocument;
@@ -295,6 +396,184 @@ class JsonCodeSession extends ChangeNotifier {
     }
     return true;
   }
+
+  // ---------------------------------------------------------------------
+  // Headless draft actions
+  //
+  // The mounted `JsonCode` pane registers handlers for the live draft
+  // operations below (apply/revert/format/minify/replace-with-draft, find
+  // replace in the draft, and the live copy text / commit enablement).
+  // The built-in toolbar, commit strip, keyboard Apply shortcut, and find
+  // bar all call these same public methods, so an app that hides every
+  // built-in bar drives the identical code paths from its own UI. When no
+  // pane is mounted for this session the actions are no-ops returning a
+  // [JsonCodeDraftFailure.notMounted] failure (replace returns `0`).
+  // ---------------------------------------------------------------------
+
+  JsonCodeDraftResult Function()? _applyHandler;
+  JsonCodeDraftResult Function()? _revertHandler;
+  JsonCodeDraftResult Function()? _formatHandler;
+  JsonCodeDraftResult Function()? _minifyHandler;
+  JsonCodeDraftResult Function()? _replaceWithDraftHandler;
+  int Function(String)? _replaceCurrentHandler;
+  int Function(String)? _replaceAllHandler;
+  String? Function()? _copyTextHandler;
+  bool Function()? _canApplyHandler;
+  bool Function()? _isStaleHandler;
+
+  /// Registers the mounted pane's headless handlers.
+  ///
+  /// Internal plumbing: the mounted `JsonCode` widget registers its draft
+  /// operations on mount (and on session swap) and unregisters them on
+  /// dispose, so session actions always act on the live editor buffer.
+  @internal
+  void registerHeadlessHandlers({
+    required JsonCodeDraftResult Function() apply,
+    required JsonCodeDraftResult Function() revert,
+    required JsonCodeDraftResult Function() format,
+    required JsonCodeDraftResult Function() minify,
+    required JsonCodeDraftResult Function() replaceWithDraft,
+    required int Function(String) replaceCurrent,
+    required int Function(String) replaceAll,
+    required String? Function() copyText,
+    required bool Function() canApply,
+    required bool Function() isStale,
+  }) {
+    _applyHandler = apply;
+    _revertHandler = revert;
+    _formatHandler = format;
+    _minifyHandler = minify;
+    _replaceWithDraftHandler = replaceWithDraft;
+    _replaceCurrentHandler = replaceCurrent;
+    _replaceAllHandler = replaceAll;
+    _copyTextHandler = copyText;
+    _canApplyHandler = canApply;
+    _isStaleHandler = isStale;
+  }
+
+  /// Clears the mounted pane's headless handlers (on unmount/swap).
+  ///
+  /// Internal plumbing shared with the mounted `JsonCode` widget.
+  @internal
+  void unregisterHeadlessHandlers() {
+    _applyHandler = null;
+    _revertHandler = null;
+    _formatHandler = null;
+    _minifyHandler = null;
+    _replaceWithDraftHandler = null;
+    _replaceCurrentHandler = null;
+    _replaceAllHandler = null;
+    _copyTextHandler = null;
+    _canApplyHandler = null;
+    _isStaleHandler = null;
+  }
+
+  /// Whether a `JsonCode` pane is currently mounted for this session.
+  ///
+  /// [apply] and friends are no-ops returning
+  /// [JsonCodeDraftFailure.notMounted] while this is `false`.
+  bool get hasMountedEditor => _applyHandler != null;
+
+  /// Applies the current draft as one undoable document edit.
+  ///
+  /// This is the exact code path of the built-in toolbar Apply button and
+  /// the `Ctrl`/`Cmd`+`Enter` shortcut: read-only panes, stale drafts
+  /// (the document changed since the draft began), fresh loads, invalid
+  /// JSON, and validator rejections all fail without touching the
+  /// document, and the mounted pane keeps editing the applied document.
+  /// When no pane is mounted, returns a
+  /// [JsonCodeDraftFailure.notMounted] failure.
+  JsonCodeDraftResult apply() =>
+      _applyHandler?.call() ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Discards draft changes and restores the draft from the current
+  /// document, staying in the editor (the built-in Revert action).
+  ///
+  /// Returns a [JsonCodeDraftFailure.notMounted] failure when no pane is
+  /// mounted and a [JsonCodeDraftFailure.readOnly] /
+  /// [JsonCodeDraftFailure.notEditing] failure when the mounted pane
+  /// cannot edit.
+  JsonCodeDraftResult revert() =>
+      _revertHandler?.call() ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Pretty-prints the draft locally (the built-in Format action).
+  ///
+  /// Operates on draft text only — including stale drafts — records one
+  /// local typing-undo step, and never touches the document. Invalid
+  /// JSON fails with [JsonCodeDraftFailure.invalidJson].
+  JsonCodeDraftResult format() =>
+      _formatHandler?.call() ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Compacts the draft to single-line JSON locally (the built-in Minify
+  /// action). See [format] for the rules.
+  JsonCodeDraftResult minify() =>
+      _minifyHandler?.call() ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Replaces the current document with a stale but valid draft: the
+  /// confirmed overwrite behind the built-in notice's
+  /// Replace-with-draft action.
+  ///
+  /// Confirmation is the caller's job — this method performs the
+  /// overwrite immediately when the same validity rules as the built-in
+  /// action hold (stale draft in the same load, valid JSON, undo history
+  /// enabled, editable pane); otherwise it fails without touching the
+  /// document. Revision revalidation at commit is the mounted pane's:
+  /// a document that moved again since the draft was checked simply
+  /// makes the draft stale again, so re-check [isStale] before calling.
+  JsonCodeDraftResult replaceWithDraft() =>
+      _replaceWithDraftHandler?.call() ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Replaces the active find match in the draft (one local typing-undo
+  /// step) and returns `1`, or `0` when there is nothing to replace.
+  ///
+  /// This is the find bar's Replace action: a no-op returning `0` in
+  /// read-only panes and when no pane is mounted.
+  int replaceCurrent(String replacement) =>
+      _replaceCurrentHandler?.call(replacement) ?? 0;
+
+  /// Replaces every find match in the draft from one snapshot (one local
+  /// typing-undo step, zero-width safe) and returns the replacement
+  /// count, or `0` when nothing matched.
+  ///
+  /// This is the find bar's Replace all action: a no-op returning `0` in
+  /// read-only panes and when no pane is mounted.
+  int replaceAll(String replacement) =>
+      _replaceAllHandler?.call(replacement) ?? 0;
+
+  /// The text the built-in Copy action copies: the live draft while
+  /// editing, otherwise the current document text.
+  ///
+  /// When no pane is mounted, falls back to the saved draft snapshot, or
+  /// the saved baseline document encoded with four-space indentation, or
+  /// an empty string when neither exists.
+  String get copyText =>
+      _copyTextHandler?.call() ??
+      _draft?.text ??
+      _baselineDocument?.encode(indent: '    ') ??
+      '';
+
+  /// Whether the built-in Apply action is currently enabled: a mounted,
+  /// editable, non-stale draft in the current load.
+  ///
+  /// `false` when no pane is mounted (staleness cannot be determined
+  /// without the live document).
+  bool get canApply => _canApplyHandler?.call() ?? false;
+
+  /// Whether the draft is stale: the document changed since the draft
+  /// began, so ordinary Apply is refused until [revert] or the confirmed
+  /// [replaceWithDraft] resolves it.
+  ///
+  /// `false` when no pane is mounted or no draft exists.
+  bool get isStale => _isStaleHandler?.call() ?? false;
+
+  /// Alias of [isStale]: a stale draft conflicts with the current
+  /// document.
+  bool get hasConflict => isStale;
 
   /// Whether a draft snapshot exists.
   bool get hasDraft => _draft != null;

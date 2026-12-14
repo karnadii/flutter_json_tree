@@ -32,6 +32,14 @@ import 'json_tree_engine.dart';
 /// Document data and editing operations live on the bound
 /// [JsonDocumentController]; this session only exposes [document] as a
 /// convenience view of the bound document.
+///
+/// Every built-in bar action is also a public method or getter here
+/// (expansion, selection, search/replace, filter toggle, focused-node
+/// status, and the permission-gated bulk edits in the mounted pane), so
+/// an app can hide all built-in chrome and drive the pane from its own
+/// UI with a `ListenableBuilder`; the built-in bars call the same
+/// methods. Focus- and gate-dependent actions delegate to handlers the
+/// mounted pane registers (see [hasMountedTree]).
 class JsonTreeSession extends ChangeNotifier {
   /// Creates a session bound to [document].
   ///
@@ -72,6 +80,133 @@ class JsonTreeSession extends ChangeNotifier {
 
   void _forwardNotification() {
     if (!_disposed) notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------
+  // Headless pane state
+  //
+  // Focus, find-bar visibility, and the permission-gated selection bulk
+  // edits (duplicate/remove) live in the mounted `JsonTree` widget (they
+  // depend on its read-only mode and `canEdit` gates). The widget
+  // registers handlers for them on bind and unregisters on teardown, so
+  // the public getters/actions below — the same ones the built-in
+  // toolbar, find bar, selection bar, and status bar use — work from an
+  // app's own chrome with no `BuildContext`. Without a mounted pane,
+  // [focusedNode] is `null`, [searchVisible] falls back to the last
+  // value set through [setSearchVisible], and the bulk edits are no-ops.
+  // ---------------------------------------------------------------------
+
+  JsonNode? Function()? _focusedNodeHandler;
+  bool Function()? _searchVisibleHandler;
+  void Function(bool)? _setSearchVisibleHandler;
+  void Function()? _duplicateSelectedHandler;
+  void Function()? _removeSelectedHandler;
+  String? Function({String? indent})? _copyTargetTextHandler;
+  bool _searchVisibleFallback = false;
+
+  /// Registers the mounted pane's headless handlers.
+  ///
+  /// Internal plumbing: the mounted `JsonTree` widget registers on bind
+  /// and unregisters on teardown/session swap.
+  @internal
+  void registerHeadlessHandlers({
+    required JsonNode? Function() focusedNode,
+    required bool Function() searchVisible,
+    required void Function(bool) setSearchVisible,
+    required void Function() duplicateSelected,
+    required void Function() removeSelected,
+    required String? Function({String? indent}) copyTargetText,
+  }) {
+    _focusedNodeHandler = focusedNode;
+    _searchVisibleHandler = searchVisible;
+    _setSearchVisibleHandler = setSearchVisible;
+    _duplicateSelectedHandler = duplicateSelected;
+    _removeSelectedHandler = removeSelected;
+    _copyTargetTextHandler = copyTargetText;
+  }
+
+  /// Clears the mounted pane's headless handlers (on teardown/swap).
+  ///
+  /// Internal plumbing shared with the mounted `JsonTree` widget.
+  @internal
+  void unregisterHeadlessHandlers() {
+    _focusedNodeHandler = null;
+    _searchVisibleHandler = null;
+    _setSearchVisibleHandler = null;
+    _duplicateSelectedHandler = null;
+    _removeSelectedHandler = null;
+    _copyTargetTextHandler = null;
+  }
+
+  /// Whether a `JsonTree` pane is currently mounted for this session.
+  bool get hasMountedTree => _focusedNodeHandler != null;
+
+  /// Node currently focused in the tree (the status-bar breadcrumb
+  /// node), or `null` when no row is focused or no pane is mounted.
+  JsonNode? get focusedNode => _focusedNodeHandler?.call();
+
+  /// JSONPath of [focusedNode], or the document root's path when no row
+  /// is focused (matching the built-in footer's root fallback), or
+  /// `null` for an empty document.
+  String? get focusedPath => focusedNode?.path ?? document.root?.path;
+
+  /// Whether the built-in find bar is currently shown for this pane.
+  ///
+  /// Shortcut handling still works when the bar is hidden; this tracks
+  /// the mounted pane's visibility, falling back to the last
+  /// [setSearchVisible] value while unmounted.
+  bool get searchVisible =>
+      _searchVisibleHandler?.call() ?? _searchVisibleFallback;
+
+  /// Shows or hides the find bar for this pane.
+  ///
+  /// Delegates to the mounted pane (which also clears the search when
+  /// hiding); while unmounted, only the [searchVisible] fallback state
+  /// is recorded.
+  void setSearchVisible(bool visible) {
+    final handler = _setSearchVisibleHandler;
+    if (handler != null) {
+      handler(visible);
+    } else {
+      _searchVisibleFallback = visible;
+    }
+  }
+
+  /// Bulk-duplicates the selected nodes as one atomic edit — the
+  /// selection bar's Duplicate action, including its read-only and
+  /// `canEdit` gates in the mounted pane.
+  ///
+  /// A no-op when nothing is selected, when the mounted pane forbids
+  /// the action, or when no pane is mounted.
+  void duplicateSelected() => _duplicateSelectedHandler?.call();
+
+  /// Bulk-removes the selected nodes as one atomic edit — the
+  /// selection bar's Remove action, including its gates. See
+  /// [duplicateSelected] for the no-op cases.
+  void removeSelected() => _removeSelectedHandler?.call();
+
+  /// Encodes [focusedNode] as JSON, or `null` when no row is focused.
+  ///
+  /// [indent] pretty-prints when given. For the toolbar Copy target
+  /// (selection else focused, with the pane's copy indent and raw
+  /// primitive rendering) see [encodeCopyTarget].
+  String? encodeFocusedNode({String? indent}) {
+    final node = focusedNode;
+    return node == null ? null : encodeNode(node, indent: indent);
+  }
+
+  /// The text the built-in toolbar Copy copies: the selection when
+  /// [hasSelection], else the focused node, else `null`.
+  ///
+  /// With a mounted pane this follows the toolbar exactly (pane copy
+  /// indent by default, chunk slices encoded as their slice, primitive
+  /// values rendered raw). Without one it falls back to
+  /// [encodeSelection] / [encodeFocusedNode] with the given [indent].
+  String? encodeCopyTarget({String? indent}) {
+    final handler = _copyTargetTextHandler;
+    if (handler != null) return handler(indent: indent);
+    if (hasSelection) return encodeSelection(indent: indent);
+    return encodeFocusedNode(indent: indent);
   }
 
   /// Detaches from the document controller without disposing the session.
@@ -385,6 +520,10 @@ class JsonTreeSession extends ChangeNotifier {
 
   /// Enables or disables pruning non-matching branches while searching.
   set filterToMatches(bool value) => _engine.filterToMatches = value;
+
+  /// Enables or disables pruning non-matching branches while searching
+  /// (the find bar's filter toggle, as a method).
+  void setFilterToMatches(bool value) => _engine.filterToMatches = value;
 
   /// Number of visible matches.
   int get visibleMatchCount => _engine.visibleMatchCount;
