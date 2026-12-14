@@ -574,7 +574,7 @@ List<InlineSpan> _applyMatchHighlights(
       result.add(
         TextSpan(
           text: text.substring(segStart - spanStart, segEnd - spanStart),
-          style: span.style?.copyWith(
+          style: (span.style ?? const TextStyle()).copyWith(
             backgroundColor: range.current
                 ? palette.currentMatchFill ?? palette.matchFill
                 : palette.matchFill,

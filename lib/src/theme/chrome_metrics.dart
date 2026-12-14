@@ -41,15 +41,20 @@ class JsonEditorChromeMetrics {
     final horizontalPadding = (metrics.horizontalPadding + 6.0)
         .clamp(6.0, 16.0)
         .toDouble();
-    final buttonExtent = metrics.actionExtent.clamp(32.0, 40.0).toDouble();
+    final buttonExtent = metrics.actionExtent <= 24
+        ? (metrics.actionExtent + 6.0).clamp(28.0, 30.0).toDouble()
+        : metrics.actionExtent.clamp(30.0, 40.0).toDouble();
     final buttonHorizontalPadding = (metrics.horizontalPadding + 8.0)
-        .clamp(8.0, 16.0)
+        .clamp(8.0, 14.0)
         .toDouble();
-    final toggleExtent = metrics.actionExtent.clamp(20.0, 32.0).toDouble();
+    final buttonRadius = (metrics.borderRadius * 0.6)
+        .clamp(4.0, 8.0)
+        .toDouble();
+    final toggleExtent = metrics.actionExtent.clamp(20.0, 30.0).toDouble();
     final clearButtonExtent = (metrics.actionExtent * 0.9)
-        .clamp(18.0, 30.0)
+        .clamp(18.0, 28.0)
         .toDouble();
-    final iconSize = (buttonExtent * 0.65).clamp(13.5, 19.5).toDouble();
+    final iconSize = (buttonExtent * 0.54).clamp(14.0, 18.0).toDouble();
     final toggleIconSize = (toggleExtent * 0.62).clamp(13.0, 18.0).toDouble();
     final toggleFontSize = (fontSize * 0.92).clamp(10.5, 13.5).toDouble();
     final searchInputVerticalPadding = (metrics.verticalPadding * 0.5 + 2.0)
@@ -87,7 +92,7 @@ class JsonEditorChromeMetrics {
       ),
       buttonExtent: buttonExtent,
       buttonHorizontalPadding: buttonHorizontalPadding,
-      buttonRadius: metrics.borderRadius,
+      buttonRadius: buttonRadius,
       menuItemHeight: metrics.menuItemHeight,
       toggleExtent: toggleExtent,
       clearButtonExtent: clearButtonExtent,

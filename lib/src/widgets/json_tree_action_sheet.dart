@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
+import 'chrome/json_chrome_button.dart';
 
 /// One tappable action rendered by a [JsonTreeActionSheet].
 @internal
@@ -77,22 +81,37 @@ class JsonTreeActionSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final metrics = style.metrics;
+    final chrome = JsonEditorChromeMetrics.from(metrics);
     final palette = style.palette;
-    final background = palette.background ?? scheme.surface;
+    final baseSurface = palette.background ?? scheme.surface;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(baseSurface) == Brightness.dark;
+    final background = isDark
+        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
+        : baseSurface;
     final foreground = palette.foreground ?? palette.bracket;
-    final muted = foreground.withValues(alpha: 0.6);
+    final muted = foreground.withValues(alpha: 0.62);
     final error = palette.error ?? scheme.error;
-    final textStyle = TextStyle(
+    final titleStyle = TextStyle(
+      fontSize: chrome.fontSize + 1.5,
+      fontWeight: FontWeight.w600,
+      color: foreground,
+    );
+    final subtitleStyle = TextStyle(
       fontFamily: metrics.fontFamily,
       fontFamilyFallback: metrics.fontFamilyFallback,
-      fontSize: metrics.fontSize,
-      color: foreground,
+      fontSize: chrome.secondaryFontSize,
+      color: muted,
     );
     final remove = removeAction;
 
     return Material(
       key: const ValueKey('jsonTreeActionSheet'),
       color: background,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -103,24 +122,22 @@ class JsonTreeActionSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              padding: const EdgeInsets.only(top: 10, bottom: 4),
               child: Center(
                 child: Container(
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: muted.withValues(alpha: 0.4),
+                    color: muted.withValues(alpha: 0.35),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 10),
               child: Row(
                 children: [
-                  Icon(style.icons.more, size: 18, color: muted),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,27 +146,27 @@ class JsonTreeActionSheet extends StatelessWidget {
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: textStyle.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: titleStyle,
                         ),
-                        if (subtitle != null)
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
                           Text(
                             subtitle!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: textStyle.copyWith(
-                              fontSize: metrics.fontSize - 1,
-                              color: muted,
-                            ),
+                            style: subtitleStyle,
                           ),
+                        ],
                       ],
                     ),
                   ),
-                  IconButton(
+                  const SizedBox(width: 8),
+                  JsonEditorChromeButton(
+                    icon: style.icons.closeSearch,
                     tooltip: strings.close,
-                    icon: Icon(Icons.close_rounded, size: 18, color: muted),
+                    iconOnly: true,
                     onPressed: () => Navigator.of(context).maybePop(),
+                    style: style,
                   ),
                 ],
               ),
@@ -158,11 +175,11 @@ class JsonTreeActionSheet extends StatelessWidget {
             Flexible(
               child: ListView(
                 shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(vertical: 2),
                 children: [
-                  for (final action in actions) _tile(context, action),
-                  if (clipboardActions.isNotEmpty) _clipboardRow(context),
-                  if (remove != null) _tile(context, remove, color: error),
+                  for (final action in actions) _tile(context, action, chrome),
+                  if (clipboardActions.isNotEmpty)
+                    _clipboardRow(context, chrome),
                   if (viewerActions.isNotEmpty) ...[
                     Divider(
                       height: 9,
@@ -170,7 +187,17 @@ class JsonTreeActionSheet extends StatelessWidget {
                       endIndent: 16,
                       color: foreground.withValues(alpha: 0.12),
                     ),
-                    for (final action in viewerActions) _tile(context, action),
+                    for (final action in viewerActions)
+                      _tile(context, action, chrome),
+                  ],
+                  if (remove != null) ...[
+                    Divider(
+                      height: 9,
+                      indent: 16,
+                      endIndent: 16,
+                      color: foreground.withValues(alpha: 0.12),
+                    ),
+                    _tile(context, remove, chrome, color: error),
                   ],
                 ],
               ),
@@ -183,10 +210,10 @@ class JsonTreeActionSheet extends StatelessWidget {
 
   Widget _tile(
     BuildContext context,
-    JsonTreeActionSheetAction action, {
+    JsonTreeActionSheetAction action,
+    JsonEditorChromeMetrics chrome, {
     Color? color,
   }) {
-    final metrics = style.metrics;
     final foreground =
         color ?? style.palette.foreground ?? style.palette.bracket;
     final effective = action.enabled
@@ -195,17 +222,12 @@ class JsonTreeActionSheet extends StatelessWidget {
     return ListTile(
       key: ValueKey('jsonTreeActionSheetAction-${action.label}'),
       enabled: action.enabled,
-      leading: Icon(action.icon, size: 20, color: effective),
+      leading: Icon(action.icon, size: 19, color: effective),
       title: Text(
         action.label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontFamily: metrics.fontFamily,
-          fontFamilyFallback: metrics.fontFamilyFallback,
-          fontSize: metrics.fontSize,
-          color: effective,
-        ),
+        style: TextStyle(fontSize: chrome.fontSize + 0.5, color: effective),
       ),
       minLeadingWidth: 24,
       visualDensity: VisualDensity.compact,
@@ -213,40 +235,46 @@ class JsonTreeActionSheet extends StatelessWidget {
     );
   }
 
-  Widget _clipboardRow(BuildContext context) {
-    final metrics = style.metrics;
+  Widget _clipboardRow(BuildContext context, JsonEditorChromeMetrics chrome) {
     final foreground = style.palette.foreground ?? style.palette.bracket;
+    final labelSize = math.max(chrome.secondaryFontSize, 11.0);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Row(
         children: [
-          for (final action in clipboardActions)
+          for (var i = 0; i < clipboardActions.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
             Expanded(
               child: Tooltip(
-                message: action.label,
+                message: clipboardActions[i].label,
                 child: TextButton(
-                  key: ValueKey('jsonTreeActionSheetAction-${action.label}'),
-                  onPressed: action.enabled
-                      ? () => _run(context, action)
+                  key: ValueKey(
+                    'jsonTreeActionSheetAction-${clipboardActions[i].label}',
+                  ),
+                  onPressed: clipboardActions[i].enabled
+                      ? () => _run(context, clipboardActions[i])
                       : null,
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     foregroundColor: foreground,
+                    backgroundColor: foreground.withValues(alpha: 0.06),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(chrome.buttonRadius),
+                    ),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(action.icon, size: 18),
-                      const SizedBox(height: 2),
+                      Icon(clipboardActions[i].icon, size: 18),
+                      const SizedBox(height: 3),
                       Text(
-                        action.label,
+                        clipboardActions[i].label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontFamily: metrics.fontFamily,
-                          fontFamilyFallback: metrics.fontFamilyFallback,
-                          fontSize: metrics.fontSize - 2,
+                          fontSize: labelSize,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],
@@ -254,6 +282,7 @@ class JsonTreeActionSheet extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );

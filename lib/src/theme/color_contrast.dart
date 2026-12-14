@@ -15,7 +15,7 @@ double contrastRatio(Color a, Color b) {
 double relativeLuminance(Color color) {
   double channel(num component) {
     final value = component <= 1 ? component.toDouble() : component / 255.0;
-    return value <= 0.03928
+    return value <= 0.04045
         ? value / 12.92
         : math.pow((value + 0.055) / 1.055, 2.4).toDouble();
   }

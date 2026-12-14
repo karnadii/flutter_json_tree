@@ -4039,24 +4039,35 @@ class _JsonTreeState extends State<JsonTree> {
               ),
             );
           }
-          return SizedBox(
-            key: const ValueKey('jsonTreeStickyParents'),
-            height: height,
-            child: ClipRect(
-              child: Stack(
-                children: [
-                  Positioned.fill(child: ColoredBox(color: background)),
-                  for (final slot in slots) slot,
-                  PositionedDirectional(
-                    start: 0,
-                    end: 0,
-                    bottom: 0,
-                    height: 1,
-                    child: ColoredBox(
-                      color: foreground.withValues(alpha: 0.15),
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: SizedBox(
+              key: const ValueKey('jsonTreeStickyParents'),
+              height: height,
+              child: ClipRect(
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: ColoredBox(color: background)),
+                    for (final slot in slots) slot,
+                    PositionedDirectional(
+                      start: 0,
+                      end: 0,
+                      bottom: 0,
+                      height: 1,
+                      child: ColoredBox(
+                        color: foreground.withValues(alpha: 0.14),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -4117,8 +4128,9 @@ class _JsonTreeState extends State<JsonTree> {
       onNextMatch: controller.nextMatch,
       onPreviousMatch: controller.previousMatch,
       onClearSearch: controller.clearSearch,
-      showDefaultRowActions: widget.options.showDefaultRowActions,
-      rowActionsBuilder: widget.options.rowActionsBuilder,
+      showDefaultRowActions: false,
+      rowActionsBuilder: null,
+      readOnly: widget.readOnly,
       rowBuilder: widget.options.rowBuilder,
       valueBuilder: widget.options.valueBuilder,
       enableContextMenu: false,
@@ -4445,7 +4457,7 @@ class _JsonTreeState extends State<JsonTree> {
                 bottom: 0,
                 // Sit just inside the trailing scrollbar so neither covers
                 // the other; both stay pinned to the viewport.
-                end: 12,
+                end: widget.showScrollbar ? 12 : 2,
                 width: 8,
                 child: IgnorePointer(
                   child: CustomPaint(

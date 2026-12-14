@@ -174,6 +174,7 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
     required TextStyle textStyle,
     required double maxWidth,
     String? hint,
+    bool hasSuffix = false,
   }) {
     final sample = text.isNotEmpty ? text : (hint ?? 'MM');
     final painter = TextPainter(
@@ -187,11 +188,12 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
       maxLines: 1,
     )..layout();
     // Account for horizontal padding (8px), 1px border on each side (2px),
-    // caret width (1.5px), and a small subpixel buffer so long strings never
-    // scroll horizontally before hitting [maxWidth].
-    final measured = painter.width.ceilToDouble() + 16;
+    // caret width (1.5px), optional enum dropdown suffix (24px), and a small
+    // subpixel buffer so long strings never scroll horizontally before hitting
+    // [maxWidth].
+    final measured = painter.width.ceilToDouble() + 16 + (hasSuffix ? 24 : 0);
     painter.dispose();
-    final minWidth = math.min(28.0, maxWidth);
+    final minWidth = math.min(hasSuffix ? 52.0 : 28.0, maxWidth);
     return measured.clamp(minWidth, math.max(minWidth, maxWidth));
   }
 
@@ -335,15 +337,22 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
     final hasError = widget.error != null;
     final borderColor = hasError
         ? (palette.error ?? scheme.error)
+        : widget.isProvisional
+        ? palette.focusRing.withValues(alpha: 0.9)
         : palette.focusRing.withValues(alpha: 0.75);
     final fillColor = hasError
         ? scheme.errorContainer.withValues(alpha: 0.45)
+        : widget.isProvisional
+        ? palette.focusRing.withValues(alpha: 0.2)
         : palette.focusRing.withValues(alpha: 0.14);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: fillColor,
-        border: Border.all(color: borderColor),
-        borderRadius: BorderRadius.circular(3),
+        border: Border.all(
+          color: borderColor,
+          width: widget.isProvisional ? 1.5 : 1,
+        ),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -419,12 +428,17 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
               28.0,
               constraints.maxWidth - keyWidth - quotesWidth - 4,
             );
+            final hasEnumSuffix =
+                widget.enumValues != null &&
+                widget.enumValues!.isNotEmpty &&
+                !widget.isProvisional;
             final fieldWidth = _measureFieldWidth(
               context,
               text: widget.controller.text,
               textStyle: textStyle,
               maxWidth: availableForValue,
               hint: hint,
+              hasSuffix: hasEnumSuffix,
             );
             return Row(
               crossAxisAlignment: CrossAxisAlignment.center,

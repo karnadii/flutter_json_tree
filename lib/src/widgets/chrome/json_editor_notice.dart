@@ -72,21 +72,23 @@ class JsonEditorNotice extends StatelessWidget {
     final surface = paletteBg != null && paletteBg.a > 0
         ? paletteBg
         : scheme.surface;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(surface) == Brightness.dark;
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final errorColor = style.palette.error ?? scheme.error;
+    final warningColor = isDark
+        ? const Color(0xFFFBBF24)
+        : const Color(0xFFB45309);
     final (icon, severityColor) = switch (severity) {
       JsonEditorNoticeSeverity.info => (
         style.icons.info,
         style.palette.link ?? scheme.primary,
       ),
-      JsonEditorNoticeSeverity.warning => (
-        style.icons.warning,
-        scheme.tertiary,
-      ),
+      JsonEditorNoticeSeverity.warning => (style.icons.warning, warningColor),
       JsonEditorNoticeSeverity.error => (style.icons.error, errorColor),
     };
     final background = Color.alphaBlend(
-      severityColor.withValues(alpha: 0.1),
+      severityColor.withValues(alpha: isDark ? 0.15 : 0.09),
       surface,
     );
     final iconColor = _contrasting(severityColor, background);
@@ -97,8 +99,9 @@ class JsonEditorNotice extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: background,
-          border: Border(
-            bottom: BorderSide(color: foreground.withValues(alpha: 0.14)),
+          border: BorderDirectional(
+            start: BorderSide(color: iconColor, width: 3),
+            bottom: BorderSide(color: severityColor.withValues(alpha: 0.25)),
           ),
         ),
         child: Padding(
@@ -117,14 +120,22 @@ class JsonEditorNotice extends StatelessWidget {
                   style: TextStyle(fontSize: chrome.fontSize, color: textColor),
                 ),
               ),
-              for (final action in actions) ...[
+              if (actions.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                action,
+                Flexible(
+                  flex: 0,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: actions,
+                  ),
+                ),
               ],
               if (onDismiss != null) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 JsonEditorChromeButton(
-                  icon: style.icons.clearSearch,
+                  icon: style.icons.closeSearch,
                   tooltip: strings.close,
                   iconOnly: true,
                   variant: JsonEditorChromeButtonVariant.secondary,

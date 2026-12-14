@@ -41,7 +41,15 @@ class JsonEditorStatusBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: this.style);
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final scheme = Theme.of(context).colorScheme;
     final foreground = style.palette.foreground ?? style.palette.bracket;
+    final baseSurface = style.palette.background ?? scheme.surface;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(baseSurface) == Brightness.dark;
+    final barColor = Color.alphaBlend(
+      foreground.withValues(alpha: isDark ? 0.04 : 0.025),
+      baseSurface,
+    );
     final resolvedPadding = (padding ?? chrome.barPadding).resolve(
       Directionality.of(context),
     );
@@ -53,9 +61,9 @@ class JsonEditorStatusBar extends StatelessWidget {
       padding: resolvedPadding,
       alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
-        color: style.palette.background,
+        color: barColor,
         border: Border(
-          top: BorderSide(color: foreground.withValues(alpha: 0.3)),
+          top: BorderSide(color: foreground.withValues(alpha: 0.14)),
         ),
       ),
       child: Row(
@@ -94,6 +102,7 @@ class JsonEditorStatusBarText extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: chrome.secondaryFontSize,
+        fontFeatures: const [FontFeature.tabularFigures()],
         color: color ?? foreground.withValues(alpha: 0.8),
       ),
     );

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/json_code_session.dart';
 import '../controller/json_editor_controller.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
+import '../theme/json_tree_theme.dart';
 
 /// Which presentation a `JsonEditor` shows for its document.
 ///
@@ -175,6 +177,10 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
         widget.strings ??
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
+    final style = JsonEditorTheme.resolve(context);
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final accent = style.palette.focusRing;
     final labels = [resolved.treeMode, resolved.codeMode, resolved.tableMode];
     const icons = [
       Icons.account_tree_outlined,
@@ -187,10 +193,42 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
         final compact = constraints.maxWidth < 276 * scale;
         return SegmentedButton<JsonEditorMode>(
           showSelectedIcon: false,
-          style: const ButtonStyle(
+          style: ButtonStyle(
             visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: WidgetStatePropertyAll(Size(0, chrome.buttonExtent)),
             padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 8),
+              EdgeInsets.symmetric(horizontal: chrome.buttonHorizontalPadding),
+            ),
+            textStyle: WidgetStatePropertyAll(
+              TextStyle(fontSize: chrome.fontSize, fontWeight: FontWeight.w500),
+            ),
+            foregroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) return accent;
+              return foreground.withValues(alpha: 0.78);
+            }),
+            backgroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return accent.withValues(alpha: 0.14);
+              }
+              return Colors.transparent;
+            }),
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.hovered)) {
+                return foreground.withValues(alpha: 0.06);
+              }
+              if (states.contains(WidgetState.pressed)) {
+                return foreground.withValues(alpha: 0.1);
+              }
+              return null;
+            }),
+            side: WidgetStatePropertyAll(
+              BorderSide(color: foreground.withValues(alpha: 0.18)),
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(chrome.buttonRadius),
+              ),
             ),
           ),
           segments: [
@@ -201,32 +239,29 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
                     ? Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          Icon(icons[value.index], size: 17),
+                          Icon(icons[value.index], size: chrome.iconSize),
                           PositionedDirectional(
-                            top: -3,
+                            top: -2,
                             end: -3,
                             child: Semantics(
                               container: true,
                               label: resolved.codePendingDraft,
-                              child: Tooltip(
-                                message: resolved.codePendingDraft,
-                                child: Container(
-                                  key: const ValueKey(
-                                    'jsonModeTogglePendingDraftDot',
-                                  ),
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.error,
-                                    shape: BoxShape.circle,
-                                  ),
+                              child: Container(
+                                key: const ValueKey(
+                                  'jsonModeTogglePendingDraftDot',
+                                ),
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  shape: BoxShape.circle,
                                 ),
                               ),
                             ),
                           ),
                         ],
                       )
-                    : Icon(icons[value.index], size: 17),
+                    : Icon(icons[value.index], size: chrome.iconSize),
                 tooltip: value == JsonEditorMode.code && showPendingCodeDraft
                     ? resolved.codePendingDraft
                     : labels[value.index],

@@ -138,7 +138,12 @@ class JsonEditorDialog extends StatelessWidget {
         JsonEditorStrings.defaults;
     final scheme = Theme.of(context).colorScheme;
     final palette = style.palette;
-    final background = palette.background ?? scheme.surface;
+    final baseSurface = palette.background ?? scheme.surface;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(baseSurface) == Brightness.dark;
+    final background = isDark
+        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
+        : baseSurface;
     final foreground = palette.foreground ?? palette.bracket;
     final titleText = title;
     final iconData = icon;
@@ -162,7 +167,7 @@ class JsonEditorDialog extends StatelessWidget {
         maxHeight: MediaQuery.sizeOf(context).height * maxHeightFactor,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -180,9 +185,7 @@ class JsonEditorDialog extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontFamily: style.metrics.fontFamily,
-                        fontFamilyFallback: style.metrics.fontFamilyFallback,
-                        fontSize: style.metrics.fontSize,
+                        fontSize: chrome.fontSize + 1.5,
                         fontWeight: FontWeight.w600,
                         color: foreground,
                       ),
@@ -190,7 +193,7 @@ class JsonEditorDialog extends StatelessWidget {
                   ),
                   if (onClose != null)
                     JsonEditorChromeButton(
-                      icon: Icons.close_rounded,
+                      icon: style.icons.closeSearch,
                       tooltip: strings.close,
                       iconOnly: true,
                       onPressed: onClose,
@@ -198,20 +201,19 @@ class JsonEditorDialog extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Divider(height: 1, color: foreground.withValues(alpha: 0.15)),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
+              Divider(height: 1, color: foreground.withValues(alpha: 0.14)),
+              const SizedBox(height: 12),
             ],
             Flexible(child: body),
             if (actions.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              const SizedBox(height: 14),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  for (var i = 0; i < actions.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    _actionButton(actions[i], style),
-                  ],
+                  for (final action in actions) _actionButton(action, style),
                 ],
               ),
             ],
@@ -231,11 +233,12 @@ class JsonEditorDialog extends StatelessWidget {
     final dialog = Dialog(
       key: dialogKey,
       backgroundColor: background,
+      surfaceTintColor: Colors.transparent,
       elevation: 6,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(style.metrics.borderRadius),
-        side: BorderSide(color: foreground.withValues(alpha: 0.16)),
+        side: BorderSide(color: foreground.withValues(alpha: 0.15)),
       ),
       child: content,
     );

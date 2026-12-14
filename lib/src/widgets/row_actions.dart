@@ -116,13 +116,27 @@ class JsonTreeRowActions extends StatelessWidget {
         .toDouble();
     final actions = <Widget>[];
 
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final buttonStyle = ButtonStyle(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            chrome.buttonRadius.clamp(0.0, buttonHeight / 2),
+          ),
+        ),
+      ),
+    );
+    final accent = style.palette.focusRing;
+
     Widget actionButton({
       required IconData icon,
       required String tooltip,
       required VoidCallback onPressed,
+      Color? color,
     }) => IconButton(
-      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-      icon: Icon(icon, size: iconSize, color: iconColor),
+      style: buttonStyle,
+      icon: Icon(icon, size: iconSize, color: color ?? iconColor),
       tooltip: tooltip,
       padding: EdgeInsets.zero,
       constraints: BoxConstraints.tightFor(width: extent, height: buttonHeight),
@@ -188,41 +202,21 @@ class JsonTreeRowActions extends StatelessWidget {
         }
       } else {
         actions.addAll([
-          IconButton(
-            style: const ButtonStyle(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            icon: Icon(
-              copiedKind == 'value'
-                  ? style.icons.copied
-                  : style.icons.copyValue,
-              size: iconSize,
-              color: iconColor,
-            ),
+          actionButton(
+            icon: copiedKind == 'value'
+                ? style.icons.copied
+                : style.icons.copyValue,
             tooltip: node.isCollection ? strings.copyJson : strings.copyValue,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(
-              width: extent,
-              height: buttonHeight,
-            ),
+            color: copiedKind == 'value' ? accent : iconColor,
             onPressed: onCopyValue,
           ),
           SizedBox(width: gap),
-          IconButton(
-            style: const ButtonStyle(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            icon: Icon(
-              copiedKind == 'path' ? style.icons.copied : style.icons.copyPath,
-              size: iconSize,
-              color: iconColor,
-            ),
+          actionButton(
+            icon: copiedKind == 'path'
+                ? style.icons.copied
+                : style.icons.copyPath,
             tooltip: strings.copyPath,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(
-              width: extent,
-              height: buttonHeight,
-            ),
+            color: copiedKind == 'path' ? accent : iconColor,
             onPressed: onCopyPath,
           ),
         ]);

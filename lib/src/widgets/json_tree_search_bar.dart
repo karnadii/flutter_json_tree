@@ -465,7 +465,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
           hintStyle: widget.hintStyle,
           replaceHintText: widget.replaceHintText,
           statusMessage: _replaceStatus,
-          scope: widget.enableReplace ? _scopeButton(style, strings) : null,
+          scope: widget.enableReplace && replaceExpanded
+              ? _scopeButton(style, strings)
+              : null,
           filterToMatches: widget.showFilterToggle
               ? session.filterToMatches
               : null,

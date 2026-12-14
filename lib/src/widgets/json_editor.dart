@@ -7,6 +7,7 @@ import '../controller/json_editor_controller.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
@@ -504,16 +505,34 @@ class _JsonEditorState extends State<JsonEditor> {
       ),
     };
     if (!widget.showModeToggle) return pane;
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final scheme = Theme.of(context).colorScheme;
+    final baseSurface = style.palette.background ?? scheme.surface;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(baseSurface) == Brightness.dark;
+    final headerSurface = Color.alphaBlend(
+      foreground.withValues(alpha: isDark ? 0.04 : 0.025),
+      baseSurface,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 8, top: 8, end: 8),
-            child: JsonModeToggle.controlled(
-              controller: editor,
-              strings: widget.strings,
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: headerSurface,
+            border: Border(
+              bottom: BorderSide(color: foreground.withValues(alpha: 0.14)),
+            ),
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: chrome.barPadding,
+              child: JsonModeToggle.controlled(
+                controller: editor,
+                strings: widget.strings,
+              ),
             ),
           ),
         ),

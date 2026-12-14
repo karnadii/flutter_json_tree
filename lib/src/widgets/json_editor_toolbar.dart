@@ -346,7 +346,7 @@ class JsonEditorToolbar extends StatelessWidget {
               const gap = 2.0;
               final historyShown = !readOnly;
               final historyWidth = historyShown
-                  ? chrome.buttonExtent * 2 + gap + 4
+                  ? chrome.buttonExtent * 2 + gap + 11
                   : 0.0;
               final primaryIndex = commands.indexWhere((c) => c.primary);
               final pinned = <JsonEditorCommand>{
@@ -368,6 +368,7 @@ class JsonEditorToolbar extends StatelessWidget {
               final dirtyLabeledWidth = resolvedDirty
                   ? 7 +
                         6 +
+                        16 +
                         measureLabel(
                           strings.edit.unsavedChanges,
                           fontSize: chrome.secondaryFontSize,
@@ -380,7 +381,7 @@ class JsonEditorToolbar extends StatelessWidget {
                 labeledTotal += labeledWidth(commands[i]);
               }
               if (modeActions.isNotEmpty && commands.isNotEmpty) {
-                labeledTotal += gap;
+                labeledTotal += 11;
               }
               if (trailing.isNotEmpty &&
                   (commands.isNotEmpty || modeActions.isNotEmpty)) {
@@ -413,7 +414,10 @@ class JsonEditorToolbar extends StatelessWidget {
                   var total =
                       widths.fold<double>(0, (sum, w) => sum + w) +
                       gap * math.max(0, widths.length - 1);
-                  if (showUndo || showRedo) total += 4;
+                  if (showUndo || showRedo) total += 11;
+                  if (modeActions.isNotEmpty && visibleUnpinned.isNotEmpty) {
+                    total += 11;
+                  }
                   if (resolvedDirty) total += 7 + 8;
                   return total;
                 }
@@ -497,6 +501,15 @@ class JsonEditorToolbar extends StatelessWidget {
                 ),
               );
 
+              Widget groupDivider() => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: SizedBox(
+                  width: 1,
+                  height: (chrome.buttonExtent * 0.54).clamp(14.0, 18.0),
+                  child: ColoredBox(color: foreground.withValues(alpha: 0.14)),
+                ),
+              );
+
               final children = <Widget>[];
               void addGap() {
                 if (children.isNotEmpty) {
@@ -525,13 +538,22 @@ class JsonEditorToolbar extends StatelessWidget {
                   ),
                 );
               }
-              for (final command in visibleUnpinned) {
-                addGap();
-                children.add(commandButton(command));
+              if ((showUndo || showRedo) &&
+                  (visibleUnpinned.isNotEmpty || modeActions.isNotEmpty)) {
+                children.add(groupDivider());
               }
-              for (final widget in modeActions) {
-                addGap();
-                children.add(widget);
+              for (var i = 0; i < visibleUnpinned.length; i++) {
+                if (i > 0) addGap();
+                children.add(commandButton(visibleUnpinned[i]));
+              }
+              if (modeActions.isNotEmpty) {
+                if (visibleUnpinned.isNotEmpty) {
+                  children.add(groupDivider());
+                }
+                for (var i = 0; i < modeActions.length; i++) {
+                  if (i > 0) addGap();
+                  children.add(modeActions[i]);
+                }
               }
               if (hasOverflow) {
                 addGap();
@@ -589,23 +611,44 @@ class JsonEditorToolbar extends StatelessWidget {
                   child: Row(
                     children: [
                       if (resolvedDirty) ...[
-                        const SizedBox(width: 6),
-                        if (labeledStage) ...[
-                          dirtyDot,
-                          const SizedBox(width: 6),
+                        const SizedBox(width: 8),
+                        if (labeledStage)
                           Flexible(
-                            child: Text(
-                              strings.edit.unsavedChanges,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: chrome.secondaryFontSize,
-                                fontWeight: FontWeight.w500,
-                                color: foreground.withValues(alpha: 0.8),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    dirtyDot,
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        strings.edit.unsavedChanges,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: chrome.secondaryFontSize,
+                                          fontWeight: FontWeight.w500,
+                                          color: foreground.withValues(
+                                            alpha: 0.85,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ] else
+                          )
+                        else
                           Tooltip(
                             message: strings.edit.unsavedChanges,
                             child: dirtyDot,
@@ -642,9 +685,9 @@ class JsonEditorToolbar extends StatelessWidget {
               }
 
               return Padding(
-                padding: EdgeInsetsDirectional.only(
-                  start: resolvedPadding.left,
-                  end: resolvedPadding.right,
+                padding: EdgeInsets.only(
+                  left: resolvedPadding.left,
+                  right: resolvedPadding.right,
                 ),
                 child: Row(children: children),
               );

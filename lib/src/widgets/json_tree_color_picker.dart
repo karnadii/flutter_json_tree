@@ -263,12 +263,17 @@ class _JsonTreeColorPickerDialogState
               textCapitalization: TextCapitalization.characters,
               decoration: InputDecoration(
                 labelText: edit.colorHexLabel,
-                prefixText: '# ',
+                prefixText: '#',
                 errorText: _hexError,
                 border: const OutlineInputBorder(),
                 isDense: true,
               ),
               onChanged: _onHexChanged,
+              onSubmitted: (_) {
+                if (_hexError == null) {
+                  Navigator.of(context).pop(_color);
+                }
+              },
             ),
             const SizedBox(height: 8),
             _buildChannelSlider(
@@ -385,36 +390,71 @@ class _JsonTreeColorPickerDialogState
   }
 
   Widget _buildPresets(Color foreground) {
+    final accent = widget.style.palette.focusRing;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
         for (var i = 0; i < _presetColors.length; i++)
-          Tooltip(
-            message: formatJsonTreeHexColor(_presetColors[i], digits: 6),
-            child: GestureDetector(
-              key: ValueKey('jsonTreeColorPreset$i'),
-              onTap: () {
-                final preset = _presetColors[i];
-                _setColor(
-                  Color.fromARGB(
-                    widget.hasAlpha ? _channel(_color.a) : 255,
-                    _channel(preset.r),
-                    _channel(preset.g),
-                    _channel(preset.b),
+          Builder(
+            builder: (context) {
+              final preset = _presetColors[i];
+              final selected =
+                  _channel(preset.r) == _channel(_color.r) &&
+                  _channel(preset.g) == _channel(_color.g) &&
+                  _channel(preset.b) == _channel(_color.b);
+              final label = formatJsonTreeHexColor(preset, digits: 6);
+              final checkColor =
+                  ThemeData.estimateBrightnessForColor(preset) ==
+                      Brightness.dark
+                  ? Colors.white
+                  : Colors.black;
+              return Semantics(
+                button: true,
+                selected: selected,
+                label: label,
+                child: Tooltip(
+                  message: label,
+                  child: Material(
+                    color: preset,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                      side: BorderSide(
+                        color: selected
+                            ? accent
+                            : foreground.withValues(alpha: 0.25),
+                        width: selected ? 2 : 1,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: ValueKey('jsonTreeColorPreset$i'),
+                      onTap: () {
+                        _setColor(
+                          Color.fromARGB(
+                            widget.hasAlpha ? _channel(_color.a) : 255,
+                            _channel(preset.r),
+                            _channel(preset.g),
+                            _channel(preset.b),
+                          ),
+                        );
+                      },
+                      child: SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: selected
+                            ? Icon(
+                                widget.style.icons.copied,
+                                size: 15,
+                                color: checkColor,
+                              )
+                            : null,
+                      ),
+                    ),
                   ),
-                );
-              },
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: _presetColors[i],
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: foreground.withValues(alpha: 0.25)),
                 ),
-              ),
-            ),
+              );
+            },
           ),
       ],
     );

@@ -161,13 +161,20 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
 
   MenuStyle _menuStyle(BuildContext context, JsonEditorStyle style) {
     final scheme = Theme.of(context).colorScheme;
+    final baseSurface = style.palette.background ?? scheme.surface;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(baseSurface) == Brightness.dark;
+    final menuSurface = isDark
+        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
+        : baseSurface;
     final foreground = style.palette.foreground ?? style.palette.bracket;
     return MenuStyle(
-      backgroundColor: WidgetStatePropertyAll(
-        style.palette.background ?? scheme.surface,
+      backgroundColor: WidgetStatePropertyAll(menuSurface),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(4),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(vertical: 4, horizontal: 4),
       ),
-      elevation: const WidgetStatePropertyAll(2),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 4)),
       minimumSize: const WidgetStatePropertyAll(Size.zero),
       maximumSize: WidgetStatePropertyAll(
         Size(360, MediaQuery.sizeOf(context).height - 32),
@@ -175,7 +182,7 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(style.metrics.borderRadius),
-          side: BorderSide(color: foreground.withValues(alpha: 0.16)),
+          side: BorderSide(color: foreground.withValues(alpha: 0.15)),
         ),
       ),
       alignment: widget.alignment,
@@ -191,10 +198,13 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     final scheme = Theme.of(context).colorScheme;
     final foreground = style.palette.foreground ?? style.palette.bracket;
     if (item.isDivider) {
-      return Divider(
-        height: 1,
-        thickness: 1,
-        color: foreground.withValues(alpha: 0.12),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Divider(
+          height: 1,
+          thickness: 1,
+          color: foreground.withValues(alpha: 0.12),
+        ),
       );
     }
     final errorColor = style.palette.error ?? scheme.error;
@@ -212,10 +222,25 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
         }
         return baseColor;
       }),
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return baseColor.withValues(alpha: 0.12);
+        }
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return baseColor.withValues(alpha: 0.08);
+        }
+        return null;
+      }),
       textStyle: WidgetStatePropertyAll(TextStyle(fontSize: chrome.fontSize)),
       minimumSize: WidgetStatePropertyAll(Size(160, chrome.menuItemHeight)),
       padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: chrome.menuHorizontalPadding),
+        EdgeInsets.symmetric(horizontal: chrome.menuHorizontalPadding - 2),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(chrome.buttonRadius),
+        ),
       ),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
@@ -225,9 +250,9 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
       height: chrome.menuIconSize,
       child: Center(
         child: item.selected
-            ? Icon(Icons.check, size: chrome.menuIconSize, color: baseColor)
+            ? Icon(style.icons.copied, size: chrome.menuIconSize)
             : item.icon != null
-            ? Icon(item.icon, size: chrome.menuIconSize, color: baseColor)
+            ? Icon(item.icon, size: chrome.menuIconSize)
             : const SizedBox.shrink(),
       ),
     );
@@ -247,8 +272,11 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
           Text(
             item.shortcutHint!,
             style: TextStyle(
+              fontFamily: style.metrics.fontFamily,
+              fontFamilyFallback: style.metrics.fontFamilyFallback,
               fontSize: chrome.secondaryFontSize,
-              color: baseColor.withValues(alpha: 0.6),
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: baseColor.withValues(alpha: item.enabled ? 0.58 : 0.38),
             ),
           ),
         ],
@@ -348,22 +376,33 @@ Future<JsonEditorMenuItem?> showJsonEditorPositionedMenu(
         }),
   ];
   entry = OverlayEntry(
-    builder: (context) => Stack(
-      children: [
-        Positioned(
-          left: position.dx,
-          top: position.dy,
-          child: JsonEditorMenuAnchor(
-            items: wrapped,
-            controller: controller,
-            style: style,
-            consumeOutsideTap: true,
-            onClose: finishFromClose,
-            childBuilder: (context, controller) => const SizedBox.shrink(),
+    builder: (context) {
+      final size = MediaQuery.sizeOf(context);
+      final clampedLeft = position.dx.clamp(
+        8.0,
+        (size.width - 8.0).clamp(8.0, double.infinity),
+      );
+      final clampedTop = position.dy.clamp(
+        8.0,
+        (size.height - 8.0).clamp(8.0, double.infinity),
+      );
+      return Stack(
+        children: [
+          Positioned(
+            left: clampedLeft,
+            top: clampedTop,
+            child: JsonEditorMenuAnchor(
+              items: wrapped,
+              controller: controller,
+              style: style,
+              consumeOutsideTap: true,
+              onClose: finishFromClose,
+              childBuilder: (context, controller) => const SizedBox.shrink(),
+            ),
           ),
-        ),
-      ],
-    ),
+        ],
+      );
+    },
   );
   overlay.insert(entry);
   WidgetsBinding.instance.addPostFrameCallback((_) {

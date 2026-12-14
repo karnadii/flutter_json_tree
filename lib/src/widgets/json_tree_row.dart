@@ -1193,16 +1193,19 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final hasDiagnosticError = badgeDiagnostics.any(
       (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
     );
+    final rowBg = widget.style.palette.background ?? scheme.surface;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(rowBg) == Brightness.dark;
+    final warningColor = isDark
+        ? const Color(0xFFFBBF24)
+        : const Color(0xFFB45309);
+    final errorColor = widget.style.palette.error ?? scheme.error;
+    final hasSquiggleError = squiggleDiagnostics.any(
+      (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
+    );
     final Color? squiggleColor = squiggleDiagnostics.isEmpty
         ? null
-        : (widget.style.palette.error ?? scheme.error).withValues(
-            alpha:
-                squiggleDiagnostics.any(
-                  (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
-                )
-                ? 1
-                : 0.7,
-          );
+        : (hasSquiggleError ? errorColor : warningColor);
     final contentGap = widget.style.metrics.verticalPadding <= 0 ? 2.0 : 4.0;
     final iconSize = widget.fontSize * 1.4;
     final matchColor = widget.isCurrentMatch
@@ -1216,9 +1219,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         !isSelected && widget.session.isPartiallySelected(node);
     final visuallySelected = widget.isRowSelected || isSelected;
     final showRowActions =
-        _isHovered ||
-        _hasKeyboardFocus ||
-        widget.rowActionsVisibility == JsonEditorRowActionsVisibility.always;
+        !widget.isEditingRow &&
+        (_isHovered ||
+            _hasKeyboardFocus ||
+            widget.rowActionsVisibility ==
+                JsonEditorRowActionsVisibility.always);
     final expanded = widget.session.isExpanded(node);
     final valueDisplay = _resolveValueDisplay(context, node, expanded);
     final leadingOffset = widget.style.metrics.horizontalPadding;
@@ -1421,7 +1426,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                                                   ? SystemMouseCursors.text
                                                   : MouseCursor.defer),
                                         onHover: (event) {
-                                          final hit = _hitTestField(
+                                          final hit = _hitTestHoverField(
                                             event.position,
                                           );
                                           final JsonTreeEditField? next;
@@ -1429,10 +1434,13 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                                             next = node.key != null
                                                 ? JsonTreeEditField.key
                                                 : null;
-                                          } else {
+                                          } else if (hit ==
+                                              JsonTreeEditField.value) {
                                             next = !node.isCollection
                                                 ? JsonTreeEditField.value
                                                 : null;
+                                          } else {
+                                            next = null;
                                           }
                                           if (next != _hoveredField) {
                                             setState(
@@ -1474,14 +1482,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                                         ? widget.style.icons.error
                                         : widget.style.icons.warning,
                                     size: iconSize * 0.9,
-                                    color:
-                                        (widget.style.palette.error ??
-                                                scheme.error)
-                                            .withValues(
-                                              alpha: hasDiagnosticError
-                                                  ? 1
-                                                  : 0.7,
-                                            ),
+                                    color: hasDiagnosticError
+                                        ? errorColor
+                                        : warningColor,
                                   ),
                                 ),
                               ],
@@ -1525,7 +1528,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
               accentColor:
                   widget.style.palette.selectionBorder ??
                   widget.style.palette.focusRing,
-              showAccentStripe: !hasCheckbox,
+              showAccentStripe: !hasCheckbox && !showRowFocusRing,
               showBorder: !hasCheckbox && !showRowFocusRing,
               mergeTop: widget.mergeSelectionTop,
               mergeBottom: widget.mergeSelectionBottom,
@@ -1718,6 +1721,19 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
+  }
+
+  JsonTreeEditField? _hitTestHoverField(Offset globalPosition) {
+    if (widget.rowBuilder != null) return null;
+    final renderObject = _rowTextKey?.currentContext?.findRenderObject();
+    if (renderObject is! RenderParagraph) return null;
+    final local = renderObject.globalToLocal(globalPosition);
+    if (local.dx < 0 || local.dx > renderObject.size.width) return null;
+    if (_keyPrefixEndOffset <= 0) return JsonTreeEditField.value;
+    final position = renderObject.getPositionForOffset(local);
+    return position.offset < _keyPrefixEndOffset
+        ? JsonTreeEditField.key
+        : JsonTreeEditField.value;
   }
 
   /// Resolves whether a double-tap landed on the key or the value.

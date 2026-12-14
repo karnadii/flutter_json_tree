@@ -52,7 +52,8 @@ class ScrollbarMatchPainter extends CustomPainter {
 
     final paint = Paint()
       ..color = markerColor
-      ..strokeWidth = _lineWidth;
+      ..strokeWidth = _lineWidth
+      ..strokeCap = StrokeCap.round;
 
     if (matchIndices.length * _minGap <= size.height) {
       for (final index in matchIndices) {
@@ -80,7 +81,8 @@ class ScrollbarMatchPainter extends CustomPainter {
       final y = _yFor(active, size);
       final activePaint = Paint()
         ..color = activeMarkerColor ?? markerColor
-        ..strokeWidth = 3.0;
+        ..strokeWidth = 3.0
+        ..strokeCap = StrokeCap.round;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), activePaint);
     }
   }

@@ -78,9 +78,12 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
   bool _copied = false;
   Timer? _copyTimer;
 
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void dispose() {
     _copyTimer?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -170,9 +173,19 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Flexible(
-          child: Scrollbar(
-            child: SingleChildScrollView(
-              child: SelectableText(preview, style: valueStyle),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: foreground.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: foreground.withValues(alpha: 0.12)),
+            ),
+            child: Scrollbar(
+              controller: _scrollController,
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                padding: const EdgeInsets.all(10),
+                child: SelectableText(preview, style: valueStyle),
+              ),
             ),
           ),
         ),

@@ -375,7 +375,7 @@ class _JsonCodeState extends State<JsonCode> {
   /// One decode per draft text revision, shared by validity, status, and
   /// the pristine (formatting-only) comparison. Only the current revision's
   /// decoded value is kept.
-  ({String draft, bool valid, Object? value})? _syntaxCache;
+  ({String draft, bool valid, Object? value, int? errorOffset})? _syntaxCache;
   bool _applying = false;
   bool _draftRestartPending = false;
   String? _error;
@@ -1666,27 +1666,38 @@ class _JsonCodeState extends State<JsonCode> {
   ///
   /// Validity, the status bar, and the pristine check all read the same
   /// result, so a keystroke that triggers all three decodes once.
-  ({bool valid, Object? value}) _syntaxFor(String draft) {
+  ({bool valid, Object? value, int? errorOffset}) _syntaxFor(String draft) {
     final cached = _syntaxCache;
     final hit = JsonCodePerfCounters.time(
       'syntaxCacheCheck',
       () => cached != null && identical(cached.draft, draft),
     );
     if (hit) {
-      return (valid: cached!.valid, value: cached.value);
+      return (
+        valid: cached!.valid,
+        value: cached.value,
+        errorOffset: cached.errorOffset,
+      );
     }
     Object? value;
     var valid = true;
+    int? errorOffset;
     JsonCodePerfCounters.syntaxDecodes++;
     JsonCodePerfCounters.time('syntaxDecode', () {
       try {
         value = jsonDecode(draft);
-      } on FormatException {
+      } on FormatException catch (e) {
         valid = false;
+        errorOffset = e.offset;
       }
     });
-    _syntaxCache = (draft: draft, valid: valid, value: value);
-    return (valid: valid, value: value);
+    _syntaxCache = (
+      draft: draft,
+      valid: valid,
+      value: value,
+      errorOffset: errorOffset,
+    );
+    return (valid: valid, value: value, errorOffset: errorOffset);
   }
 
   /// Whether the current draft parses as JSON values.
@@ -1828,16 +1839,28 @@ class _JsonCodeState extends State<JsonCode> {
         lastSignificant = i;
       }
     }
-    if (widget.options.autoIndent &&
-        !quoted &&
-        lastSignificant >= 0 &&
-        (text.codeUnitAt(lastSignificant) == 0x7B ||
-            text.codeUnitAt(lastSignificant) == 0x5B)) {
+    final openChar =
+        widget.options.autoIndent && !quoted && lastSignificant >= 0
+        ? text.codeUnitAt(lastSignificant)
+        : -1;
+    if (openChar == 0x7B || openChar == 0x5B) {
       extra = widget.options.indent;
     }
-    final insertion = '\n$indent$extra';
+    final matchingClose = openChar == 0x7B
+        ? 0x7D
+        : openChar == 0x5B
+        ? 0x5D
+        : -1;
+    final splitPair =
+        extra.isNotEmpty &&
+        start == end &&
+        end < text.length &&
+        text.codeUnitAt(end) == matchingClose;
+    final insertion = splitPair
+        ? '\n$indent$extra\n$indent'
+        : '\n$indent$extra';
     final newText = text.substring(0, start) + insertion + text.substring(end);
-    final caret = start + insertion.length;
+    final caret = start + 1 + indent.length + extra.length;
     final next = TextEditingValue(
       text: newText,
       selection: TextSelection.collapsed(offset: caret),
@@ -2552,11 +2575,48 @@ class _JsonCodeState extends State<JsonCode> {
           caretLine = line + 1;
           caretColumn = offset - lines.starts[line] + 1;
         }
-        final valid = editing ? _draftIsValidJson : true;
+        final syntax = editing ? _syntaxFor(_text.text) : null;
+        final valid = syntax?.valid ?? true;
+        final errorOffset = syntax?.errorOffset;
         final chrome = JsonEditorChromeMetrics.from(style.metrics);
         final foreground = style.palette.foreground ?? style.palette.bracket;
+        final accent = style.palette.focusRing;
         final errorColor =
             style.palette.error ?? Theme.of(context).colorScheme.error;
+        final errorSuffix = !valid && errorOffset != null
+            ? () {
+                final clamped = errorOffset.clamp(0, _text.text.length);
+                final line = _text.lines.lineAt(clamped);
+                final col = clamped - _text.lines.starts[line] + 1;
+                return ' (${strings.codeLineColumn(line: line + 1, column: col)})';
+              }()
+            : '';
+        final validityIndicator = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              valid ? Icons.check_circle_outline_rounded : style.icons.error,
+              size: chrome.iconSize,
+              color: valid ? foreground.withValues(alpha: 0.78) : errorColor,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: JsonEditorStatusBarText(
+                valid ? strings.validJson : strings.invalidJson,
+                style: style,
+                color: valid ? null : errorColor,
+              ),
+            ),
+            if (errorSuffix.isNotEmpty)
+              Flexible(
+                child: JsonEditorStatusBarText(
+                  errorSuffix,
+                  style: style,
+                  color: errorColor.withValues(alpha: 0.85),
+                ),
+              ),
+          ],
+        );
         final defaultStatusBar = JsonEditorStatusBar(
           key: const ValueKey('jsonCodeStatusBar'),
           style: style,
@@ -2570,18 +2630,22 @@ class _JsonCodeState extends State<JsonCode> {
               ),
               const SizedBox(width: 12),
             ],
-            Icon(
-              valid ? Icons.check_circle_outline_rounded : style.icons.error,
-              size: chrome.iconSize,
-              color: valid ? foreground.withValues(alpha: 0.8) : errorColor,
-            ),
-            const SizedBox(width: 4),
             Flexible(
-              child: JsonEditorStatusBarText(
-                valid ? strings.validJson : strings.invalidJson,
-                style: style,
-                color: valid ? null : errorColor,
-              ),
+              child: !valid && errorOffset != null
+                  ? InkWell(
+                      borderRadius: BorderRadius.circular(chrome.buttonRadius),
+                      onTap: () => _activateEditorAt(
+                        errorOffset.clamp(0, _text.text.length),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: validityIndicator,
+                      ),
+                    )
+                  : validityIndicator,
             ),
             const SizedBox(width: 12),
             Flexible(
@@ -2593,9 +2657,24 @@ class _JsonCodeState extends State<JsonCode> {
             if (editing && _session.isDiverged) ...[
               const SizedBox(width: 12),
               Flexible(
-                child: JsonEditorStatusBarText(
-                  strings.pendingDraft,
-                  style: style,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: accent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const SizedBox(width: 6, height: 6),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: JsonEditorStatusBarText(
+                        strings.pendingDraft,
+                        style: style,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -2675,9 +2754,22 @@ class _JsonCodeState extends State<JsonCode> {
           if (document.root == null) {
             return widget.emptyBuilder?.call(context) ??
                 Center(
-                  child: Text(
-                    strings.emptyTitle,
-                    style: TextStyle(color: foreground.withValues(alpha: 0.7)),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.code_rounded,
+                        size: 28,
+                        color: foreground.withValues(alpha: 0.35),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        strings.emptyTitle,
+                        style: TextStyle(
+                          color: foreground.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ],
                   ),
                 );
           }
@@ -2866,26 +2958,48 @@ class _JsonCodeState extends State<JsonCode> {
     final guideColor = guideStyle.color ?? foreground.withValues(alpha: 0.18);
     final gutter = lines.starts.length.toString().length * advance + 42;
     final current = _editing ? lines.lineAt(_text.selection.extentOffset) : -1;
+    final syntax = _editing ? _syntaxFor(_text.text) : null;
+    final errorLine =
+        (syntax != null && !syntax.valid && syntax.errorOffset != null)
+        ? lines.lineAt(syntax.errorOffset!.clamp(0, _text.text.length))
+        : -1;
+    final errorColor =
+        theme.palette.error ?? Theme.of(context).colorScheme.error;
     // One snapshot for the whole build: per-line reads are O(1) instead of
     // copying the match list for every rendered line.
     final searchMatches = _session.searchMatches;
     final currentMatchIndex = _session.currentSearchMatchIndex;
-    final muted = foreground.withValues(alpha: 0.62);
+    final muted = foreground.withValues(alpha: 0.56);
     final border = foreground.withValues(alpha: 0.12);
+    final activeLineFill = foreground.withValues(alpha: 0.045);
     final longest = lines.longestVisibleLength;
 
     Widget marker(int line) {
       final collapsed = lines.collapsed.contains(line);
       final foldable = lines.folds.containsKey(line);
+      final isErrorLine = line == errorLine;
+      final isCurrentLine = current == line;
       final number = Text(
         '${line + 1}',
-        style: base.copyWith(color: current == line ? foreground : muted),
+        style: base.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+          color: isErrorLine
+              ? errorColor
+              : isCurrentLine
+              ? foreground
+              : muted,
+          fontWeight: isErrorLine || isCurrentLine ? FontWeight.w600 : null,
+        ),
       );
       final body = Container(
         width: gutter,
         height: lineHeight,
         decoration: BoxDecoration(
-          color: current == line ? foreground.withValues(alpha: 0.09) : null,
+          color: isErrorLine
+              ? errorColor.withValues(alpha: 0.14)
+              : isCurrentLine
+              ? foreground.withValues(alpha: 0.08)
+              : null,
           border: Border(right: BorderSide(color: border)),
         ),
         child: Row(
@@ -3016,13 +3130,18 @@ class _JsonCodeState extends State<JsonCode> {
           child: text,
         );
       }
-      final row = Row(
+      Widget row = Row(
         children: [
           marker(line),
           const SizedBox(width: 10),
           Expanded(child: text),
         ],
       );
+      if (current == line) {
+        row = ColoredBox(color: activeLineFill, child: row);
+      } else if (errorLine == line) {
+        row = ColoredBox(color: errorColor.withValues(alpha: 0.07), child: row);
+      }
       if (!guidesOn) return row;
       return Stack(
         children: [
@@ -3124,6 +3243,7 @@ class _JsonCodeState extends State<JsonCode> {
               maxLines: null,
               style: base,
               strutStyle: strut,
+              cursorColor: theme.palette.focusRing,
               keyboardType: TextInputType.multiline,
               decoration: null,
               scrollPadding: EdgeInsets.all(lineHeight * 2),
@@ -3150,6 +3270,32 @@ class _JsonCodeState extends State<JsonCode> {
                   onKeyEvent: _onEditorKey,
                   child: Stack(
                     children: [
+                      if (current >= 0)
+                        for (var i = 0; i < windowLines.length; i++)
+                          if (windowLines[i] == current)
+                            Positioned(
+                              top: i * lineHeight,
+                              left: 0,
+                              right: 0,
+                              height: lineHeight,
+                              child: IgnorePointer(
+                                child: ColoredBox(color: activeLineFill),
+                              ),
+                            ),
+                      if (errorLine >= 0 && errorLine != current)
+                        for (var i = 0; i < windowLines.length; i++)
+                          if (windowLines[i] == errorLine)
+                            Positioned(
+                              top: i * lineHeight,
+                              left: 0,
+                              right: 0,
+                              height: lineHeight,
+                              child: IgnorePointer(
+                                child: ColoredBox(
+                                  color: errorColor.withValues(alpha: 0.07),
+                                ),
+                              ),
+                            ),
                       if (guidesOn)
                         Positioned.fill(
                           child: CustomPaint(

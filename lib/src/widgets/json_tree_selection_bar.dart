@@ -150,6 +150,15 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                 isFloating || constraints.maxWidth < effectiveBreakpoint;
             final edit = strings.edit;
 
+            Widget actionDivider() => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: SizedBox(
+                width: 1,
+                height: (chrome.buttonExtent * 0.54).clamp(14.0, 18.0),
+                child: ColoredBox(color: foreground.withValues(alpha: 0.16)),
+              ),
+            );
+
             final countIndicator = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -184,7 +193,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
             );
 
             final actions = <Widget>[
-              if (widget.onSelectAll != null)
+              if (widget.onSelectAll != null) ...[
                 JsonEditorChromeButton(
                   icon: style.icons.selectAll,
                   label: strings.selectAll,
@@ -193,7 +202,8 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                   onPressed: widget.onSelectAll!,
                   style: style,
                 ),
-              const SizedBox(width: 2),
+                const SizedBox(width: 2),
+              ],
               JsonEditorChromeButton(
                 icon: style.icons.copySelected,
                 label: strings.copySelected,
@@ -228,7 +238,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                 ),
               ],
               if (widget.onRemoveSelection != null) ...[
-                const SizedBox(width: 2),
+                actionDivider(),
                 JsonEditorChromeButton(
                   icon: style.icons.remove,
                   label: edit.remove,
@@ -240,7 +250,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
                 ),
               ],
               if (widget.onClearSelection != null) ...[
-                const SizedBox(width: 2),
+                actionDivider(),
                 JsonEditorChromeButton(
                   icon: style.icons.clearSelection,
                   tooltip: strings.clearSelection,
@@ -305,7 +315,7 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border(
-                    bottom: BorderSide(color: accent.withValues(alpha: 0.45)),
+                    top: BorderSide(color: accent.withValues(alpha: 0.45)),
                   ),
                 ),
                 child: Padding(

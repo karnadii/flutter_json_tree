@@ -147,7 +147,6 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
     final baseColor = style.palette.foreground ?? style.palette.bracket;
-    final textColor = baseColor.withValues(alpha: 0.8);
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final node = widget.node;
     final document = widget.session.document;
@@ -196,7 +195,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                   Semantics(
                     button: true,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(chrome.buttonRadius),
                       onTap: () => widget.session.revealNode(ancestors[i]),
                       child: Padding(
                         padding: chrome.breadcrumbItemPadding,
@@ -209,7 +208,12 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                                         ? widget.format.rootLabel!
                                         : r'$')),
                           style: TextStyle(
-                            color: textColor,
+                            color: i == ancestors.length - 1
+                                ? baseColor
+                                : baseColor.withValues(alpha: 0.8),
+                            fontWeight: i == ancestors.length - 1
+                                ? FontWeight.w600
+                                : FontWeight.normal,
                             fontSize: chrome.fontSize,
                           ),
                         ),
@@ -249,6 +253,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
                       strings.selectedCount(count),
                       style: TextStyle(
                         fontSize: chrome.secondaryFontSize,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                         color: baseColor,
                         fontWeight: FontWeight.w500,
                       ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../../theme/chrome_metrics.dart';
+import '../../theme/color_contrast.dart';
 import '../../theme/json_tree_style.dart';
 import '../../theme/json_tree_theme.dart';
 
@@ -109,6 +110,11 @@ class JsonEditorChromeButton extends StatelessWidget {
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final errorColor = style.palette.error ?? scheme.error;
     final accent = style.palette.focusRing;
+    final onAccent =
+        contrastRatio(Colors.white, accent) >=
+            contrastRatio(Colors.black, accent)
+        ? Colors.white
+        : Colors.black;
     final enabled = onPressed != null;
     final effectiveIcon = copied && copiedIcon != null ? copiedIcon : icon;
     final effectiveLabel = copied && copiedLabel != null ? copiedLabel : label;
@@ -124,21 +130,58 @@ class JsonEditorChromeButton extends StatelessWidget {
     );
 
     Color resolveForeground(Set<WidgetState> states) {
-      final base = switch (variant) {
-        JsonEditorChromeButtonVariant.primary => scheme.onPrimary,
+      if (states.contains(WidgetState.disabled)) {
+        final disabledBase = switch (variant) {
+          JsonEditorChromeButtonVariant.primary => foreground,
+          JsonEditorChromeButtonVariant.destructive => errorColor,
+          JsonEditorChromeButtonVariant.toggle => foreground,
+          JsonEditorChromeButtonVariant.secondary => foreground,
+        };
+        return disabledBase.withValues(alpha: 0.38);
+      }
+      if (copied &&
+          variant != JsonEditorChromeButtonVariant.primary &&
+          variant != JsonEditorChromeButtonVariant.destructive) {
+        return accent;
+      }
+      return switch (variant) {
+        JsonEditorChromeButtonVariant.primary => onAccent,
         JsonEditorChromeButtonVariant.destructive => errorColor,
         JsonEditorChromeButtonVariant.toggle => foreground,
         JsonEditorChromeButtonVariant.secondary => foreground,
       };
-      if (states.contains(WidgetState.disabled)) {
-        return base.withValues(alpha: 0.38);
+    }
+
+    Color? resolveOverlay(Set<WidgetState> states) {
+      final base = switch (variant) {
+        JsonEditorChromeButtonVariant.primary => onAccent,
+        JsonEditorChromeButtonVariant.destructive => errorColor,
+        JsonEditorChromeButtonVariant.toggle => foreground,
+        JsonEditorChromeButtonVariant.secondary => foreground,
+      };
+      if (states.contains(WidgetState.pressed)) {
+        return base.withValues(alpha: 0.14);
       }
-      return base;
+      if (states.contains(WidgetState.focused)) {
+        return accent.withValues(alpha: 0.16);
+      }
+      if (states.contains(WidgetState.hovered)) {
+        return base.withValues(alpha: 0.08);
+      }
+      return null;
+    }
+
+    Color resolvePrimaryBackground(Set<WidgetState> states) {
+      if (states.contains(WidgetState.disabled)) {
+        return foreground.withValues(alpha: 0.12);
+      }
+      return accent;
     }
 
     final buttonStyle = ButtonStyle(
       foregroundColor: WidgetStateProperty.resolveWith(resolveForeground),
       iconColor: WidgetStateProperty.resolveWith(resolveForeground),
+      overlayColor: WidgetStateProperty.resolveWith(resolveOverlay),
       textStyle: WidgetStatePropertyAll(textStyle),
       minimumSize: WidgetStatePropertyAll(
         iconOnly
@@ -197,9 +240,16 @@ class JsonEditorChromeButton extends StatelessWidget {
           message: effectiveTooltip ?? '',
           child: Material(
             color: selected
-                ? accent.withValues(alpha: 0.22)
+                ? accent.withValues(alpha: enabled ? 0.18 : 0.08)
                 : Colors.transparent,
-            shape: RoundedRectangleBorder(borderRadius: radius),
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(
+                color: selected
+                    ? accent.withValues(alpha: enabled ? 0.45 : 0.18)
+                    : Colors.transparent,
+              ),
+            ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
@@ -215,8 +265,8 @@ class JsonEditorChromeButton extends StatelessWidget {
                 child: Center(
                   child: DefaultTextStyle.merge(
                     // Same label metrics as every other chrome button; the
-                    // selected state is shown by the tonal fill only, so
-                    // toggling never changes the label's weight or size.
+                    // selected state is shown by the tonal fill + border only,
+                    // so toggling never changes the label's weight or size.
                     style: textStyle.copyWith(color: fg, height: 1),
                     child: IconTheme.merge(
                       data: IconThemeData(color: fg, size: chrome.iconSize),
@@ -246,7 +296,11 @@ class JsonEditorChromeButton extends StatelessWidget {
           tooltip: effectiveTooltip,
           autofocus: autofocus,
           icon: iconWidget,
-          style: buttonStyle,
+          style: buttonStyle.copyWith(
+            backgroundColor: WidgetStateProperty.resolveWith(
+              resolvePrimaryBackground,
+            ),
+          ),
           onPressed: onPressed,
         );
       }
@@ -260,36 +314,33 @@ class JsonEditorChromeButton extends StatelessWidget {
     }
 
     final buttonChild = content();
+    Widget result;
     if (variant == JsonEditorChromeButtonVariant.primary) {
-      return FilledButton(
+      result = FilledButton(
         autofocus: autofocus,
         onPressed: onPressed,
         style: buttonStyle.copyWith(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) {
-              return scheme.onSurface.withValues(alpha: 0.12);
-            }
-            return scheme.primary;
-          }),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            resolvePrimaryBackground,
+          ),
           foregroundColor: WidgetStateProperty.resolveWith(resolveForeground),
         ),
         child: buttonChild,
       );
-    }
-    if (variant == JsonEditorChromeButtonVariant.destructive) {
-      return TextButton(
+    } else {
+      result = TextButton(
         autofocus: autofocus,
         onPressed: onPressed,
         style: buttonStyle,
         child: buttonChild,
       );
     }
-    return TextButton(
-      autofocus: autofocus,
-      onPressed: onPressed,
-      style: buttonStyle,
-      child: buttonChild,
-    );
+    if (effectiveTooltip != null &&
+        effectiveTooltip.isNotEmpty &&
+        effectiveTooltip != effectiveLabel) {
+      return Tooltip(message: effectiveTooltip, child: result);
+    }
+    return result;
   }
 
   /// Button width including padding, reserving the widest of the original

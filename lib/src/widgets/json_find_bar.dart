@@ -481,7 +481,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
               chrome.buttonExtent +
               2 +
               24;
-          if (widget.scope != null) minimum += 200;
+          if (widget.scope != null) minimum += 130;
           if (widget.showMatchCount) {
             minimum +=
                 math.min(
@@ -502,7 +502,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
           if (widget.filterToMatches != null) {
             minimum += chrome.buttonExtent + 2;
           }
-          if (widget.trailing.isNotEmpty) minimum += 242;
+          if (widget.trailing.isNotEmpty) minimum += 160;
           if (widget.enableReplace) {
             final buttonText = TextStyle(
               fontSize: chrome.fontSize,
@@ -730,9 +730,12 @@ class _JsonFindBarState extends State<JsonFindBar> {
               ),
               child: Row(
                 children: [
-                  // Keeps the replacement text aligned with the query text
-                  // above it (the find field leads with its search icon).
-                  SizedBox(width: chrome.toggleIconSize + 6),
+                  Icon(
+                    Icons.subdirectory_arrow_right_rounded,
+                    size: chrome.toggleIconSize,
+                    color: foreground.withValues(alpha: 0.52),
+                  ),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Focus(
                       onKeyEvent: _onReplaceKey,
@@ -763,6 +766,18 @@ class _JsonFindBarState extends State<JsonFindBar> {
                       ),
                     ),
                   ),
+                  if (_replace.text.isNotEmpty)
+                    JsonEditorChromeButton(
+                      icon: style.icons.clearSearch,
+                      tooltip: strings.clearSearch,
+                      iconOnly: true,
+                      extent: chrome.clearButtonExtent,
+                      onPressed: () {
+                        _replace.clear();
+                        setState(() {});
+                      },
+                      style: style,
+                    ),
                 ],
               ),
             ),
@@ -786,9 +801,14 @@ class _JsonFindBarState extends State<JsonFindBar> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 replaceBox,
+                const SizedBox(height: 4),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
-                  children: [replaceButton, replaceAllButton],
+                  children: [
+                    replaceButton,
+                    const SizedBox(width: 4),
+                    replaceAllButton,
+                  ],
                 ),
               ],
             );
@@ -979,13 +999,26 @@ class _JsonFindBarState extends State<JsonFindBar> {
                   Semantics(
                     liveRegion: true,
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text(
-                        '${strings.searchError}: ${widget.error}',
-                        style: TextStyle(
-                          fontSize: chrome.secondaryFontSize,
-                          color: errorColor,
-                        ),
+                      padding: EdgeInsetsDirectional.only(
+                        top: 5,
+                        start: isNarrow || !widget.enableReplace
+                            ? 0
+                            : chrome.buttonExtent,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(style.icons.error, size: 14, color: errorColor),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${strings.searchError}: ${widget.error}',
+                              style: TextStyle(
+                                fontSize: chrome.secondaryFontSize,
+                                color: errorColor,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

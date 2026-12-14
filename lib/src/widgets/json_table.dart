@@ -1334,9 +1334,17 @@ class _JsonTableState extends State<JsonTable> {
           if (document.root == null) {
             return widget.emptyBuilder?.call(context) ??
                 Center(
-                  child: Text(
-                    strings.emptyTitle,
-                    style: TextStyle(color: muted),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.table_chart_outlined,
+                        size: 28,
+                        color: foreground.withValues(alpha: 0.35),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(strings.emptyTitle, style: TextStyle(color: muted)),
+                    ],
                   ),
                 );
           }
@@ -1348,10 +1356,21 @@ class _JsonTableState extends State<JsonTable> {
           final targets = derived.targets;
           if (targets.isEmpty) {
             return Center(
-              child: Text(
-                strings.tableUnavailable,
-                key: const ValueKey('jsonTableUnavailable'),
-                style: TextStyle(color: muted),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.table_chart_outlined,
+                    size: 28,
+                    color: foreground.withValues(alpha: 0.35),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    strings.tableUnavailable,
+                    key: const ValueKey('jsonTableUnavailable'),
+                    style: TextStyle(color: muted),
+                  ),
+                ],
               ),
             );
           }
@@ -1475,7 +1494,9 @@ class _JsonTableState extends State<JsonTable> {
                                 ? Icons.arrow_upward_rounded
                                 : Icons.arrow_downward_rounded,
                             size: 16,
-                            color: sorted ? foreground : muted,
+                            color: sorted
+                                ? style.palette.focusRing
+                                : muted.withValues(alpha: 0.45),
                           ),
                         ),
                     ],
@@ -1624,6 +1645,18 @@ class _JsonTableState extends State<JsonTable> {
                   : 0.0;
               final totalWidth =
                   indexWidth + columnWidth * columnCount + actionWidth;
+              final searchMatches = _session.searchMatches;
+              final currentSearchMatch = _session.currentSearchMatch;
+              Map<JsonNodeId, Set<String>>? matchedCells;
+              if (searchMatches.isNotEmpty) {
+                matchedCells = <JsonNodeId, Set<String>>{};
+                for (final match in searchMatches) {
+                  (matchedCells[match.rowId] ??= <String>{}).add(
+                    match.columnIdentity,
+                  );
+                }
+              }
+              final activeRowId = _session.activeRowId;
               return JsonEditorViewport(
                 key: ValueKey(target.id),
                 width: totalWidth,
@@ -1731,6 +1764,16 @@ class _JsonTableState extends State<JsonTable> {
                     onCopyPath: _copyPath,
                     selectionEnabled: widget.options.enableRowSelection,
                     rowSelected: selectedRowIds.contains(row.id),
+                    isActiveRow: activeRowId == row.id,
+                    matchedColumns: matchedCells?[row.id],
+                    activeMatchColumn: currentSearchMatch?.rowId == row.id
+                        ? currentSearchMatch!.columnIdentity
+                        : null,
+                    onRowTap: () {
+                      if (_session.activeRowId != row.id) {
+                        _session.setActiveRow(row.id);
+                      }
+                    },
                     onRowCheckboxChanged: (row, shift) =>
                         _onRowCheckboxChanged(row, shift),
                   );
@@ -1753,10 +1796,17 @@ class _JsonTableState extends State<JsonTable> {
                     if (editing != null)
                       Container(
                         height: barHeight,
-                        color: accent.withValues(alpha: 0.07),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.08),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: foreground.withValues(alpha: 0.14),
+                            ),
+                          ),
+                        ),
                         padding: const EdgeInsetsDirectional.only(
                           start: 12,
-                          end: 4,
+                          end: 6,
                         ),
                         child: LayoutBuilder(
                           builder: (context, constraints) {
@@ -1779,7 +1829,9 @@ class _JsonTableState extends State<JsonTable> {
                                         textDirection: TextDirection.ltr,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: cellTextStyle,
+                                        style: cellTextStyle.copyWith(
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1789,25 +1841,43 @@ class _JsonTableState extends State<JsonTable> {
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
                                     ),
-                                    child: Text(
-                                      strings.edit.typeName(activeNode.kind),
-                                      style: cellTextStyle.copyWith(
-                                        color: muted,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: foreground.withValues(
+                                          alpha: 0.07,
+                                        ),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        child: Text(
+                                          strings.edit.typeName(
+                                            activeNode.kind,
+                                          ),
+                                          style: cellTextStyle.copyWith(
+                                            fontSize:
+                                                JsonEditorChromeMetrics.from(
+                                                  style.metrics,
+                                                ).secondaryFontSize,
+                                            color: muted,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                if (!isBoolean)
-                                  IconButton(
+                                const Spacer(),
+                                if (!isBoolean) ...[
+                                  JsonEditorChromeButton(
+                                    icon: _expandedEditor
+                                        ? Icons.close_fullscreen_rounded
+                                        : Icons.open_in_full_rounded,
                                     tooltip: _expandedEditor
                                         ? strings.collapseEditor
                                         : strings.expandEditor,
-                                    icon: Icon(
-                                      _expandedEditor
-                                          ? Icons.close_fullscreen_rounded
-                                          : Icons.open_in_full_rounded,
-                                      size: 18,
-                                      color: foreground,
-                                    ),
+                                    iconOnly: true,
                                     onPressed: () {
                                       setState(
                                         () =>
@@ -1815,40 +1885,29 @@ class _JsonTableState extends State<JsonTable> {
                                       );
                                       _focusEditor();
                                     },
+                                    style: style,
                                   ),
-                                if (wide) ...[
-                                  TextButton(
-                                    onPressed: _cancelEdit,
-                                    child: Text(strings.edit.cancel),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  FilledButton.icon(
-                                    onPressed: _commitEdit,
-                                    icon: const Icon(
-                                      Icons.check_rounded,
-                                      size: 16,
-                                    ),
-                                    label: Text(strings.edit.apply),
-                                  ),
-                                ] else ...[
-                                  IconButton(
-                                    tooltip: strings.edit.cancel,
-                                    onPressed: _cancelEdit,
-                                    icon: Icon(
-                                      Icons.close_rounded,
-                                      size: 20,
-                                      color: foreground,
-                                    ),
-                                  ),
-                                  IconButton.filled(
-                                    tooltip: strings.edit.apply,
-                                    onPressed: _commitEdit,
-                                    icon: const Icon(
-                                      Icons.check_rounded,
-                                      size: 20,
-                                    ),
-                                  ),
+                                  const SizedBox(width: 4),
                                 ],
+                                JsonEditorChromeButton(
+                                  icon: Icons.close_rounded,
+                                  label: strings.edit.cancel,
+                                  tooltip: strings.edit.cancel,
+                                  iconOnly: !wide,
+                                  onPressed: _cancelEdit,
+                                  style: style,
+                                ),
+                                const SizedBox(width: 4),
+                                JsonEditorChromeButton(
+                                  icon: Icons.check_rounded,
+                                  label: strings.edit.apply,
+                                  tooltip: strings.edit.apply,
+                                  iconOnly: !wide,
+                                  variant:
+                                      JsonEditorChromeButtonVariant.primary,
+                                  onPressed: _commitEdit,
+                                  style: style,
+                                ),
                               ],
                             );
                           },
@@ -2029,49 +2088,63 @@ class _JsonTableState extends State<JsonTable> {
                           ),
                         ),
                     if (_cellError != null)
-                      Semantics(
-                        liveRegion: true,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            children: [
-                              ExcludeSemantics(
-                                child: Icon(
-                                  style.icons.error,
-                                  size: JsonEditorChromeMetrics.from(
-                                    style.metrics,
-                                  ).iconSize,
-                                  color:
-                                      style.palette.error ??
-                                      Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _cellError!,
-                                  style: TextStyle(
-                                    color:
-                                        style.palette.error ??
-                                        Theme.of(context).colorScheme.error,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      JsonEditorNotice(
+                        message: _cellError!,
+                        severity: JsonEditorNoticeSeverity.error,
+                        style: style,
+                        strings: strings,
                       ),
                     if (shortEditor)
                       const SizedBox.shrink()
                     else if (rows.isEmpty)
                       Expanded(
                         child: Center(
-                          child: Text(
-                            strings.tableEmpty,
-                            style: TextStyle(color: muted),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.table_chart_outlined,
+                                size: 28,
+                                color: foreground.withValues(alpha: 0.35),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                strings.tableEmpty,
+                                style: TextStyle(color: muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else if (displayedRows.isEmpty &&
+                        _session.filterMatchingRows &&
+                        _session.searchQuery.isNotEmpty)
+                      Expanded(
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                style.icons.search,
+                                size: 26,
+                                color: foreground.withValues(alpha: 0.35),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                strings.noMatches,
+                                style: TextStyle(color: muted),
+                              ),
+                              const SizedBox(height: 8),
+                              JsonEditorChromeButton(
+                                icon: style.icons.clearSearch,
+                                label: strings.clearSearch,
+                                onPressed: () {
+                                  _session.setFilterMatchingRows(false);
+                                  _session.setSearchQuery('');
+                                },
+                                style: style,
+                              ),
+                            ],
                           ),
                         ),
                       )
@@ -3112,9 +3185,9 @@ class _JsonTableState extends State<JsonTable> {
     String labelFor(JsonNode node) =>
         '${document.formatPath(node)}  \u00b7  ${node.childCount} ${strings.childrenLabel(isObject: false, count: node.childCount)}';
     final label = labelFor(target);
-    return SizedBox(
+    return ConstrainedBox(
       key: const ValueKey('jsonTableTargetPicker'),
-      width: 260,
+      constraints: const BoxConstraints(maxWidth: 280),
       child: JsonEditorMenuAnchor(
         alignment: AlignmentDirectional.topStart,
         style: style,
@@ -3592,6 +3665,10 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.onCopyPath,
     required this.selectionEnabled,
     required this.rowSelected,
+    required this.isActiveRow,
+    required this.matchedColumns,
+    required this.activeMatchColumn,
+    required this.onRowTap,
     required this.onRowCheckboxChanged,
   });
 
@@ -3634,6 +3711,18 @@ class _JsonTreeTableRow extends StatefulWidget {
 
   /// Whether this row is selected.
   final bool rowSelected;
+
+  /// Whether this row is the active row (e.g. tapped in read-only mode).
+  final bool isActiveRow;
+
+  /// Column identities in this row matching the current search query.
+  final Set<String>? matchedColumns;
+
+  /// Column identity of the current active search match in this row.
+  final String? activeMatchColumn;
+
+  /// Called when a row is tapped to mark it active.
+  final VoidCallback onRowTap;
 
   /// Called with the row and whether Shift was held (range selection).
   final void Function(JsonNode row, bool shift) onRowCheckboxChanged;
@@ -3907,6 +3996,8 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         : scheme.surface;
     final rowBackground = widget.rowSelected
         ? Color.alphaBlend(style.palette.selectionFill, baseBg)
+        : widget.isActiveRow && !_editingThisRow
+        ? Color.alphaBlend(widget.activeColor.withValues(alpha: 0.07), baseBg)
         : (_hovered || _focused) && !_editingThisRow
         ? Color.alphaBlend(hoverColor, baseBg)
         : widget.alternate
@@ -3918,113 +4009,125 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: Container(
-          decoration: BoxDecoration(
-            color: rowBackground,
-            border: Border(bottom: BorderSide(color: widget.borderColor)),
-          ),
-          child: Row(
-            children: [
-              InkWell(
-                key: _indexKey,
-                onTapUp: widget.showRowActions && widget.actionsEnabled
-                    ? (details) => _showMoreMenu(
-                        fromIndex: true,
-                        touchKind: details.kind == PointerDeviceKind.touch,
-                      )
-                    : null,
-                child: Container(
-                  key: const ValueKey('jsonTableRowIndex'),
-                  width: widget.indexWidth,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: foreground.withValues(alpha: 0.035),
-                    border: BorderDirectional(
-                      end: BorderSide(color: widget.borderColor),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: widget.onRowTap,
+          child: Container(
+            decoration: BoxDecoration(
+              color: rowBackground,
+              border: Border(bottom: BorderSide(color: widget.borderColor)),
+            ),
+            child: Row(
+              children: [
+                InkWell(
+                  key: _indexKey,
+                  onTapUp: widget.showRowActions && widget.actionsEnabled
+                      ? (details) => _showMoreMenu(
+                          fromIndex: true,
+                          touchKind: details.kind == PointerDeviceKind.touch,
+                        )
+                      : null,
+                  child: Container(
+                    key: const ValueKey('jsonTableRowIndex'),
+                    width: widget.indexWidth,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: foreground.withValues(alpha: 0.035),
+                      border: BorderDirectional(
+                        end: BorderSide(color: widget.borderColor),
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (widget.selectionEnabled)
-                        SizedBox(
-                          width: 36,
-                          height: widget.rowHeight,
-                          child: Center(
-                            child: Focus(
-                              canRequestFocus: false,
-                              onKeyEvent: (node, event) {
-                                if (event is! KeyDownEvent) {
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (widget.selectionEnabled)
+                          SizedBox(
+                            width: 36,
+                            height: widget.rowHeight,
+                            child: Center(
+                              child: Focus(
+                                canRequestFocus: false,
+                                onKeyEvent: (node, event) {
+                                  if (event is! KeyDownEvent) {
+                                    return KeyEventResult.ignored;
+                                  }
+                                  final key = event.logicalKey;
+                                  if (key == LogicalKeyboardKey.space ||
+                                      key == LogicalKeyboardKey.enter) {
+                                    widget.onRowCheckboxChanged(
+                                      row,
+                                      HardwareKeyboard.instance.isShiftPressed,
+                                    );
+                                    return KeyEventResult.handled;
+                                  }
                                   return KeyEventResult.ignored;
-                                }
-                                final key = event.logicalKey;
-                                if (key == LogicalKeyboardKey.space ||
-                                    key == LogicalKeyboardKey.enter) {
-                                  widget.onRowCheckboxChanged(
+                                },
+                                child: Checkbox(
+                                  key: ValueKey(
+                                    'jsonTableRowCheckbox-${row.id.index}',
+                                  ),
+                                  value: widget.rowSelected,
+                                  semanticLabel: widget.strings.selectRowLabel(
+                                    (row.arrayIndex ?? 0) + 1,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  onChanged: (_) => widget.onRowCheckboxChanged(
                                     row,
                                     HardwareKeyboard.instance.isShiftPressed,
-                                  );
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
-                              },
-                              child: Checkbox(
-                                key: ValueKey(
-                                  'jsonTableRowCheckbox-${row.id.index}',
-                                ),
-                                value: widget.rowSelected,
-                                semanticLabel: widget.strings.selectRowLabel(
-                                  (row.arrayIndex ?? 0) + 1,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                onChanged: (_) => widget.onRowCheckboxChanged(
-                                  row,
-                                  HardwareKeyboard.instance.isShiftPressed,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
+                        Flexible(
+                          child: Text(
+                            '${(row.arrayIndex ?? 0) + 1}',
+                            maxLines: 1,
+                            style: widget.cellTextStyle.copyWith(
+                              color: muted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
                         ),
-                      Flexible(
-                        child: Text(
-                          '${(row.arrayIndex ?? 0) + 1}',
-                          maxLines: 1,
-                          style: widget.cellTextStyle.copyWith(color: muted),
-                        ),
-                      ),
-                      if (widget.showRowActions)
-                        Icon(
-                          Icons.arrow_drop_down_rounded,
-                          size: 16,
-                          color: muted,
-                          semanticLabel: widget.strings.edit.moreActions,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              for (final column in widget.columns)
-                _buildCell(column: column, cell: widget.cells[column.identity]),
-              if (widget.hiddenCount > 0)
-                SizedBox(
-                  width: widget.columnWidth,
-                  child: Center(
-                    child: Text(
-                      '+${widget.hiddenCount}',
-                      style: TextStyle(color: muted),
+                        if (widget.showRowActions && (_hovered || _focused))
+                          Icon(
+                            Icons.arrow_drop_down_rounded,
+                            size: 16,
+                            color: muted,
+                            semanticLabel: widget.strings.edit.moreActions,
+                          ),
+                      ],
                     ),
                   ),
                 ),
-              if (_showActions)
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: _buildActions(scheme),
+                for (final column in widget.columns)
+                  _buildCell(
+                    column: column,
+                    cell: widget.cells[column.identity],
                   ),
-                ),
-            ],
+                if (widget.hiddenCount > 0)
+                  SizedBox(
+                    width: widget.columnWidth,
+                    child: Center(
+                      child: Text(
+                        '+${widget.hiddenCount}',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                  ),
+                if (_showActions)
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: _buildActions(scheme),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -4034,14 +4137,29 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
   Widget _buildCell({required _TableColumn column, required JsonNode? cell}) {
     final style = widget.style;
     final strings = widget.strings;
+    final scheme = Theme.of(context).colorScheme;
     final row = widget.rowNode;
     final isEditing = widget.editingColumn == column.identity;
+    final isActiveMatch = widget.activeMatchColumn == column.identity;
+    final isMatch =
+        isActiveMatch ||
+        (widget.matchedColumns?.contains(column.identity) ?? false);
+    final matchBg = isActiveMatch
+        ? (style.palette.currentMatchFill ??
+              widget.activeColor.withValues(alpha: 0.25))
+        : (style.palette.matchFill ?? scheme.primaryContainer);
     final decoration = isEditing
         ? BoxDecoration(
             color: widget.activeColor.withValues(alpha: 0.12),
             border: Border.all(color: widget.activeColor, width: 1.5),
           )
+        : isActiveMatch
+        ? BoxDecoration(
+            color: matchBg.withValues(alpha: 0.35),
+            border: Border.all(color: widget.activeColor, width: 1.5),
+          )
         : BoxDecoration(
+            color: isMatch ? matchBg.withValues(alpha: 0.22) : null,
             border: BorderDirectional(
               end: BorderSide(color: widget.borderColor),
             ),
@@ -4054,10 +4172,16 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       );
     }
     final canEdit = widget.canEditCell(column, cell);
+    final isNumber = cell?.kind == JsonNodeKind.number;
     Widget content(Widget child) {
       Widget body = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Align(alignment: AlignmentDirectional.centerStart, child: child),
+        child: Align(
+          alignment: isNumber
+              ? AlignmentDirectional.centerEnd
+              : AlignmentDirectional.centerStart,
+          child: child,
+        ),
       );
       // Only cells that can start an edit get an ink response (and with it
       // focus, actions, hover, and tap semantics). Read-only and denied
@@ -4080,19 +4204,22 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     }
 
     if (cell == null) {
+      final showAddHint = canEdit && (_hovered || _focused);
       return content(
         Tooltip(
           message: canEdit ? strings.edit.insert : strings.tableMissing,
-          child: canEdit
+          child: showAddHint
               ? Icon(
                   Icons.add_circle_outline_rounded,
                   size: 16,
-                  color: widget.cellTextStyle.color?.withValues(alpha: 0.55),
+                  color: widget.cellTextStyle.color?.withValues(alpha: 0.65),
                 )
               : Text(
                   '—',
                   style: widget.cellTextStyle.copyWith(
-                    color: widget.cellTextStyle.color?.withValues(alpha: 0.5),
+                    color: widget.cellTextStyle.color?.withValues(
+                      alpha: canEdit ? 0.45 : 0.35,
+                    ),
                   ),
                 ),
         ),
@@ -4109,14 +4236,17 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         isObject: cell.isObject,
         count: cell.childCount,
       );
-      display = '${cell.openBracket}… ${cell.childCount} $label';
+      display =
+          '${cell.openBracket}… ${cell.childCount} $label${cell.closeBracket}';
       displayStyle = style.bracketTextStyle;
     } else {
       final value = cell.value;
       display = value is String ? (value.isEmpty ? '""' : value) : '$value';
       displayStyle = switch (cell.kind) {
         JsonNodeKind.string => style.stringTextStyle,
-        JsonNodeKind.number => style.numberTextStyle,
+        JsonNodeKind.number => style.numberTextStyle.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
         JsonNodeKind.boolean => style.booleanTextStyle,
         _ => style.nullTextStyle,
       };
@@ -4136,7 +4266,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             ),
           )
         : null;
-    final text = custom == null
+    Widget text = custom == null
         ? Text(
             display,
             maxLines: 1,
@@ -4155,6 +4285,19 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
+    if (isCollection && custom == null) {
+      final fg = style.palette.foreground ?? style.palette.bracket;
+      text = DecoratedBox(
+        decoration: BoxDecoration(
+          color: fg.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: text,
+        ),
+      );
+    }
     final fontSize = MediaQuery.textScalerOf(context)
         .scale(displayStyle.fontSize ?? style.metrics.fontSize);
     final mayClip =
