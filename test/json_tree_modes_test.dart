@@ -1000,6 +1000,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the edit window follows the viewport after scrolling', (
+      tester,
+    ) async {
+      final controller = await pumpCode(
+        tester,
+        List.generate(1200, (i) => 'record $i'),
+      );
+      TextField field() => tester.widget<TextField>(
+        find.byKey(const ValueKey('jsonCodeField'), skipOffstage: false),
+      );
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('jsonCodeEditorList')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      // Not while scrolling: the window stays put until scrolling settles.
+      expect(field().controller!.text, isNot(contains('"record 1199"')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      final window = field().controller!;
+      expect(window.text, contains('"record 1199"'));
+      expect(window.text, isNot(contains('"record 0"')));
+      expect(window.text.split('\n').length, lessThan(300));
+
+      // A tap now lands on the real field, and edits map to the draft.
+      window.value = window.value.copyWith(
+        text: window.text.replaceFirst('"record 1199"', '"edited"'),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(controller.document.nodeAtPath([1199])!.value, 'edited');
+      expect(controller.document.nodeAtPath([0])!.value, 'record 0');
+      expect(controller.document.root!.childCount, 1200);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('select all on a large draft edits the whole draft', (
       tester,
     ) async {

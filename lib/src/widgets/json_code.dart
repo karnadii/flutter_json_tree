@@ -260,12 +260,20 @@ class _JsonCodeState extends State<JsonCode> {
   double _codeLineHeight = 1;
 
   /// Most visible lines mounted in the edit field at once. Smaller drafts
-  /// mount whole; larger ones mount a window around the caret, and only
-  /// while the editor is focused.
-  static const _kWindowLines = 600;
+  /// mount whole; larger ones mount a window around the caret, or around
+  /// the viewport once scrolling settles. Kept small so mounting or moving
+  /// the window (a full text layout) stays well under a frame.
+  static const _kWindowLines = 240;
 
   /// Lines kept between the caret and a window edge before re-centering.
-  static const _kWindowMargin = 60;
+  static const _kWindowMargin = 40;
+
+  /// Delay after the last scroll event before the window follows the
+  /// viewport, so it never moves while a fling is still running.
+  static const _kScrollSettleDelay = Duration(milliseconds: 120);
+
+  /// Debounces [_followViewport] after scrolling.
+  Timer? _scrollSettleTimer;
 
   /// Text of the mounted edit window (see [_WindowBuffer]).
   final _window = _WindowBuffer();
@@ -416,6 +424,7 @@ class _JsonCodeState extends State<JsonCode> {
     _text.addListener(_onTextChanged);
     _window.addListener(_onWindowChanged);
     _focus.addListener(_onEditorFocusChanged);
+    _editorScroll.addListener(_onEditorScrolled);
     _lastTextValue = _text.value;
   }
 
@@ -464,8 +473,17 @@ class _JsonCodeState extends State<JsonCode> {
     final extent = selection.isValid
         ? selection.extentOffset.clamp(0, lines.source.length)
         : 0;
-    final caret = _displayIndexOf(visible, lines.lineAt(extent));
-    var first = math.max(0, caret - _kWindowLines ~/ 2);
+    _placeWindowAround(
+      lines,
+      visible,
+      _displayIndexOf(visible, lines.lineAt(extent)),
+    );
+  }
+
+  /// Chooses window bounds centered on display row [center] of a draft
+  /// larger than the window.
+  void _placeWindowAround(_CodeLines lines, List<int> visible, int center) {
+    var first = math.max(0, center - _kWindowLines ~/ 2);
     final last = math.min(visible.length, first + _kWindowLines);
     first = math.max(0, last - _kWindowLines);
     _winStart = lines.starts[visible[first]];
@@ -607,6 +625,52 @@ class _JsonCodeState extends State<JsonCode> {
       final composing = _text.value.composing;
       if (composing.isValid && !composing.isCollapsed) return;
       setState(_syncWindowFromDraft);
+    });
+  }
+
+  /// Restarts the settle timer on every scroll offset change.
+  void _onEditorScrolled() {
+    if (!_editing || widget.readOnly || !_windowed) return;
+    _scrollSettleTimer?.cancel();
+    _scrollSettleTimer = Timer(_kScrollSettleDelay, _followViewport);
+  }
+
+  /// Once scrolling settles, mounts the edit window over the rows on
+  /// screen (when they are not already inside it), so the next tap or
+  /// drag lands on the real field: caret placement and drag selection
+  /// work immediately instead of first mounting a field at the tap. The
+  /// draft selection is kept even when it is off screen (keys then edit
+  /// the draft directly, see [_onBeyondWindowKey]); programmatic window
+  /// updates never scroll the caret into view.
+  void _followViewport() {
+    if (!mounted || !_editing || widget.readOnly || !_windowed) return;
+    if (!_editorScroll.hasClients || _codeLineHeight <= 0) return;
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return;
+    final position = _editorScroll.position;
+    if (position.isScrollingNotifier.value) {
+      _scrollSettleTimer = Timer(_kScrollSettleDelay, _followViewport);
+      return;
+    }
+    final lines = _text.lines;
+    final visible = lines.visible;
+    final top = (position.pixels / _codeLineHeight).floor();
+    final bottom =
+        ((position.pixels + position.viewportDimension) / _codeLineHeight)
+            .ceil();
+    final first = _displayIndexOf(visible, lines.lineAt(_winStart));
+    final last = _displayIndexOf(visible, lines.lineAt(_winEnd)) + 1;
+    final covered =
+        _windowActive &&
+        (first == 0 || top >= first) &&
+        (last >= visible.length || bottom <= last);
+    if (covered) return;
+    final center = ((top + bottom) ~/ 2).clamp(0, visible.length - 1);
+    setState(() {
+      _windowActive = true;
+      _windowDirty = false;
+      _placeWindowAround(lines, visible, center);
+      _writeWindow();
     });
   }
 
@@ -947,6 +1011,8 @@ class _JsonCodeState extends State<JsonCode> {
     _text.removeListener(_onTextChanged);
     _window.removeListener(_onWindowChanged);
     _focus.removeListener(_onEditorFocusChanged);
+    _editorScroll.removeListener(_onEditorScrolled);
+    _scrollSettleTimer?.cancel();
     _window.dispose();
     _editorScroll.dispose();
     _editorHScroll.dispose();
