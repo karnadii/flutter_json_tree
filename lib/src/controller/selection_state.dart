@@ -55,6 +55,12 @@ class SelectionState {
     _partialAncestors = null;
   }
 
+  /// Points at a structurally identical [document] without pruning.
+  ///
+  /// Only for edits proven to keep every id and parent in place (a scalar
+  /// value edit), where no selected row can disappear or move.
+  void replaceDocument(JsonDocument document) => _document = document;
+
   /// Drops selected ids that lie inside another selected node.
   ///
   /// Multiple selected ids can only overlap after a structural edit moved one

@@ -82,6 +82,19 @@ class SearchState {
     });
   }
 
+  /// Points at a structurally identical [document] after a scalar edit and
+  /// drops the cached searchable text of the changed row.
+  ///
+  /// Only used with no active query (the matching paths are otherwise
+  /// invalidated by a full recompute): the match lists are empty and the
+  /// saved expansion snapshot does not exist.
+  void replaceDocumentForEdit(JsonDocument document, int changedIndex) {
+    _document = document;
+    if (changedIndex >= 0 && changedIndex < _textCache.length) {
+      _textCache[changedIndex] = null;
+    }
+  }
+
   /// Replaces the text matcher (e.g. after strings or formatting changes).
   void setMatcher(SearchMatcher matcher) {
     if (_matcher == matcher) return;

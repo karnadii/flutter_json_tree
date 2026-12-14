@@ -97,6 +97,23 @@ class JsonTreeEngine extends ChangeNotifier {
   /// The document this pane presents: the core document, or the preview
   /// document while a provisional insert is active.
   JsonDocument _document;
+
+  Object _presentationToken = Object();
+
+  /// Identity of this pane's current document, including provisional installs.
+  ///
+  /// A token lets width caches recognize a single transition without keeping
+  /// previous documents alive after the undo history is cleared.
+  @internal
+  Object get presentationToken => _presentationToken;
+
+  ({JsonNodeId nodeId, Object previousToken})? _lastScalarEdit;
+
+  /// The last scalar edit hint, or `null` after any non-scalar change.
+  @internal
+  ({JsonNodeId nodeId, Object previousToken})? get lastScalarEdit =>
+      _lastScalarEdit;
+
   List<JsonNode> _visibleNodes = const [];
   UnmodifiableListView<JsonNode>? _allNodesView;
   UnmodifiableListView<JsonNode>? _visibleNodesView;
@@ -300,7 +317,93 @@ class JsonTreeEngine extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final hint = _core.pendingChangeHint;
+    if (!reset &&
+        hint != null &&
+        identical(hint.document, next) &&
+        identical(hint.previousDocument, _document) &&
+        _tryApplyScalarEdit(hint, next)) {
+      _documentVersion.value++;
+      if (_selection.hasSelection) _selectionVersion.value++;
+      notifyListeners();
+      return;
+    }
     _installPresentedDocument(next, resetView: reset);
+  }
+
+  /// Applies a proven scalar value edit in place, skipping the full
+  /// visibility, matching, and state revalidation of
+  /// [_installPresentedDocument].
+  ///
+  /// Accepted only when the change is a single [JsonSetValueEdit] on a
+  /// primitive row, the node count is unchanged, and the edited row keeps
+  /// its id, parent, depth, path, key, index, and primitive kind. Structural
+  /// edits, batches, loads, undo/redo (no hint), nested-JSON documents,
+  /// active search/filter, chunks, and provisional inserts all fall back to
+  /// the full path. Unaffected node instances are reused by the document
+  /// editor, so only the visible reference to the edited row and the cached
+  /// selection view need refreshing.
+  bool _tryApplyScalarEdit(JsonDocumentChange change, JsonDocument next) {
+    if (_chunkSize != null) return false;
+    if (_search.isFiltered || _search.filterToMatches) return false;
+    if (next.parseNestedJsonStrings || _document.parseNestedJsonStrings) {
+      return false;
+    }
+    if (change.source != JsonChangeSource.edit) return false;
+    final edit = change.edit;
+    if (edit is! JsonSetValueEdit) return false;
+    if (next.length != _document.length) return false;
+    // Ids are stable across edits, so [JsonNodeId.index] is not the row's
+    // flat index after an earlier structural edit. Resolve both documents by
+    // id instead of assuming ids equal positions.
+    final before = _document.nodeById(edit.targetId);
+    final after = next.nodeById(edit.targetId);
+    if (before == null || after == null) return false;
+    final index = before.flatIndex;
+    if (index < 0 || index >= next.length) return false;
+    if (!identical(_document.nodes[index], before)) return false;
+    if (after.flatIndex != index) return false;
+    if (!identical(next.nodes[index], after)) return false;
+    if (before.isCollection || after.isCollection) return false;
+    if (before.isClosingBracket || after.isClosingBracket) return false;
+    if (before.parentId != after.parentId ||
+        before.depth != after.depth ||
+        before.path != after.path ||
+        before.key != after.key ||
+        before.arrayIndex != after.arrayIndex) {
+      return false;
+    }
+
+    // Visible rows are id-sorted by flat index and never chunk rows here.
+    var low = 0;
+    var high = _visibleNodes.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (_visibleNodes[mid].flatIndex < index) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    _document = next;
+    _allNodesView = null;
+    _visibleNodesView = null;
+    _selectedNodesView = null;
+    _matchIndicesView = null;
+    _treeGuideSource = null;
+    _treeGuideFlags = null;
+    _expansion.replaceDocument(next);
+    _selection.replaceDocument(next);
+    _search.replaceDocumentForEdit(next, index);
+    if (low < _visibleNodes.length && _visibleNodes[low].id == edit.targetId) {
+      _visibleNodes[low] = after;
+    }
+    _lastScalarEdit = (
+      nodeId: edit.targetId,
+      previousToken: _presentationToken,
+    );
+    _presentationToken = Object();
+    return true;
   }
 
   /// Forwards a core metadata-only change (dirty/history/schema).
@@ -357,6 +460,8 @@ class JsonTreeEngine extends ChangeNotifier {
   /// id like an ordinary edit, and the editing target is cleared only when
   /// its node no longer exists.
   void _installPresentedDocument(JsonDocument next, {required bool resetView}) {
+    _lastScalarEdit = null;
+    _presentationToken = Object();
     final selectionCountBefore = _selection.count;
     final anchorBefore = _selection.anchor;
 
@@ -494,7 +599,35 @@ class JsonTreeEngine extends ChangeNotifier {
     _matchIndicesView = null;
   }
 
+  /// Whether [node] is a closing-bracket row that must not be rendered.
+  ///
+  /// Closing rows are hidden when brackets are disabled, and the synthetic
+  /// closing row of a nested-JSON string is always hidden: the string node
+  /// itself is the opener, and its contents are expanded inline. Every
+  /// visibility path (full traversal, splice, and chunked traversal) must
+  /// agree on this predicate or toggling can resurrect a blank row.
+  bool _isHiddenBracket(JsonNode node) =>
+      node.isClosingBracket && (!_format.showBrackets || node.hasNestedJson);
+
+  int _visibilityRecomputations = 0;
+  int _lastTraversalVisits = 0;
+
+  /// Document rows visited by the last full visibility traversal.
+  ///
+  /// Internal test/benchmark hook: collapsed subtrees are skipped, so this
+  /// stays far below the document length when a large branch is collapsed.
+  @internal
+  int get lastTraversalVisits => _lastTraversalVisits;
+
+  /// How many times visible rows were fully recomputed.
+  ///
+  /// Internal test/benchmark hook: a proven scalar edit must not increment
+  /// it, while structural edits and filter changes do.
+  @internal
+  int get visibilityRecomputations => _visibilityRecomputations;
+
   void _updateVisibleNodes() {
+    _visibilityRecomputations++;
     if (_chunkSize != null &&
         !(_search.filterToMatches && _search.isFiltered)) {
       _updateVisibleNodesChunked();
@@ -502,27 +635,39 @@ class JsonTreeEngine extends ChangeNotifier {
     }
     final visible = <JsonNode>[];
     final collapsedDepths = <int>[];
-    for (final node in _document.nodes) {
+    final nodes = _document.nodes;
+    var i = 0;
+    var visits = 0;
+    while (i < nodes.length) {
+      visits++;
+      final node = nodes[i];
       final visibleByExpansion = collapsedDepths.isEmpty;
       final filterVisible =
           !_search.filterToMatches ||
           !_search.isFiltered ||
           _search.matchPathIds.contains(node.id);
       if (visibleByExpansion && filterVisible) {
-        // Nested-JSON strings have no visible closing bracket.
-        final hiddenBracket =
-            node.isClosingBracket &&
-            (!_format.showBrackets || node.hasNestedJson);
-        if (!hiddenBracket) visible.add(node);
+        if (!_isHiddenBracket(node)) visible.add(node);
       }
       if (node.isCollection && _expansion.isCollapsed(node)) {
+        // The collapsed opener is visible but every descendant is not:
+        // skip straight past the closing row instead of visiting each
+        // hidden node. Fall back to depth tracking if the index is
+        // unusable.
+        final end = node.subtreeEndIndex;
+        if (end > i && end < nodes.length) {
+          i = end + 1;
+          continue;
+        }
         collapsedDepths.add(node.depth);
       } else if (node.isClosingBracket &&
           collapsedDepths.isNotEmpty &&
           collapsedDepths.last == node.depth) {
         collapsedDepths.removeLast();
       }
+      i++;
     }
+    _lastTraversalVisits = visits;
     _visibleNodes = visible;
     _visibleNodesView = null;
     _search.recomputeVisibleMatches(_visibleNodes);
@@ -600,11 +745,11 @@ class JsonTreeEngine extends ChangeNotifier {
       final item = stack.removeLast();
       final node = item.node;
       if (item.exit) {
-        if (_format.showBrackets && !node.hasNestedJson) {
-          final end = node.subtreeEndIndex;
-          if (end >= node.flatIndex && end < _document.length) {
-            final closing = _document.nodes[end];
-            if (closing.isClosingBracket) visible.add(closing);
+        final end = node.subtreeEndIndex;
+        if (end >= node.flatIndex && end < _document.length) {
+          final closing = _document.nodes[end];
+          if (closing.isClosingBracket && !_isHiddenBracket(closing)) {
+            visible.add(closing);
           }
         }
         continue;
@@ -875,8 +1020,7 @@ class JsonTreeEngine extends ChangeNotifier {
       for (var i = start + 1; i <= end; i++) {
         final candidate = _document.nodes[i];
         final isVisible = collapsedDepths.isEmpty;
-        if (isVisible &&
-            (_format.showBrackets || !candidate.isClosingBracket)) {
+        if (isVisible && !_isHiddenBracket(candidate)) {
           descendants.add(candidate);
         }
         if (candidate.isCollection && _expansion.isCollapsed(candidate)) {

@@ -361,7 +361,7 @@ class _JsonTreeState extends State<JsonTree> {
   double? _measuredActionExtent;
   double? _measuredVerticalPadding;
   double? _measuredWidestRowWidth;
-  JsonDocument? _widestDocument;
+  Object? _widestToken;
   JsonEditorStyle? _widestStyle;
   JsonEditorStrings? _widestStrings;
   TextScaler? _widestTextScaler;
@@ -369,6 +369,17 @@ class _JsonTreeState extends State<JsonTree> {
   bool? _widestEnableSelection;
   bool? _widestShowRowActions;
   double? _widestMaxWidth;
+  JsonTreeFormat? _widestFormat;
+  double? _widestExtent;
+  JsonNodeId? _widestNodeId;
+  int _widestRowComputations = 0;
+
+  /// How many times the widest-row estimate was computed from scratch.
+  ///
+  /// Internal test hook: a proven scalar edit that cannot change the widest
+  /// row must not increment it, while a presentation or winner change does.
+  @internal
+  int get widestRowComputations => _widestRowComputations;
 
   final MenuController _menuController = MenuController();
   JsonNode? _menuNode;
@@ -1158,6 +1169,12 @@ class _JsonTreeState extends State<JsonTree> {
   /// expanding or collapsing collections never changes the horizontal extent.
   /// Only the widest row is measured exactly with a [TextPainter]; every other
   /// node contributes its monospace character count.
+  ///
+  /// A proven scalar edit reuses the cached extent when the edited row cannot
+  /// have become the widest: the row keeps its depth and presentation, so its
+  /// leading offset is unchanged, and its new estimate is below the cached
+  /// winner. A presentation change, a different winner, or any other document
+  /// change recomputes from scratch.
   double _widestRowWidth(BuildContext context) {
     final document = controller.document;
     final style = _style;
@@ -1169,19 +1186,51 @@ class _JsonTreeState extends State<JsonTree> {
         widget.options.showDefaultRowActions ||
         widget.options.rowActionsBuilder != null;
     final maxWidth = widget.options.maxRowWidth;
-    if (_measuredWidestRowWidth != null &&
-        identical(_widestDocument, document) &&
+    final format = widget.options.format;
+    final token = controller.presentationToken;
+    final presentationMatches =
         _widestStyle == style &&
         _widestStrings == strings &&
         _widestTextScaler == scaler &&
         _widestTextDirection == direction &&
         _widestEnableSelection == enableSelection &&
         _widestShowRowActions == showRowActions &&
-        _widestMaxWidth == maxWidth) {
+        _widestMaxWidth == maxWidth &&
+        _widestFormat == format;
+    if (_measuredWidestRowWidth != null &&
+        identical(_widestToken, token) &&
+        presentationMatches) {
       return _measuredWidestRowWidth!;
     }
 
-    final width = estimateWidestRowWidth(
+    final hint = controller.lastScalarEdit;
+    final widestExtent = _widestExtent;
+    if (_measuredWidestRowWidth != null &&
+        presentationMatches &&
+        hint != null &&
+        widestExtent != null &&
+        identical(hint.previousToken, _widestToken) &&
+        hint.nodeId != _widestNodeId) {
+      final node = document.nodeById(hint.nodeId);
+      if (node != null &&
+          estimateSingleRowExtent(
+                node: node,
+                style: style,
+                strings: strings,
+                textScaler: scaler,
+                textDirection: direction,
+                enableSelection: enableSelection,
+                format: format,
+              ) <
+              widestExtent) {
+        // Same winner, same exact measurement: only the document moved on.
+        _widestToken = token;
+        return _measuredWidestRowWidth!;
+      }
+    }
+
+    _widestRowComputations++;
+    final estimate = estimateWidestRow(
       document: document,
       style: style,
       strings: strings,
@@ -1190,10 +1239,12 @@ class _JsonTreeState extends State<JsonTree> {
       enableSelection: enableSelection,
       showRowActions: showRowActions,
       maxWidth: maxWidth,
-      format: widget.options.format,
+      format: format,
     );
-    _measuredWidestRowWidth = width;
-    _widestDocument = document;
+    _measuredWidestRowWidth = estimate.width;
+    _widestExtent = estimate.widestExtent;
+    _widestNodeId = estimate.widestNodeId;
+    _widestToken = token;
     _widestStyle = style;
     _widestStrings = strings;
     _widestTextScaler = scaler;
@@ -1201,7 +1252,8 @@ class _JsonTreeState extends State<JsonTree> {
     _widestEnableSelection = enableSelection;
     _widestShowRowActions = showRowActions;
     _widestMaxWidth = maxWidth;
-    return width;
+    _widestFormat = format;
+    return estimate.width;
   }
 
   /// One clipboard memo entry for [node], encoded now and decoded only when
@@ -4766,6 +4818,30 @@ class _JsonTreeState extends State<JsonTree> {
   }
 }
 
+/// Widest-row estimation result: the final width plus the winning row's
+/// pre-measurement extent and id.
+///
+/// The extent lets a caller prove that a scalar edit to a different row cannot
+/// have changed the winner, so its cached exact measurement stays valid.
+@internal
+class WidestRowEstimate {
+  /// Creates an estimate.
+  const WidestRowEstimate({
+    required this.width,
+    required this.widestExtent,
+    required this.widestNodeId,
+  });
+
+  /// Width to allocate, including horizontal padding and row actions.
+  final double width;
+
+  /// Leading offset plus estimated text extent of the widest row.
+  final double widestExtent;
+
+  /// Id of the row with the widest estimate, or `null` for an empty document.
+  final JsonNodeId? widestNodeId;
+}
+
 /// Estimates the width needed to display the widest row in [document].
 ///
 /// Every node contributes its monospace character count in O(n); only the
@@ -4775,6 +4851,34 @@ class _JsonTreeState extends State<JsonTree> {
 /// Internal: `JsonTree` caches this per document and presentation inputs.
 @internal
 double estimateWidestRowWidth({
+  required JsonDocument document,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
+  required TextScaler textScaler,
+  required TextDirection textDirection,
+  required bool enableSelection,
+  required bool showRowActions,
+  double maxWidth = double.infinity,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+}) => estimateWidestRow(
+  document: document,
+  style: style,
+  strings: strings,
+  textScaler: textScaler,
+  textDirection: textDirection,
+  enableSelection: enableSelection,
+  showRowActions: showRowActions,
+  maxWidth: maxWidth,
+  format: format,
+).width;
+
+/// Estimates the widest row of [document] and reports the winning row.
+///
+/// Same work as [estimateWidestRowWidth], but also returns the winner's
+/// pre-measurement extent and id so incremental callers can decide whether a
+/// later edit could have changed it.
+@internal
+WidestRowEstimate estimateWidestRow({
   required JsonDocument document,
   required JsonEditorStyle style,
   required JsonEditorStrings strings,
@@ -4797,13 +4901,11 @@ double estimateWidestRowWidth({
       : 0.0;
 
   final baseStyle = style.measurementTextStyle;
-  final charPainter = TextPainter(
-    text: TextSpan(text: 'M', style: baseStyle),
+  final charAdvance = _monospaceCharAdvance(
+    style: style,
     textDirection: textDirection,
     textScaler: textScaler,
-  )..layout();
-  final charAdvance = charPainter.width;
-  charPainter.dispose();
+  );
 
   // Compare leading indentation plus text, not text alone: a short row nested
   // deeply can be wider than a long row near the root.
@@ -4811,14 +4913,14 @@ double estimateWidestRowWidth({
   JsonNode? widestNode;
   var widestLeading = 0.0;
   for (final node in document.nodes) {
-    var leading =
-        node.depth * metrics.indentWidth +
-        metrics.horizontalPadding +
-        iconSize +
-        contentGap;
-    if (hasCheckbox && !node.isClosingBracket) {
-      leading += checkboxExtent + contentGap;
-    }
+    final leading = _rowLeadingExtent(
+      node: node,
+      style: style,
+      iconSize: iconSize,
+      contentGap: contentGap,
+      hasCheckbox: hasCheckbox,
+      checkboxExtent: checkboxExtent,
+    );
     final estimate =
         leading + _rowTextLength(node, style, strings, format) * charAdvance;
     if (estimate > widestEstimate) {
@@ -4859,7 +4961,88 @@ double estimateWidestRowWidth({
   }
 
   final actionsRoom = showRowActions ? metrics.actionExtent : 0.0;
-  return widestLeading + textWidth + metrics.horizontalPadding + actionsRoom;
+  return WidestRowEstimate(
+    width: widestLeading + textWidth + metrics.horizontalPadding + actionsRoom,
+    widestExtent: widestEstimate,
+    widestNodeId: widestNode?.id,
+  );
+}
+
+/// Estimated extent (leading offset plus text) of a single [node]'s row.
+///
+/// Uses the same character-count approximation as [estimateWidestRow], so a
+/// caller can compare it against that result's widest extent.
+@internal
+double estimateSingleRowExtent({
+  required JsonNode node,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
+  required TextScaler textScaler,
+  required TextDirection textDirection,
+  required bool enableSelection,
+  required JsonTreeFormat format,
+}) {
+  final metrics = style.metrics;
+  final scaledFontSize = textScaler.scale(metrics.fontSize);
+  final iconSize = scaledFontSize * 1.4;
+  final contentGap = metrics.verticalPadding <= 0 ? 2.0 : 4.0;
+  final hasCheckbox =
+      enableSelection &&
+      style.selectionIndicator == JsonEditorSelectionIndicator.checkbox;
+  final checkboxExtent = hasCheckbox
+      ? JsonEditorChromeMetrics.selectionExtentFor(metrics)
+      : 0.0;
+  final charAdvance = _monospaceCharAdvance(
+    style: style,
+    textDirection: textDirection,
+    textScaler: textScaler,
+  );
+  return _rowLeadingExtent(
+        node: node,
+        style: style,
+        iconSize: iconSize,
+        contentGap: contentGap,
+        hasCheckbox: hasCheckbox,
+        checkboxExtent: checkboxExtent,
+      ) +
+      _rowTextLength(node, style, strings, format) * charAdvance;
+}
+
+/// Width of one monospace character in the row measurement style.
+double _monospaceCharAdvance({
+  required JsonEditorStyle style,
+  required TextDirection textDirection,
+  required TextScaler textScaler,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(text: 'M', style: style.measurementTextStyle),
+    textDirection: textDirection,
+    textScaler: textScaler,
+  )..layout();
+  final advance = painter.width;
+  painter.dispose();
+  return advance;
+}
+
+/// Leading offset (indent, padding, icon, gaps) before [node]'s text.
+double _rowLeadingExtent({
+  required JsonNode node,
+  required JsonEditorStyle style,
+  required double iconSize,
+  required double contentGap,
+  required bool hasCheckbox,
+  required double checkboxExtent,
+}) {
+  final metrics = style.metrics;
+  var leading =
+      node.depth * metrics.indentWidth +
+      metrics.horizontalPadding +
+      iconSize +
+      contentGap;
+  if (hasCheckbox && !node.isClosingBracket) {
+    leading += checkboxExtent + contentGap;
+  }
+  return leading;
 }
 
 /// Display length of [node]'s row text, mirroring `buildRowSpans`.

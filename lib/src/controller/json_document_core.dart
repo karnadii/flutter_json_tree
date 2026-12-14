@@ -73,6 +73,18 @@ class JsonDocumentCore extends ChangeNotifier {
   final ValueNotifier<int> _documentVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _metadataVersion = ValueNotifier<int>(0);
 
+  /// The change currently being broadcast on [documentListenable].
+  ///
+  /// Set only for the synchronous document notification, so bound sessions
+  /// can cheaply classify an edit before it is cleared. It is never part of
+  /// the public notification order: the external `onChanged` callback runs
+  /// after it is cleared and still sees the fully updated core.
+  JsonDocumentChange? _pendingChangeHint;
+
+  /// Change metadata for the document notification in progress, or `null`.
+  @internal
+  JsonDocumentChange? get pendingChangeHint => _pendingChangeHint;
+
   /// Provisional-insert discarders keyed by an owner token (the session
   /// engine registering itself). Run before every document mutation.
   final Map<Object, VoidCallback> _provisionalDiscarders =
@@ -779,17 +791,24 @@ class JsonDocumentCore extends ChangeNotifier {
     _document = next;
     _revalidateSchema();
     _contentRevision++;
-    _documentVersion.value++;
-    notifyListeners();
-    _onChanged?.call(
-      JsonDocumentChange(
-        previousDocument: previous,
-        document: next,
-        edit: edit,
-        source: source,
-        affectedNodeId: affectedNodeId,
-      ),
+    final change = JsonDocumentChange(
+      previousDocument: previous,
+      document: next,
+      edit: edit,
+      source: source,
+      affectedNodeId: affectedNodeId,
     );
+    // Save/restore rather than clear: a listener may synchronously apply
+    // another edit, and the outer notification must still see its own hint.
+    final previousHint = _pendingChangeHint;
+    _pendingChangeHint = change;
+    try {
+      _documentVersion.value++;
+      notifyListeners();
+    } finally {
+      _pendingChangeHint = previousHint;
+    }
+    _onChanged?.call(change);
   }
 
   @override

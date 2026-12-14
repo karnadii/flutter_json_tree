@@ -990,4 +990,51 @@ void main() {
       expect(writes, contains('data[0]'));
     });
   });
+
+  group('selection snapshots', () {
+    test('selectedRowIds is one immutable snapshot per mutation', () {
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      const a = JsonNodeId(1);
+      const b = JsonNodeId(2);
+      const c = JsonNodeId(3);
+
+      session.selectRows([a, b]);
+      final before = session.selectedRowIds;
+      expect(before, {a, b});
+      // Repeated reads share the cached snapshot.
+      expect(identical(before, session.selectedRowIds), isTrue);
+
+      session.toggleRowSelection(c);
+      // The earlier snapshot never changes.
+      expect(before, {a, b});
+      final after = session.selectedRowIds;
+      expect(after, {a, b, c});
+      expect(identical(before, after), isFalse);
+
+      session.deselectRow(a);
+      expect(after, {a, b, c});
+      expect(session.selectedRowIds, {b, c});
+
+      session.clearRowSelection();
+      expect(session.selectedRowIds, isEmpty);
+    });
+
+    test('silent intersection and target reset invalidate the snapshot', () {
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      const a = JsonNodeId(1);
+      const b = JsonNodeId(2);
+      session.selectRows([a, b]);
+      final before = session.selectedRowIds;
+      session.intersectSelectionSilently({b});
+      expect(before, {a, b});
+      expect(session.selectedRowIds, {b});
+
+      final intersected = session.selectedRowIds;
+      session.selectTarget(id: null, path: null, loadGeneration: 1);
+      expect(intersected, {b});
+      expect(session.selectedRowIds, isEmpty);
+    });
+  });
 }

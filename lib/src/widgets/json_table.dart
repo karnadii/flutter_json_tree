@@ -510,7 +510,61 @@ class _JsonTableState extends State<JsonTable> {
   bool _keyFlattenNested = true;
   int _keyMaxColumns = -1;
   bool _keyEnableRowSelection = false;
+
+  // Derivation stages. Each stage keeps its upstream result instance plus
+  // the inputs it depends on, so changing one input (for example the search
+  // query) never redoes an independent earlier stage (columns or sorting).
+  JsonDocument? _stageTargetsDocument;
+  List<Object>? _stageTargetsExplicitPath;
+  List<JsonNode>? _stageTargets;
+  Set<JsonNodeId> _stageTargetIds = const {};
+
+  JsonDocument? _stageDocument;
+  JsonNodeId? _stageTargetId;
+  List<Object>? _stageTargetPath;
+  List<JsonNode>? _stageRows;
+
+  List<JsonNode>? _stageColumnRows;
+  bool _stageColumnFlatten = true;
+  List<_TableColumn>? _stageDiscoveredColumns;
+
+  List<_TableColumn>? _stageDisplayColumnSource;
+  int _stageDisplayMaxColumns = -1;
+  List<_TableColumn>? _stageDisplayColumns;
+
+  List<JsonNode>? _stageSortRows;
+  List<_TableColumn>? _stageSortColumns;
+  String? _stageSortIdentity;
+  bool _stageSortAscending = true;
+  List<JsonNode>? _stageSortedRows;
+
+  List<JsonNode>? _stageMatchRows;
+  List<_TableColumn>? _stageMatchColumns;
+  String _stageMatchQuery = '';
+  JsonSearchOptions? _stageMatchOptions;
+  String? _stageMatchScope;
+  ({List<JsonTableSearchMatch> matches, String? error})? _stageMatches;
+
   int _matchComputationCount = 0;
+  int _columnDiscoveryCount = 0;
+  int _sortComputationCount = 0;
+  int _rowExtractionCount = 0;
+  int _targetScanCount = 0;
+  int _headerScanRows = 0;
+
+  /// Whether a previous target's rows are still cached.
+  ///
+  /// Internal test hook: a derivation with no target must release the old
+  /// document's row/column/match stages instead of retaining them.
+  @internal
+  bool get tableRetainsRowStage => _stageRows != null;
+
+  /// Displayed rows visited by the last header tri-state evaluation.
+  ///
+  /// Internal test hook: with row selection disabled or no selected rows the
+  /// header must not scan the displayed rows at all.
+  @internal
+  int get tableHeaderScanRows => _headerScanRows;
 
   /// How many times table search matches were actually recomputed.
   ///
@@ -518,6 +572,25 @@ class _JsonTableState extends State<JsonTable> {
   /// inputs perform zero match recomputation.
   @internal
   int get tableSearchMatchComputations => _matchComputationCount;
+
+  /// How many times columns were discovered from the source rows.
+  @internal
+  int get tableColumnDiscoveryComputations => _columnDiscoveryCount;
+
+  /// How many times the source rows were sorted.
+  @internal
+  int get tableSortComputations => _sortComputationCount;
+
+  /// How many times child rows were extracted from the target.
+  @internal
+  int get tableRowExtractionComputations => _rowExtractionCount;
+
+  /// How many times the document was scanned for tabulable targets.
+  ///
+  /// Internal test hook: query/filter/sort/selection changes must reuse the
+  /// staged target list instead of rescanning every node.
+  @internal
+  int get tableTargetScanComputations => _targetScanCount;
 
   /// Recomputes derived table state when session inputs change.
   ///
@@ -596,8 +669,17 @@ class _JsonTableState extends State<JsonTable> {
     final beforeDisplayedRowCount = _session.displayedRowCount;
     final beforeFormattedTargetPath = _session.formattedTargetPath;
 
-    final targets = _targets(document);
+    final targets = _stagedTargets(document);
     if (targets.isEmpty) {
+      // No target: release the previous target's row/column/match stages so
+      // an old document is not retained by a cache nothing can use.
+      _resetRowStages();
+      // Preserve the target path and query for undo, but no row or match
+      // remains actionable when an edit removes the last array.
+      final hadActiveRow = _session.activeRowId != null;
+      _session.setActiveRowSilently(null);
+      _session.clearRowSelectionSilently();
+      _session.updateSearchMatchesSilently(const [], null);
       _session.setStatusSilently(
         formattedTargetPath: null,
         rowCount: 0,
@@ -605,7 +687,12 @@ class _JsonTableState extends State<JsonTable> {
       );
       _lastDisplayedRows = const [];
       _lastColumns = const [];
-      if (beforeRowCount != 0 ||
+      if (hadActiveRow ||
+          beforeSelected.isNotEmpty ||
+          beforeAnchor != null ||
+          beforeMatches.isNotEmpty ||
+          beforeError != null ||
+          beforeRowCount != 0 ||
           beforeDisplayedRowCount != 0 ||
           beforeFormattedTargetPath != null) {
         _scheduleDerivedNotify(_session);
@@ -634,37 +721,31 @@ class _JsonTableState extends State<JsonTable> {
         documentOwner: _doc,
       );
     }
-    final rows = document.childrenOf(target).toList();
-    final allColumns = _collectColumns(document, rows);
-    final columns = allColumns.length > widget.options.maxColumns
-        ? allColumns.sublist(0, widget.options.maxColumns)
-        : allColumns;
+    final rows = _stagedRows(document, target);
+    final allColumns = _stagedDiscoveredColumns(document, rows);
+    final columns = _stagedDisplayColumns(allColumns);
     final hiddenCount = allColumns.length - columns.length;
-    final columnByIdentity = <String, _TableColumn>{
-      for (final column in allColumns) column.identity: column,
-    };
-    final sortedRows = _sortedRows(document, rows, columnByIdentity);
+    final sortedRows = _stagedSortedRows(document, rows, allColumns);
     // Table search: matches are computed over every row in displayed
     // (sorted) order, then stored silently in the session so they
     // recompute after edits, undo, sorting, and scope changes.
-    if (_session.searchQuery.isNotEmpty) _matchComputationCount++;
-    final searchResult = _computeTableMatches(document, sortedRows, columns);
+    final searchResult = _stagedTableMatches(document, sortedRows, columns);
     _session.updateSearchMatchesSilently(
       searchResult.matches,
       searchResult.error,
     );
-    final matchedRowIds = <JsonNodeId>{
-      for (final match in searchResult.matches) match.rowId,
-    };
-    final displayedRows =
-        _session.filterMatchingRows &&
-            _session.searchQuery.isNotEmpty &&
-            searchResult.error == null
-        ? [
-            for (final row in sortedRows)
-              if (matchedRowIds.contains(row.id)) row,
-          ]
-        : sortedRows;
+    var displayedRows = sortedRows;
+    if (_session.filterMatchingRows &&
+        _session.searchQuery.isNotEmpty &&
+        searchResult.error == null) {
+      final matchedRowIds = {
+        for (final match in searchResult.matches) match.rowId,
+      };
+      displayedRows = [
+        for (final row in sortedRows)
+          if (matchedRowIds.contains(row.id)) row,
+      ];
+    }
     _lastDisplayedRows = displayedRows;
     _lastColumns = columns;
     _session.setStatusSilently(
@@ -678,9 +759,11 @@ class _JsonTableState extends State<JsonTable> {
         _session.clearRowSelectionSilently();
       }
       _lastSelectionTargetId = target.id;
-      _session.intersectSelectionSilently({
-        for (final row in displayedRows) row.id,
-      });
+      if (_session.hasRowSelection || _session.selectionAnchorId != null) {
+        _session.intersectSelectionSilently({
+          for (final row in displayedRows) row.id,
+        });
+      }
     } else {
       _lastSelectionTargetId = target.id;
     }
@@ -736,6 +819,7 @@ class _JsonTableState extends State<JsonTable> {
     List<JsonTableSearchMatch> a,
     List<JsonTableSearchMatch> b,
   ) {
+    if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
@@ -744,7 +828,7 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   static bool _sameIds(Set<JsonNodeId> a, Set<JsonNodeId> b) =>
-      a.length == b.length && a.containsAll(b);
+      identical(a, b) || (a.length == b.length && a.containsAll(b));
 
   /// Binds [document] from the host builder.
   void _bindDocument(JsonDocumentController document) {
@@ -764,6 +848,7 @@ class _JsonTableState extends State<JsonTable> {
       // notification can schedule a rebuild during build.
       _session.resetForNewLoadSilently();
       _derivedValid = false;
+      _resetStages();
       _resetEdit();
     }
   }
@@ -819,7 +904,7 @@ class _JsonTableState extends State<JsonTable> {
   /// (incremental edits), then the session's typed path (root replacements
   /// such as Code Apply), then the first non-empty target.
   JsonNode _resolveTarget(JsonDocument document, List<JsonNode> targets) {
-    bool isTarget(JsonNode node) => targets.any((t) => t.id == node.id);
+    bool isTarget(JsonNode node) => _stageTargetIds.contains(node.id);
     final explicitPath = widget.options.targetPath;
     if (explicitPath != null) {
       final node = document.nodeAtPath(explicitPath);
@@ -1275,6 +1360,40 @@ class _JsonTableState extends State<JsonTable> {
           final columns = derived.columns;
           final hiddenCount = derived.hiddenCount;
           final displayedRows = derived.displayedRows;
+          // One immutable selection snapshot and one early-exit header pass
+          // per build: each row check is O(1), and the header is not walked
+          // again for its semantics, value, and label. No pass runs at all
+          // when row selection is disabled, nothing is selected, or there
+          // are no displayed rows.
+          final selectionEnabled = widget.options.enableRowSelection;
+          final selectedRowIds = selectionEnabled
+              ? _session.selectedRowIds
+              : const <JsonNodeId>{};
+          var headerAllSelected = false;
+          bool? headerCheckboxValue = false;
+          _headerScanRows = 0;
+          if (selectionEnabled &&
+              selectedRowIds.isNotEmpty &&
+              displayedRows.isNotEmpty) {
+            var anySelected = false;
+            var allSelected = true;
+            for (final row in displayedRows) {
+              _headerScanRows++;
+              if (selectedRowIds.contains(row.id)) {
+                anySelected = true;
+              } else {
+                allSelected = false;
+              }
+              // Indeterminate is final: no later row can make it selected.
+              if (anySelected && !allSelected) break;
+            }
+            headerAllSelected = allSelected;
+            headerCheckboxValue = allSelected
+                ? true
+                : anySelected
+                ? null
+                : false;
+          }
 
           final cellTextStyle = TextStyle(
             fontFamily: style.metrics.fontFamily,
@@ -1521,7 +1640,7 @@ class _JsonTableState extends State<JsonTable> {
                       width: indexWidth,
                       leading: widget.options.enableRowSelection
                           ? Semantics(
-                              label: _headerCheckboxAllSelected(displayedRows)
+                              label: headerAllSelected
                                   ? strings.clearSelection
                                   : strings.selectAllRows,
                               child: Focus(
@@ -1540,10 +1659,9 @@ class _JsonTableState extends State<JsonTable> {
                                 },
                                 child: Checkbox(
                                   key: const ValueKey('jsonTableSelectAll'),
-                                  value: _headerCheckboxValue(displayedRows),
+                                  value: headerCheckboxValue,
                                   tristate: true,
-                                  semanticLabel:
-                                      _headerCheckboxAllSelected(displayedRows)
+                                  semanticLabel: headerAllSelected
                                       ? strings.clearSelection
                                       : strings.selectAllRows,
                                   visualDensity: VisualDensity.compact,
@@ -1612,7 +1730,7 @@ class _JsonTableState extends State<JsonTable> {
                     onCopyValue: _copyValue,
                     onCopyPath: _copyPath,
                     selectionEnabled: widget.options.enableRowSelection,
-                    rowSelected: _session.selectedRowIds.contains(row.id),
+                    rowSelected: selectedRowIds.contains(row.id),
                     onRowCheckboxChanged: (row, shift) =>
                         _onRowCheckboxChanged(row, shift),
                   );
@@ -2066,17 +2184,40 @@ class _JsonTableState extends State<JsonTable> {
     final pattern = compiled.regExp;
     if (pattern == null) return (matches: const [], error: compiled.error);
     final scopeIdentity = _session.searchColumnIdentity;
-    final scopeColumns = scopeIdentity == null
-        ? columns
-        : [
-            for (final column in columns)
-              if (column.identity == scopeIdentity) column,
-          ];
-    final effectiveColumns = scopeColumns.isEmpty ? columns : scopeColumns;
+    _TableColumn? scopeColumn;
+    if (scopeIdentity != null) {
+      for (final column in columns) {
+        if (column.identity == scopeIdentity) {
+          scopeColumn = column;
+          break;
+        }
+      }
+    }
     final matches = <JsonTableSearchMatch>[];
+    if (scopeColumn != null) {
+      // Scoped search inspects only the scoped cell. Resolve its segment path
+      // per row instead of flattening every leaf into a map, so the work is
+      // one column per row regardless of row width.
+      final segments = scopeColumn.segments;
+      final identity = scopeColumn.identity;
+      for (final row in sortedRows) {
+        final cell = _resolveSegments(document, row, segments);
+        if (cell == null || cell.isCollection || cell.isCircularReference) {
+          continue;
+        }
+        if (pattern.hasMatch(_cellValueText(cell))) {
+          matches.add(
+            JsonTableSearchMatch(rowId: row.id, columnIdentity: identity),
+          );
+        }
+      }
+      return (matches: matches, error: null);
+    }
+    // Unscoped (or a scope column no longer displayed): every displayed
+    // column, with one leaf walk per row shared by all of them.
     for (final row in sortedRows) {
       final cells = _cellsForRow(document, row);
-      for (final column in effectiveColumns) {
+      for (final column in columns) {
         final cell = cells[column.identity];
         if (cell == null || cell.isCollection || cell.isCircularReference) {
           continue;
@@ -2389,15 +2530,6 @@ class _JsonTableState extends State<JsonTable> {
       displayed.isNotEmpty &&
       displayed.every((row) => _session.selectedRowIds.contains(row.id));
 
-  bool? _headerCheckboxValue(List<JsonNode> displayed) {
-    if (displayed.isEmpty) return false;
-    if (_headerCheckboxAllSelected(displayed)) return true;
-    final any = displayed.any(
-      (row) => _session.selectedRowIds.contains(row.id),
-    );
-    return any ? null : false;
-  }
-
   /// Toggles selection of a row checkbox; Shift extends from the anchor
   /// in displayed order.
   void _onRowCheckboxChanged(JsonNode row, bool shift) {
@@ -2445,10 +2577,13 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   /// Selected rows in current displayed order (hidden rows excluded).
-  List<JsonNode> _selectedRowsInDisplayOrder(List<JsonNode> displayed) => [
-    for (final row in displayed)
-      if (_session.selectedRowIds.contains(row.id)) row,
-  ];
+  List<JsonNode> _selectedRowsInDisplayOrder(List<JsonNode> displayed) {
+    final selected = _session.selectedRowIds;
+    return [
+      for (final row in displayed)
+        if (selected.contains(row.id)) row,
+    ];
+  }
 
   void _showToolbarCopied() {
     _toolbarCopyTimer?.cancel();
@@ -3127,6 +3262,158 @@ class _JsonTableState extends State<JsonTable> {
       ),
       defaultToolbar,
     );
+  }
+
+  /// Tabulable targets, reused while the document and explicit target path
+  /// are unchanged.
+  List<JsonNode> _stagedTargets(JsonDocument document) {
+    final cached = _stageTargets;
+    if (cached != null &&
+        identical(_stageTargetsDocument, document) &&
+        _samePath(_stageTargetsExplicitPath, widget.options.targetPath)) {
+      return cached;
+    }
+    _stageTargetsDocument = document;
+    _stageTargetsExplicitPath = widget.options.targetPath;
+    _targetScanCount++;
+    final targets = _targets(document);
+    _stageTargetIds = {for (final target in targets) target.id};
+    return _stageTargets = targets;
+  }
+
+  /// Drops every stage that depends on a target, releasing its document.
+  ///
+  /// The target list itself is kept: it is keyed by the current document and
+  /// an empty result still spares the next pass a full scan.
+  void _resetRowStages() {
+    _stageDocument = null;
+    _stageTargetId = null;
+    _stageTargetPath = null;
+    _stageRows = null;
+    _stageColumnRows = null;
+    _stageDiscoveredColumns = null;
+    _stageDisplayColumnSource = null;
+    _stageDisplayColumns = null;
+    _stageSortRows = null;
+    _stageSortColumns = null;
+    _stageSortIdentity = null;
+    _stageSortedRows = null;
+    _stageMatchRows = null;
+    _stageMatchColumns = null;
+    _stageMatchQuery = '';
+    _stageMatchOptions = null;
+    _stageMatchScope = null;
+    _stageMatches = null;
+  }
+
+  /// Drops every derivation stage, including the target list.
+  void _resetStages() {
+    _stageTargetsDocument = null;
+    _stageTargetsExplicitPath = null;
+    _stageTargets = null;
+    _stageTargetIds = const {};
+    _resetRowStages();
+  }
+
+  /// Child rows of [target], reused while the document, target and path are
+  /// unchanged.
+  List<JsonNode> _stagedRows(JsonDocument document, JsonNode target) {
+    final cached = _stageRows;
+    if (cached != null &&
+        identical(_stageDocument, document) &&
+        _stageTargetId == target.id &&
+        _samePath(_stageTargetPath, _session.targetPath)) {
+      return cached;
+    }
+    _stageDocument = document;
+    _stageTargetId = target.id;
+    _stageTargetPath = _session.targetPath;
+    _rowExtractionCount++;
+    return _stageRows = document.childrenOf(target).toList();
+  }
+
+  /// Discovered columns, reused while the source rows and flattening are
+  /// unchanged.
+  List<_TableColumn> _stagedDiscoveredColumns(
+    JsonDocument document,
+    List<JsonNode> rows,
+  ) {
+    final cached = _stageDiscoveredColumns;
+    if (cached != null &&
+        identical(_stageColumnRows, rows) &&
+        _stageColumnFlatten == widget.options.flattenNested) {
+      return cached;
+    }
+    _stageColumnRows = rows;
+    _stageColumnFlatten = widget.options.flattenNested;
+    _columnDiscoveryCount++;
+    return _stageDiscoveredColumns = _collectColumns(document, rows);
+  }
+
+  /// Columns after the [JsonTableOptions.maxColumns] cap.
+  List<_TableColumn> _stagedDisplayColumns(List<_TableColumn> all) {
+    final maxColumns = widget.options.maxColumns;
+    final cached = _stageDisplayColumns;
+    if (cached != null &&
+        identical(_stageDisplayColumnSource, all) &&
+        _stageDisplayMaxColumns == maxColumns) {
+      return cached;
+    }
+    _stageDisplayColumnSource = all;
+    _stageDisplayMaxColumns = maxColumns;
+    return _stageDisplayColumns = all.length > maxColumns
+        ? all.sublist(0, maxColumns)
+        : all;
+  }
+
+  /// Sorted rows, reused while rows, columns, and sort inputs are unchanged.
+  List<JsonNode> _stagedSortedRows(
+    JsonDocument document,
+    List<JsonNode> rows,
+    List<_TableColumn> allColumns,
+  ) {
+    final cached = _stageSortedRows;
+    if (cached != null &&
+        identical(_stageSortRows, rows) &&
+        identical(_stageSortColumns, allColumns) &&
+        _stageSortIdentity == _sortIdentity &&
+        _stageSortAscending == _sortAscending) {
+      return cached;
+    }
+    _stageSortRows = rows;
+    _stageSortColumns = allColumns;
+    _stageSortIdentity = _sortIdentity;
+    _stageSortAscending = _sortAscending;
+    _sortComputationCount++;
+    final columnByIdentity = <String, _TableColumn>{
+      for (final column in allColumns) column.identity: column,
+    };
+    return _stageSortedRows = _sortedRows(document, rows, columnByIdentity);
+  }
+
+  /// Search result, reused while rows, columns, query, options, and scope
+  /// are unchanged (a filter-only toggle reuses it without rescanning).
+  ({List<JsonTableSearchMatch> matches, String? error}) _stagedTableMatches(
+    JsonDocument document,
+    List<JsonNode> sortedRows,
+    List<_TableColumn> columns,
+  ) {
+    final cached = _stageMatches;
+    if (cached != null &&
+        identical(_stageMatchRows, sortedRows) &&
+        identical(_stageMatchColumns, columns) &&
+        _stageMatchQuery == _session.searchQuery &&
+        _stageMatchOptions == _session.searchOptions &&
+        _stageMatchScope == _session.searchColumnIdentity) {
+      return cached;
+    }
+    _stageMatchRows = sortedRows;
+    _stageMatchColumns = columns;
+    _stageMatchQuery = _session.searchQuery;
+    _stageMatchOptions = _session.searchOptions;
+    _stageMatchScope = _session.searchColumnIdentity;
+    if (_session.searchQuery.isNotEmpty) _matchComputationCount++;
+    return _stageMatches = _computeTableMatches(document, sortedRows, columns);
   }
 
   List<_TableColumn> _collectColumns(

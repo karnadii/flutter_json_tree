@@ -164,6 +164,113 @@ void main() {
     });
   });
 
+  group('visibility toggling', () {
+    List<int> visibleIds(JsonTreeSession session) => [
+      for (final node in session.visibleNodes) node.id.index,
+    ];
+
+    /// Expands everything (a full visibility recomputation) and returns the
+    /// reference order. Toggling [node] off and on again must reproduce it
+    /// exactly: the eligible splice path must never add or drop rows.
+    List<int> expectStableToggle(JsonTreeSession session, JsonNode node) {
+      session.expandAll();
+      final reference = visibleIds(session);
+      session.setExpanded(node, false);
+      session.setExpanded(node, true);
+      expect(visibleIds(session), reference, reason: 'toggle ${node.key}');
+      // Repeated toggles never accumulate blank rows either.
+      for (var i = 0; i < 3; i++) {
+        session.setExpanded(node, false);
+        session.setExpanded(node, true);
+      }
+      expect(visibleIds(session), reference, reason: 'repeated toggle');
+      return reference;
+    }
+
+    ({JsonTreeSession session, JsonDocumentController controller}) build(
+      Object json, {
+      bool nested = true,
+      int? chunkSize,
+    }) {
+      final controller = JsonDocumentController()
+        ..load(json, parseNestedJsonStrings: nested);
+      final session = JsonTreeSession(
+        document: controller,
+        chunkSize: chunkSize,
+      );
+      addTearDown(() {
+        session.dispose();
+        controller.dispose();
+      });
+      return (session: session, controller: controller);
+    }
+
+    for (final brackets in [true, false]) {
+      test('nested string and parent stay stable (brackets=$brackets)', () {
+        final built = build({'a': '{"x":1}'});
+        final session = built.session..showBrackets = brackets;
+        final a = session.document.nodeAtPath(['a'])!;
+        final root = session.document.root!;
+        final reference = expectStableToggle(session, a);
+        expectStableToggle(session, root);
+        expect(visibleIds(session), reference);
+        if (!brackets) {
+          expect(
+            session.visibleNodes.where((n) => n.isClosingBracket),
+            isEmpty,
+          );
+        }
+      });
+    }
+
+    test('nested arrays keep one opener and no synthetic closer', () {
+      final built = build({'a': '[{"x":1},2]'});
+      final session = built.session;
+      final a = session.document.nodeAtPath(['a'])!;
+      final reference = expectStableToggle(session, a);
+      // The nested string has no visible closing row of its own; closers of
+      // ordinary collections inside it are still shown.
+      expect(
+        session.visibleNodes.where(
+          (n) => n.isClosingBracket && session.document.parentOf(n)?.id == a.id,
+        ),
+        isEmpty,
+      );
+      expect(reference, contains(a.id.index));
+    });
+
+    test('filtered and chunked paths agree with full recomputation', () {
+      final filtered = build({'a': '{"x":1}', 'b': 2}).session;
+      filtered.search('x');
+      filtered.filterToMatches = true;
+      final a = filtered.document.nodeAtPath(['a'])!;
+      expectStableToggle(filtered, a);
+      for (final index in filtered.visibleMatchIndices) {
+        expect(filtered.visibleNodes[index].id, isNotNull);
+      }
+
+      final chunked = build({'a': '{"x":1}'}, chunkSize: 1).session;
+      final chunkedA = chunked.document.nodeAtPath(['a'])!;
+      expectStableToggle(chunked, chunkedA);
+    });
+
+    test('selection, reveal and match indices survive toggles', () {
+      final built = build({'a': '{"x":1}', 'y': 2});
+      final session = built.session;
+      final x = session.document.nodeAtPath(['a', 'x'])!;
+      session.setSelected(x, true);
+      session.revealNode(x);
+      session.search('x');
+      final a = session.document.nodeAtPath(['a'])!;
+      expectStableToggle(session, a);
+      expect(session.isSelected(x), isTrue);
+      expect(session.visibleIndexOf(x), greaterThanOrEqualTo(0));
+      for (final index in session.visibleMatchIndices) {
+        expect(index, inInclusiveRange(0, session.visibleNodes.length - 1));
+      }
+    });
+  });
+
   testWidgets('nested strings render a JSON badge and expand', (tester) async {
     tester.view.physicalSize = const Size(1200, 2000);
     tester.view.devicePixelRatio = 1.0;

@@ -213,6 +213,23 @@ class JsonTableSession extends ChangeNotifier {
   final Set<JsonNodeId> _selectedRowIds = <JsonNodeId>{};
   JsonNodeId? _selectionAnchorId;
 
+  /// Immutable snapshot of [_selectedRowIds], rebuilt at most once per
+  /// selection mutation.
+  ///
+  /// Every read used to copy the whole set, so a pane checking membership
+  /// for each displayed row cost O(rows × selected). A snapshot keeps
+  /// membership O(1), and because it is a copy, snapshots handed out before
+  /// a mutation stay immutable and unchanged (the derivation compares a
+  /// before/after pair).
+  Set<JsonNodeId>? _selectedRowIdsSnapshot;
+
+  /// Immutable snapshot of [_searchMatches], rebuilt at most once per
+  /// replacement.
+  List<JsonTableSearchMatch>? _searchMatchesSnapshot;
+
+  /// Invalidates the cached selection snapshot after a mutation.
+  void _touchSelection() => _selectedRowIdsSnapshot = null;
+
   /// The active (most recently edited/focused) row, as last reported by
   /// the mounted pane or [setActiveRow]. The toolbar Copy targets it
   /// when no rows are selected and it is currently displayed.
@@ -246,7 +263,7 @@ class JsonTableSession extends ChangeNotifier {
   String? get searchError => _searchError.isEmpty ? null : _searchError;
 
   /// Current matches in displayed-row-then-column order.
-  List<JsonTableSearchMatch> get searchMatches =>
+  List<JsonTableSearchMatch> get searchMatches => _searchMatchesSnapshot ??=
       List<JsonTableSearchMatch>.unmodifiable(_searchMatches);
 
   /// Number of current matches.
@@ -312,9 +329,15 @@ class JsonTableSession extends ChangeNotifier {
     List<JsonTableSearchMatch> matches,
     String? error,
   ) {
+    if (identical(matches, _searchMatches) && _searchError == (error ?? '')) {
+      return;
+    }
     final previous = currentSearchMatch;
     final previousIndex = _currentSearchMatchIndex;
-    _searchMatches = matches;
+    if (!identical(matches, _searchMatches)) {
+      _searchMatches = matches;
+      _searchMatchesSnapshot = null;
+    }
     _searchError = error ?? '';
     if (matches.isEmpty) {
       _currentSearchMatchIndex = -1;
@@ -347,9 +370,13 @@ class JsonTableSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Node ids of the selected rows (unmodifiable view).
+  /// Node ids of the selected rows as an immutable snapshot.
+  ///
+  /// The snapshot is cached until the next selection mutation, so repeated
+  /// reads (once per displayed row, per header check, per copy target) are
+  /// O(1) and share one copy.
   Set<JsonNodeId> get selectedRowIds =>
-      Set<JsonNodeId>.unmodifiable(_selectedRowIds);
+      _selectedRowIdsSnapshot ??= Set<JsonNodeId>.unmodifiable(_selectedRowIds);
 
   /// Number of selected rows.
   int get selectedRowCount => _selectedRowIds.length;
@@ -367,6 +394,7 @@ class JsonTableSession extends ChangeNotifier {
       _selectedRowIds.add(id);
     }
     _selectionAnchorId = id;
+    _touchSelection();
     notifyListeners();
   }
 
@@ -374,6 +402,7 @@ class JsonTableSession extends ChangeNotifier {
   /// notifies listeners.
   void selectRows(Iterable<JsonNodeId> ids) {
     _selectedRowIds.addAll(ids);
+    _touchSelection();
     notifyListeners();
   }
 
@@ -384,6 +413,7 @@ class JsonTableSession extends ChangeNotifier {
       ..clear()
       ..addAll(ids);
     _selectionAnchorId = anchorId;
+    _touchSelection();
     notifyListeners();
   }
 
@@ -394,6 +424,7 @@ class JsonTableSession extends ChangeNotifier {
   /// selects from it.
   void deselectRow(JsonNodeId id) {
     if (!_selectedRowIds.remove(id)) return;
+    _touchSelection();
     notifyListeners();
   }
 
@@ -402,6 +433,7 @@ class JsonTableSession extends ChangeNotifier {
     if (_selectedRowIds.isEmpty && _selectionAnchorId == null) return;
     _selectedRowIds.clear();
     _selectionAnchorId = null;
+    _touchSelection();
     notifyListeners();
   }
 
@@ -593,7 +625,9 @@ class JsonTableSession extends ChangeNotifier {
   /// it was toggled off), so the next Shift-click still ranges from it.
   @internal
   void intersectSelectionSilently(Set<JsonNodeId> remainingIds) {
+    final count = _selectedRowIds.length;
     _selectedRowIds.removeWhere((id) => !remainingIds.contains(id));
+    if (_selectedRowIds.length != count) _touchSelection();
     final anchor = _selectionAnchorId;
     if (anchor != null && !remainingIds.contains(anchor)) {
       _selectionAnchorId = null;
@@ -606,6 +640,7 @@ class JsonTableSession extends ChangeNotifier {
   void clearRowSelectionSilently() {
     _selectedRowIds.clear();
     _selectionAnchorId = null;
+    _touchSelection();
   }
 
   /// Chooses a new array target and notifies listeners.
@@ -625,6 +660,7 @@ class JsonTableSession extends ChangeNotifier {
     _selectedRowIds.clear();
     _selectionAnchorId = null;
     _activeRowId = null;
+    _touchSelection();
     notifyListeners();
   }
 
@@ -685,10 +721,12 @@ class JsonTableSession extends ChangeNotifier {
     _selectedRowIds.clear();
     _selectionAnchorId = null;
     _activeRowId = null;
+    _touchSelection();
     _rowCount = 0;
     _displayedRowCount = 0;
     _formattedTargetPath = null;
     _searchMatches = const [];
+    _searchMatchesSnapshot = null;
     _currentSearchMatchIndex = -1;
     _searchError = '';
   }

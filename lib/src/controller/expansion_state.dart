@@ -37,6 +37,13 @@ class ExpansionState {
     _collectionCount = document.nodes.where((node) => node.isCollection).length;
   }
 
+  /// Points at a structurally identical [document] without revalidating.
+  ///
+  /// Only for edits proven to keep every id, collection and depth in place
+  /// (a scalar value edit): the collapsed set and collection count are
+  /// still valid.
+  void replaceDocument(JsonDocument document) => _document = document;
+
   /// Whether every collection is expanded.
   bool get areAllExpanded => _collapsed.isEmpty;
 

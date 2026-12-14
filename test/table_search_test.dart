@@ -145,6 +145,49 @@ void main() {
       expect(row?.arrayIndex, 1);
     });
 
+    testWidgets('scoped search resolves flattened nested columns', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {
+          'first': 'needle',
+          'nested': {'deep': 'hay'},
+        },
+        {
+          'first': 'hay',
+          'nested': {'deep': 'needle'},
+        },
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      Widget table() => _wrap(
+        JsonTable.controlled(
+          document: controller,
+          session: session,
+          readOnly: true,
+        ),
+      );
+      await tester.pumpWidget(table());
+      await tester.pump();
+      await _openFind(tester);
+      await _search(tester, 'needle');
+      expect(session.searchMatchCount, 2);
+      final deep = session.searchMatches
+          .map((m) => m.columnIdentity)
+          .firstWhere((id) => id.contains('"nested","deep"'));
+      session.setSearchColumn(deep);
+      await tester.pumpWidget(table());
+      await tester.pump();
+      expect(session.searchMatchCount, 1);
+      expect(
+        controller.document
+            .nodeById(session.searchMatches.single.rowId)
+            ?.arrayIndex,
+        1,
+      );
+    });
+
     testWidgets('filter matching rows keeps only matching rows', (
       tester,
     ) async {
@@ -508,5 +551,29 @@ void main() {
         expect(center.dx, lessThan(900));
       },
     );
+  });
+
+  group('match snapshots', () {
+    test('searchMatches is one immutable snapshot per replacement', () {
+      final session = JsonTableSession();
+      addTearDown(session.dispose);
+      const first = JsonTableSearchMatch(
+        rowId: JsonNodeId(1),
+        columnIdentity: 'name',
+      );
+      const second = JsonTableSearchMatch(
+        rowId: JsonNodeId(2),
+        columnIdentity: 'name',
+      );
+
+      session.updateSearchMatchesSilently(const [first], null);
+      final before = session.searchMatches;
+      expect(before, const [first]);
+      expect(identical(before, session.searchMatches), isTrue);
+
+      session.updateSearchMatchesSilently(const [first, second], null);
+      expect(before, const [first]);
+      expect(session.searchMatches, const [first, second]);
+    });
   });
 }
