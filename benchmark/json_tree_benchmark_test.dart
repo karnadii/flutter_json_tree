@@ -104,6 +104,17 @@ void main() {
       controller.expandAll();
       expandWatch.stop();
 
+      // Selecting a parent subsumes its descendants. Use distinct leaves
+      // to measure the cost of growing a selection across many records.
+      final ids = document.nodes.where((node) => node.key == 'id').toList();
+      final selectWatch = Stopwatch()..start();
+      for (final node in ids) {
+        controller.setSelected(node, true);
+      }
+      selectWatch.stop();
+      expect(controller.selectionCount, items);
+      controller.clearSelection();
+
       final toggleTarget = document.nodes.firstWhere(
         (node) => node.key == 'data' && node.isCollection,
       );
@@ -164,6 +175,7 @@ void main() {
         'load=${_ms(loadWatch)} '
         'collapseAll=${_ms(collapseWatch)} '
         'expandAll=${_ms(expandWatch)} '
+        'selectLeaves(x$items)=${_ms(selectWatch)} '
         'toggle(x100)=${_ms(toggleWatch)} '
         'search=${_ms(searchWatch)} '
         'searchAgain=${_ms(searchAgainWatch)} '
