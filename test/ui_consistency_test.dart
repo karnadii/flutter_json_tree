@@ -1,11 +1,13 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/widgets/chrome/json_editor_status_bar.dart';
 
 // Consistency tests for the shared chrome: every pane renders the same
-// bars in the same order with the same widgets and feedback. (The spec's
-// menu-migration and status-bar items land in later phases.)
+// bars in the same order with the same widgets and feedback.
 
 Widget _wrap(
   WidgetTester tester,
@@ -46,6 +48,36 @@ bool _findToggled(WidgetTester tester) {
 JsonDocumentController _controller(Object? data) =>
     JsonDocumentController()..load(data);
 
+const _sharedMenuLabels = {
+  'Copy JSON',
+  'Copy JSON Path',
+  'Insert',
+  'Duplicate',
+  'Remove',
+};
+
+/// Labels of the shared copy/insert/duplicate/remove actions in the order
+/// they appear in the currently open shared menu.
+List<String> _sharedMenuOrder(WidgetTester tester) => [
+  for (final text in tester.widgetList<Text>(
+    find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w is MenuItemButton || w is SubmenuButton,
+      ),
+      matching: find.byType(Text),
+    ),
+  ))
+    if (_sharedMenuLabels.contains(text.data)) text.data!,
+];
+
+Future<void> _hoverRow(WidgetTester tester, Finder finder) async {
+  final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  addTearDown(gesture.removePointer);
+  await gesture.addPointer(location: Offset.zero);
+  await gesture.moveTo(tester.getCenter(finder));
+  await tester.pump();
+}
+
 void main() {
   group('shared chrome consistency', () {
     testWidgets('(a) Tree order: toolbar < find bar < content < footer', (
@@ -58,7 +90,6 @@ void main() {
             data: {
               'a': {'b': 1},
             },
-            options: JsonTreeOptions(showFooter: true),
           ),
         ),
       );
@@ -261,6 +292,395 @@ void main() {
       expect(find.text('Format'), findsOneWidget);
       expect(find.text('Minify'), findsOneWidget);
       expect(find.text('Apply'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('(e) Tree context menu and Table row menu share one menu', (
+      tester,
+    ) async {
+      // Tree context menu (editable collection row).
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonTree(
+            data: {
+              'a': {'b': 1},
+              'c': 2,
+            },
+            readOnly: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      // Focus the row and open its menu with the keyboard (a touch
+      // long-press on an editable tree opens the action sheet instead).
+      await tester.tap(find.textContaining('a :'));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsWidgets);
+      expect(find.byType(SubmenuButton), findsWidgets);
+      expect(find.byType(PopupMenuItem), findsNothing);
+      final treeOrder = _sharedMenuOrder(tester);
+      // Shared actions keep their relative order in the Tree menu:
+      // Insert … < Duplicate < Remove < Copy JSON < Copy path.
+      int at(String label) => treeOrder.indexOf(label);
+      expect(at('Insert'), greaterThanOrEqualTo(0));
+      expect(at('Insert'), lessThan(at('Duplicate')));
+      expect(at('Duplicate'), lessThan(at('Remove')));
+      expect(at('Remove'), lessThan(at('Copy JSON')));
+      expect(at('Copy JSON'), lessThan(at('Copy JSON Path')));
+
+      // Table row menu mirrors the shared actions' naming and order:
+      // Copy JSON, Copy path, ─, Insert…, Duplicate, ─, Remove.
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonTable(
+            data: [
+              {'name': 'Ada', 'v': 1},
+            ],
+            readOnly: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      await _hoverRow(tester, find.text('Ada'));
+      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsWidgets);
+      expect(find.byType(PopupMenuItem), findsNothing);
+      expect(_sharedMenuOrder(tester), [
+        'Copy JSON',
+        'Copy JSON Path',
+        'Insert',
+        'Duplicate',
+        'Remove',
+      ]);
+      expect(find.byType(Divider), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('(g) status bar present in all panes with expected content', (
+      tester,
+    ) async {
+      // Tree: focused-node breadcrumb.
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonTree(
+            data: {
+              'a': {'b': 1},
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(JsonTreeFooter), findsOneWidget);
+      await tester.tap(find.textContaining('a :'));
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byType(JsonTreeFooter),
+          matching: find.text('a'),
+        ),
+        findsOneWidget,
+      );
+      final treeHeight = tester.getSize(find.byType(JsonTreeFooter)).height;
+
+      // Table: target breadcrumb + item count (+ shown when filtered);
+      // no status text remains in the toolbar.
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonTable(
+            data: [
+              {'name': 'Ada'},
+              {'name': 'Bob'},
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      final tableStatus = find.byKey(const ValueKey('jsonTableStatusBar'));
+      expect(tableStatus, findsOneWidget);
+      expect(
+        find.descendant(of: tableStatus, matching: find.text(r'$')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: tableStatus, matching: find.text('2 items')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(JsonEditorToolbar),
+          matching: find.textContaining('items'),
+        ),
+        findsNothing,
+      );
+      expect(tester.getSize(tableStatus).height, closeTo(treeHeight, 0.5));
+      await tester.tap(find.text('Find'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonFindField')),
+        'Ada',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Show only matches'));
+      await tester.pump();
+      expect(
+        find.descendant(of: tableStatus, matching: find.text('1 shown')),
+        findsOneWidget,
+      );
+
+      // Code: caret position, validity, line count.
+      await tester.pumpWidget(
+        _wrap(tester, const JsonCode(data: {'a': 1}, readOnly: false)),
+      );
+      await tester.pump();
+      final codeStatus = find.byKey(const ValueKey('jsonCodeStatusBar'));
+      expect(codeStatus, findsOneWidget);
+      expect(tester.getSize(codeStatus).height, closeTo(treeHeight, 0.5));
+      expect(find.text('Ln 1, Col 1'), findsOneWidget);
+      expect(find.text('Valid JSON'), findsOneWidget);
+      expect(find.text('3 lines'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{broken',
+      );
+      await tester.pump();
+      expect(find.text('Invalid JSON'), findsOneWidget);
+      expect(find.text('Ln 1, Col 8'), findsOneWidget);
+      expect(find.text('1 line'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('every show* false hides the built-in bars (all widgets)', (
+      tester,
+    ) async {
+      // Tree.
+      final treeDocument = _controller({'a': 1, 'b': 2});
+      addTearDown(treeDocument.dispose);
+      final treeSession = JsonTreeSession(document: treeDocument);
+      addTearDown(treeSession.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTree.controlled(
+            document: treeDocument,
+            session: treeSession,
+            showToolbar: false,
+            showSearchBar: false,
+            showSelectionBar: false,
+            showStatusBar: false,
+            options: const JsonTreeOptions(enableSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      treeSession.toggleSelected(treeDocument.document.nodes[1]);
+      await tester.pump();
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+      expect(find.byType(JsonTreeFooter), findsNothing);
+      expect(find.byType(JsonFindBar), findsNothing);
+      expect(find.byType(JsonTreeSelectionBar), findsNothing);
+      // Hiding bars never disables shortcuts: Ctrl+F still opens Find.
+      await tester.tap(find.textContaining('a :'));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pump();
+      expect(find.byType(JsonFindBar), findsOneWidget);
+
+      // Code (view mode, so no commit strip replaces the hidden toolbar).
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonCode(
+            data: {'a': 1},
+            showToolbar: false,
+            showSearchBar: false,
+            showStatusBar: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+      expect(find.byKey(const ValueKey('jsonCodeStatusBar')), findsNothing);
+      expect(find.text('Valid JSON'), findsNothing);
+      expect(find.byType(JsonFindBar), findsNothing);
+
+      // Table.
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonTable(
+            data: [
+              {'name': 'Ada'},
+            ],
+            showToolbar: false,
+            showSearchBar: false,
+            showSelectionBar: false,
+            showStatusBar: false,
+            options: JsonTableOptions(enableRowSelection: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
+      await tester.pump();
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+      expect(find.byKey(const ValueKey('jsonTableStatusBar')), findsNothing);
+      expect(find.byType(JsonTreeSelectionBar), findsNothing);
+      expect(find.byType(JsonFindBar), findsNothing);
+
+      // JsonEditor host (Tree and Code modes).
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonEditor(
+            data: {'a': 1},
+            showToolbar: false,
+            showSearchBar: false,
+            showSelectionBar: false,
+            showStatusBar: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+      expect(find.byType(JsonTreeFooter), findsNothing);
+      expect(find.byType(JsonFindBar), findsNothing);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonEditor(
+            key: ValueKey('editor-code-mode'),
+            data: {'a': 1},
+            initialMode: JsonEditorMode.code,
+            showToolbar: false,
+            showSearchBar: false,
+            showSelectionBar: false,
+            showStatusBar: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+      expect(find.byKey(const ValueKey('jsonCodeStatusBar')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('builder slots receive the default widget in every pane', (
+      tester,
+    ) async {
+      // Tree status bar.
+      Widget? treeDefault;
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTree(
+            data: const {'a': 1},
+            statusBarBuilder: (context, details, defaultStatusBar) {
+              treeDefault = defaultStatusBar;
+              return defaultStatusBar;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(treeDefault, isA<JsonTreeFooter>());
+      expect(find.byType(JsonTreeFooter), findsOneWidget);
+
+      // Code status + search bars.
+      Widget? codeStatusDefault;
+      Widget? codeSearchDefault;
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonCode(
+            data: const {'a': 1},
+            statusBarBuilder: (context, details, defaultStatusBar) {
+              codeStatusDefault = defaultStatusBar;
+              return defaultStatusBar;
+            },
+            searchBarBuilder: (context, details, defaultSearchBar) {
+              codeSearchDefault = defaultSearchBar;
+              return defaultSearchBar;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(codeStatusDefault, isA<JsonEditorStatusBar>());
+      await tester.tap(find.text('Find'));
+      await tester.pump();
+      expect(codeSearchDefault, isA<JsonFindBar>());
+
+      // Table status + search bars.
+      Widget? tableStatusDefault;
+      Widget? tableSearchDefault;
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable(
+            data: const [
+              {'name': 'Ada'},
+            ],
+            statusBarBuilder: (context, details, defaultStatusBar) {
+              tableStatusDefault = defaultStatusBar;
+              return defaultStatusBar;
+            },
+            searchBarBuilder: (context, details, defaultSearchBar) {
+              tableSearchDefault = defaultSearchBar;
+              return defaultSearchBar;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tableStatusDefault, isA<JsonEditorStatusBar>());
+      await tester.tap(find.text('Find'));
+      await tester.pump();
+      expect(tableSearchDefault, isA<JsonFindBar>());
+
+      // JsonEditor forwards its per-pane slots to the active pane.
+      Widget? editorTreeDefault;
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonEditor(
+            data: const {'a': 1},
+            treeStatusBarBuilder: (context, details, defaultStatusBar) {
+              editorTreeDefault = defaultStatusBar;
+              return defaultStatusBar;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(editorTreeDefault, isA<JsonTreeFooter>());
+      Widget? editorCodeDefault;
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonEditor(
+            // A fresh key remounts the host so initialMode takes effect
+            // (pumpWidget otherwise reuses the previous editor state).
+            key: const ValueKey('editor-code-mode'),
+            data: const {'a': 1},
+            initialMode: JsonEditorMode.code,
+            codeStatusBarBuilder: (context, details, defaultStatusBar) {
+              editorCodeDefault = defaultStatusBar;
+              return defaultStatusBar;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(editorCodeDefault, isA<JsonEditorStatusBar>());
       expect(tester.takeException(), isNull);
     });
   });

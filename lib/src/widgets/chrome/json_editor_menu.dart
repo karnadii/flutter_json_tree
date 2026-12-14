@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
@@ -17,6 +19,7 @@ class JsonEditorMenuItem {
     this.destructive = false,
     this.selected = false,
     this.shortcutHint,
+    this.shortcut,
     this.children = const [],
   }) : isDivider = false;
 
@@ -29,6 +32,7 @@ class JsonEditorMenuItem {
       destructive = false,
       selected = false,
       shortcutHint = null,
+      shortcut = null,
       children = const [],
       isDivider = true;
 
@@ -51,19 +55,39 @@ class JsonEditorMenuItem {
   final bool selected;
 
   /// Trailing shortcut hint text.
+  ///
+  /// Ignored when [shortcut] is a [MenuSerializableShortcut] (the framework
+  /// renders the accelerator label itself).
   final String? shortcutHint;
+
+  /// Keyboard shortcut rendered as the trailing accelerator label.
+  final ShortcutActivator? shortcut;
 
   /// Nested items rendered as a cascading submenu when non-empty.
   final List<JsonEditorMenuItem> children;
 
   /// Whether this item is a horizontal separator.
   final bool isDivider;
+
+  /// Returns a copy with [onInvoke] replaced (used to observe selection).
+  JsonEditorMenuItem _withOnInvoke(VoidCallback? invoke) => JsonEditorMenuItem(
+    label: label,
+    onInvoke: invoke,
+    icon: icon,
+    enabled: enabled,
+    destructive: destructive,
+    selected: selected,
+    shortcutHint: shortcutHint,
+    shortcut: shortcut,
+    children: children,
+  );
 }
 
 /// Shared menu built on [MenuAnchor] and [MenuItemButton] with one item
-/// height, padding, icon size, reserved leading slot, and destructive
-/// styling for every pane (toolbar More menu now; context, row, scope, and
-/// picker menus migrate onto it next).
+/// height, padding, icon size, always-reserved leading slot, shortcut
+/// hints, dividers, submenus, and destructive styling for every pane
+/// (toolbar More menu, find-bar scope dropdowns, context and row menus,
+/// target and value pickers).
 ///
 /// The [childBuilder] receives the [MenuController] so the trigger (usually
 /// a chrome button) can toggle the menu on press.
@@ -77,6 +101,8 @@ class JsonEditorMenuAnchor extends StatefulWidget {
     this.controller,
     this.alignment = AlignmentDirectional.topStart,
     this.style,
+    this.onClose,
+    this.consumeOutsideTap = false,
   });
 
   /// Menu entries in display order.
@@ -94,6 +120,13 @@ class JsonEditorMenuAnchor extends StatefulWidget {
 
   /// Visual style override.
   final JsonEditorStyle? style;
+
+  /// Called when the menu closes (selection, Escape, or outside tap).
+  final VoidCallback? onClose;
+
+  /// Whether an outside tap is consumed by the menu instead of reaching
+  /// the widget underneath.
+  final bool consumeOutsideTap;
 
   @override
   State<JsonEditorMenuAnchor> createState() => _JsonEditorMenuAnchorState();
@@ -198,13 +231,18 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
             : const SizedBox.shrink(),
       ),
     );
+    // A serializable shortcut renders its own accelerator label; only fall
+    // back to the manual hint text otherwise.
+    final activator = item.shortcut is MenuSerializableShortcut
+        ? item.shortcut as MenuSerializableShortcut
+        : null;
     final child = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
           child: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
-        if (item.shortcutHint != null) ...[
+        if (activator == null && item.shortcutHint != null) ...[
           const SizedBox(width: 24),
           Text(
             item.shortcutHint!,
@@ -233,6 +271,7 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
       onPressed: item.enabled ? item.onInvoke : null,
       style: buttonStyle,
       leadingIcon: leading,
+      shortcut: activator,
       child: child,
     );
   }
@@ -244,6 +283,8 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     return MenuAnchor(
       controller: _controller,
       style: _menuStyle(context, style),
+      consumeOutsideTap: widget.consumeOutsideTap,
+      onClose: widget.onClose,
       menuChildren: [
         for (final item in widget.items)
           _itemWidget(context, item, style, chrome),
@@ -252,4 +293,81 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
           widget.childBuilder(context, controller),
     );
   }
+}
+
+/// Shows a shared menu at a global [position] (its top-left corner) and
+/// completes with the [JsonEditorMenuItem] the user invoked, or `null`
+/// when the menu closes without a selection (Escape or an outside tap).
+///
+/// This is the positioned replacement for `showMenu`: the caller triggers
+/// from a non-focusable widget (for example the inline editor's value
+/// picker suffix), so opening the menu never steals focus through a
+/// `PopupMenuButton`-style trigger; callers that must defer focus-loss
+/// handling observe the returned future, exactly as they did with
+/// `showMenu`'s route. Item [JsonEditorMenuItem.onInvoke] callbacks run
+/// (in order) before the future completes.
+@internal
+Future<JsonEditorMenuItem?> showJsonEditorPositionedMenu(
+  BuildContext context, {
+  required Offset position,
+  required List<JsonEditorMenuItem> items,
+  JsonEditorStyle? style,
+}) {
+  if (items.isEmpty) return Future<JsonEditorMenuItem?>.value(null);
+  final overlay = Overlay.of(context);
+  final completer = Completer<JsonEditorMenuItem?>();
+  final controller = MenuController();
+  JsonEditorMenuItem? selected;
+  late OverlayEntry entry;
+
+  void complete() {
+    if (completer.isCompleted) return;
+    completer.complete(selected);
+    WidgetsBinding.instance.addPostFrameCallback((_) => entry.remove());
+  }
+
+  // MenuAnchor closes first and invokes the pressed item in a post-frame
+  // callback registered after onClose, so an onClose-driven completion
+  // must wait one extra frame to observe the selection the wrapper
+  // records. The wrapper itself completes as soon as it has run.
+  void finishFromClose() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => complete());
+    });
+  }
+
+  final wrapped = [
+    for (final item in items)
+      if (item.isDivider || item.children.isNotEmpty)
+        item
+      else
+        item._withOnInvoke(() {
+          selected = item;
+          item.onInvoke?.call();
+          WidgetsBinding.instance.addPostFrameCallback((_) => complete());
+        }),
+  ];
+  entry = OverlayEntry(
+    builder: (context) => Stack(
+      children: [
+        Positioned(
+          left: position.dx,
+          top: position.dy,
+          child: JsonEditorMenuAnchor(
+            items: wrapped,
+            controller: controller,
+            style: style,
+            consumeOutsideTap: true,
+            onClose: finishFromClose,
+            childBuilder: (context, controller) => const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    ),
+  );
+  overlay.insert(entry);
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!completer.isCompleted) controller.open();
+  });
+  return completer.future;
 }

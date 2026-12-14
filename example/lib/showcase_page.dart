@@ -571,6 +571,11 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   readOnly: !_config.editable,
                   showModeToggle: false,
                   showSearchBar: _showSearchBar,
+                  showStatusBar: _config.showStatusBar,
+                  treeSearchBarBuilder: _config.useBuiltInSearchBar
+                      ? null
+                      : (context, details, defaultSearchBar) =>
+                            _buildCustomSearchBar(details),
                   toolbarBuilder: (context, details, defaultToolbar) =>
                       JsonEditorToolbar(
                         document: details.document,
@@ -608,10 +613,6 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     setState(() => _showSearchBar = visible);
                   },
                   treeOptions: JsonTreeOptions(
-                    searchBarBuilder: _config.useBuiltInSearchBar
-                        ? null
-                        : (context, details, defaultSearchBar) =>
-                              _buildCustomSearchBar(details),
                     format: _treeFormat,
                     indentWidth: _config.treeIndentWidth == 0
                         ? null
@@ -621,7 +622,6 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     enableSelection: _config.enableSelection,
                     selectionBarPlacement: _config.selectionBarPlacement,
                     enableTextSelection: _config.enableTextSelection,
-                    showFooter: _config.showFooter,
                     showSearchMarkers: _config.showMarkers,
                     rowActionsVisibility: _config.rowActionsVisibility,
                     selectOnRowTap: _config.selectOnRowTap,

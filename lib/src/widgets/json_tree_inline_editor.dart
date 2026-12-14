@@ -9,6 +9,7 @@ import '../core/json_edit.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import 'chrome/json_editor_menu.dart';
 import 'json_value_typing.dart';
 import 'row_text_builder.dart';
 
@@ -271,10 +272,12 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
           value,
     ];
     if (candidates.isEmpty) return null;
-    // Not a PopupMenuButton: its button would take focus and the inline
-    // session would commit on blur before a value is picked. A
-    // non-focusable button + showMenu keeps the text field (and session)
-    // alive while the menu is open.
+    // Not a menu-button trigger: its button would take focus and the
+    // inline session would commit on blur before a value is picked. A
+    // non-focusable trigger + the positioned shared menu keeps the text
+    // field (and session) alive while the menu is open; the tree defers
+    // commit-on-blur via onEnumMenuOpen, and focus returns to the field
+    // when the menu closes.
     return Builder(
       builder: (context) => Tooltip(
         message: widget.strings.edit.allowedValues,
@@ -283,27 +286,29 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
           onTap: () async {
             final box = context.findRenderObject()! as RenderBox;
             final rect = box.localToGlobal(Offset.zero) & box.size;
+            Object? value;
             widget.onEnumMenuOpen?.call(true);
-            final value = await showMenu<Object?>(
-              context: context,
-              position: RelativeRect.fromRect(
-                rect,
-                Offset.zero & MediaQuery.sizeOf(context),
-              ),
-              items: [
-                for (final candidate in candidates)
-                  PopupMenuItem<Object?>(
-                    value: candidate,
-                    height: 32,
-                    child: Text(candidate is String ? candidate : '$candidate'),
-                  ),
-              ],
-            );
-            widget.onEnumMenuOpen?.call(false);
+            try {
+              await showJsonEditorPositionedMenu(
+                context,
+                position: Offset(rect.left, rect.bottom),
+                style: widget.style,
+                items: [
+                  for (final candidate in candidates)
+                    JsonEditorMenuItem(
+                      label: candidate is String ? candidate : '$candidate',
+                      onInvoke: () => value = candidate,
+                    ),
+                ],
+              );
+            } finally {
+              widget.onEnumMenuOpen?.call(false);
+            }
             if (!context.mounted) return;
             widget.focusNode.requestFocus();
-            if (value == null) return;
-            final text = value is String ? value : '$value';
+            final picked = value;
+            if (picked == null) return;
+            final text = picked is String ? picked : '$picked';
             widget.controller.text = text;
             widget.onChanged(text);
           },

@@ -1764,7 +1764,7 @@ void main() {
           ],
         });
         expect(find.text('first'), findsOneWidget);
-        await tester.tap(find.textContaining(r'$.a'));
+        await tester.tap(find.byKey(const ValueKey('jsonTableTargetPicker')));
         await tester.pumpAndSettle();
         await tester.tap(find.textContaining(r'$.b').last);
         await tester.pumpAndSettle();

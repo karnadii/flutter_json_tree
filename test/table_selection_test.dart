@@ -318,8 +318,9 @@ void main() {
       await tester.pump();
       expect(session.selectedRowCount, 1);
       // Switch target through the picker.
-      await tester.tap(find.byType(DropdownButton<JsonNodeId>));
+      await tester.tap(find.byKey(const ValueKey('jsonTableTargetPicker')));
       await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsWidgets);
       await tester.tap(find.textContaining('pets').last);
       await tester.pumpAndSettle();
       expect(session.selectedRowCount, 0);
@@ -751,18 +752,18 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: true,
-            options: JsonTableOptions(
+            selectionBarBuilder: (context, details, defaultBar) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'custom-${details.selectionCount}-${details.placement.name}',
+                ),
+                defaultBar,
+              ],
+            ),
+            options: const JsonTableOptions(
               enableRowSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.floating,
-              selectionBarBuilder: (context, details, defaultBar) => Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'custom-${details.selectionCount}-${details.placement.name}',
-                  ),
-                  defaultBar,
-                ],
-              ),
             ),
           ),
         ),

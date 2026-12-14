@@ -23,8 +23,6 @@ void main() {
         contextMenuBuilder: (context, node, data, defaults) => defaults,
         onLinkTap: (_) {},
         onNodeTap: (_) {},
-        selectionBarBuilder: (context, details, defaultBar) => defaultBar,
-        footerBuilder: (context, details, defaultFooter) => defaultFooter,
         scrollController: vScroll,
         horizontalScrollController: hScroll,
         scrollPhysics: const NeverScrollableScrollPhysics(),
@@ -33,15 +31,12 @@ void main() {
         fullValueBuilder: (context, details) => const SizedBox.shrink(),
         canEdit: canEdit,
         valueEditorBuilder: (context, details, defaultEditor) => defaultEditor,
-        searchBarBuilder: (context, details, defaultSearchBar) =>
-            defaultSearchBar,
         noMatchesBuilder: (context, query) => const SizedBox.shrink(),
       );
       // Omitting a parameter keeps the current value.
       expect(full.copyWith().indentWidth, 20);
       expect(full.copyWith().canEdit, canEdit);
       expect(full.copyWith().copyIndent, '  ');
-      expect(full.copyWith().searchBarBuilder, isNotNull);
 
       expect(full.copyWith(indentWidth: () => null).indentWidth, isNull);
       expect(
@@ -61,11 +56,6 @@ void main() {
       );
       expect(full.copyWith(onLinkTap: () => null).onLinkTap, isNull);
       expect(full.copyWith(onNodeTap: () => null).onNodeTap, isNull);
-      expect(
-        full.copyWith(selectionBarBuilder: () => null).selectionBarBuilder,
-        isNull,
-      );
-      expect(full.copyWith(footerBuilder: () => null).footerBuilder, isNull);
       expect(
         full.copyWith(scrollController: () => null).scrollController,
         isNull,
@@ -89,10 +79,6 @@ void main() {
         isNull,
       );
       expect(
-        full.copyWith(searchBarBuilder: () => null).searchBarBuilder,
-        isNull,
-      );
-      expect(
         full.copyWith(noMatchesBuilder: () => null).noMatchesBuilder,
         isNull,
       );
@@ -113,7 +99,6 @@ void main() {
         onCopyValue: onCopy,
         onCopyPath: onCopy,
         copyIndent: '  ',
-        selectionBarBuilder: (context, details, defaultBar) => defaultBar,
       );
       expect(full.copyWith().targetPath, ['items', 0]);
       expect(full.copyWith().copyIndent, '  ');
@@ -124,10 +109,6 @@ void main() {
       expect(full.copyWith(onCopyValue: () => null).onCopyValue, isNull);
       expect(full.copyWith(onCopyPath: () => null).onCopyPath, isNull);
       expect(full.copyWith(copyIndent: () => null).copyIndent, isNull);
-      expect(
-        full.copyWith(selectionBarBuilder: () => null).selectionBarBuilder,
-        isNull,
-      );
 
       expect(full.copyWith(targetPath: () => const ['a']).targetPath, ['a']);
       expect(full.copyWith(copyIndent: () => '').copyIndent, '');

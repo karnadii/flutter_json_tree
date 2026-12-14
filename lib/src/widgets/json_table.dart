@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,8 @@ import 'row_actions.dart';
 import 'chrome/json_chrome_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_notice.dart';
+import 'chrome/json_editor_status_bar.dart';
+import 'json_tree_action_sheet.dart';
 
 /// Fixed height of every header and data row.
 ///
@@ -96,6 +99,11 @@ class JsonTable extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
     this.showSearchBar = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
@@ -135,6 +143,11 @@ class JsonTable extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
     this.showSearchBar = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
@@ -196,6 +209,28 @@ class JsonTable extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Whether the built-in row-selection bar is shown while rows are
+  /// selected. Requires `JsonTableOptions.enableRowSelection`.
+  ///
+  /// Hiding it never disables selection state or shortcuts.
+  final bool showSelectionBar;
+
+  /// Builds custom content for the row-selection bar slot.
+  final JsonTableSelectionBarBuilder? selectionBarBuilder;
+
+  /// Whether the shared status bar (target breadcrumb, item counts,
+  /// copy-path action) is shown.
+  final bool showStatusBar;
+
+  /// Builds custom content for the status bar slot.
+  final JsonTableStatusBarBuilder? statusBarBuilder;
+
+  /// Builds custom content for the search bar slot.
+  ///
+  /// The slot is shown while search is visible ([showSearchBar] or the
+  /// search shortcut); the builder receives the default shared find bar.
+  final JsonTableSearchBarBuilder? searchBarBuilder;
 
   /// Whether the Find panel starts visible.
   ///
@@ -323,6 +358,8 @@ class _JsonTableState extends State<JsonTable> {
   Timer? _toolbarCopyTimer;
   bool _selectionCopied = false;
   Timer? _selectionCopyTimer;
+  bool _statusCopied = false;
+  Timer? _statusCopyTimer;
   JsonNodeId? _lastSelectionTargetId;
   List<JsonNode> _lastDisplayedRows = const [];
   List<_TableColumn> _lastColumns = const [];
@@ -357,6 +394,7 @@ class _JsonTableState extends State<JsonTable> {
     widget.transitionGuardSink?.call(null);
     _toolbarCopyTimer?.cancel();
     _selectionCopyTimer?.cancel();
+    _statusCopyTimer?.cancel();
     _session.removeListener(_onSessionChanged);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _cellText.dispose();
@@ -1672,155 +1710,134 @@ class _JsonTableState extends State<JsonTable> {
                       widget.options.targetPath == null)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: SizedBox(
-                        width: 320,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<JsonNodeId>(
-                              value: target.id,
-                              isExpanded: true,
-                              style: cellTextStyle,
-                              dropdownColor: style.palette.background,
-                              iconEnabledColor: foreground,
-                              items: [
-                                for (final node in targets)
-                                  DropdownMenuItem(
-                                    value: node.id,
-                                    child: Text(
-                                      '${document.formatPath(node)}  \u00b7  ${node.childCount} ${strings.childrenLabel(isObject: false, count: node.childCount)}',
-                                      style: cellTextStyle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: targets.length < 2
-                                  ? null
-                                  : (id) => _selectTarget(document, id),
-                            ),
-                          ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: _buildTargetPicker(
+                          document,
+                          targets,
+                          target,
+                          style,
+                          strings,
                         ),
-                      ),
-                    )
-                  else if (!widget.readOnly)
-                    Container(
-                      height: barHeight,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.table_rows_outlined,
-                            color: muted,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '${document.formatPath(target)}  \u00b7  ${target.childCount} ${strings.childrenLabel(isObject: false, count: target.childCount)}',
-                              style: cellTextStyle,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                   if (_session.searchVisible && editing == null)
-                    JsonFindBar(
-                      query: _session.searchQuery,
-                      options: _session.searchOptions,
-                      error: _session.searchError,
-                      totalMatches: _session.searchMatchCount,
-                      currentMatchIndex: _session.currentSearchMatchIndex,
-                      onQueryChanged: _onTableFindQuery,
-                      onOptionsChanged: _onTableFindOptions,
-                      onPreviousMatch: _previousTableMatch,
-                      onNextMatch: _nextTableMatch,
-                      onClose: _closeTableFind,
-                      enableReplace: !widget.readOnly,
-                      replaceExpanded: _replaceExpanded,
-                      onReplaceExpandedChanged: (value) =>
-                          setState(() => _replaceExpanded = value),
-                      onReplace: _replaceTableCurrent,
-                      onReplaceAll: _replaceTableAll,
-                      canReplace:
-                          !widget.readOnly && _session.searchMatchCount > 0,
-                      canReplaceAll:
-                          !widget.readOnly && _session.searchMatchCount > 0,
-                      hintText: strings.tableSearchHint,
-                      scope: JsonEditorMenuAnchor(
-                        alignment: AlignmentDirectional.topStart,
-                        style: style,
-                        items: [
-                          JsonEditorMenuItem(
-                            label: strings.tableSearchAllColumns,
-                            selected:
-                                _session.searchColumnIdentity == null ||
-                                !columns.any(
-                                  (c) =>
-                                      c.identity ==
+                    Builder(
+                      builder: (context) {
+                        final defaultSearchBar = JsonFindBar(
+                          query: _session.searchQuery,
+                          options: _session.searchOptions,
+                          error: _session.searchError,
+                          totalMatches: _session.searchMatchCount,
+                          currentMatchIndex: _session.currentSearchMatchIndex,
+                          onQueryChanged: _onTableFindQuery,
+                          onOptionsChanged: _onTableFindOptions,
+                          onPreviousMatch: _previousTableMatch,
+                          onNextMatch: _nextTableMatch,
+                          onClose: _closeTableFind,
+                          enableReplace: !widget.readOnly,
+                          replaceExpanded: _replaceExpanded,
+                          onReplaceExpandedChanged: (value) =>
+                              setState(() => _replaceExpanded = value),
+                          onReplace: _replaceTableCurrent,
+                          onReplaceAll: _replaceTableAll,
+                          canReplace:
+                              !widget.readOnly && _session.searchMatchCount > 0,
+                          canReplaceAll:
+                              !widget.readOnly && _session.searchMatchCount > 0,
+                          hintText: strings.tableSearchHint,
+                          scope: JsonEditorMenuAnchor(
+                            alignment: AlignmentDirectional.topStart,
+                            style: style,
+                            items: [
+                              JsonEditorMenuItem(
+                                label: strings.tableSearchAllColumns,
+                                selected:
+                                    _session.searchColumnIdentity == null ||
+                                    !columns.any(
+                                      (c) =>
+                                          c.identity ==
+                                          _session.searchColumnIdentity,
+                                    ),
+                                onInvoke: () {
+                                  _session.setSearchColumn(null);
+                                  _noticeMessage = null;
+                                  setState(() {});
+                                  _revealTableMatch();
+                                },
+                              ),
+                              for (final column in columns)
+                                JsonEditorMenuItem(
+                                  label: column.label,
+                                  selected:
+                                      column.identity ==
                                       _session.searchColumnIdentity,
+                                  onInvoke: () {
+                                    _session.setSearchColumn(column.identity);
+                                    _noticeMessage = null;
+                                    setState(() {});
+                                    _revealTableMatch();
+                                  },
                                 ),
-                            onInvoke: () {
-                              _session.setSearchColumn(null);
-                              _noticeMessage = null;
-                              setState(() {});
-                              _revealTableMatch();
+                            ],
+                            childBuilder: (context, controller) {
+                              var scopeLabel = strings.tableSearchAllColumns;
+                              for (final column in columns) {
+                                if (column.identity ==
+                                    _session.searchColumnIdentity) {
+                                  scopeLabel = column.label;
+                                  break;
+                                }
+                              }
+                              return JsonEditorChromeButton(
+                                label: scopeLabel,
+                                trailingIcon: Icons.arrow_drop_down,
+                                tooltip: scopeLabel,
+                                onPressed: () => controller.isOpen
+                                    ? controller.close()
+                                    : controller.open(),
+                                style: style,
+                              );
                             },
                           ),
-                          for (final column in columns)
-                            JsonEditorMenuItem(
-                              label: column.label,
-                              selected:
-                                  column.identity ==
-                                  _session.searchColumnIdentity,
-                              onInvoke: () {
-                                _session.setSearchColumn(column.identity);
-                                _noticeMessage = null;
-                                setState(() {});
-                                _revealTableMatch();
-                              },
-                            ),
-                        ],
-                        childBuilder: (context, controller) {
-                          var scopeLabel = strings.tableSearchAllColumns;
-                          for (final column in columns) {
-                            if (column.identity ==
-                                _session.searchColumnIdentity) {
-                              scopeLabel = column.label;
-                              break;
-                            }
-                          }
-                          return JsonEditorChromeButton(
-                            label: scopeLabel,
-                            trailingIcon: Icons.arrow_drop_down,
-                            tooltip: scopeLabel,
-                            onPressed: () => controller.isOpen
-                                ? controller.close()
-                                : controller.open(),
-                            style: style,
-                          );
-                        },
-                      ),
-                      filterToMatches: _session.filterMatchingRows,
-                      onFilterToMatchesChanged: (value) {
-                        _session.setFilterMatchingRows(value);
-                        setState(() {});
+                          filterToMatches: _session.filterMatchingRows,
+                          onFilterToMatchesChanged: (value) {
+                            _session.setFilterMatchingRows(value);
+                            setState(() {});
+                          },
+                          trailing: [
+                            if (hiddenCount > 0)
+                              Text(
+                                strings.tableHiddenColumns(hiddenCount),
+                                style: cellTextStyle.copyWith(color: muted),
+                              ),
+                          ],
+                          style: style,
+                          strings: strings,
+                          textController: _searchText,
+                          focusNode: _searchFocus,
+                          replaceController: _replaceText,
+                          replaceFocusNode: _replaceFocus,
+                        );
+                        final builder = widget.searchBarBuilder;
+                        return builder?.call(
+                              context,
+                              JsonTableSearchBarDetails(
+                                session: _session,
+                                focusNode: _searchFocus,
+                                replaceFocusNode: _replaceFocus,
+                                close: _closeTableFind,
+                                style: style,
+                                strings: strings,
+                                enableReplace: !widget.readOnly,
+                                isReplaceExpanded: _replaceExpanded,
+                                setReplaceExpanded: (value) =>
+                                    setState(() => _replaceExpanded = value),
+                              ),
+                              defaultSearchBar,
+                            ) ??
+                            defaultSearchBar;
                       },
-                      trailing: [
-                        if (hiddenCount > 0)
-                          Text(
-                            strings.tableHiddenColumns(hiddenCount),
-                            style: cellTextStyle.copyWith(color: muted),
-                          ),
-                      ],
-                      style: style,
-                      strings: strings,
-                      textController: _searchText,
-                      focusNode: _searchFocus,
-                      replaceController: _replaceText,
-                      replaceFocusNode: _replaceFocus,
                     ),
                   if (_noticeMessage != null)
                     JsonEditorNotice(
@@ -1898,7 +1915,7 @@ class _JsonTableState extends State<JsonTable> {
                     Expanded(
                       child:
                           widget.options.enableRowSelection &&
-                              widget.options.showSelectionBar &&
+                              widget.showSelectionBar &&
                               widget.options.selectionBarPlacement ==
                                   JsonEditorSelectionBarPlacement.floating &&
                               editing == null &&
@@ -1926,7 +1943,7 @@ class _JsonTableState extends State<JsonTable> {
                           : grid,
                     ),
                   if (widget.options.enableRowSelection &&
-                      widget.options.showSelectionBar &&
+                      widget.showSelectionBar &&
                       widget.options.selectionBarPlacement ==
                           JsonEditorSelectionBarPlacement.docked &&
                       editing == null &&
@@ -1937,6 +1954,16 @@ class _JsonTableState extends State<JsonTable> {
                       strings: strings,
                       displayedRows: displayedRows,
                       foreground: foreground,
+                    ),
+                  if (widget.showStatusBar)
+                    _buildTableStatusBar(
+                      context,
+                      document: document,
+                      style: style,
+                      strings: strings,
+                      target: target,
+                      rows: rows,
+                      displayedRows: displayedRows,
                     ),
                 ],
               ),
@@ -2558,7 +2585,7 @@ class _JsonTableState extends State<JsonTable> {
             child: defaultBar,
           )
         : defaultBar;
-    final builder = widget.options.selectionBarBuilder;
+    final builder = widget.selectionBarBuilder;
     if (builder == null) return builtBar;
     return builder(
       context,
@@ -2625,7 +2652,147 @@ class _JsonTableState extends State<JsonTable> {
     return key == LogicalKeyboardKey.keyH && keyboard.isControlPressed;
   }
 
-  /// Builds the shared toolbar (history, copy, target status/picker).
+  /// Shared status bar: target breadcrumb, item count (plus the shown
+  /// count while filtered), and a copy-path action with copied feedback.
+  Widget _buildTableStatusBar(
+    BuildContext context, {
+    required JsonDocument document,
+    required JsonEditorStyle style,
+    required JsonEditorStrings strings,
+    required JsonNode target,
+    required List<JsonNode> rows,
+    required List<JsonNode> displayedRows,
+  }) {
+    final targetPath = document.formatPath(target);
+    final filtered = displayedRows.length != rows.length;
+    void copyPath() {
+      unawaited(_copyPath(target));
+      _statusCopyTimer?.cancel();
+      setState(() => _statusCopied = true);
+      _statusCopyTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (mounted) setState(() => _statusCopied = false);
+      });
+    }
+
+    final defaultStatusBar = JsonEditorStatusBar(
+      key: const ValueKey('jsonTableStatusBar'),
+      style: style,
+      content: [
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: JsonEditorStatusBarText(targetPath, style: style),
+              ),
+              const SizedBox(width: 8),
+              JsonEditorStatusBarText('·', style: style),
+              const SizedBox(width: 8),
+              JsonEditorStatusBarText(
+                '${target.childCount} ${strings.childrenLabel(isObject: false, count: target.childCount)}',
+                style: style,
+              ),
+              if (filtered) ...[
+                const SizedBox(width: 8),
+                JsonEditorStatusBarText('·', style: style),
+                const SizedBox(width: 8),
+                JsonEditorStatusBarText(
+                  strings.tableShownCount(displayedRows.length),
+                  style: style,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+      trailing: [
+        JsonEditorChromeButton(
+          icon: style.icons.copyPath,
+          tooltip: _statusCopied ? strings.copied : strings.copyPath,
+          iconOnly: true,
+          copied: _statusCopied,
+          copiedIcon: style.icons.copied,
+          onPressed: copyPath,
+          style: style,
+        ),
+      ],
+    );
+    final builder = widget.statusBarBuilder;
+    if (builder == null) return defaultStatusBar;
+    return builder(
+      context,
+      JsonTableStatusBarDetails(
+        session: _session,
+        target: target,
+        targetPath: targetPath,
+        rowCount: rows.length,
+        displayedRowCount: displayedRows.length,
+        copyPath: copyPath,
+        style: style,
+        strings: strings,
+      ),
+      defaultStatusBar,
+    );
+  }
+
+  /// Table target picker on the shared menu: a chrome-button trigger
+  /// (current target label, ellipsized to the picker width) opening a
+  /// [JsonEditorMenuAnchor] with one selected item per candidate array.
+  Widget _buildTargetPicker(
+    JsonDocument document,
+    List<JsonNode> targets,
+    JsonNode target,
+    JsonEditorStyle style,
+    JsonEditorStrings strings,
+  ) {
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    String labelFor(JsonNode node) =>
+        '${document.formatPath(node)}  \u00b7  ${node.childCount} ${strings.childrenLabel(isObject: false, count: node.childCount)}';
+    final label = labelFor(target);
+    return SizedBox(
+      key: const ValueKey('jsonTableTargetPicker'),
+      width: 260,
+      child: JsonEditorMenuAnchor(
+        alignment: AlignmentDirectional.topStart,
+        style: style,
+        items: [
+          for (final node in targets)
+            JsonEditorMenuItem(
+              label: labelFor(node),
+              selected: node.id == target.id,
+              enabled: targets.length >= 2,
+              onInvoke: () => _selectTarget(document, node.id),
+            ),
+        ],
+        childBuilder: (context, controller) => JsonEditorChromeButton(
+          tooltip: label,
+          onPressed: targets.length < 2
+              ? null
+              : () =>
+                    controller.isOpen ? controller.close() : controller.open(),
+          style: style,
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: chrome.fontSize),
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down,
+                size: chrome.iconSize,
+                color: style.palette.foreground ?? style.palette.bracket,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Builds the shared toolbar (history, copy, target picker).
   ///
   /// Copy targets the selected rows (copied as a JSON array in displayed
   /// order, exactly like the selection bar) or, with no selection, the
@@ -2683,43 +2850,12 @@ class _JsonTableState extends State<JsonTable> {
       ),
     ];
     final showPicker = targets.length > 1 && widget.options.targetPath == null;
-    final status = showPicker
-        ? null
-        : '${document.formatPath(target)}  \u00b7  ${target.childCount} ${strings.childrenLabel(isObject: false, count: target.childCount)}';
-    final foreground = style.palette.foreground ?? style.palette.bracket;
-    final cellTextStyle = TextStyle(
-      fontFamily: style.metrics.fontFamily,
-      fontFamilyFallback: style.metrics.fontFamilyFallback,
-      fontSize: style.metrics.fontSize,
-      color: foreground,
-    );
+    // The target summary lives in the status bar now; the toolbar carries
+    // no status text.
+    const status = null;
     final modeActions = showPicker
         ? <Widget>[
-            SizedBox(
-              width: 260,
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<JsonNodeId>(
-                  value: target.id,
-                  isExpanded: true,
-                  isDense: true,
-                  style: cellTextStyle,
-                  dropdownColor: style.palette.background,
-                  iconEnabledColor: foreground,
-                  items: [
-                    for (final node in targets)
-                      DropdownMenuItem(
-                        value: node.id,
-                        child: Text(
-                          '${document.formatPath(node)}  \u00b7  ${node.childCount} ${strings.childrenLabel(isObject: false, count: node.childCount)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (id) => _selectTarget(document, id),
-                ),
-              ),
-            ),
+            _buildTargetPicker(document, targets, target, style, strings),
           ]
         : const <Widget>[];
     final defaultToolbar = JsonEditorToolbar(
@@ -3043,96 +3179,158 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     _flash('path');
   }
 
-  Future<void> _showMoreMenu({bool fromIndex = false}) async {
+  Future<void> _showMoreMenu({
+    bool fromIndex = false,
+    bool touchKind = false,
+  }) async {
     final row = widget.rowNode;
     final style = widget.style;
     final strings = widget.strings;
-    final errorColor =
-        style.palette.error ?? Theme.of(context).colorScheme.error;
+    // Mirroring Tree: editable rows open the shared action sheet on
+    // narrow viewports and for touch taps; wide desktop taps get the
+    // shared popover menu.
+    final isNarrow = widget.viewportWidth < _kTableNarrowBreakpoint;
+    if (!widget.readOnly && (touchKind || isNarrow)) {
+      await _showActionSheet(row);
+      return;
+    }
     final anchor = (fromIndex ? _indexKey : _actionKey).currentContext
         ?.findRenderObject();
     if (anchor is! RenderBox || !anchor.hasSize) return;
     final overlay =
         Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
     final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
-    final rect = Rect.fromLTWH(
-      origin.dx,
-      origin.dy + anchor.size.height,
-      anchor.size.width,
-      0,
-    );
-    final action = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+    final position = Offset(origin.dx, origin.dy + anchor.size.height);
+    // Item order mirrors the Tree context menu's shared actions:
+    // Copy JSON, Copy path, ─, Insert…, Duplicate, ─, Remove.
+    final canInsert =
+        !widget.readOnly && widget.canAct(JsonEditAction.insertAfter);
+    final canDuplicate =
+        !widget.readOnly && widget.canAct(JsonEditAction.duplicate);
+    final canRemove = !widget.readOnly && widget.canAct(JsonEditAction.remove);
+    final hasEditItems = canInsert || canDuplicate || canRemove;
+    await showJsonEditorPositionedMenu(
+      context,
+      position: position,
+      style: style,
       items: [
-        PopupMenuItem<String>(
-          value: 'copyJson',
-          child: ListTile(
-            leading: Icon(style.icons.copyValue),
-            title: Text(strings.copyJson),
-            dense: true,
-          ),
+        JsonEditorMenuItem(
+          label: strings.copyJson,
+          icon: style.icons.copyValue,
+          // Menu-invoked copies only announce (the menu closes); the row
+          // action button does not flash copied feedback for them.
+          onInvoke: () => unawaited(widget.onCopyValue(row)),
         ),
-        PopupMenuItem<String>(
-          value: 'copyPath',
-          child: ListTile(
-            leading: Icon(style.icons.copyPath),
-            title: Text(strings.copyPath),
-            dense: true,
-          ),
+        JsonEditorMenuItem(
+          label: strings.copyPath,
+          icon: style.icons.copyPath,
+          onInvoke: () => unawaited(widget.onCopyPath(row)),
         ),
-        if (!widget.readOnly) const PopupMenuDivider(),
-        if (widget.canAct(JsonEditAction.insertAfter))
-          PopupMenuItem<String>(
-            value: 'insert',
-            child: ListTile(
-              leading: Icon(style.icons.insert),
-              title: Text(strings.edit.insertAfter),
-              dense: true,
-            ),
+        if (hasEditItems) const JsonEditorMenuItem.divider(),
+        if (canInsert)
+          JsonEditorMenuItem(
+            label: strings.edit.insert,
+            icon: style.icons.insert,
+            onInvoke: () {
+              if (widget.canAct(JsonEditAction.insertAfter)) {
+                widget.onInsertRowAfter(row);
+              }
+            },
           ),
-        if (widget.canAct(JsonEditAction.duplicate))
-          PopupMenuItem<String>(
-            value: 'duplicate',
-            child: ListTile(
-              leading: Icon(style.icons.duplicate),
-              title: Text(strings.edit.duplicate),
-              dense: true,
-            ),
+        if (canDuplicate)
+          JsonEditorMenuItem(
+            label: strings.edit.duplicate,
+            icon: style.icons.duplicate,
+            onInvoke: () {
+              if (widget.canAct(JsonEditAction.duplicate)) {
+                widget.onDuplicateRow(row);
+              }
+            },
           ),
-        if (widget.canAct(JsonEditAction.remove))
-          PopupMenuItem<String>(
-            value: 'remove',
-            child: ListTile(
-              leading: Icon(style.icons.remove, color: errorColor),
-              title: Text(
-                strings.edit.remove,
-                style: TextStyle(color: errorColor),
-              ),
-              dense: true,
-            ),
+        if (canRemove) ...[
+          if (canInsert || canDuplicate) const JsonEditorMenuItem.divider(),
+          JsonEditorMenuItem(
+            label: strings.edit.remove,
+            icon: style.icons.remove,
+            destructive: true,
+            onInvoke: () {
+              if (widget.canAct(JsonEditAction.remove)) {
+                widget.onRemoveRow(row);
+              }
+            },
           ),
+        ],
       ],
     );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case 'copyJson':
-        // Menu-invoked copies only announce (the menu closes); the row
-        // action button does not flash copied feedback for them.
-        unawaited(widget.onCopyValue(row));
-      case 'copyPath':
-        unawaited(widget.onCopyPath(row));
-      case 'insert':
-        if (widget.canAct(JsonEditAction.insertAfter)) {
-          widget.onInsertRowAfter(row);
-        }
-      case 'duplicate':
-        if (widget.canAct(JsonEditAction.duplicate)) {
-          widget.onDuplicateRow(row);
-        }
-      case 'remove':
-        if (widget.canAct(JsonEditAction.remove)) widget.onRemoveRow(row);
-    }
+  }
+
+  /// Touch action sheet for this row, shared with Tree
+  /// ([JsonTreeActionSheet]).
+  Future<void> _showActionSheet(JsonNode row) async {
+    final style = widget.style;
+    final strings = widget.strings;
+    final canInsert = widget.canAct(JsonEditAction.insertAfter);
+    final canDuplicate = widget.canAct(JsonEditAction.duplicate);
+    final canRemove = widget.canAct(JsonEditAction.remove);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor:
+          style.palette.background ?? Theme.of(context).colorScheme.surface,
+      builder: (sheetContext) => JsonTreeActionSheet(
+        title: row.path,
+        subtitle: null,
+        style: style,
+        strings: strings,
+        actions: [
+          if (canInsert)
+            JsonTreeActionSheetAction(
+              label: strings.edit.insertAfter,
+              icon: style.icons.insert,
+              onSelected: () {
+                if (widget.canAct(JsonEditAction.insertAfter)) {
+                  widget.onInsertRowAfter(row);
+                }
+              },
+            ),
+          if (canDuplicate)
+            JsonTreeActionSheetAction(
+              label: strings.edit.duplicate,
+              icon: style.icons.duplicate,
+              onSelected: () {
+                if (widget.canAct(JsonEditAction.duplicate)) {
+                  widget.onDuplicateRow(row);
+                }
+              },
+            ),
+        ],
+        clipboardActions: [
+          JsonTreeActionSheetAction(
+            label: strings.copyJson,
+            icon: style.icons.copyValue,
+            onSelected: () => unawaited(widget.onCopyValue(row)),
+          ),
+          JsonTreeActionSheetAction(
+            label: strings.copyPath,
+            icon: style.icons.copyPath,
+            onSelected: () => unawaited(widget.onCopyPath(row)),
+          ),
+        ],
+        viewerActions: const [],
+        removeAction: canRemove
+            ? JsonTreeActionSheetAction(
+                label: strings.edit.remove,
+                icon: style.icons.remove,
+                onSelected: () {
+                  if (widget.canAct(JsonEditAction.remove)) {
+                    widget.onRemoveRow(row);
+                  }
+                },
+              )
+            : null,
+      ),
+    );
   }
 
   Widget _buildActions(ColorScheme scheme) {
@@ -3208,8 +3406,11 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             children: [
               InkWell(
                 key: _indexKey,
-                onTap: widget.showRowActions && widget.actionsEnabled
-                    ? () => _showMoreMenu(fromIndex: true)
+                onTapUp: widget.showRowActions && widget.actionsEnabled
+                    ? (details) => _showMoreMenu(
+                        fromIndex: true,
+                        touchKind: details.kind == PointerDeviceKind.touch,
+                      )
                     : null,
                 child: Container(
                   key: const ValueKey('jsonTableRowIndex'),

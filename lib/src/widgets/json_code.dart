@@ -17,6 +17,7 @@ import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/chrome_metrics.dart';
 import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
@@ -27,7 +28,10 @@ import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
 import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
+import 'chrome/json_editor_status_bar.dart';
+import 'json_tree_slot_builders.dart';
 
 part 'json_code_editor.dart';
 
@@ -66,6 +70,9 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
     this.onEditRejected,
     this.onJsonCopied,
     this.showSearchBar = false,
@@ -105,6 +112,9 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
     this.onEditRejected,
     this.onJsonCopied,
     this.showSearchBar = false,
@@ -158,6 +168,19 @@ class JsonCode extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Whether the shared status bar (caret, validity, line count) is
+  /// shown.
+  final bool showStatusBar;
+
+  /// Builds custom content for the status bar slot.
+  final JsonCodeStatusBarBuilder? statusBarBuilder;
+
+  /// Builds custom content for the search bar slot.
+  ///
+  /// The slot is shown while search is visible ([showSearchBar] or the
+  /// search shortcut); the builder receives the default shared find bar.
+  final JsonCodeSearchBarBuilder? searchBarBuilder;
 
   /// Called when the controller rejects an applied draft.
   final ValueChanged<JsonEditResult>? onEditRejected;
@@ -829,17 +852,21 @@ class _JsonCodeState extends State<JsonCode> {
     final revisionAtPrompt = _doc.contentRevision;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(strings.replaceWithDraft),
-        content: Text(strings.replaceWithDraftMessage),
+      builder: (dialogContext) => JsonEditorDialog(
+        title: strings.replaceWithDraft,
+        body: Text(strings.replaceWithDraftMessage),
+        style: JsonEditorTheme.resolve(context, style: widget.style),
+        strings: strings,
+        onEscape: () => Navigator.of(dialogContext).pop(false),
         actions: [
-          TextButton(
+          JsonEditorDialogAction(
+            label: strings.edit.cancel,
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(strings.edit.cancel),
           ),
-          FilledButton(
+          JsonEditorDialogAction(
+            label: strings.edit.apply,
+            variant: JsonEditorChromeButtonVariant.primary,
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(strings.edit.apply),
           ),
         ],
       ),
@@ -1629,6 +1656,87 @@ class _JsonCodeState extends State<JsonCode> {
     );
   }
 
+  /// Shared status bar: caret position (edit mode), JSON validity, and
+  /// line count. Reads the live editor buffer without restructuring it:
+  /// caret/validity come from `_text`/`_draftIsValidJson` while editing
+  /// and from the viewer lines otherwise.
+  Widget _buildStatusBar(JsonEditorStrings strings, JsonEditorStyle style) {
+    return ListenableBuilder(
+      listenable: _text,
+      builder: (context, _) {
+        final editing = _editing;
+        final lines = editing ? _text.lines : _viewer;
+        final lineCount = lines.starts.length;
+        int? caretLine;
+        int? caretColumn;
+        if (editing) {
+          final offset = _text.selection.extentOffset.clamp(
+            0,
+            _text.text.length,
+          );
+          final line = lines.lineAt(offset);
+          caretLine = line + 1;
+          caretColumn = offset - lines.starts[line] + 1;
+        }
+        final valid = editing ? _draftIsValidJson : true;
+        final chrome = JsonEditorChromeMetrics.from(style.metrics);
+        final foreground = style.palette.foreground ?? style.palette.bracket;
+        final errorColor =
+            style.palette.error ?? Theme.of(context).colorScheme.error;
+        final defaultStatusBar = JsonEditorStatusBar(
+          key: const ValueKey('jsonCodeStatusBar'),
+          style: style,
+          content: [
+            if (caretLine != null) ...[
+              Flexible(
+                child: JsonEditorStatusBarText(
+                  strings.codeLineColumn(line: caretLine, column: caretColumn!),
+                  style: style,
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Icon(
+              valid ? Icons.check_circle_outline_rounded : style.icons.error,
+              size: chrome.iconSize,
+              color: valid ? foreground.withValues(alpha: 0.8) : errorColor,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: JsonEditorStatusBarText(
+                valid ? strings.validJson : strings.invalidJson,
+                style: style,
+                color: valid ? null : errorColor,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: JsonEditorStatusBarText(
+                strings.codeLineCount(lineCount),
+                style: style,
+              ),
+            ),
+          ],
+        );
+        final builder = widget.statusBarBuilder;
+        if (builder == null) return defaultStatusBar;
+        return builder(
+          context,
+          JsonCodeStatusBarDetails(
+            session: _session,
+            caretLine: caretLine,
+            caretColumn: caretColumn,
+            isValid: valid,
+            lineCount: lineCount,
+            style: style,
+            strings: strings,
+          ),
+          defaultStatusBar,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
@@ -1725,38 +1833,60 @@ class _JsonCodeState extends State<JsonCode> {
               else if (_editing && !widget.readOnly && (stale || diverged))
                 _commitStrip(context, strings, style, stale),
               if (_session.searchVisible)
-                JsonFindBar(
-                  query: _session.searchQuery,
-                  options: _session.searchOptions,
-                  error: _session.searchError,
-                  totalMatches: _session.searchMatchCount,
-                  currentMatchIndex: _session.currentSearchMatchIndex,
-                  onQueryChanged: _onFindQuery,
-                  onOptionsChanged: _onFindOptions,
-                  onPreviousMatch: _previousFindMatch,
-                  onNextMatch: _nextFindMatch,
-                  onClose: _closeFind,
-                  enableReplace: _editing && !widget.readOnly,
-                  replaceExpanded: _replaceExpanded,
-                  onReplaceExpandedChanged: (value) =>
-                      setState(() => _replaceExpanded = value),
-                  onReplace: _replaceCurrentFromFind,
-                  onReplaceAll: _replaceAllFromFind,
-                  canReplace:
-                      _editing &&
-                      !widget.readOnly &&
-                      _session.searchMatchCount > 0,
-                  canReplaceAll:
-                      _editing &&
-                      !widget.readOnly &&
-                      _session.searchMatchCount > 0,
-                  hintText: strings.codeSearchHint,
-                  style: style,
-                  strings: strings,
-                  textController: _searchText,
-                  focusNode: _searchFocus,
-                  replaceController: _replaceText,
-                  replaceFocusNode: _replaceFocus,
+                Builder(
+                  builder: (context) {
+                    final defaultSearchBar = JsonFindBar(
+                      query: _session.searchQuery,
+                      options: _session.searchOptions,
+                      error: _session.searchError,
+                      totalMatches: _session.searchMatchCount,
+                      currentMatchIndex: _session.currentSearchMatchIndex,
+                      onQueryChanged: _onFindQuery,
+                      onOptionsChanged: _onFindOptions,
+                      onPreviousMatch: _previousFindMatch,
+                      onNextMatch: _nextFindMatch,
+                      onClose: _closeFind,
+                      enableReplace: _editing && !widget.readOnly,
+                      replaceExpanded: _replaceExpanded,
+                      onReplaceExpandedChanged: (value) =>
+                          setState(() => _replaceExpanded = value),
+                      onReplace: _replaceCurrentFromFind,
+                      onReplaceAll: _replaceAllFromFind,
+                      canReplace:
+                          _editing &&
+                          !widget.readOnly &&
+                          _session.searchMatchCount > 0,
+                      canReplaceAll:
+                          _editing &&
+                          !widget.readOnly &&
+                          _session.searchMatchCount > 0,
+                      hintText: strings.codeSearchHint,
+                      style: style,
+                      strings: strings,
+                      textController: _searchText,
+                      focusNode: _searchFocus,
+                      replaceController: _replaceText,
+                      replaceFocusNode: _replaceFocus,
+                    );
+                    final builder = widget.searchBarBuilder;
+                    return builder?.call(
+                          context,
+                          JsonCodeSearchBarDetails(
+                            session: _session,
+                            focusNode: _searchFocus,
+                            replaceFocusNode: _replaceFocus,
+                            close: _closeFind,
+                            style: style,
+                            strings: strings,
+                            enableReplace: _editing && !widget.readOnly,
+                            isReplaceExpanded: _replaceExpanded,
+                            setReplaceExpanded: (value) =>
+                                setState(() => _replaceExpanded = value),
+                          ),
+                          defaultSearchBar,
+                        ) ??
+                        defaultSearchBar;
+                  },
                 ),
               if (error != null)
                 JsonEditorNotice(
@@ -1803,6 +1933,7 @@ class _JsonCodeState extends State<JsonCode> {
                         ),
                 ),
               ),
+              if (widget.showStatusBar) _buildStatusBar(strings, style),
             ],
           ),
         );

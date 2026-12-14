@@ -101,6 +101,11 @@ class JsonEditorStrings {
     this.tableReplaceRejectedTemplate =
         'Cannot replace in row {row}, column {column}',
     this.tableBulkRejected = 'Cannot apply this change to every selected row.',
+    this.validJson = 'Valid JSON',
+    this.codeLineColumnTemplate = 'Ln {line}, Col {column}',
+    this.line = 'line',
+    this.lines = 'lines',
+    this.tableShownTemplate = '{count} shown',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -370,6 +375,21 @@ class JsonEditorStrings {
   /// Shown when a bulk table change is denied for a selected row.
   final String tableBulkRejected;
 
+  /// Status-bar indicator shown when the Code text is valid JSON.
+  final String validJson;
+
+  /// Template for [codeLineColumn], using `{line}` and `{column}`.
+  final String codeLineColumnTemplate;
+
+  /// Singular noun for one line of Code text.
+  final String line;
+
+  /// Plural noun for lines of Code text.
+  final String lines;
+
+  /// Template for [tableShownCount], using the `{count}` placeholder.
+  final String tableShownTemplate;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -433,6 +453,19 @@ class JsonEditorStrings {
       fullValueTruncatedTemplate
           .replaceAll('{shown}', '$shown')
           .replaceAll('{total}', '$total');
+
+  /// Returns the Code status-bar caret position (for example `Ln 3, Col 5`).
+  String codeLineColumn({required int line, required int column}) =>
+      codeLineColumnTemplate
+          .replaceAll('{line}', '$line')
+          .replaceAll('{column}', '$column');
+
+  /// Returns the Code status-bar line count (for example `1 line`).
+  String codeLineCount(int count) => '$count ${count == 1 ? line : lines}';
+
+  /// Returns the Table status-bar filtered-row count (for example `2 shown`).
+  String tableShownCount(int count) =>
+      tableShownTemplate.replaceAll('{count}', '$count');
 
   /// Creates a copy with selected fields replaced.
   JsonEditorStrings copyWith({
@@ -523,6 +556,11 @@ class JsonEditorStrings {
     String? tableHiddenColumnsTemplate,
     String? tableReplaceRejectedTemplate,
     String? tableBulkRejected,
+    String? validJson,
+    String? codeLineColumnTemplate,
+    String? line,
+    String? lines,
+    String? tableShownTemplate,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -620,6 +658,12 @@ class JsonEditorStrings {
       tableReplaceRejectedTemplate:
           tableReplaceRejectedTemplate ?? this.tableReplaceRejectedTemplate,
       tableBulkRejected: tableBulkRejected ?? this.tableBulkRejected,
+      validJson: validJson ?? this.validJson,
+      codeLineColumnTemplate:
+          codeLineColumnTemplate ?? this.codeLineColumnTemplate,
+      line: line ?? this.line,
+      lines: lines ?? this.lines,
+      tableShownTemplate: tableShownTemplate ?? this.tableShownTemplate,
       edit: edit ?? this.edit,
     );
   }
@@ -715,6 +759,11 @@ class JsonEditorStrings {
           tableHiddenColumnsTemplate == other.tableHiddenColumnsTemplate &&
           tableReplaceRejectedTemplate == other.tableReplaceRejectedTemplate &&
           tableBulkRejected == other.tableBulkRejected &&
+          validJson == other.validJson &&
+          codeLineColumnTemplate == other.codeLineColumnTemplate &&
+          line == other.line &&
+          lines == other.lines &&
+          tableShownTemplate == other.tableShownTemplate &&
           edit == other.edit;
 
   @override
@@ -806,6 +855,11 @@ class JsonEditorStrings {
     tableHiddenColumnsTemplate,
     tableReplaceRejectedTemplate,
     tableBulkRejected,
+    validJson,
+    codeLineColumnTemplate,
+    line,
+    lines,
+    tableShownTemplate,
     edit,
   ]);
 }

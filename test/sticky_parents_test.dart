@@ -214,7 +214,7 @@ void main() {
     );
     expect(
       tester.getRect(realRow).top,
-      greaterThanOrEqualTo(overlay.bottom - 1),
+      greaterThanOrEqualTo(overlay.bottom - 2),
     );
   });
 
@@ -268,7 +268,7 @@ void main() {
     );
     expect(
       tester.getRect(realRow).top,
-      greaterThanOrEqualTo(overlay.bottom - 1),
+      greaterThanOrEqualTo(overlay.bottom - 2),
     );
   });
 

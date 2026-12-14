@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../controller/json_code_session.dart';
 import '../controller/json_table_session.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_node.dart';
@@ -255,7 +256,8 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
   Widget defaultEditor,
 );
 
-/// Builds the footer slot shown while `JsonTree.showFooter` is `true`.
+/// Builds the status bar slot shown while `JsonTree.showStatusBar` is
+/// `true`.
 ///
 /// The builder is called inside a listenable that tracks the focused row, so
 /// it rebuilds whenever [JsonTreeFooterDetails.focusedNode] changes. It is
@@ -263,12 +265,12 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 ///
 /// Three common patterns:
 ///
-/// 1. Wrap the default footer to add an action:
+/// 1. Wrap the default status bar to add an action:
 ///
 /// ```dart
-/// footerBuilder: (context, details, defaultFooter) => Row(
+/// statusBarBuilder: (context, details, defaultStatusBar) => Row(
 ///   children: [
-///     Expanded(child: defaultFooter),
+///     Expanded(child: defaultStatusBar),
 ///     IconButton(icon: const Icon(Icons.info), onPressed: ...),
 ///   ],
 /// ),
@@ -277,7 +279,7 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 /// 2. Rebuild the built-in `JsonTreeFooter` with different parameters:
 ///
 /// ```dart
-/// footerBuilder: (context, details, defaultFooter) => JsonTreeFooter(
+/// statusBarBuilder: (context, details, defaultStatusBar) => JsonTreeFooter(
 ///   session: details.session,
 ///   node: details.focusedNode,
 ///   onCopyPath: details.copyPath,
@@ -291,15 +293,19 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 /// 3. Return a fully custom widget:
 ///
 /// ```dart
-/// footerBuilder: (context, details, defaultFooter) => Text(
+/// statusBarBuilder: (context, details, defaultStatusBar) => Text(
 ///   details.focusedNode?.path ?? r'$',
 /// ),
 /// ```
-typedef JsonTreeFooterBuilder = Widget Function(
+typedef JsonTreeStatusBarBuilder = Widget Function(
   BuildContext context,
   JsonTreeFooterDetails details,
-  Widget defaultFooter,
+  Widget defaultStatusBar,
 );
+
+/// Alias of [JsonTreeStatusBarBuilder] (the Tree status bar was formerly
+/// called the footer).
+typedef JsonTreeFooterBuilder = JsonTreeStatusBarBuilder;
 
 /// Builds the placeholder shown when a search query hides every row.
 ///
@@ -437,7 +443,7 @@ class JsonTreeSelectionBarDetails {
 /// Builds the table row-selection bar slot shown while rows are selected.
 ///
 /// The slot is shown only when `JsonTableOptions.enableRowSelection` and
-/// `JsonTableOptions.showSelectionBar` are both `true` and the selection is
+/// `JsonTable.showSelectionBar` are both `true` and the selection is
 /// not empty. The builder receives the selected rows in display order and
 /// the same selection actions as the built-in bar; wrap
 /// `defaultSelectionBar`, rebuild it, or return a fully custom widget.
@@ -551,7 +557,7 @@ class JsonTreeValueEditorDetails {
   final JsonEditorStrings strings;
 }
 
-/// Context passed to a [JsonTreeFooterBuilder].
+/// Context passed to a [JsonTreeStatusBarBuilder].
 @immutable
 class JsonTreeFooterDetails {
   /// Creates footer details.
@@ -588,6 +594,222 @@ class JsonTreeFooterDetails {
   final VoidCallback clearSelection;
 
   /// Resolved style for the surrounding tree.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+}
+
+/// Alias of [JsonTreeFooterDetails] (the Tree status bar was formerly
+/// called the footer).
+typedef JsonTreeStatusBarDetails = JsonTreeFooterDetails;
+
+/// Builds the search bar slot shown while Code search is visible.
+///
+/// The slot is shown when the pane's search visibility is on (the
+/// `showSearchBar` seed or `Ctrl`/`Cmd`+`F`). The builder receives the
+/// default shared find bar; wrap it, rebuild a `JsonFindBar`, or return a
+/// fully custom widget. It is never called while the slot is hidden.
+/// Attach [JsonCodeSearchBarDetails.focusNode] to only one field at a time.
+typedef JsonCodeSearchBarBuilder = Widget Function(
+  BuildContext context,
+  JsonCodeSearchBarDetails details,
+  Widget defaultSearchBar,
+);
+
+/// Context passed to a [JsonCodeSearchBarBuilder].
+@immutable
+class JsonCodeSearchBarDetails {
+  /// Creates Code search bar details.
+  const JsonCodeSearchBarDetails({
+    required this.session,
+    required this.focusNode,
+    required this.replaceFocusNode,
+    required this.close,
+    required this.style,
+    required this.strings,
+    this.enableReplace = false,
+    this.isReplaceExpanded = false,
+    this.setReplaceExpanded,
+  });
+
+  /// Session whose search state the bar edits.
+  final JsonCodeSession session;
+
+  /// The Code pane's search focus node.
+  final FocusNode focusNode;
+
+  /// The Code pane's replace-field focus node.
+  final FocusNode replaceFocusNode;
+
+  /// Closes the search slot, or `null` when closing is disabled.
+  final VoidCallback? close;
+
+  /// Resolved style for the surrounding pane.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+
+  /// Whether replace controls are available (`true` while editing).
+  final bool enableReplace;
+
+  /// Whether the replace row is expanded right now.
+  final bool isReplaceExpanded;
+
+  /// Shows or hides the replace row, or `null` when replace is disabled.
+  final ValueChanged<bool>? setReplaceExpanded;
+}
+
+/// Builds the search bar slot shown while Table search is visible.
+///
+/// The slot is shown when the pane's search visibility is on (the
+/// `showSearchBar` seed or `Ctrl`/`Cmd`+`F`). The builder receives the
+/// default shared find bar; wrap it, rebuild a `JsonFindBar`, or return a
+/// fully custom widget. It is never called while the slot is hidden or
+/// while a cell edit is open.
+typedef JsonTableSearchBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTableSearchBarDetails details,
+  Widget defaultSearchBar,
+);
+
+/// Context passed to a [JsonTableSearchBarBuilder].
+@immutable
+class JsonTableSearchBarDetails {
+  /// Creates Table search bar details.
+  const JsonTableSearchBarDetails({
+    required this.session,
+    required this.focusNode,
+    required this.replaceFocusNode,
+    required this.close,
+    required this.style,
+    required this.strings,
+    this.enableReplace = false,
+    this.isReplaceExpanded = false,
+    this.setReplaceExpanded,
+  });
+
+  /// Session whose search state the bar edits.
+  final JsonTableSession session;
+
+  /// The Table pane's search focus node.
+  final FocusNode focusNode;
+
+  /// The Table pane's replace-field focus node.
+  final FocusNode replaceFocusNode;
+
+  /// Closes the search slot, or `null` when closing is disabled.
+  final VoidCallback? close;
+
+  /// Resolved style for the surrounding pane.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+
+  /// Whether replace controls are available (`true` while editable).
+  final bool enableReplace;
+
+  /// Whether the replace row is expanded right now.
+  final bool isReplaceExpanded;
+
+  /// Shows or hides the replace row, or `null` when replace is disabled.
+  final ValueChanged<bool>? setReplaceExpanded;
+}
+
+/// Builds the status bar slot shown while `JsonCode.showStatusBar` is
+/// `true` (caret position, JSON validity, and line count).
+///
+/// The builder receives the default shared status bar; wrap it or return
+/// a fully custom widget. It is never called while the slot is hidden.
+typedef JsonCodeStatusBarBuilder = Widget Function(
+  BuildContext context,
+  JsonCodeStatusBarDetails details,
+  Widget defaultStatusBar,
+);
+
+/// Context passed to a [JsonCodeStatusBarBuilder].
+@immutable
+class JsonCodeStatusBarDetails {
+  /// Creates Code status bar details.
+  const JsonCodeStatusBarDetails({
+    required this.session,
+    required this.caretLine,
+    required this.caretColumn,
+    required this.isValid,
+    required this.lineCount,
+    required this.style,
+    required this.strings,
+  });
+
+  /// Session supplying live Code pane state.
+  final JsonCodeSession session;
+
+  /// 1-based caret line in edit mode, or `null` in view mode.
+  final int? caretLine;
+
+  /// 1-based caret column in edit mode, or `null` in view mode.
+  final int? caretColumn;
+
+  /// Whether the current text (draft while editing) is valid JSON.
+  final bool isValid;
+
+  /// Number of lines in the current text.
+  final int lineCount;
+
+  /// Resolved style for the surrounding pane.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+}
+
+/// Builds the status bar slot shown while `JsonTable.showStatusBar` is
+/// `true` (target breadcrumb, item counts, copy-path action).
+///
+/// The builder receives the default shared status bar; wrap it or return
+/// a fully custom widget. It is never called while the slot is hidden.
+typedef JsonTableStatusBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTableStatusBarDetails details,
+  Widget defaultStatusBar,
+);
+
+/// Context passed to a [JsonTableStatusBarBuilder].
+@immutable
+class JsonTableStatusBarDetails {
+  /// Creates Table status bar details.
+  const JsonTableStatusBarDetails({
+    required this.session,
+    required this.target,
+    required this.targetPath,
+    required this.rowCount,
+    required this.displayedRowCount,
+    required this.copyPath,
+    required this.style,
+    required this.strings,
+  });
+
+  /// Session supplying live Table pane state.
+  final JsonTableSession session;
+
+  /// The array node currently tabulated.
+  final JsonNode target;
+
+  /// Formatted path of [target].
+  final String targetPath;
+
+  /// Total rows in [target] before filtering.
+  final int rowCount;
+
+  /// Rows currently displayed (after search filtering).
+  final int displayedRowCount;
+
+  /// Copies [targetPath] through the table's clipboard path.
+  final VoidCallback copyPath;
+
+  /// Resolved style for the surrounding pane.
   final JsonEditorStyle style;
 
   /// Resolved localized strings.

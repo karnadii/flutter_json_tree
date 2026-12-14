@@ -48,6 +48,7 @@ class JsonEditorChromeButton extends StatelessWidget {
     this.trailingIcon,
     this.style,
     this.extent,
+    this.autofocus = false,
   });
 
   /// Leading icon; ignored in favor of [copiedIcon] while [copied].
@@ -95,6 +96,10 @@ class JsonEditorChromeButton extends StatelessWidget {
   /// button extent would crowd the editable text. Bar buttons leave this
   /// `null` and use `JsonEditorChromeMetrics.buttonExtent`.
   final double? extent;
+
+  /// Whether the button takes focus when it first appears (dialog default
+  /// actions).
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -206,6 +211,7 @@ class JsonEditorChromeButton extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
+              autofocus: autofocus,
               borderRadius: radius,
               hoverColor: foreground.withValues(alpha: 0.08),
               focusColor: accent.withValues(alpha: 0.18),
@@ -247,6 +253,7 @@ class JsonEditorChromeButton extends StatelessWidget {
       if (variant == JsonEditorChromeButtonVariant.primary) {
         return IconButton.filled(
           tooltip: effectiveTooltip,
+          autofocus: autofocus,
           icon: iconWidget,
           style: buttonStyle,
           onPressed: onPressed,
@@ -254,6 +261,7 @@ class JsonEditorChromeButton extends StatelessWidget {
       }
       return IconButton(
         tooltip: effectiveTooltip,
+        autofocus: autofocus,
         icon: iconWidget,
         style: buttonStyle,
         onPressed: onPressed,
@@ -263,6 +271,7 @@ class JsonEditorChromeButton extends StatelessWidget {
     final buttonChild = content();
     if (variant == JsonEditorChromeButtonVariant.primary) {
       return FilledButton(
+        autofocus: autofocus,
         onPressed: onPressed,
         style: buttonStyle.copyWith(
           backgroundColor: WidgetStateProperty.resolveWith((states) {
@@ -278,12 +287,14 @@ class JsonEditorChromeButton extends StatelessWidget {
     }
     if (variant == JsonEditorChromeButtonVariant.destructive) {
       return TextButton(
+        autofocus: autofocus,
         onPressed: onPressed,
         style: buttonStyle,
         child: buttonChild,
       );
     }
     return TextButton(
+      autofocus: autofocus,
       onPressed: onPressed,
       style: buttonStyle,
       child: buttonChild,

@@ -45,6 +45,7 @@ import 'json_editor_toolbar.dart';
 import 'json_value_typing.dart';
 import 'json_tree_web_context_menu.dart';
 import 'row_text_builder.dart';
+import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_notice.dart';
 
 /// A Flutter widget for displaying JSON in an expandable, searchable tree.
@@ -79,6 +80,11 @@ class JsonTree extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
     this.onEditRejected,
     this.maxParseDepth = kMaxJsonDepth,
     this.maxParseNodes = kMaxJsonNodes,
@@ -121,6 +127,11 @@ class JsonTree extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
     this.onEditRejected,
     this.transitionGuardSink,
   }) : data = null,
@@ -213,6 +224,28 @@ class JsonTree extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Whether the selection bar slot is shown while rows are selected.
+  ///
+  /// Hiding it never disables selection state or shortcuts; when
+  /// selection is enabled and this is `false`, the status bar shows the
+  /// selection controls instead.
+  final bool showSelectionBar;
+
+  /// Builds custom content for the selection bar slot.
+  final JsonTreeSelectionBarBuilder? selectionBarBuilder;
+
+  /// Whether the shared status bar (focused-node breadcrumb) is shown.
+  final bool showStatusBar;
+
+  /// Builds custom content for the status bar slot.
+  final JsonTreeStatusBarBuilder? statusBarBuilder;
+
+  /// Builds custom content for the search bar slot.
+  ///
+  /// The slot is shown while search is visible ([showSearchBar] or the
+  /// search shortcut); the builder receives the default shared find bar.
+  final JsonTreeSearchBarBuilder? searchBarBuilder;
 
   /// Called whenever an edit is rejected by validation.
   final ValueChanged<JsonEditResult>? onEditRejected;
@@ -3275,90 +3308,19 @@ class _JsonTreeState extends State<JsonTree> {
         defaults;
   }
 
-  List<Widget> _menuChildren() => [
-    for (final item in _menuItems) _menuWidgetFor(item),
-  ];
-
-  MenuStyle _contextMenuStyle(BuildContext context, {bool isSubmenu = false}) {
-    final scheme = Theme.of(context).colorScheme;
-    final foreground = _style.palette.foreground ?? _style.palette.bracket;
-    return MenuStyle(
-      backgroundColor: WidgetStatePropertyAll(
-        _style.palette.background ?? scheme.surface,
-      ),
-      elevation: const WidgetStatePropertyAll(2),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 4)),
-      minimumSize: const WidgetStatePropertyAll(Size.zero),
-      maximumSize: WidgetStatePropertyAll(
-        Size(360, math.max(0, MediaQuery.sizeOf(context).height - 32)),
-      ),
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(_style.metrics.borderRadius),
-          side: BorderSide(color: foreground.withValues(alpha: 0.16)),
-        ),
-      ),
-      alignment: isSubmenu ? null : AlignmentDirectional.topStart,
-    );
-  }
-
-  Widget _menuWidgetFor(JsonTreeContextMenuItem item) {
-    final foreground = _style.palette.foreground ?? _style.palette.bracket;
-    if (item.isDivider) {
-      return Divider(
-        height: 1,
-        thickness: 1,
-        color: foreground.withValues(alpha: 0.12),
-      );
-    }
-    final chrome = JsonEditorChromeMetrics.from(_style.metrics);
-    final scheme = Theme.of(context).colorScheme;
-    final color = item.isDestructive
-        ? (_style.palette.error ?? scheme.error)
-        : foreground;
-    final hover = (_style.palette.matchFill ?? scheme.primaryContainer)
-        .withValues(alpha: 0.3);
-    final buttonStyle = ButtonStyle(
-      foregroundColor: WidgetStatePropertyAll(color),
-      iconColor: WidgetStatePropertyAll(color),
-      textStyle: WidgetStatePropertyAll(TextStyle(fontSize: chrome.fontSize)),
-      minimumSize: WidgetStatePropertyAll(
-        Size(160, _style.metrics.menuItemHeight),
-      ),
-      padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: chrome.menuHorizontalPadding),
-      ),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
-      overlayColor: WidgetStatePropertyAll(hover),
-    );
-    final leading = item.icon == null
-        ? null
-        : Icon(item.icon, size: chrome.menuIconSize);
-    final child = Text(
-      item.label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
-    if (item.children.isNotEmpty) {
-      return SubmenuButton(
-        menuStyle: _contextMenuStyle(context, isSubmenu: true),
-        alignmentOffset: const Offset(2, 0),
-        style: buttonStyle,
-        leadingIcon: leading,
-        menuChildren: [
-          for (final childItem in item.children) _menuWidgetFor(childItem),
-        ],
-        child: child,
-      );
-    }
-    final shortcut = item.shortcut;
-    return MenuItemButton(
-      onPressed: item.enabled ? item.onSelected : null,
-      style: buttonStyle,
-      leadingIcon: leading,
-      shortcut: shortcut is MenuSerializableShortcut ? shortcut : null,
-      child: child,
+  /// Converts a public context-menu item to the shared menu's item type,
+  /// preserving label, icon, enablement, destructive styling, shortcut,
+  /// and nested submenus.
+  JsonEditorMenuItem _sharedMenuItem(JsonTreeContextMenuItem item) {
+    if (item.isDivider) return const JsonEditorMenuItem.divider();
+    return JsonEditorMenuItem(
+      label: item.label,
+      onInvoke: item.onSelected,
+      icon: item.icon,
+      enabled: item.enabled,
+      destructive: item.isDestructive,
+      shortcut: item.shortcut,
+      children: [for (final child in item.children) _sharedMenuItem(child)],
     );
   }
 
@@ -4457,11 +4419,7 @@ class _JsonTreeState extends State<JsonTree> {
             : null,
       );
       searchBar =
-          widget.options.searchBarBuilder?.call(
-            context,
-            details,
-            defaultSearchBar,
-          ) ??
+          widget.searchBarBuilder?.call(context, details, defaultSearchBar) ??
           defaultSearchBar;
     }
 
@@ -4565,7 +4523,7 @@ class _JsonTreeState extends State<JsonTree> {
     }
 
     Widget? selectionBar;
-    if (widget.options.enableSelection && widget.options.showSelectionBar) {
+    if (widget.options.enableSelection && widget.showSelectionBar) {
       selectionBar = ListenableBuilder(
         listenable: controller.selectionListenable,
         builder: (context, _) {
@@ -4595,7 +4553,7 @@ class _JsonTreeState extends State<JsonTree> {
             onRemoveSelection: removeSelection,
             placement: widget.options.selectionBarPlacement,
           );
-          final builder = widget.options.selectionBarBuilder;
+          final builder = widget.selectionBarBuilder;
           if (builder == null) return defaultSelectionBar;
           return builder(
             context,
@@ -4644,10 +4602,10 @@ class _JsonTreeState extends State<JsonTree> {
         : viewportContent;
 
     final showSelectionControls =
-        widget.options.enableSelection && !widget.options.showSelectionBar;
+        widget.options.enableSelection && !widget.showSelectionBar;
 
     Widget? footer;
-    if (widget.options.showFooter) {
+    if (widget.showStatusBar) {
       footer = ValueListenableBuilder<JsonNodeId?>(
         valueListenable: _footerId,
         builder: (context, id, _) {
@@ -4663,7 +4621,7 @@ class _JsonTreeState extends State<JsonTree> {
             onCopySelection: _copySelection,
             onClearSelection: controller.clearSelection,
           );
-          final builder = widget.options.footerBuilder;
+          final builder = widget.statusBarBuilder;
           if (builder == null) return defaultFooter;
           return builder(
             context,
@@ -4722,15 +4680,13 @@ class _JsonTreeState extends State<JsonTree> {
             Positioned(
               left: 0,
               top: 0,
-              child: MenuAnchor(
+              child: JsonEditorMenuAnchor(
                 controller: _menuController,
-                style: _contextMenuStyle(context),
+                style: _style,
                 consumeOutsideTap: true,
                 onClose: _onMenuClosed,
-                menuChildren: _menuItems.isEmpty
-                    ? const <Widget>[]
-                    : _menuChildren(),
-                child: const SizedBox.shrink(),
+                items: [for (final item in _menuItems) _sharedMenuItem(item)],
+                childBuilder: (context, controller) => const SizedBox.shrink(),
               ),
             ),
           ],

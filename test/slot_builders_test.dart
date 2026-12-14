@@ -65,18 +65,16 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          options: JsonTreeOptions(
-            searchBarBuilder: (context, details, defaultSearchBar) => Focus(
-              onKeyEvent: (node, event) {
-                if (event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.escape) {
-                  details.close?.call();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: TextField(focusNode: details.focusNode),
-            ),
+          searchBarBuilder: (context, details, defaultSearchBar) => Focus(
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                details.close?.call();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: TextField(focusNode: details.focusNode),
           ),
         ),
       ),
@@ -116,17 +114,15 @@ void main() {
           JsonTree.controlled(
             document: controller.documentController,
             session: controller,
-            options: JsonTreeOptions(
-              searchBarBuilder: (context, details, defaultSearchBar) {
-                calls++;
-                return Row(
-                  children: [
-                    Expanded(child: defaultSearchBar),
-                    const Icon(Icons.star),
-                  ],
-                );
-              },
-            ),
+            searchBarBuilder: (context, details, defaultSearchBar) {
+              calls++;
+              return Row(
+                children: [
+                  Expanded(child: defaultSearchBar),
+                  const Icon(Icons.star),
+                ],
+              );
+            },
           ),
         ),
       );
@@ -139,17 +135,15 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
-            options: JsonTreeOptions(
-              searchBarBuilder: (context, details, defaultSearchBar) {
-                calls++;
-                return Row(
-                  children: [
-                    Expanded(child: defaultSearchBar),
-                    const Icon(Icons.star),
-                  ],
-                );
-              },
-            ),
+            searchBarBuilder: (context, details, defaultSearchBar) {
+              calls++;
+              return Row(
+                children: [
+                  Expanded(child: defaultSearchBar),
+                  const Icon(Icons.star),
+                ],
+              );
+            },
           ),
         ),
       );
@@ -177,30 +171,28 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          options: JsonTreeOptions(
-            enableSelection: true,
-            selectionBarBuilder: (context, details, defaultSelectionBar) {
-              calls++;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('count ${details.selectionCount}'),
-                  TextButton(
-                    onPressed: details.selectAll,
-                    child: const Text('ALL'),
-                  ),
-                  TextButton(
-                    onPressed: details.copySelection,
-                    child: const Text('COPY'),
-                  ),
-                  TextButton(
-                    onPressed: details.clearSelection,
-                    child: const Text('CLEAR'),
-                  ),
-                ],
-              );
-            },
-          ),
+          selectionBarBuilder: (context, details, defaultSelectionBar) {
+            calls++;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('count ${details.selectionCount}'),
+                TextButton(
+                  onPressed: details.selectAll,
+                  child: const Text('ALL'),
+                ),
+                TextButton(
+                  onPressed: details.copySelection,
+                  child: const Text('COPY'),
+                ),
+                TextButton(
+                  onPressed: details.clearSelection,
+                  child: const Text('CLEAR'),
+                ),
+              ],
+            );
+          },
+          options: const JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -236,14 +228,12 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          options: JsonTreeOptions(
-            enableSelection: true,
-            showSelectionBar: false,
-            selectionBarBuilder: (context, details, defaultSelectionBar) {
-              calls++;
-              return const Text('CUSTOM');
-            },
-          ),
+          showSelectionBar: false,
+          selectionBarBuilder: (context, details, defaultSelectionBar) {
+            calls++;
+            return const Text('CUSTOM');
+          },
+          options: const JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -252,8 +242,8 @@ void main() {
     expect(find.text('CUSTOM'), findsNothing);
   });
 
-  testWidgets('footerBuilder rebuilds when focus moves and respects '
-      'showFooter', (tester) async {
+  testWidgets('statusBarBuilder rebuilds when focus moves and respects '
+      'showStatusBar', (tester) async {
     final document = JsonDocumentController()..load({'a': 1, 'b': 2});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
@@ -266,11 +256,8 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          options: JsonTreeOptions(
-            showFooter: true,
-            footerBuilder: (context, details, defaultFooter) =>
-                Text('FOCUS ${details.focusedNode?.key ?? 'none'}'),
-          ),
+          statusBarBuilder: (context, details, defaultStatusBar) =>
+              Text('FOCUS ${details.focusedNode?.key ?? 'none'}'),
         ),
       ),
     );
@@ -290,11 +277,9 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          options: JsonTreeOptions(
-            showFooter: false,
-            footerBuilder: (context, details, defaultFooter) =>
-                const Text('FOCUS hidden'),
-          ),
+          showStatusBar: false,
+          statusBarBuilder: (context, details, defaultStatusBar) =>
+              const Text('FOCUS hidden'),
         ),
       ),
     );

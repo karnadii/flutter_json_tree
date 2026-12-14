@@ -71,11 +71,7 @@ class JsonTreeOptions {
     this.onLinkTap,
     this.onNodeTap,
     this.enableSelection = false,
-    this.showSelectionBar = true,
     this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
-    this.selectionBarBuilder,
-    this.showFooter = false,
-    this.footerBuilder,
     this.showSearchMarkers = true,
     this.expandOnRowTap = true,
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
@@ -97,7 +93,6 @@ class JsonTreeOptions {
     this.valueTyping = JsonValueTyping.preserve,
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.valueEditorBuilder,
-    this.searchBarBuilder,
     this.noMatchesBuilder,
   }) : assert(maxRowWidth > 0, 'maxRowWidth must be positive'),
        assert(maxStickyParents >= 0, 'maxStickyParents must not be negative'),
@@ -158,20 +153,11 @@ class JsonTreeOptions {
   /// Whether multi-selection is enabled.
   final bool enableSelection;
 
-  /// Whether the selection bar slot is shown while rows are selected.
-  final bool showSelectionBar;
-
   /// Where the built-in selection bar is placed when shown.
+  ///
+  /// The selection bar's visibility flag (`JsonTree.showSelectionBar`) and
+  /// its builder (`JsonTree.selectionBarBuilder`) live on the widget.
   final JsonEditorSelectionBarPlacement selectionBarPlacement;
-
-  /// Builds custom content for the selection bar slot.
-  final JsonTreeSelectionBarBuilder? selectionBarBuilder;
-
-  /// Whether the breadcrumb footer slot is shown.
-  final bool showFooter;
-
-  /// Builds custom content for the footer slot.
-  final JsonTreeFooterBuilder? footerBuilder;
 
   /// Whether search-match markers are painted on the scrollbar.
   final bool showSearchMarkers;
@@ -245,13 +231,6 @@ class JsonTreeOptions {
   /// Builds the body of the modal node editor.
   final JsonTreeValueEditorBuilder? valueEditorBuilder;
 
-  /// Builds custom content for the tree search bar slot.
-  ///
-  /// Tree-only: Code and Table use the shared `JsonFindBar` with no
-  /// builder slot. The slot is shown while search is visible
-  /// (`JsonTree.showSearchBar` or the search shortcut).
-  final JsonTreeSearchBarBuilder? searchBarBuilder;
-
   /// Builds the placeholder shown when a tree search hides every row.
   ///
   /// When omitted, `JsonEditorStrings.noMatches` is shown.
@@ -277,11 +256,7 @@ class JsonTreeOptions {
     ValueGetter<ValueChanged<String>?>? onLinkTap,
     ValueGetter<ValueChanged<JsonNode>?>? onNodeTap,
     bool? enableSelection,
-    bool? showSelectionBar,
     JsonEditorSelectionBarPlacement? selectionBarPlacement,
-    ValueGetter<JsonTreeSelectionBarBuilder?>? selectionBarBuilder,
-    bool? showFooter,
-    ValueGetter<JsonTreeFooterBuilder?>? footerBuilder,
     bool? showSearchMarkers,
     bool? expandOnRowTap,
     JsonEditorRowActionsVisibility? rowActionsVisibility,
@@ -303,7 +278,6 @@ class JsonTreeOptions {
     JsonValueTyping? valueTyping,
     JsonTreeEditorPresentation? editorPresentation,
     ValueGetter<JsonTreeValueEditorBuilder?>? valueEditorBuilder,
-    ValueGetter<JsonTreeSearchBarBuilder?>? searchBarBuilder,
     ValueGetter<JsonTreeNoMatchesBuilder?>? noMatchesBuilder,
   }) {
     return JsonTreeOptions(
@@ -327,16 +301,8 @@ class JsonTreeOptions {
       onLinkTap: onLinkTap == null ? this.onLinkTap : onLinkTap(),
       onNodeTap: onNodeTap == null ? this.onNodeTap : onNodeTap(),
       enableSelection: enableSelection ?? this.enableSelection,
-      showSelectionBar: showSelectionBar ?? this.showSelectionBar,
       selectionBarPlacement:
           selectionBarPlacement ?? this.selectionBarPlacement,
-      selectionBarBuilder: selectionBarBuilder == null
-          ? this.selectionBarBuilder
-          : selectionBarBuilder(),
-      showFooter: showFooter ?? this.showFooter,
-      footerBuilder: footerBuilder == null
-          ? this.footerBuilder
-          : footerBuilder(),
       showSearchMarkers: showSearchMarkers ?? this.showSearchMarkers,
       expandOnRowTap: expandOnRowTap ?? this.expandOnRowTap,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
@@ -368,9 +334,6 @@ class JsonTreeOptions {
       valueEditorBuilder: valueEditorBuilder == null
           ? this.valueEditorBuilder
           : valueEditorBuilder(),
-      searchBarBuilder: searchBarBuilder == null
-          ? this.searchBarBuilder
-          : searchBarBuilder(),
       noMatchesBuilder: noMatchesBuilder == null
           ? this.noMatchesBuilder
           : noMatchesBuilder(),
@@ -394,11 +357,7 @@ class JsonTreeOptions {
           onLinkTap == other.onLinkTap &&
           onNodeTap == other.onNodeTap &&
           enableSelection == other.enableSelection &&
-          showSelectionBar == other.showSelectionBar &&
           selectionBarPlacement == other.selectionBarPlacement &&
-          selectionBarBuilder == other.selectionBarBuilder &&
-          showFooter == other.showFooter &&
-          footerBuilder == other.footerBuilder &&
           showSearchMarkers == other.showSearchMarkers &&
           expandOnRowTap == other.expandOnRowTap &&
           rowActionsVisibility == other.rowActionsVisibility &&
@@ -420,7 +379,6 @@ class JsonTreeOptions {
           valueTyping == other.valueTyping &&
           editorPresentation == other.editorPresentation &&
           valueEditorBuilder == other.valueEditorBuilder &&
-          searchBarBuilder == other.searchBarBuilder &&
           noMatchesBuilder == other.noMatchesBuilder;
 
   @override
@@ -438,11 +396,7 @@ class JsonTreeOptions {
     onLinkTap,
     onNodeTap,
     enableSelection,
-    showSelectionBar,
     selectionBarPlacement,
-    selectionBarBuilder,
-    showFooter,
-    footerBuilder,
     showSearchMarkers,
     expandOnRowTap,
     rowActionsVisibility,
@@ -464,7 +418,6 @@ class JsonTreeOptions {
     valueTyping,
     editorPresentation,
     valueEditorBuilder,
-    searchBarBuilder,
     noMatchesBuilder,
   ]);
 }
@@ -569,7 +522,6 @@ class JsonTableOptions {
     this.flattenNested = true,
     this.targetPath,
     this.enableRowSelection = false,
-    this.showSelectionBar = true,
     this.showRowActions = true,
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.valueBuilder,
@@ -580,7 +532,6 @@ class JsonTableOptions {
     this.copyIndent,
     this.copyPathFormats = const [JsonPathFormat.jsonPath],
     this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
-    this.selectionBarBuilder,
   }) : assert(maxColumns >= 1, 'maxColumns must be at least 1');
 
   /// Data column width in logical pixels, with a 64 pixel minimum applied
@@ -614,10 +565,6 @@ class JsonTableOptions {
   /// intersected with remaining rows when filtering changes, and cleared
   /// when the target array changes or on a fresh load.
   final bool enableRowSelection;
-
-  /// Whether the built-in row-selection bar is shown while rows are
-  /// selected. Requires [enableRowSelection].
-  final bool showSelectionBar;
 
   /// Whether each row shows hover/focus row actions.
   final bool showRowActions;
@@ -658,14 +605,9 @@ class JsonTableOptions {
 
   /// Where the built-in row-selection bar is placed when shown.
   ///
-  /// Requires [enableRowSelection] and [showSelectionBar].
+  /// Requires [enableRowSelection] and `JsonTable.showSelectionBar` (the
+  /// visibility flag and builder live on the widget).
   final JsonEditorSelectionBarPlacement selectionBarPlacement;
-
-  /// Builds custom content for the row-selection bar slot.
-  ///
-  /// Requires [enableRowSelection] and [showSelectionBar]; the builder is
-  /// never called while the slot is hidden.
-  final JsonTableSelectionBarBuilder? selectionBarBuilder;
 
   /// Returns a copy with the given fields replaced.
   ///
@@ -679,7 +621,6 @@ class JsonTableOptions {
     bool? flattenNested,
     ValueGetter<List<Object>?>? targetPath,
     bool? enableRowSelection,
-    bool? showSelectionBar,
     bool? showRowActions,
     JsonEditorRowActionsVisibility? rowActionsVisibility,
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
@@ -690,7 +631,6 @@ class JsonTableOptions {
     ValueGetter<String?>? copyIndent,
     List<JsonPathFormat>? copyPathFormats,
     JsonEditorSelectionBarPlacement? selectionBarPlacement,
-    ValueGetter<JsonTableSelectionBarBuilder?>? selectionBarBuilder,
   }) {
     return JsonTableOptions(
       columnWidth: columnWidth ?? this.columnWidth,
@@ -698,7 +638,6 @@ class JsonTableOptions {
       flattenNested: flattenNested ?? this.flattenNested,
       targetPath: targetPath == null ? this.targetPath : targetPath(),
       enableRowSelection: enableRowSelection ?? this.enableRowSelection,
-      showSelectionBar: showSelectionBar ?? this.showSelectionBar,
       showRowActions: showRowActions ?? this.showRowActions,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
@@ -710,9 +649,6 @@ class JsonTableOptions {
       copyPathFormats: copyPathFormats ?? this.copyPathFormats,
       selectionBarPlacement:
           selectionBarPlacement ?? this.selectionBarPlacement,
-      selectionBarBuilder: selectionBarBuilder == null
-          ? this.selectionBarBuilder
-          : selectionBarBuilder(),
     );
   }
 
@@ -725,7 +661,6 @@ class JsonTableOptions {
           flattenNested == other.flattenNested &&
           listEquals(targetPath, other.targetPath) &&
           enableRowSelection == other.enableRowSelection &&
-          showSelectionBar == other.showSelectionBar &&
           showRowActions == other.showRowActions &&
           rowActionsVisibility == other.rowActionsVisibility &&
           valueBuilder == other.valueBuilder &&
@@ -735,8 +670,7 @@ class JsonTableOptions {
           onCopyPath == other.onCopyPath &&
           copyIndent == other.copyIndent &&
           listEquals(copyPathFormats, other.copyPathFormats) &&
-          selectionBarPlacement == other.selectionBarPlacement &&
-          selectionBarBuilder == other.selectionBarBuilder;
+          selectionBarPlacement == other.selectionBarPlacement;
 
   @override
   int get hashCode => Object.hashAll([
@@ -745,7 +679,6 @@ class JsonTableOptions {
     flattenNested,
     targetPath == null ? null : Object.hashAll(targetPath!),
     enableRowSelection,
-    showSelectionBar,
     showRowActions,
     rowActionsVisibility,
     valueBuilder,
@@ -756,6 +689,5 @@ class JsonTableOptions {
     copyIndent,
     Object.hashAll(copyPathFormats),
     selectionBarPlacement,
-    selectionBarBuilder,
   ]);
 }

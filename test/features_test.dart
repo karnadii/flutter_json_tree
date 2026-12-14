@@ -337,10 +337,7 @@ void main() {
               search: Icons.find_in_page,
             ),
           ),
-          options: const JsonTreeOptions(
-            enableSelection: true,
-            showFooter: true,
-          ),
+          options: const JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -385,11 +382,8 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          options: const JsonTreeOptions(
-            enableSelection: true,
-            showSelectionBar: false,
-            showFooter: true,
-          ),
+          showSelectionBar: false,
+          options: const JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -833,11 +827,9 @@ void main() {
           JsonTree.controlled(
             document: controller.documentController,
             session: controller,
-            options: JsonTreeOptions(
-              enableSelection: true,
-              selectionBarBuilder: (context, details, defaultSelectionBar) =>
-                  Text('CUSTOM ${details.selectionCount}'),
-            ),
+            selectionBarBuilder: (context, details, defaultSelectionBar) =>
+                Text('CUSTOM ${details.selectionCount}'),
+            options: const JsonTreeOptions(enableSelection: true),
           ),
         ),
       );
@@ -928,9 +920,7 @@ void main() {
               document: controller.documentController,
               session: controller,
               showSearchBar: visible,
-              options: JsonTreeOptions(
-                searchBarBuilder: (_, _, _) => const Text('Custom Search'),
-              ),
+              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
               onSearchVisibilityChanged: (next) {
                 events.add(next);
                 setState(() => visible = next);
@@ -965,9 +955,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
-            options: JsonTreeOptions(
-              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
-            ),
+            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
             onSearchVisibilityChanged: events.add,
           ),
         ),
@@ -983,9 +971,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: false,
-            options: JsonTreeOptions(
-              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
-            ),
+            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
             onSearchVisibilityChanged: events.add,
           ),
         ),
@@ -1200,7 +1186,6 @@ void main() {
           session: controller,
           style: const JsonEditorStyle(),
           options: const JsonTreeOptions(
-            showFooter: true,
             format: JsonTreeFormat(rootLabel: 'root'),
           ),
         ),
@@ -1332,7 +1317,6 @@ void main() {
             options: const JsonTreeOptions(
               enableSelection: true,
               enableTextSelection: true,
-              showFooter: true,
             ),
           ),
         ),
@@ -1537,10 +1521,7 @@ void main() {
                 session: controller,
                 showSearchBar: true,
                 style: style,
-                options: const JsonTreeOptions(
-                  enableSelection: true,
-                  showFooter: true,
-                ),
+                options: const JsonTreeOptions(enableSelection: true),
               ),
             ),
           ),

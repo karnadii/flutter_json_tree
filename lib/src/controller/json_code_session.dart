@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 
@@ -296,6 +298,46 @@ class JsonCodeSession extends ChangeNotifier {
 
   /// Whether a draft snapshot exists.
   bool get hasDraft => _draft != null;
+
+  /// 1-based caret line of the saved draft snapshot, or `null` when no
+  /// draft exists.
+  ///
+  /// This reads the snapshot the mounted editor last saved (on text
+  /// changes); the mounted pane's status bar reads the live caret
+  /// directly. Provided so headless status bars can render from the
+  /// session alone.
+  int? get caretLine {
+    final draft = _draft;
+    if (draft == null) return null;
+    final offset = draft.selection.extentOffset.clamp(0, draft.text.length);
+    return draft.text.substring(0, offset).split('\n').length;
+  }
+
+  /// 1-based caret column of the saved draft snapshot, or `null` when no
+  /// draft exists.
+  int? get caretColumn {
+    final draft = _draft;
+    if (draft == null) return null;
+    final offset = draft.selection.extentOffset.clamp(0, draft.text.length);
+    final before = draft.text.substring(0, offset);
+    final lastBreak = before.lastIndexOf('\n');
+    return offset - lastBreak;
+  }
+
+  /// Whether the saved draft snapshot parses as JSON.
+  ///
+  /// `true` when no draft exists (a loaded document is valid by
+  /// construction).
+  bool get isValid {
+    final draft = _draft;
+    if (draft == null) return true;
+    try {
+      jsonDecode(draft.text);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
 
   /// Whether local typing undo is available.
   bool get canUndoTyping => _undoStack.isNotEmpty;

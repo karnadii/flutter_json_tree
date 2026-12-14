@@ -128,11 +128,8 @@ void main() {
           data: null,
           emptyBuilder: (_) => const Text('CUSTOM-EMPTY'),
           showSearchBar: true,
-          options: JsonTreeOptions(
-            searchBarBuilder: (_, _, _) => const Text('CUSTOM-SEARCH'),
-            showFooter: true,
-            footerBuilder: (_, _, _) => const Text('CUSTOM-FOOTER'),
-          ),
+          searchBarBuilder: (_, _, _) => const Text('CUSTOM-SEARCH'),
+          statusBarBuilder: (_, _, _) => const Text('CUSTOM-FOOTER'),
         ),
       ),
     );
@@ -198,9 +195,7 @@ void main() {
         JsonTree(
           data: {'a': 1},
           showSearchBar: true,
-          options: JsonTreeOptions(
-            searchBarBuilder: (_, _, _) => const Text('SEARCH'),
-          ),
+          searchBarBuilder: (_, _, _) => const Text('SEARCH'),
         ),
       ),
     );
@@ -468,7 +463,6 @@ void main() {
         JsonTree.controlled(
           document: controller.documentController,
           session: controller,
-          options: JsonTreeOptions(showFooter: true),
         ),
       ),
     );
@@ -1280,7 +1274,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('a :'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Copy JSON Path'));
+      await tester.tap(find.byTooltip('Copy JSON Path').first);
       await tester.pumpAndSettle();
 
       expect(writes, [r'$.a']);
@@ -1336,7 +1330,6 @@ void main() {
             session: controller,
             onJsonCopied: values.add,
             onPathCopied: paths.add,
-            options: JsonTreeOptions(showFooter: true),
           ),
         ),
       );
@@ -1387,7 +1380,6 @@ void main() {
           JsonTree.controlled(
             document: controller.documentController,
             session: controller,
-            options: JsonTreeOptions(showFooter: true),
           ),
         ),
       );
@@ -1810,7 +1802,6 @@ void main() {
             document: controller.documentController,
             session: controller,
             style: style,
-            options: JsonTreeOptions(showFooter: true),
           ),
         ),
       );

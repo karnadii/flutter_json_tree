@@ -1,9 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_dialog.dart';
 
 /// A parsed `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` hex color string.
 @internal
@@ -126,39 +127,13 @@ Future<Color?> showJsonTreeColorPicker(
   required JsonEditorStyle style,
   required JsonEditorStrings strings,
 }) {
-  final scheme = Theme.of(context).colorScheme;
-  final background = style.palette.background ?? scheme.surface;
-  final foreground = style.palette.foreground ?? style.palette.bracket;
   return showDialog<Color>(
     context: context,
-    builder: (dialogContext) => CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.of(dialogContext).maybePop(),
-      },
-      child: Dialog(
-        key: const ValueKey('jsonTreeColorPickerDialog'),
-        backgroundColor: background,
-        elevation: 6,
-        insetPadding: const EdgeInsets.all(24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(style.metrics.borderRadius),
-          side: BorderSide(color: foreground.withValues(alpha: 0.16)),
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 400,
-            minWidth: 280,
-            maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.85,
-          ),
-          child: _JsonTreeColorPickerDialog(
-            initialColor: initialColor,
-            hasAlpha: hasAlpha,
-            style: style,
-            strings: strings,
-          ),
-        ),
-      ),
+    builder: (dialogContext) => _JsonTreeColorPickerDialog(
+      initialColor: initialColor,
+      hasAlpha: hasAlpha,
+      style: style,
+      strings: strings,
     ),
   );
 }
@@ -262,110 +237,87 @@ class _JsonTreeColorPickerDialogState
       color: foreground,
     );
 
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 12, 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(style.icons.colorPicker, size: 18, color: foreground),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  edit.pickColor,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textStyle.copyWith(fontWeight: FontWeight.w600),
-                ),
+    return JsonEditorDialog(
+      dialogKey: const ValueKey('jsonTreeColorPickerDialog'),
+      style: style,
+      strings: widget.strings,
+      title: edit.pickColor,
+      icon: style.icons.colorPicker,
+      onClose: () => Navigator.of(context).maybePop(),
+      onEscape: () => Navigator.of(context).maybePop(),
+      maxWidth: 400,
+      minWidth: 280,
+      maxHeightFactor: 0.85,
+      body: SingleChildScrollView(
+        padding: const EdgeInsetsDirectional.only(end: 4, bottom: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildSwatch(foreground),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('jsonTreeColorPickerHexField'),
+              controller: _hexController,
+              style: textStyle,
+              textInputAction: TextInputAction.done,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: edit.colorHexLabel,
+                prefixText: '# ',
+                errorText: _hexError,
+                border: const OutlineInputBorder(),
+                isDense: true,
               ),
-              IconButton(
-                tooltip: widget.strings.close,
-                icon: Icon(Icons.close_rounded, size: 18, color: muted),
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
-            ],
-          ),
-          Divider(height: 12, color: foreground.withValues(alpha: 0.15)),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsetsDirectional.only(end: 4, bottom: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildSwatch(foreground),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const ValueKey('jsonTreeColorPickerHexField'),
-                    controller: _hexController,
-                    style: textStyle,
-                    textInputAction: TextInputAction.done,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: InputDecoration(
-                      labelText: edit.colorHexLabel,
-                      prefixText: '# ',
-                      errorText: _hexError,
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: _onHexChanged,
-                  ),
-                  const SizedBox(height: 8),
-                  _buildChannelSlider(
-                    textStyle: textStyle,
-                    label: 'R',
-                    value: _channel(_color.r),
-                    labelColor: const Color(0xFFF44336),
-                    onChanged: (v) => _setChannel(0, v),
-                  ),
-                  _buildChannelSlider(
-                    textStyle: textStyle,
-                    label: 'G',
-                    value: _channel(_color.g),
-                    labelColor: const Color(0xFF4CAF50),
-                    onChanged: (v) => _setChannel(1, v),
-                  ),
-                  _buildChannelSlider(
-                    textStyle: textStyle,
-                    label: 'B',
-                    value: _channel(_color.b),
-                    labelColor: const Color(0xFF2196F3),
-                    onChanged: (v) => _setChannel(2, v),
-                  ),
-                  if (widget.hasAlpha)
-                    _buildChannelSlider(
-                      textStyle: textStyle,
-                      label: 'A',
-                      value: _channel(_color.a),
-                      labelColor: muted,
-                      onChanged: (v) => _setChannel(3, v),
-                    ),
-                  const SizedBox(height: 8),
-                  _buildPresets(foreground),
-                ],
-              ),
+              onChanged: _onHexChanged,
             ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                key: const ValueKey('jsonTreeColorPickerCancel'),
-                onPressed: () => Navigator.of(context).maybePop(),
-                child: Text(edit.cancel),
+            const SizedBox(height: 8),
+            _buildChannelSlider(
+              textStyle: textStyle,
+              label: 'R',
+              value: _channel(_color.r),
+              labelColor: const Color(0xFFF44336),
+              onChanged: (v) => _setChannel(0, v),
+            ),
+            _buildChannelSlider(
+              textStyle: textStyle,
+              label: 'G',
+              value: _channel(_color.g),
+              labelColor: const Color(0xFF4CAF50),
+              onChanged: (v) => _setChannel(1, v),
+            ),
+            _buildChannelSlider(
+              textStyle: textStyle,
+              label: 'B',
+              value: _channel(_color.b),
+              labelColor: const Color(0xFF2196F3),
+              onChanged: (v) => _setChannel(2, v),
+            ),
+            if (widget.hasAlpha)
+              _buildChannelSlider(
+                textStyle: textStyle,
+                label: 'A',
+                value: _channel(_color.a),
+                labelColor: muted,
+                onChanged: (v) => _setChannel(3, v),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                key: const ValueKey('jsonTreeColorPickerApply'),
-                onPressed: () => Navigator.of(context).pop(_color),
-                child: Text(edit.apply),
-              ),
-            ],
-          ),
-        ],
+            const SizedBox(height: 8),
+            _buildPresets(foreground),
+          ],
+        ),
       ),
+      actions: [
+        JsonEditorDialogAction(
+          label: edit.cancel,
+          key: const ValueKey('jsonTreeColorPickerCancel'),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        JsonEditorDialogAction(
+          label: edit.apply,
+          variant: JsonEditorChromeButtonVariant.primary,
+          key: const ValueKey('jsonTreeColorPickerApply'),
+          onPressed: () => Navigator.of(context).pop(_color),
+        ),
+      ],
     );
   }
 

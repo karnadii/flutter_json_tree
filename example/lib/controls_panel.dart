@@ -24,7 +24,7 @@ class ExampleConfig {
     this.useBuiltInSearchBar = true,
     this.enableSelection = true,
     this.enableTextSelection = false,
-    this.showFooter = true,
+    this.showStatusBar = true,
     this.showMarkers = true,
     this.prettyPrintCopy = true,
     this.enableValueDisplay = true,
@@ -103,7 +103,7 @@ class ExampleConfig {
   final bool enableTextSelection;
 
   /// Whether the breadcrumb footer is shown.
-  final bool showFooter;
+  final bool showStatusBar;
 
   /// Whether scrollbar search markers are shown.
   final bool showMarkers;
@@ -206,7 +206,7 @@ class ExampleConfig {
     bool? useBuiltInSearchBar,
     bool? enableSelection,
     bool? enableTextSelection,
-    bool? showFooter,
+    bool? showStatusBar,
     bool? showMarkers,
     bool? prettyPrintCopy,
     bool? enableValueDisplay,
@@ -251,7 +251,7 @@ class ExampleConfig {
       useBuiltInSearchBar: useBuiltInSearchBar ?? this.useBuiltInSearchBar,
       enableSelection: enableSelection ?? this.enableSelection,
       enableTextSelection: enableTextSelection ?? this.enableTextSelection,
-      showFooter: showFooter ?? this.showFooter,
+      showStatusBar: showStatusBar ?? this.showStatusBar,
       showMarkers: showMarkers ?? this.showMarkers,
       prettyPrintCopy: prettyPrintCopy ?? this.prettyPrintCopy,
       enableValueDisplay: enableValueDisplay ?? this.enableValueDisplay,
@@ -884,10 +884,10 @@ class ControlsPanel extends StatelessWidget {
               ),
               _switchRow(
                 context,
-                'Footer',
-                'Focused-node info and path along the bottom',
-                config.showFooter,
-                (v) => onConfigChanged(config.copyWith(showFooter: v)),
+                'Status bar',
+                'Path, counts, and position along the bottom',
+                config.showStatusBar,
+                (v) => onConfigChanged(config.copyWith(showStatusBar: v)),
               ),
               _switchRow(
                 context,

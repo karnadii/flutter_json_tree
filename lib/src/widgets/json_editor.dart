@@ -59,6 +59,16 @@ class JsonEditor extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.treeSelectionBarBuilder,
+    this.tableSelectionBarBuilder,
+    this.showStatusBar = true,
+    this.treeStatusBarBuilder,
+    this.codeStatusBarBuilder,
+    this.tableStatusBarBuilder,
+    this.treeSearchBarBuilder,
+    this.codeSearchBarBuilder,
+    this.tableSearchBarBuilder,
     this.onEditRejected,
     this.onJsonCopied,
     this.onPathCopied,
@@ -100,6 +110,16 @@ class JsonEditor extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.treeSelectionBarBuilder,
+    this.tableSelectionBarBuilder,
+    this.showStatusBar = true,
+    this.treeStatusBarBuilder,
+    this.codeStatusBarBuilder,
+    this.tableStatusBarBuilder,
+    this.treeSearchBarBuilder,
+    this.codeSearchBarBuilder,
+    this.tableSearchBarBuilder,
     this.onEditRejected,
     this.onJsonCopied,
     this.onPathCopied,
@@ -177,6 +197,37 @@ class JsonEditor extends StatefulWidget {
 
   /// Builds custom toolbar content for the active pane.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Whether the Tree/Table selection bar is shown while rows are
+  /// selected (Code has no selection bar).
+  final bool showSelectionBar;
+
+  /// Builds custom Tree selection-bar content.
+  final JsonTreeSelectionBarBuilder? treeSelectionBarBuilder;
+
+  /// Builds custom Table selection-bar content.
+  final JsonTableSelectionBarBuilder? tableSelectionBarBuilder;
+
+  /// Whether each pane's shared status bar is shown.
+  final bool showStatusBar;
+
+  /// Builds custom Tree status-bar content.
+  final JsonTreeStatusBarBuilder? treeStatusBarBuilder;
+
+  /// Builds custom Code status-bar content.
+  final JsonCodeStatusBarBuilder? codeStatusBarBuilder;
+
+  /// Builds custom Table status-bar content.
+  final JsonTableStatusBarBuilder? tableStatusBarBuilder;
+
+  /// Builds custom Tree search-bar content.
+  final JsonTreeSearchBarBuilder? treeSearchBarBuilder;
+
+  /// Builds custom Code search-bar content.
+  final JsonCodeSearchBarBuilder? codeSearchBarBuilder;
+
+  /// Builds custom Table search-bar content.
+  final JsonTableSearchBarBuilder? tableSearchBarBuilder;
 
   /// Whether the active pane's Find panel starts visible.
   ///
@@ -378,6 +429,11 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        showSelectionBar: widget.showSelectionBar,
+        selectionBarBuilder: widget.treeSelectionBarBuilder,
+        showStatusBar: widget.showStatusBar,
+        statusBarBuilder: widget.treeStatusBarBuilder,
+        searchBarBuilder: widget.treeSearchBarBuilder,
         showSearchBar: widget.showSearchBar,
         onEditRejected: widget.onEditRejected,
         onJsonCopied: widget.onJsonCopied,
@@ -403,6 +459,9 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        showStatusBar: widget.showStatusBar,
+        statusBarBuilder: widget.codeStatusBarBuilder,
+        searchBarBuilder: widget.codeSearchBarBuilder,
         showSearchBar: widget.showSearchBar,
         enableSearchShortcut: widget.enableSearchShortcut,
         onSearchVisibilityChanged: widget.onSearchVisibilityChanged,
@@ -426,6 +485,11 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        showSelectionBar: widget.showSelectionBar,
+        selectionBarBuilder: widget.tableSelectionBarBuilder,
+        showStatusBar: widget.showStatusBar,
+        statusBarBuilder: widget.tableStatusBarBuilder,
+        searchBarBuilder: widget.tableSearchBarBuilder,
         showSearchBar: widget.showSearchBar,
         enableSearchShortcut: widget.enableSearchShortcut,
         onSearchVisibilityChanged: widget.onSearchVisibilityChanged,

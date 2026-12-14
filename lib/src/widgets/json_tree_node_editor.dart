@@ -11,6 +11,8 @@ import '../theme/json_tree_style.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
+import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 
 /// Maximum number of characters a value may have before the inline editor
@@ -90,7 +92,6 @@ Future<void> showJsonTreeNodeEditor({
 
   final scheme = Theme.of(context).colorScheme;
   final background = style.palette.background ?? scheme.surface;
-  final foreground = style.palette.foreground ?? style.palette.bracket;
 
   if (bottomSheet) {
     await showModalBottomSheet<void>(
@@ -121,29 +122,14 @@ Future<void> showJsonTreeNodeEditor({
 
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.of(dialogContext).maybePop(),
-      },
-      child: Dialog(
-        key: const ValueKey('jsonTreeNodeEditorDialog'),
-        backgroundColor: background,
-        elevation: 6,
-        insetPadding: const EdgeInsets.all(24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(style.metrics.borderRadius),
-          side: BorderSide(color: foreground.withValues(alpha: 0.16)),
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 520,
-            maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.8,
-            minWidth: 280,
-          ),
-          child: buildEditor(dialogContext),
-        ),
-      ),
+    builder: (dialogContext) => JsonEditorDialog(
+      dialogKey: const ValueKey('jsonTreeNodeEditorDialog'),
+      style: style,
+      strings: strings,
+      maxWidth: 520,
+      minWidth: 280,
+      maxHeightFactor: 0.8,
+      body: buildEditor(dialogContext),
     ),
   );
 }
@@ -456,10 +442,12 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
                     style: textStyle.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
-                IconButton(
+                JsonEditorChromeButton(
+                  icon: Icons.close_rounded,
                   tooltip: strings.close,
-                  icon: Icon(Icons.close_rounded, size: 18, color: muted),
+                  iconOnly: true,
                   onPressed: widget.details.cancel,
+                  style: style,
                 ),
               ],
             ),
@@ -545,16 +533,19 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
+                JsonEditorChromeButton(
                   key: const ValueKey('jsonTreeNodeEditorCancel'),
+                  label: edit.cancel,
                   onPressed: widget.details.cancel,
-                  child: Text(edit.cancel),
+                  style: style,
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
+                JsonEditorChromeButton(
                   key: const ValueKey('jsonTreeNodeEditorSave'),
+                  label: edit.save,
+                  variant: JsonEditorChromeButtonVariant.primary,
                   onPressed: _save,
-                  child: Text(edit.save),
+                  style: style,
                 ),
               ],
             ),

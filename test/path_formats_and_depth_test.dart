@@ -132,7 +132,6 @@ void main() {
             session: controller,
             onPathCopied: paths.add,
             options: const JsonTreeOptions(
-              showFooter: true,
               copyPathFormats: [JsonPathFormat.jq, JsonPathFormat.jsonPath],
             ),
           ),
@@ -176,7 +175,6 @@ void main() {
             document: controller.documentController,
             session: controller,
             options: const JsonTreeOptions(
-              showFooter: true,
               copyPathFormats: [JsonPathFormat.javaScript, JsonPathFormat.jq],
             ),
           ),

@@ -12,7 +12,8 @@ double _rowWidth(WidgetTester tester) {
       matching: find.byWidgetPredicate(
         (widget) =>
             widget is SingleChildScrollView &&
-            widget.scrollDirection == Axis.horizontal,
+            widget.scrollDirection == Axis.horizontal &&
+            widget.child is SizedBox,
       ),
     ),
   );

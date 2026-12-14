@@ -11,9 +11,14 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_status_bar.dart';
 
 /// Interactive breadcrumb footer showing the focused node's JSONPath and
 /// optional multi-selection controls.
+///
+/// This is the Tree pane's content for the shared status bar
+/// ([JsonEditorStatusBar] is internal); every pane renders the same
+/// status-bar shell at the bottom of its layout.
 class JsonTreeFooter extends StatefulWidget {
   /// Creates an interactive breadcrumb footer bound to [session].
   const JsonTreeFooter({
@@ -172,129 +177,120 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
       separator = Transform.flip(flipX: true, child: separator);
     }
 
-    return Container(
-      width: double.infinity,
-      padding: widget.padding ?? chrome.barPadding,
-      decoration: BoxDecoration(
-        color: style.palette.background,
-        border: Border(
-          top: BorderSide(color: baseColor.withValues(alpha: 0.3)),
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              controller: _breadcrumbScroll,
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < ancestors.length; i++) ...[
-                    if (i > 0)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: separator,
-                      ),
-                    Semantics(
-                      button: true,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: () => widget.session.revealNode(ancestors[i]),
-                        child: Padding(
-                          padding: chrome.breadcrumbItemPadding,
-                          child: Text(
-                            ancestors[i].key ??
-                                (ancestors[i].arrayIndex != null
-                                    ? '[${ancestors[i].arrayIndex}]'
-                                    : (widget.format.rootLabel != null &&
-                                              widget
-                                                  .format
-                                                  .rootLabel!
-                                                  .isNotEmpty
-                                          ? widget.format.rootLabel!
-                                          : r'$')),
-                            style: TextStyle(
-                              color: textColor,
-                              fontSize: chrome.fontSize,
-                            ),
+    return JsonEditorStatusBar(
+      style: style,
+      padding: widget.padding,
+      content: [
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _breadcrumbScroll,
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < ancestors.length; i++) ...[
+                  if (i > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: separator,
+                    ),
+                  Semantics(
+                    button: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => widget.session.revealNode(ancestors[i]),
+                      child: Padding(
+                        padding: chrome.breadcrumbItemPadding,
+                        child: Text(
+                          ancestors[i].key ??
+                              (ancestors[i].arrayIndex != null
+                                  ? '[${ancestors[i].arrayIndex}]'
+                                  : (widget.format.rootLabel != null &&
+                                            widget.format.rootLabel!.isNotEmpty
+                                        ? widget.format.rootLabel!
+                                        : r'$')),
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: chrome.fontSize,
                           ),
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
-          if (widget.trailing.isNotEmpty) ...[
-            const SizedBox(width: 2),
-            ...widget.trailing,
-          ],
-          if (widget.enableSelection)
-            ListenableBuilder(
-              listenable: widget.session.selectionListenable,
-              builder: (context, _) {
-                if (!widget.session.hasSelection) {
-                  return const SizedBox.shrink();
-                }
-                final count = widget.session.selectionCount;
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      margin: const EdgeInsetsDirectional.only(end: 4),
-                      padding: chrome.pillPadding,
-                      decoration: BoxDecoration(
-                        color: style.palette.selectionFill,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        strings.selectedCount(count),
-                        style: TextStyle(
-                          fontSize: chrome.secondaryFontSize,
-                          color: baseColor,
-                          fontWeight: FontWeight.w500,
-                        ),
+        ),
+        if (widget.trailing.isNotEmpty) ...[
+          const SizedBox(width: 2),
+          ...widget.trailing,
+        ],
+      ],
+      trailing: [
+        if (widget.enableSelection)
+          ListenableBuilder(
+            listenable: widget.session.selectionListenable,
+            builder: (context, _) {
+              if (!widget.session.hasSelection) {
+                return const SizedBox.shrink();
+              }
+              final count = widget.session.selectionCount;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    margin: const EdgeInsetsDirectional.only(end: 4),
+                    padding: chrome.pillPadding,
+                    decoration: BoxDecoration(
+                      color: style.palette.selectionFill,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      strings.selectedCount(count),
+                      style: TextStyle(
+                        fontSize: chrome.secondaryFontSize,
+                        color: baseColor,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                    if (widget.onCopySelection != null)
-                      JsonEditorChromeButton(
-                        icon: style.icons.copySelected,
-                        tooltip: _selectionCopied
-                            ? strings.copied
-                            : strings.copySelected,
-                        iconOnly: true,
-                        copied: _selectionCopied,
-                        copiedIcon: style.icons.copied,
-                        onPressed: _copySelection,
-                        style: style,
-                      ),
-                    if (widget.onClearSelection != null)
-                      JsonEditorChromeButton(
-                        icon: style.icons.clearSelection,
-                        tooltip: strings.clearSelection,
-                        iconOnly: true,
-                        onPressed: widget.onClearSelection,
-                        style: style,
-                      ),
-                  ],
-                );
-              },
-            ),
-          if (node != null)
-            JsonEditorChromeButton(
-              icon: style.icons.copyPath,
-              tooltip: _copied ? strings.copied : strings.copyPath,
-              iconOnly: true,
-              copied: _copied,
-              copiedIcon: style.icons.copied,
-              onPressed: () {
-                unawaited(_copyPath());
-              },
-              style: style,
-            ),
-        ],
-      ),
+                  ),
+                  if (widget.onCopySelection != null)
+                    JsonEditorChromeButton(
+                      icon: style.icons.copySelected,
+                      tooltip: _selectionCopied
+                          ? strings.copied
+                          : strings.copySelected,
+                      iconOnly: true,
+                      copied: _selectionCopied,
+                      copiedIcon: style.icons.copied,
+                      onPressed: _copySelection,
+                      style: style,
+                    ),
+                  if (widget.onClearSelection != null)
+                    JsonEditorChromeButton(
+                      icon: style.icons.clearSelection,
+                      tooltip: strings.clearSelection,
+                      iconOnly: true,
+                      onPressed: widget.onClearSelection,
+                      style: style,
+                    ),
+                ],
+              );
+            },
+          ),
+        if (node != null)
+          JsonEditorChromeButton(
+            icon: style.icons.copyPath,
+            tooltip: _copied ? strings.copied : strings.copyPath,
+            iconOnly: true,
+            copied: _copied,
+            copiedIcon: style.icons.copied,
+            onPressed: () {
+              unawaited(_copyPath());
+            },
+            style: style,
+          ),
+      ],
     );
   }
 }
