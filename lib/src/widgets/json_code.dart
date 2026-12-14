@@ -2296,167 +2296,174 @@ class _JsonCodeState extends State<JsonCode> {
       color: foreground,
     );
 
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        _doc.documentListenable,
-        _doc.metadataListenable,
-        _session,
-      ]),
-      builder: (context, _) {
-        final document = _doc.document;
-        if (document.root == null) {
-          return widget.emptyBuilder?.call(context) ??
-              Center(
-                child: Text(
-                  strings.emptyTitle,
-                  style: TextStyle(color: foreground.withValues(alpha: 0.7)),
-                ),
-              );
-        }
-        _window.theme = style;
-        if (!_editing && _indexedDocument != document) {
-          final beforeMatches = _session.searchMatches;
-          final beforeError = _session.searchError;
-          final beforeCurrent = _session.currentSearchMatchIndex;
-          _indexedDocument = document;
-          _viewer = _CodeLines(_prettyText);
-          _refreshSearchSilently();
-          final matchesChanged =
-              !_sameCodeMatches(beforeMatches, _session.searchMatches) ||
-              beforeError != _session.searchError ||
-              beforeCurrent != _session.currentSearchMatchIndex;
-          if (matchesChanged) _scheduleDerivedNotify(_session);
-        }
-        final stale = _editing && _draftSource != document;
-        final diverged =
-            _editing && _draftSource != null && !_isPristine(_draftSource!);
-        final error = stale ? strings.draftOutdated : _error;
-        final freshLoad =
-            _draftLoadGeneration != null &&
-            _doc.loadGeneration != _draftLoadGeneration;
-        final showOverwrite =
-            _editing &&
-            stale &&
-            !freshLoad &&
-            !widget.readOnly &&
-            _draftIsValidJson &&
-            _doc.maxHistoryEntries > 0;
-        return Focus(
-          canRequestFocus: false,
-          onKeyEvent: _onPaneKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.showToolbar)
-                _toolbar(context, strings, style, stale)
-              else if (_editing && !widget.readOnly && (stale || diverged))
-                _commitStrip(context, strings, style, stale),
-              if (_session.searchVisible)
-                Builder(
-                  builder: (context) {
-                    final defaultSearchBar = JsonFindBar(
-                      query: _session.searchQuery,
-                      options: _session.searchOptions,
-                      error: _session.searchError,
-                      totalMatches: _session.searchMatchCount,
-                      currentMatchIndex: _session.currentSearchMatchIndex,
-                      onQueryChanged: _onFindQuery,
-                      onOptionsChanged: _onFindOptions,
-                      onPreviousMatch: _previousFindMatch,
-                      onNextMatch: _nextFindMatch,
-                      onClose: _closeFind,
-                      enableReplace: _editing && !widget.readOnly,
-                      replaceExpanded: _replaceExpanded,
-                      onReplaceExpandedChanged: (value) =>
-                          setState(() => _replaceExpanded = value),
-                      onReplace: _session.replaceCurrent,
-                      onReplaceAll: _session.replaceAll,
-                      canReplace:
-                          _editing &&
-                          !widget.readOnly &&
-                          _session.searchMatchCount > 0,
-                      canReplaceAll:
-                          _editing &&
-                          !widget.readOnly &&
-                          _session.searchMatchCount > 0,
-                      hintText: strings.codeSearchHint,
-                      style: style,
-                      strings: strings,
-                      textController: _searchText,
-                      focusNode: _searchFocus,
-                      replaceController: _replaceText,
-                      replaceFocusNode: _replaceFocus,
-                    );
-                    final builder = widget.searchBarBuilder;
-                    return builder?.call(
-                          context,
-                          JsonCodeSearchBarDetails(
-                            session: _session,
-                            focusNode: _searchFocus,
-                            replaceFocusNode: _replaceFocus,
-                            close: _closeFind,
-                            style: style,
-                            strings: strings,
-                            enableReplace: _editing && !widget.readOnly,
-                            isReplaceExpanded: _replaceExpanded,
-                            setReplaceExpanded: (value) =>
-                                setState(() => _replaceExpanded = value),
-                          ),
-                          defaultSearchBar,
-                        ) ??
-                        defaultSearchBar;
-                  },
-                ),
-              if (error != null)
-                JsonEditorNotice(
-                  message: error,
-                  severity: stale
-                      ? JsonEditorNoticeSeverity.warning
-                      : JsonEditorNoticeSeverity.error,
-                  messageKey: const ValueKey('jsonCodeError'),
-                  onDismiss: stale ? null : () => setState(() => _error = null),
-                  actions: [
-                    if (showOverwrite)
-                      JsonEditorChromeButton(
-                        icon: Icons.warning_amber_rounded,
-                        label: strings.replaceWithDraft,
-                        tooltip: strings.replaceWithDraft,
-                        variant: JsonEditorChromeButtonVariant.destructive,
-                        onPressed: _confirmOverwrite,
+    // Paint the style's background like Tree does, so a light style on a
+    // dark app (or the reverse) colors the whole pane, not just its bars.
+    return ColoredBox(
+      color: style.palette.background ?? Colors.transparent,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          _doc.documentListenable,
+          _doc.metadataListenable,
+          _session,
+        ]),
+        builder: (context, _) {
+          final document = _doc.document;
+          if (document.root == null) {
+            return widget.emptyBuilder?.call(context) ??
+                Center(
+                  child: Text(
+                    strings.emptyTitle,
+                    style: TextStyle(color: foreground.withValues(alpha: 0.7)),
+                  ),
+                );
+          }
+          _window.theme = style;
+          if (!_editing && _indexedDocument != document) {
+            final beforeMatches = _session.searchMatches;
+            final beforeError = _session.searchError;
+            final beforeCurrent = _session.currentSearchMatchIndex;
+            _indexedDocument = document;
+            _viewer = _CodeLines(_prettyText);
+            _refreshSearchSilently();
+            final matchesChanged =
+                !_sameCodeMatches(beforeMatches, _session.searchMatches) ||
+                beforeError != _session.searchError ||
+                beforeCurrent != _session.currentSearchMatchIndex;
+            if (matchesChanged) _scheduleDerivedNotify(_session);
+          }
+          final stale = _editing && _draftSource != document;
+          final diverged =
+              _editing && _draftSource != null && !_isPristine(_draftSource!);
+          final error = stale ? strings.draftOutdated : _error;
+          final freshLoad =
+              _draftLoadGeneration != null &&
+              _doc.loadGeneration != _draftLoadGeneration;
+          final showOverwrite =
+              _editing &&
+              stale &&
+              !freshLoad &&
+              !widget.readOnly &&
+              _draftIsValidJson &&
+              _doc.maxHistoryEntries > 0;
+          return Focus(
+            canRequestFocus: false,
+            onKeyEvent: _onPaneKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.showToolbar)
+                  _toolbar(context, strings, style, stale)
+                else if (_editing && !widget.readOnly && (stale || diverged))
+                  _commitStrip(context, strings, style, stale),
+                if (_session.searchVisible)
+                  Builder(
+                    builder: (context) {
+                      final defaultSearchBar = JsonFindBar(
+                        query: _session.searchQuery,
+                        options: _session.searchOptions,
+                        error: _session.searchError,
+                        totalMatches: _session.searchMatchCount,
+                        currentMatchIndex: _session.currentSearchMatchIndex,
+                        onQueryChanged: _onFindQuery,
+                        onOptionsChanged: _onFindOptions,
+                        onPreviousMatch: _previousFindMatch,
+                        onNextMatch: _nextFindMatch,
+                        onClose: _closeFind,
+                        enableReplace: _editing && !widget.readOnly,
+                        replaceExpanded: _replaceExpanded,
+                        onReplaceExpandedChanged: (value) =>
+                            setState(() => _replaceExpanded = value),
+                        onReplace: _session.replaceCurrent,
+                        onReplaceAll: _session.replaceAll,
+                        canReplace:
+                            _editing &&
+                            !widget.readOnly &&
+                            _session.searchMatchCount > 0,
+                        canReplaceAll:
+                            _editing &&
+                            !widget.readOnly &&
+                            _session.searchMatchCount > 0,
+                        hintText: strings.codeSearchHint,
                         style: style,
-                      ),
-                  ],
-                  style: style,
-                  strings: strings,
-                ),
-              Expanded(
-                child: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: _editing
-                      ? ListenableBuilder(
-                          listenable: _text,
-                          builder: (context, _) => _buildLines(
-                            _text.lines,
+                        strings: strings,
+                        textController: _searchText,
+                        focusNode: _searchFocus,
+                        replaceController: _replaceText,
+                        replaceFocusNode: _replaceFocus,
+                      );
+                      final builder = widget.searchBarBuilder;
+                      return builder?.call(
+                            context,
+                            JsonCodeSearchBarDetails(
+                              session: _session,
+                              focusNode: _searchFocus,
+                              replaceFocusNode: _replaceFocus,
+                              close: _closeFind,
+                              style: style,
+                              strings: strings,
+                              enableReplace: _editing && !widget.readOnly,
+                              isReplaceExpanded: _replaceExpanded,
+                              setReplaceExpanded: (value) =>
+                                  setState(() => _replaceExpanded = value),
+                            ),
+                            defaultSearchBar,
+                          ) ??
+                          defaultSearchBar;
+                    },
+                  ),
+                if (error != null)
+                  JsonEditorNotice(
+                    message: error,
+                    severity: stale
+                        ? JsonEditorNoticeSeverity.warning
+                        : JsonEditorNoticeSeverity.error,
+                    messageKey: const ValueKey('jsonCodeError'),
+                    onDismiss: stale
+                        ? null
+                        : () => setState(() => _error = null),
+                    actions: [
+                      if (showOverwrite)
+                        JsonEditorChromeButton(
+                          icon: Icons.warning_amber_rounded,
+                          label: strings.replaceWithDraft,
+                          tooltip: strings.replaceWithDraft,
+                          variant: JsonEditorChromeButtonVariant.destructive,
+                          onPressed: _confirmOverwrite,
+                          style: style,
+                        ),
+                    ],
+                    style: style,
+                    strings: strings,
+                  ),
+                Expanded(
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: _editing
+                        ? ListenableBuilder(
+                            listenable: _text,
+                            builder: (context, _) => _buildLines(
+                              _text.lines,
+                              baseTextStyle,
+                              foreground,
+                              strings,
+                              style,
+                            ),
+                          )
+                        : _buildLines(
+                            _viewer,
                             baseTextStyle,
                             foreground,
                             strings,
                             style,
                           ),
-                        )
-                      : _buildLines(
-                          _viewer,
-                          baseTextStyle,
-                          foreground,
-                          strings,
-                          style,
-                        ),
+                  ),
                 ),
-              ),
-              if (widget.showStatusBar) _buildStatusBar(strings, style),
-            ],
-          ),
-        );
-      },
+                if (widget.showStatusBar) _buildStatusBar(strings, style),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 

@@ -112,6 +112,18 @@ void main() {
         expect(theme.colorScheme.onSurface, foreground);
         expect(theme.colorScheme.primary, accent);
         expect(theme.textSelectionTheme.cursorColor, accent);
+        // Every pane paints the style background behind its content, not
+        // the (light) app theme's surface.
+        expect(
+          find.ancestor(
+            of: descendant,
+            matching: find.byWidgetPredicate(
+              (w) => w is ColoredBox && w.color == background,
+            ),
+          ),
+          findsWidgets,
+          reason: 'mode $mode',
+        );
       }
     },
   );

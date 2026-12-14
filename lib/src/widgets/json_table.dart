@@ -1234,772 +1234,790 @@ class _JsonTableState extends State<JsonTable> {
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final muted = foreground.withValues(alpha: 0.6);
 
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        _doc.documentListenable,
-        _doc.metadataListenable,
-        _session,
-      ]),
-      builder: (context, _) {
-        final document = _doc.document;
-        if (document.root == null) {
-          return widget.emptyBuilder?.call(context) ??
-              Center(
-                child: Text(strings.emptyTitle, style: TextStyle(color: muted)),
-              );
-        }
-        // Derivation (target, columns, sort, matches, selection
-        // intersection) lives in _ensureDerived/_refreshDerived, driven by
-        // document/session/options listeners above; this read is memoized
-        // and performs zero recomputation when no input changed.
-        final derived = _ensureDerived(document);
-        final targets = derived.targets;
-        if (targets.isEmpty) {
-          return Center(
-            child: Text(
-              strings.tableUnavailable,
-              key: const ValueKey('jsonTableUnavailable'),
-              style: TextStyle(color: muted),
-            ),
-          );
-        }
-        final target = derived.target!;
-        final rows = derived.rows;
-        final columns = derived.columns;
-        final hiddenCount = derived.hiddenCount;
-        final displayedRows = derived.displayedRows;
-
-        final cellTextStyle = TextStyle(
-          fontFamily: style.metrics.fontFamily,
-          fontFamilyFallback: style.metrics.fontFamilyFallback,
-          fontSize: style.metrics.fontSize,
-          color: foreground,
-        );
-        final headerStyle = cellTextStyle.copyWith(fontWeight: FontWeight.w600);
-        final borderColor = foreground.withValues(alpha: 0.14);
-
-        final scaledFont = MediaQuery.textScalerOf(context)
-            .scale(style.metrics.fontSize);
-        final rowHeight = math.max(
-          _kTableRowHeight,
-          (scaledFont * 1.6 + 16).ceilToDouble(),
-        );
-        final indexWidth = math.max(
-          _kTableIndexWidth,
-          rows.length.toString().length * scaledFont +
-              (widget.options.showRowActions ? 26 : 12) +
-              (widget.options.enableRowSelection ? 36 : 0),
-        );
-        final columnWidth = math.max(64.0, widget.options.columnWidth);
-        _lastRowHeight = rowHeight;
-        _lastColumnWidth = columnWidth;
-        _lastIndexWidth = indexWidth;
-
-        Widget headerCell(
-          String label, {
-          double? width,
-          VoidCallback? onTap,
-          bool sorted = false,
-          Widget? leading,
-        }) {
-          final sortLabel = sorted
-              ? (_sortAscending
-                    ? strings.edit.sortValuesAscending
-                    : strings.edit.sortValuesDescending)
-              : strings.edit.sort;
-          return Semantics(
-            header: true,
-            value: onTap == null ? null : sortLabel,
-            child: InkWell(
-              onTap: onTap,
-              child: Container(
-                width: width ?? columnWidth,
-                height: rowHeight,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: foreground.withValues(alpha: sorted ? 0.12 : 0.055),
-                  border: BorderDirectional(
-                    end: BorderSide(color: borderColor),
-                    bottom: BorderSide(color: borderColor),
+    // Paint the style's background like Tree does, so a light style on a
+    // dark app (or the reverse) colors the whole pane, not just its bars.
+    return ColoredBox(
+      color: style.palette.background ?? Colors.transparent,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          _doc.documentListenable,
+          _doc.metadataListenable,
+          _session,
+        ]),
+        builder: (context, _) {
+          final document = _doc.document;
+          if (document.root == null) {
+            return widget.emptyBuilder?.call(context) ??
+                Center(
+                  child: Text(
+                    strings.emptyTitle,
+                    style: TextStyle(color: muted),
                   ),
-                ),
-                child: Row(
-                  children: [
-                    ?leading,
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        textAlign: onTap == null
-                            ? TextAlign.center
-                            : TextAlign.start,
-                        overflow: TextOverflow.ellipsis,
-                        style: headerStyle,
-                      ),
+                );
+          }
+          // Derivation (target, columns, sort, matches, selection
+          // intersection) lives in _ensureDerived/_refreshDerived, driven by
+          // document/session/options listeners above; this read is memoized
+          // and performs zero recomputation when no input changed.
+          final derived = _ensureDerived(document);
+          final targets = derived.targets;
+          if (targets.isEmpty) {
+            return Center(
+              child: Text(
+                strings.tableUnavailable,
+                key: const ValueKey('jsonTableUnavailable'),
+                style: TextStyle(color: muted),
+              ),
+            );
+          }
+          final target = derived.target!;
+          final rows = derived.rows;
+          final columns = derived.columns;
+          final hiddenCount = derived.hiddenCount;
+          final displayedRows = derived.displayedRows;
+
+          final cellTextStyle = TextStyle(
+            fontFamily: style.metrics.fontFamily,
+            fontFamilyFallback: style.metrics.fontFamilyFallback,
+            fontSize: style.metrics.fontSize,
+            color: foreground,
+          );
+          final headerStyle = cellTextStyle.copyWith(
+            fontWeight: FontWeight.w600,
+          );
+          final borderColor = foreground.withValues(alpha: 0.14);
+
+          final scaledFont = MediaQuery.textScalerOf(context)
+              .scale(style.metrics.fontSize);
+          final rowHeight = math.max(
+            _kTableRowHeight,
+            (scaledFont * 1.6 + 16).ceilToDouble(),
+          );
+          final indexWidth = math.max(
+            _kTableIndexWidth,
+            rows.length.toString().length * scaledFont +
+                (widget.options.showRowActions ? 26 : 12) +
+                (widget.options.enableRowSelection ? 36 : 0),
+          );
+          final columnWidth = math.max(64.0, widget.options.columnWidth);
+          _lastRowHeight = rowHeight;
+          _lastColumnWidth = columnWidth;
+          _lastIndexWidth = indexWidth;
+
+          Widget headerCell(
+            String label, {
+            double? width,
+            VoidCallback? onTap,
+            bool sorted = false,
+            Widget? leading,
+          }) {
+            final sortLabel = sorted
+                ? (_sortAscending
+                      ? strings.edit.sortValuesAscending
+                      : strings.edit.sortValuesDescending)
+                : strings.edit.sort;
+            return Semantics(
+              header: true,
+              value: onTap == null ? null : sortLabel,
+              child: InkWell(
+                onTap: onTap,
+                child: Container(
+                  width: width ?? columnWidth,
+                  height: rowHeight,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: foreground.withValues(alpha: sorted ? 0.12 : 0.055),
+                    border: BorderDirectional(
+                      end: BorderSide(color: borderColor),
+                      bottom: BorderSide(color: borderColor),
                     ),
-                    if (onTap != null)
-                      SizedBox(
-                        width: _kTableSortSlotWidth,
-                        child: Icon(
-                          !sorted
-                              ? Icons.unfold_more_rounded
-                              : _sortAscending
-                              ? Icons.arrow_upward_rounded
-                              : Icons.arrow_downward_rounded,
-                          size: 16,
-                          color: sorted ? foreground : muted,
+                  ),
+                  child: Row(
+                    children: [
+                      ?leading,
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          textAlign: onTap == null
+                              ? TextAlign.center
+                              : TextAlign.start,
+                          overflow: TextOverflow.ellipsis,
+                          style: headerStyle,
                         ),
                       ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-
-        final editing = _editingColumn;
-        final activeNode = _editingNodeId == null
-            ? null
-            : document.nodeById(_editingNodeId!);
-        final isBoolean =
-            activeNode?.kind == JsonNodeKind.boolean &&
-            widget.options.valueTyping == JsonValueTyping.preserve;
-        final accent = style.palette.focusRing;
-        final activeRow = _editingRowId == null
-            ? null
-            : document.nodeById(_editingRowId!);
-        final path = editing == null || activeRow == null
-            ? ''
-            : activeNode == null
-            ? '${document.formatPath(activeRow)}${editing.label.startsWith('[') ? '' : '.'}${editing.label}'
-            : document.formatPath(activeNode);
-
-        Widget editor() {
-          final errorColor =
-              style.palette.error ?? Theme.of(context).colorScheme.error;
-          return Focus(
-            onKeyEvent: (node, event) {
-              if (event is! KeyDownEvent) return KeyEventResult.ignored;
-              if (event.logicalKey == LogicalKeyboardKey.escape) {
-                _cancelEdit();
-              } else if (event.logicalKey == LogicalKeyboardKey.tab) {
-                _moveCell(
-                  displayedRows,
-                  columns,
-                  HardwareKeyboard.instance.isShiftPressed,
-                );
-              } else if (event.logicalKey == LogicalKeyboardKey.enter &&
-                  (HardwareKeyboard.instance.isControlPressed ||
-                      HardwareKeyboard.instance.isMetaPressed)) {
-                _commitEdit();
-              } else {
-                return KeyEventResult.ignored;
-              }
-              return KeyEventResult.handled;
-            },
-            child: isBoolean
-                ? Row(
-                    children: [
-                      for (final value in ['true', 'false'])
-                        Expanded(
-                          child: InkWell(
-                            autofocus: _cellText.text == value,
-                            onTap: () {
-                              _cellText.text = value;
-                              _commitEdit();
-                            },
-                            child: Container(
-                              alignment: Alignment.center,
-                              color: _cellText.text == value
-                                  ? accent.withValues(alpha: 0.18)
-                                  : null,
-                              child: Text(
-                                value,
-                                style: style.booleanTextStyle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
+                      if (onTap != null)
+                        SizedBox(
+                          width: _kTableSortSlotWidth,
+                          child: Icon(
+                            !sorted
+                                ? Icons.unfold_more_rounded
+                                : _sortAscending
+                                ? Icons.arrow_upward_rounded
+                                : Icons.arrow_downward_rounded,
+                            size: 16,
+                            color: sorted ? foreground : muted,
                           ),
                         ),
                     ],
-                  )
-                : Semantics(
-                    label: strings.edit.editValueOf(path),
-                    child: TextField(
-                      key: const ValueKey('jsonTableCellField'),
-                      controller: _cellText,
-                      focusNode: _cellFocus,
-                      autofocus: true,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      smartQuotesType: SmartQuotesType.disabled,
-                      smartDashesType: SmartDashesType.disabled,
-                      minLines: _expandedEditor ? 2 : 1,
-                      maxLines: _expandedEditor ? 5 : 1,
-                      keyboardType: _expandedEditor
-                          ? TextInputType.multiline
-                          : activeNode?.kind == JsonNodeKind.number &&
-                                widget.options.valueTyping ==
-                                    JsonValueTyping.preserve
-                          ? const TextInputType.numberWithOptions(
-                              decimal: true,
-                              signed: true,
-                            )
-                          : TextInputType.text,
-                      style: cellTextStyle,
-                      cursorColor: accent,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        filled: true,
-                        fillColor: accent.withValues(alpha: 0.06),
-                        border: InputBorder.none,
-                        focusedBorder: OutlineInputBorder(
-                          borderSide: BorderSide(
-                            color: _cellError == null ? accent : errorColor,
-                            width: 1.5,
-                          ),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                      ),
-                      onChanged: _changed,
-                      onSubmitted: (_) => _commitEdit(),
-                    ),
                   ),
-          );
-        }
-
-        final grid = LayoutBuilder(
-          builder: (context, constraints) {
-            final viewportWidth = constraints.maxWidth.isFinite
-                ? constraints.maxWidth
-                : MediaQuery.sizeOf(context).width;
-            final columnCount = columns.length + (hiddenCount > 0 ? 1 : 0);
-            final narrow = viewportWidth < _kTableNarrowBreakpoint;
-            final actionExtent = JsonEditorChromeMetrics.selectionExtentFor(
-              style.metrics,
+                ),
+              ),
             );
-            final actionWidth = widget.options.showRowActions
-                ? math.max(
-                    72.0,
-                    36 +
-                        actionExtent *
-                            (widget.readOnly
-                                ? 2
-                                : narrow
-                                ? 1
-                                : 3),
-                  )
-                : 0.0;
-            final totalWidth =
-                indexWidth + columnWidth * columnCount + actionWidth;
-            return JsonEditorViewport(
-              key: ValueKey(target.id),
-              width: totalWidth,
-              horizontalController: _tableHScroll,
-              verticalController: _tableVScroll,
-              rowHeight: rowHeight,
-              count: displayedRows.length,
-              showScrollbar: widget.showScrollbar,
-              thumbVisibility: widget.scrollbarThumbVisibility,
-              header: Row(
-                children: [
-                  headerCell(
-                    strings.tableRowIndexHeader,
-                    width: indexWidth,
-                    leading: widget.options.enableRowSelection
-                        ? Semantics(
-                            label: _headerCheckboxAllSelected(displayedRows)
-                                ? strings.clearSelection
-                                : strings.selectAllRows,
-                            child: Focus(
-                              canRequestFocus: false,
-                              onKeyEvent: (node, event) {
-                                if (event is! KeyDownEvent) {
-                                  return KeyEventResult.ignored;
-                                }
-                                final key = event.logicalKey;
-                                if (key == LogicalKeyboardKey.space ||
-                                    key == LogicalKeyboardKey.enter) {
-                                  _toggleSelectAllFiltered();
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
+          }
+
+          final editing = _editingColumn;
+          final activeNode = _editingNodeId == null
+              ? null
+              : document.nodeById(_editingNodeId!);
+          final isBoolean =
+              activeNode?.kind == JsonNodeKind.boolean &&
+              widget.options.valueTyping == JsonValueTyping.preserve;
+          final accent = style.palette.focusRing;
+          final activeRow = _editingRowId == null
+              ? null
+              : document.nodeById(_editingRowId!);
+          final path = editing == null || activeRow == null
+              ? ''
+              : activeNode == null
+              ? '${document.formatPath(activeRow)}${editing.label.startsWith('[') ? '' : '.'}${editing.label}'
+              : document.formatPath(activeNode);
+
+          Widget editor() {
+            final errorColor =
+                style.palette.error ?? Theme.of(context).colorScheme.error;
+            return Focus(
+              onKeyEvent: (node, event) {
+                if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                if (event.logicalKey == LogicalKeyboardKey.escape) {
+                  _cancelEdit();
+                } else if (event.logicalKey == LogicalKeyboardKey.tab) {
+                  _moveCell(
+                    displayedRows,
+                    columns,
+                    HardwareKeyboard.instance.isShiftPressed,
+                  );
+                } else if (event.logicalKey == LogicalKeyboardKey.enter &&
+                    (HardwareKeyboard.instance.isControlPressed ||
+                        HardwareKeyboard.instance.isMetaPressed)) {
+                  _commitEdit();
+                } else {
+                  return KeyEventResult.ignored;
+                }
+                return KeyEventResult.handled;
+              },
+              child: isBoolean
+                  ? Row(
+                      children: [
+                        for (final value in ['true', 'false'])
+                          Expanded(
+                            child: InkWell(
+                              autofocus: _cellText.text == value,
+                              onTap: () {
+                                _cellText.text = value;
+                                _commitEdit();
                               },
-                              child: Checkbox(
-                                key: const ValueKey('jsonTableSelectAll'),
-                                value: _headerCheckboxValue(displayedRows),
-                                tristate: true,
-                                semanticLabel:
-                                    _headerCheckboxAllSelected(displayedRows)
-                                    ? strings.clearSelection
-                                    : strings.selectAllRows,
-                                visualDensity: VisualDensity.compact,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                onChanged: (_) => _toggleSelectAllFiltered(),
+                              child: Container(
+                                alignment: Alignment.center,
+                                color: _cellText.text == value
+                                    ? accent.withValues(alpha: 0.18)
+                                    : null,
+                                child: Text(
+                                  value,
+                                  style: style.booleanTextStyle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                          )
-                        : null,
-                  ),
-                  for (final column in columns)
-                    Tooltip(
-                      message: column.label,
-                      waitDuration: const Duration(milliseconds: 500),
-                      child: headerCell(
-                        column.label,
-                        sorted: _sortIdentity == column.identity,
-                        onTap: () => _cycleSort(column.identity),
+                          ),
+                      ],
+                    )
+                  : Semantics(
+                      label: strings.edit.editValueOf(path),
+                      child: TextField(
+                        key: const ValueKey('jsonTableCellField'),
+                        controller: _cellText,
+                        focusNode: _cellFocus,
+                        autofocus: true,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        smartDashesType: SmartDashesType.disabled,
+                        minLines: _expandedEditor ? 2 : 1,
+                        maxLines: _expandedEditor ? 5 : 1,
+                        keyboardType: _expandedEditor
+                            ? TextInputType.multiline
+                            : activeNode?.kind == JsonNodeKind.number &&
+                                  widget.options.valueTyping ==
+                                      JsonValueTyping.preserve
+                            ? const TextInputType.numberWithOptions(
+                                decimal: true,
+                                signed: true,
+                              )
+                            : TextInputType.text,
+                        style: cellTextStyle,
+                        cursorColor: accent,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          filled: true,
+                          fillColor: accent.withValues(alpha: 0.06),
+                          border: InputBorder.none,
+                          focusedBorder: OutlineInputBorder(
+                            borderSide: BorderSide(
+                              color: _cellError == null ? accent : errorColor,
+                              width: 1.5,
+                            ),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                        ),
+                        onChanged: _changed,
+                        onSubmitted: (_) => _commitEdit(),
                       ),
                     ),
-                  if (hiddenCount > 0) headerCell('+$hiddenCount'),
-                  if (widget.options.showRowActions)
-                    headerCell('', width: actionWidth),
-                ],
-              ),
-              buildRow: (context, index) {
-                final row = displayedRows[index];
-                final cells = _cellsForRow(document, row);
-                return _JsonTreeTableRow(
-                  key: ValueKey('jsonTableRow-${row.id.index}'),
-                  rowNode: row,
-                  columns: columns,
-                  cells: cells,
-                  hiddenCount: hiddenCount,
-                  style: style,
-                  strings: strings,
-                  readOnly: widget.readOnly,
-                  columnWidth: columnWidth,
-                  rowHeight: rowHeight,
-                  indexWidth: indexWidth,
-                  alternate: index.isOdd,
-                  canEditCell: (column, cell) =>
-                      _canEditCell(row, column, cell),
-                  canAct: (action) => _allowed(row, action),
-                  cellTextStyle: cellTextStyle,
-                  borderColor: borderColor,
-                  editingColumn: row.id == _editingRowId
-                      ? editing?.identity
-                      : null,
-                  editor: _expandedEditor ? null : editor,
-                  activeColor: accent,
-                  showRowActions: widget.options.showRowActions,
-                  actionsEnabled: editing == null,
-                  rowActionsVisibility: widget.options.rowActionsVisibility,
-                  viewportWidth: viewportWidth,
-                  onBeginEdit: _beginEdit,
-                  onToggleBoolean: _toggleBoolean,
-                  valueBuilder: widget.options.valueBuilder,
-
-                  onEditFirstCell: (row) => _beginEditFirstCell(row, columns),
-                  onInsertRowAfter: _insertRowAfter,
-                  onDuplicateRow: (row) => _finishEdit(_doc.duplicate(row.id)),
-                  onRemoveRow: (row) => _finishEdit(_doc.remove(row.id)),
-                  onCopyValue: _copyValue,
-                  onCopyPath: _copyPath,
-                  selectionEnabled: widget.options.enableRowSelection,
-                  rowSelected: _session.selectedRowIds.contains(row.id),
-                  onRowCheckboxChanged: (row, shift) =>
-                      _onRowCheckboxChanged(row, shift),
-                );
-              },
             );
-          },
-        );
+          }
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final barHeight = math.max(48.0, rowHeight);
-            final available = constraints.maxHeight - barHeight;
-            final shortEditor = _expandedEditor && available < rowHeight * 4;
-            return Focus(
-              canRequestFocus: false,
-              onKeyEvent: _onTablePaneKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (editing != null)
-                    Container(
-                      height: barHeight,
-                      color: accent.withValues(alpha: 0.07),
-                      padding: const EdgeInsetsDirectional.only(
-                        start: 12,
-                        end: 4,
-                      ),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final wide =
-                              constraints.maxWidth >
-                              widget.narrowLayoutBreakpoint *
-                                  MediaQuery.textScalerOf(context).scale(14) /
-                                  14;
-                          return Row(
-                            children: [
-                              Flexible(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 340,
-                                  ),
-                                  child: Tooltip(
-                                    message: path,
-                                    child: Text(
-                                      path,
-                                      textDirection: TextDirection.ltr,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: cellTextStyle,
-                                    ),
-                                  ),
+          final grid = LayoutBuilder(
+            builder: (context, constraints) {
+              final viewportWidth = constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : MediaQuery.sizeOf(context).width;
+              final columnCount = columns.length + (hiddenCount > 0 ? 1 : 0);
+              final narrow = viewportWidth < _kTableNarrowBreakpoint;
+              final actionExtent = JsonEditorChromeMetrics.selectionExtentFor(
+                style.metrics,
+              );
+              final actionWidth = widget.options.showRowActions
+                  ? math.max(
+                      72.0,
+                      36 +
+                          actionExtent *
+                              (widget.readOnly
+                                  ? 2
+                                  : narrow
+                                  ? 1
+                                  : 3),
+                    )
+                  : 0.0;
+              final totalWidth =
+                  indexWidth + columnWidth * columnCount + actionWidth;
+              return JsonEditorViewport(
+                key: ValueKey(target.id),
+                width: totalWidth,
+                horizontalController: _tableHScroll,
+                verticalController: _tableVScroll,
+                rowHeight: rowHeight,
+                count: displayedRows.length,
+                showScrollbar: widget.showScrollbar,
+                thumbVisibility: widget.scrollbarThumbVisibility,
+                header: Row(
+                  children: [
+                    headerCell(
+                      strings.tableRowIndexHeader,
+                      width: indexWidth,
+                      leading: widget.options.enableRowSelection
+                          ? Semantics(
+                              label: _headerCheckboxAllSelected(displayedRows)
+                                  ? strings.clearSelection
+                                  : strings.selectAllRows,
+                              child: Focus(
+                                canRequestFocus: false,
+                                onKeyEvent: (node, event) {
+                                  if (event is! KeyDownEvent) {
+                                    return KeyEventResult.ignored;
+                                  }
+                                  final key = event.logicalKey;
+                                  if (key == LogicalKeyboardKey.space ||
+                                      key == LogicalKeyboardKey.enter) {
+                                    _toggleSelectAllFiltered();
+                                    return KeyEventResult.handled;
+                                  }
+                                  return KeyEventResult.ignored;
+                                },
+                                child: Checkbox(
+                                  key: const ValueKey('jsonTableSelectAll'),
+                                  value: _headerCheckboxValue(displayedRows),
+                                  tristate: true,
+                                  semanticLabel:
+                                      _headerCheckboxAllSelected(displayedRows)
+                                      ? strings.clearSelection
+                                      : strings.selectAllRows,
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  onChanged: (_) => _toggleSelectAllFiltered(),
                                 ),
                               ),
-                              if (wide && activeNode != null)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                  ),
-                                  child: Text(
-                                    strings.edit.typeName(activeNode.kind),
-                                    style: cellTextStyle.copyWith(color: muted),
-                                  ),
-                                ),
-                              if (!isBoolean)
-                                IconButton(
-                                  tooltip: _expandedEditor
-                                      ? strings.collapseEditor
-                                      : strings.expandEditor,
-                                  icon: Icon(
-                                    _expandedEditor
-                                        ? Icons.close_fullscreen_rounded
-                                        : Icons.open_in_full_rounded,
-                                    size: 18,
-                                    color: foreground,
-                                  ),
-                                  onPressed: () {
-                                    setState(
-                                      () => _expandedEditor = !_expandedEditor,
-                                    );
-                                    _focusEditor();
-                                  },
-                                ),
-                              if (wide) ...[
-                                TextButton(
-                                  onPressed: _cancelEdit,
-                                  child: Text(strings.edit.cancel),
-                                ),
-                                const SizedBox(width: 6),
-                                FilledButton.icon(
-                                  onPressed: _commitEdit,
-                                  icon: const Icon(
-                                    Icons.check_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(strings.edit.apply),
-                                ),
-                              ] else ...[
-                                IconButton(
-                                  tooltip: strings.edit.cancel,
-                                  onPressed: _cancelEdit,
-                                  icon: Icon(
-                                    Icons.close_rounded,
-                                    size: 20,
-                                    color: foreground,
-                                  ),
-                                ),
-                                IconButton.filled(
-                                  tooltip: strings.edit.apply,
-                                  onPressed: _commitEdit,
-                                  icon: const Icon(
-                                    Icons.check_rounded,
-                                    size: 20,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
-                    )
-                  else if (widget.showToolbar)
-                    _buildToolbar(
-                      context,
-                      style: style,
-                      strings: strings,
-                      document: document,
-                      targets: targets,
-                      target: target,
-                      displayedRows: displayedRows,
-                    )
-                  else if (target != document.root &&
-                      widget.options.targetPath == null)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: _buildTargetPicker(
-                          document,
-                          targets,
-                          target,
-                          style,
-                          strings,
+                            )
+                          : null,
+                    ),
+                    for (final column in columns)
+                      Tooltip(
+                        message: column.label,
+                        waitDuration: const Duration(milliseconds: 500),
+                        child: headerCell(
+                          column.label,
+                          sorted: _sortIdentity == column.identity,
+                          onTap: () => _cycleSort(column.identity),
                         ),
                       ),
-                    ),
-                  if (_session.searchVisible && editing == null)
-                    Builder(
-                      builder: (context) {
-                        final defaultSearchBar = JsonFindBar(
-                          query: _session.searchQuery,
-                          options: _session.searchOptions,
-                          error: _session.searchError,
-                          totalMatches: _session.searchMatchCount,
-                          currentMatchIndex: _session.currentSearchMatchIndex,
-                          onQueryChanged: _onTableFindQuery,
-                          onOptionsChanged: _onTableFindOptions,
-                          onPreviousMatch: _previousTableMatch,
-                          onNextMatch: _nextTableMatch,
-                          onClose: _closeTableFind,
-                          enableReplace: !widget.readOnly,
-                          replaceExpanded: _replaceExpanded,
-                          onReplaceExpandedChanged: (value) =>
-                              setState(() => _replaceExpanded = value),
-                          onReplace: (replacement) =>
-                              _session.replaceCurrent(replacement).count,
-                          onReplaceAll: (replacement) =>
-                              _session.replaceAll(replacement).count,
-                          canReplace:
-                              !widget.readOnly && _session.searchMatchCount > 0,
-                          canReplaceAll:
-                              !widget.readOnly && _session.searchMatchCount > 0,
-                          hintText: strings.tableSearchHint,
-                          scope: JsonEditorMenuAnchor(
-                            alignment: AlignmentDirectional.topStart,
-                            style: style,
-                            items: [
-                              JsonEditorMenuItem(
-                                label: strings.tableSearchAllColumns,
-                                selected:
-                                    _session.searchColumnIdentity == null ||
-                                    !columns.any(
-                                      (c) =>
-                                          c.identity ==
-                                          _session.searchColumnIdentity,
+                    if (hiddenCount > 0) headerCell('+$hiddenCount'),
+                    if (widget.options.showRowActions)
+                      headerCell('', width: actionWidth),
+                  ],
+                ),
+                buildRow: (context, index) {
+                  final row = displayedRows[index];
+                  final cells = _cellsForRow(document, row);
+                  return _JsonTreeTableRow(
+                    key: ValueKey('jsonTableRow-${row.id.index}'),
+                    rowNode: row,
+                    columns: columns,
+                    cells: cells,
+                    hiddenCount: hiddenCount,
+                    style: style,
+                    strings: strings,
+                    readOnly: widget.readOnly,
+                    columnWidth: columnWidth,
+                    rowHeight: rowHeight,
+                    indexWidth: indexWidth,
+                    alternate: index.isOdd,
+                    canEditCell: (column, cell) =>
+                        _canEditCell(row, column, cell),
+                    canAct: (action) => _allowed(row, action),
+                    cellTextStyle: cellTextStyle,
+                    borderColor: borderColor,
+                    editingColumn: row.id == _editingRowId
+                        ? editing?.identity
+                        : null,
+                    editor: _expandedEditor ? null : editor,
+                    activeColor: accent,
+                    showRowActions: widget.options.showRowActions,
+                    actionsEnabled: editing == null,
+                    rowActionsVisibility: widget.options.rowActionsVisibility,
+                    viewportWidth: viewportWidth,
+                    onBeginEdit: _beginEdit,
+                    onToggleBoolean: _toggleBoolean,
+                    valueBuilder: widget.options.valueBuilder,
+
+                    onEditFirstCell: (row) => _beginEditFirstCell(row, columns),
+                    onInsertRowAfter: _insertRowAfter,
+                    onDuplicateRow: (row) =>
+                        _finishEdit(_doc.duplicate(row.id)),
+                    onRemoveRow: (row) => _finishEdit(_doc.remove(row.id)),
+                    onCopyValue: _copyValue,
+                    onCopyPath: _copyPath,
+                    selectionEnabled: widget.options.enableRowSelection,
+                    rowSelected: _session.selectedRowIds.contains(row.id),
+                    onRowCheckboxChanged: (row, shift) =>
+                        _onRowCheckboxChanged(row, shift),
+                  );
+                },
+              );
+            },
+          );
+
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final barHeight = math.max(48.0, rowHeight);
+              final available = constraints.maxHeight - barHeight;
+              final shortEditor = _expandedEditor && available < rowHeight * 4;
+              return Focus(
+                canRequestFocus: false,
+                onKeyEvent: _onTablePaneKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (editing != null)
+                      Container(
+                        height: barHeight,
+                        color: accent.withValues(alpha: 0.07),
+                        padding: const EdgeInsetsDirectional.only(
+                          start: 12,
+                          end: 4,
+                        ),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final wide =
+                                constraints.maxWidth >
+                                widget.narrowLayoutBreakpoint *
+                                    MediaQuery.textScalerOf(context).scale(14) /
+                                    14;
+                            return Row(
+                              children: [
+                                Flexible(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 340,
                                     ),
-                                onInvoke: () {
-                                  _session.setSearchColumn(null);
-                                  _noticeMessage = null;
-                                  setState(() {});
-                                  _revealTableMatch();
-                                },
-                              ),
-                              for (final column in columns)
+                                    child: Tooltip(
+                                      message: path,
+                                      child: Text(
+                                        path,
+                                        textDirection: TextDirection.ltr,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: cellTextStyle,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (wide && activeNode != null)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    child: Text(
+                                      strings.edit.typeName(activeNode.kind),
+                                      style: cellTextStyle.copyWith(
+                                        color: muted,
+                                      ),
+                                    ),
+                                  ),
+                                if (!isBoolean)
+                                  IconButton(
+                                    tooltip: _expandedEditor
+                                        ? strings.collapseEditor
+                                        : strings.expandEditor,
+                                    icon: Icon(
+                                      _expandedEditor
+                                          ? Icons.close_fullscreen_rounded
+                                          : Icons.open_in_full_rounded,
+                                      size: 18,
+                                      color: foreground,
+                                    ),
+                                    onPressed: () {
+                                      setState(
+                                        () =>
+                                            _expandedEditor = !_expandedEditor,
+                                      );
+                                      _focusEditor();
+                                    },
+                                  ),
+                                if (wide) ...[
+                                  TextButton(
+                                    onPressed: _cancelEdit,
+                                    child: Text(strings.edit.cancel),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  FilledButton.icon(
+                                    onPressed: _commitEdit,
+                                    icon: const Icon(
+                                      Icons.check_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(strings.edit.apply),
+                                  ),
+                                ] else ...[
+                                  IconButton(
+                                    tooltip: strings.edit.cancel,
+                                    onPressed: _cancelEdit,
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      size: 20,
+                                      color: foreground,
+                                    ),
+                                  ),
+                                  IconButton.filled(
+                                    tooltip: strings.edit.apply,
+                                    onPressed: _commitEdit,
+                                    icon: const Icon(
+                                      Icons.check_rounded,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
+                        ),
+                      )
+                    else if (widget.showToolbar)
+                      _buildToolbar(
+                        context,
+                        style: style,
+                        strings: strings,
+                        document: document,
+                        targets: targets,
+                        target: target,
+                        displayedRows: displayedRows,
+                      )
+                    else if (target != document.root &&
+                        widget.options.targetPath == null)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: _buildTargetPicker(
+                            document,
+                            targets,
+                            target,
+                            style,
+                            strings,
+                          ),
+                        ),
+                      ),
+                    if (_session.searchVisible && editing == null)
+                      Builder(
+                        builder: (context) {
+                          final defaultSearchBar = JsonFindBar(
+                            query: _session.searchQuery,
+                            options: _session.searchOptions,
+                            error: _session.searchError,
+                            totalMatches: _session.searchMatchCount,
+                            currentMatchIndex: _session.currentSearchMatchIndex,
+                            onQueryChanged: _onTableFindQuery,
+                            onOptionsChanged: _onTableFindOptions,
+                            onPreviousMatch: _previousTableMatch,
+                            onNextMatch: _nextTableMatch,
+                            onClose: _closeTableFind,
+                            enableReplace: !widget.readOnly,
+                            replaceExpanded: _replaceExpanded,
+                            onReplaceExpandedChanged: (value) =>
+                                setState(() => _replaceExpanded = value),
+                            onReplace: (replacement) =>
+                                _session.replaceCurrent(replacement).count,
+                            onReplaceAll: (replacement) =>
+                                _session.replaceAll(replacement).count,
+                            canReplace:
+                                !widget.readOnly &&
+                                _session.searchMatchCount > 0,
+                            canReplaceAll:
+                                !widget.readOnly &&
+                                _session.searchMatchCount > 0,
+                            hintText: strings.tableSearchHint,
+                            scope: JsonEditorMenuAnchor(
+                              alignment: AlignmentDirectional.topStart,
+                              style: style,
+                              items: [
                                 JsonEditorMenuItem(
-                                  label: column.label,
+                                  label: strings.tableSearchAllColumns,
                                   selected:
-                                      column.identity ==
-                                      _session.searchColumnIdentity,
+                                      _session.searchColumnIdentity == null ||
+                                      !columns.any(
+                                        (c) =>
+                                            c.identity ==
+                                            _session.searchColumnIdentity,
+                                      ),
                                   onInvoke: () {
-                                    _session.setSearchColumn(column.identity);
+                                    _session.setSearchColumn(null);
                                     _noticeMessage = null;
                                     setState(() {});
                                     _revealTableMatch();
                                   },
                                 ),
-                            ],
-                            childBuilder: (context, controller) {
-                              var scopeLabel = strings.tableSearchAllColumns;
-                              for (final column in columns) {
-                                if (column.identity ==
-                                    _session.searchColumnIdentity) {
-                                  scopeLabel = column.label;
-                                  break;
+                                for (final column in columns)
+                                  JsonEditorMenuItem(
+                                    label: column.label,
+                                    selected:
+                                        column.identity ==
+                                        _session.searchColumnIdentity,
+                                    onInvoke: () {
+                                      _session.setSearchColumn(column.identity);
+                                      _noticeMessage = null;
+                                      setState(() {});
+                                      _revealTableMatch();
+                                    },
+                                  ),
+                              ],
+                              childBuilder: (context, controller) {
+                                var scopeLabel = strings.tableSearchAllColumns;
+                                for (final column in columns) {
+                                  if (column.identity ==
+                                      _session.searchColumnIdentity) {
+                                    scopeLabel = column.label;
+                                    break;
+                                  }
                                 }
-                              }
-                              return JsonEditorChromeButton(
-                                label: scopeLabel,
-                                trailingIcon: Icons.arrow_drop_down,
-                                tooltip: scopeLabel,
-                                onPressed: () => controller.isOpen
-                                    ? controller.close()
-                                    : controller.open(),
-                                style: style,
-                              );
-                            },
-                          ),
-                          filterToMatches: _session.filterMatchingRows,
-                          onFilterToMatchesChanged: (value) {
-                            _session.setFilterMatchingRows(value);
-                            setState(() {});
-                          },
-                          trailing: [
-                            if (hiddenCount > 0)
-                              Text(
-                                strings.tableHiddenColumns(hiddenCount),
-                                style: cellTextStyle.copyWith(color: muted),
-                              ),
-                          ],
-                          style: style,
-                          strings: strings,
-                          textController: _searchText,
-                          focusNode: _searchFocus,
-                          replaceController: _replaceText,
-                          replaceFocusNode: _replaceFocus,
-                        );
-                        final builder = widget.searchBarBuilder;
-                        return builder?.call(
-                              context,
-                              JsonTableSearchBarDetails(
-                                session: _session,
-                                focusNode: _searchFocus,
-                                replaceFocusNode: _replaceFocus,
-                                close: _closeTableFind,
-                                style: style,
-                                strings: strings,
-                                enableReplace: !widget.readOnly,
-                                isReplaceExpanded: _replaceExpanded,
-                                setReplaceExpanded: (value) =>
-                                    setState(() => _replaceExpanded = value),
-                              ),
-                              defaultSearchBar,
-                            ) ??
-                            defaultSearchBar;
-                      },
-                    ),
-                  if (_noticeMessage != null)
-                    JsonEditorNotice(
-                      key: const ValueKey('jsonTableNotice'),
-                      message: _noticeMessage!,
-                      severity: JsonEditorNoticeSeverity.error,
-                      onDismiss: () => setState(() => _noticeMessage = null),
-                      style: style,
-                      strings: strings,
-                    ),
-                  if (_expandedEditor && editing != null)
-                    if (shortEditor)
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: editor(),
-                        ),
-                      )
-                    else
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: available * 0.5),
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: editor(),
-                        ),
-                      ),
-                  if (_cellError != null)
-                    Semantics(
-                      liveRegion: true,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                        child: Row(
-                          children: [
-                            ExcludeSemantics(
-                              child: Icon(
-                                style.icons.error,
-                                size: JsonEditorChromeMetrics.from(
-                                  style.metrics,
-                                ).iconSize,
-                                color:
-                                    style.palette.error ??
-                                    Theme.of(context).colorScheme.error,
-                              ),
+                                return JsonEditorChromeButton(
+                                  label: scopeLabel,
+                                  trailingIcon: Icons.arrow_drop_down,
+                                  tooltip: scopeLabel,
+                                  onPressed: () => controller.isOpen
+                                      ? controller.close()
+                                      : controller.open(),
+                                  style: style,
+                                );
+                              },
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _cellError!,
-                                style: TextStyle(
+                            filterToMatches: _session.filterMatchingRows,
+                            onFilterToMatchesChanged: (value) {
+                              _session.setFilterMatchingRows(value);
+                              setState(() {});
+                            },
+                            trailing: [
+                              if (hiddenCount > 0)
+                                Text(
+                                  strings.tableHiddenColumns(hiddenCount),
+                                  style: cellTextStyle.copyWith(color: muted),
+                                ),
+                            ],
+                            style: style,
+                            strings: strings,
+                            textController: _searchText,
+                            focusNode: _searchFocus,
+                            replaceController: _replaceText,
+                            replaceFocusNode: _replaceFocus,
+                          );
+                          final builder = widget.searchBarBuilder;
+                          return builder?.call(
+                                context,
+                                JsonTableSearchBarDetails(
+                                  session: _session,
+                                  focusNode: _searchFocus,
+                                  replaceFocusNode: _replaceFocus,
+                                  close: _closeTableFind,
+                                  style: style,
+                                  strings: strings,
+                                  enableReplace: !widget.readOnly,
+                                  isReplaceExpanded: _replaceExpanded,
+                                  setReplaceExpanded: (value) =>
+                                      setState(() => _replaceExpanded = value),
+                                ),
+                                defaultSearchBar,
+                              ) ??
+                              defaultSearchBar;
+                        },
+                      ),
+                    if (_noticeMessage != null)
+                      JsonEditorNotice(
+                        key: const ValueKey('jsonTableNotice'),
+                        message: _noticeMessage!,
+                        severity: JsonEditorNoticeSeverity.error,
+                        onDismiss: () => setState(() => _noticeMessage = null),
+                        style: style,
+                        strings: strings,
+                      ),
+                    if (_expandedEditor && editing != null)
+                      if (shortEditor)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: editor(),
+                          ),
+                        )
+                      else
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: available * 0.5,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: editor(),
+                          ),
+                        ),
+                    if (_cellError != null)
+                      Semantics(
+                        liveRegion: true,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            children: [
+                              ExcludeSemantics(
+                                child: Icon(
+                                  style.icons.error,
+                                  size: JsonEditorChromeMetrics.from(
+                                    style.metrics,
+                                  ).iconSize,
                                   color:
                                       style.palette.error ??
                                       Theme.of(context).colorScheme.error,
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (shortEditor)
-                    const SizedBox.shrink()
-                  else if (rows.isEmpty)
-                    Expanded(
-                      child: Center(
-                        child: Text(
-                          strings.tableEmpty,
-                          style: TextStyle(color: muted),
-                        ),
-                      ),
-                    )
-                  else
-                    Expanded(
-                      child:
-                          widget.options.enableRowSelection &&
-                              widget.showSelectionBar &&
-                              widget.options.selectionBarPlacement ==
-                                  JsonEditorSelectionBarPlacement.floating &&
-                              editing == null &&
-                              _session.hasRowSelection
-                          ? Stack(
-                              children: [
-                                grid,
-                                Positioned(
-                                  left: 12,
-                                  right: 12,
-                                  bottom: 12,
-                                  child: Align(
-                                    alignment: Alignment.bottomCenter,
-                                    child: _buildTableSelectionBar(
-                                      context,
-                                      style: style,
-                                      strings: strings,
-                                      displayedRows: displayedRows,
-                                      foreground: foreground,
-                                    ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _cellError!,
+                                  style: TextStyle(
+                                    color:
+                                        style.palette.error ??
+                                        Theme.of(context).colorScheme.error,
                                   ),
                                 ),
-                              ],
-                            )
-                          : grid,
-                    ),
-                  if (widget.options.enableRowSelection &&
-                      widget.showSelectionBar &&
-                      widget.options.selectionBarPlacement ==
-                          JsonEditorSelectionBarPlacement.docked &&
-                      editing == null &&
-                      _session.hasRowSelection)
-                    _buildTableSelectionBar(
-                      context,
-                      style: style,
-                      strings: strings,
-                      displayedRows: displayedRows,
-                      foreground: foreground,
-                    ),
-                  if (widget.showStatusBar)
-                    _buildTableStatusBar(
-                      context,
-                      document: document,
-                      style: style,
-                      strings: strings,
-                      target: target,
-                      rows: rows,
-                      displayedRows: displayedRows,
-                    ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (shortEditor)
+                      const SizedBox.shrink()
+                    else if (rows.isEmpty)
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            strings.tableEmpty,
+                            style: TextStyle(color: muted),
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child:
+                            widget.options.enableRowSelection &&
+                                widget.showSelectionBar &&
+                                widget.options.selectionBarPlacement ==
+                                    JsonEditorSelectionBarPlacement.floating &&
+                                editing == null &&
+                                _session.hasRowSelection
+                            ? Stack(
+                                children: [
+                                  grid,
+                                  Positioned(
+                                    left: 12,
+                                    right: 12,
+                                    bottom: 12,
+                                    child: Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: _buildTableSelectionBar(
+                                        context,
+                                        style: style,
+                                        strings: strings,
+                                        displayedRows: displayedRows,
+                                        foreground: foreground,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : grid,
+                      ),
+                    if (widget.options.enableRowSelection &&
+                        widget.showSelectionBar &&
+                        widget.options.selectionBarPlacement ==
+                            JsonEditorSelectionBarPlacement.docked &&
+                        editing == null &&
+                        _session.hasRowSelection)
+                      _buildTableSelectionBar(
+                        context,
+                        style: style,
+                        strings: strings,
+                        displayedRows: displayedRows,
+                        foreground: foreground,
+                      ),
+                    if (widget.showStatusBar)
+                      _buildTableStatusBar(
+                        context,
+                        document: document,
+                        style: style,
+                        strings: strings,
+                        target: target,
+                        rows: rows,
+                        displayedRows: displayedRows,
+                      ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
