@@ -1,6 +1,5 @@
-// UI-05: the flutter_json_tree 0.4.0 consumer in
-// docs/fixtures/consumer_04 migrated using only MIGRATION.md and public
-// imports. It must reproduce the 0.4 behavior checks with no shims.
+// A flutter_json_tree 0.4.0 consumer migrated using only MIGRATION.md and
+// public imports. It must reproduce the 0.4 behavior checks with no shims.
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

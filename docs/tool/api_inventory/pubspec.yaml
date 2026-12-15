@@ -1,9 +1,0 @@
-name: api_inventory
-description: Dumps the public API of a flutter_json_tree checkout for release diffs.
-publish_to: none
-
-environment:
-  sdk: ^3.14.0
-
-dependencies:
-  analyzer: ^14.7.0

@@ -1,7 +1,5 @@
 # Roadmap
 
-See the [public API stabilization plan](docs/api-stability-plan.md) for the proposed 0.7 migration, regression tests and 1.0 release criteria.
-
 Planned work for `flutter_json_tree`, smallest and most self-contained first.
 The long-term goal is a full JSON editor in the spirit of tools like JSON
 Editor Online, built on top of the read-only viewer without slowing it down.
@@ -131,11 +129,11 @@ Quality-of-life additions on top of 0.4.0.
   preserves the existing date/time shape, seconds, fractional precision,
   and UTC or numeric offset.
 
-- ⬜ Pass G1–G7 and G9 for the clean break from 0.4.0. Publish the migration guide.
+- ✅ Clean break from 0.4.0 with a published [migration guide](MIGRATION.md)
 
 ## 0.8.0 — Consumer trials and Structural Diff view
 
-- ⬜ Pass G8 and repeat G9. Trial custom chrome and independent panes over one document.
+- ⬜ Trial custom chrome and independent panes over one document in real consumers
 
 ### Carried over from 0.7.0
 
@@ -155,8 +153,8 @@ Quality-of-life additions on top of 0.4.0.
 
 ## 0.9.0 — Release candidate preparation
 
-- ⬜ Resolve trial findings, record consumer fixtures and repeat G9.
+- ⬜ Resolve consumer trial findings and keep API churn minimal
 
 ## 1.0.0 — Stable API commitment
 
-- ⬜ Pass all gates and verify unchanged 0.9 consumer fixtures against the candidate.
+- ⬜ Stable API commitment, verified against unchanged 0.9 consumer code

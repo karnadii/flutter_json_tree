@@ -10,6 +10,14 @@ topics:
   - json-editor
   - widget
 
+screenshots:
+  - description: Tree view with color and date/time pickers
+    path: screenshots/tree.png
+  - description: Code view with folding and line numbers
+    path: screenshots/code.png
+  - description: Table view of an array of objects
+    path: screenshots/table.png
+
 environment:
   sdk: ^3.14.0
   flutter: '>=3.50.0'
