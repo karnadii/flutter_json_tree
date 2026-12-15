@@ -205,4 +205,28 @@ void main() {
     await pump(icons: false);
     expect(find.byIcon(Icons.event_rounded), findsNothing);
   });
+
+  testWidgets('time steppers sit in the fields and wrap around', (
+    tester,
+  ) async {
+    final document = JsonDocumentController()..loadValue({'at': '23:59'});
+    addTearDown(document.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: JsonTree.controlled(document: document, readOnly: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.event_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Increase hour'));
+    await tester.tap(find.byTooltip('Increase minute'));
+    await tester.pumpAndSettle();
+    expect(find.text('00:00'), findsWidgets);
+    await tester.tap(find.byTooltip('Decrease minute'));
+    await tester.pumpAndSettle();
+    expect(find.text('00:59'), findsWidgets);
+  });
 }
