@@ -1,4 +1,6 @@
 // ignore_for_file: prefer_const_constructors
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
@@ -168,8 +170,19 @@ void main() {
 
     await tester.tap(find.byKey(_colorButton));
     await tester.pumpAndSettle();
-    // RGBA picker shows four channel sliders.
-    expect(find.byType(Slider), findsNWidgets(4));
+    // RGBA picker shows spectrum, hue bar, and alpha bar.
+    expect(
+      find.byKey(const ValueKey('jsonTreeColorPickerSpectrum')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('jsonTreeColorPickerHueBar')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('jsonTreeColorPickerAlphaBar')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('jsonTreeColorPreset0')));
     await tester.pumpAndSettle();
@@ -185,4 +198,243 @@ void main() {
     await _openEditor(tester, controller);
     expect(find.byKey(_colorButton), findsNothing);
   });
+
+  testWidgets('HSV spectrum and hue bar update hex value', (tester) async {
+    final controller = await _pumpTree(tester, {'color': '#3366CC'});
+    await _openEditor(tester, controller);
+    await tester.tap(find.byKey(_colorButton));
+    await tester.pumpAndSettle();
+
+    // Tap top-right of the spectrum (max saturation, max value) and left of hue bar (red).
+    final hueBar = find.byKey(const ValueKey('jsonTreeColorPickerHueBar'));
+    final hueRect = tester.getRect(hueBar);
+    await tester.tapAt(Offset(hueRect.left + 1, hueRect.center.dy));
+    await tester.pumpAndSettle();
+
+    final spectrum = find.byKey(const ValueKey('jsonTreeColorPickerSpectrum'));
+    final specRect = tester.getRect(spectrum);
+    await tester.tapAt(Offset(specRect.right - 1, specRect.top + 1));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(_pickerApply));
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byKey(_valueField));
+    expect(field.controller!.text, startsWith('#F'));
+  });
+
+  testWidgets(
+    'JsonTree inline hex swatch opens picker in edit mode, is static when '
+    'readOnly, and respects showColorSwatches / valueBuilder',
+    (tester) async {
+      final doc = JsonDocumentController()..loadValue({'accent': '#3366CC'});
+      final session = JsonTreeSession(document: doc);
+      addTearDown(() {
+        session.dispose();
+        doc.dispose();
+      });
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(document: doc, session: session, readOnly: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final colorNode = doc.document.nodeAtPath(['accent'])!;
+      final swatch = find.byKey(
+        ValueKey('jsonHexSwatch-${colorNode.id.index}'),
+      );
+      expect(swatch, findsOneWidget);
+
+      await tester.tap(swatch);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonTreeColorPickerDialog')),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byKey(_hexField), '00FF00');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_pickerApply));
+      await tester.pumpAndSettle();
+      expect(doc.document.nodeAtPath(['accent'])!.value, '#00FF00');
+
+      // Read-only mode keeps swatch visible but tapping does not open picker.
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(document: doc, session: session, readOnly: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(swatch, findsOneWidget);
+      await tester.tap(swatch);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonTreeColorPickerDialog')),
+        findsNothing,
+      );
+
+      // showColorSwatches: false hides the built-in swatch.
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: doc,
+            session: session,
+            readOnly: false,
+            options: const JsonTreeOptions(showColorSwatches: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(swatch, findsNothing);
+
+      // Custom valueBuilder takes precedence over built-in swatch.
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: doc,
+            session: session,
+            readOnly: false,
+            options: JsonTreeOptions(
+              valueBuilder: (context, details) =>
+                  const JsonEditorValueDisplay(text: 'CUSTOM'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(swatch, findsNothing);
+      expect(find.textContaining('CUSTOM'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'JsonTree edit toolbar and context menu open color picker for hex values',
+    (tester) async {
+      final doc = JsonDocumentController()..loadValue({'accent': '#3366CC'});
+      final session = JsonTreeSession(document: doc);
+      addTearDown(() {
+        session.dispose();
+        doc.dispose();
+      });
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(document: doc, session: session, readOnly: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Inline edit toolbar shows Pick color button.
+      final colorNode = doc.document.nodeAtPath(['accent'])!;
+      await tester.tap(find.byKey(ValueKey(colorNode.id)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jsonTreeEditColorPicker')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(_hexField), '112233');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_pickerApply));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jsonTreeEditApply')));
+      await tester.pumpAndSettle();
+      expect(doc.document.nodeAtPath(['accent'])!.value, '#112233');
+
+      // Right-clicking the value opens the context menu with Pick color.
+      final valueText = find.descendant(
+        of: find.byKey(ValueKey(colorNode.id)),
+        matching: find.byType(RichText),
+      );
+      final paragraph =
+          tester.element(valueText.first).renderObject! as RenderParagraph;
+      final plain = paragraph.text.toPlainText();
+      final at = plain.indexOf('#112233');
+      expect(at, greaterThanOrEqualTo(0));
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: at, extentOffset: at + 7),
+      );
+      await tester.tapAt(
+        paragraph.localToGlobal(boxes.first.toRect().center),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Pick color'), findsOneWidget);
+      await tester.tap(find.text('Pick color'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonTreeColorPickerDialog')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('jsonTreeColorPickerCancel')));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'JsonTable inline hex swatch, edit toolbar, and cell context menu open '
+    'color picker',
+    (tester) async {
+      final doc = JsonDocumentController()
+        ..loadValue([
+          {'name': 'Primary', 'hex': '#3366CC'},
+        ]);
+      final session = JsonTableSession(document: doc);
+      addTearDown(() {
+        session.dispose();
+        doc.dispose();
+      });
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTable.controlled(
+            document: doc,
+            session: session,
+            readOnly: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final hexNode = doc.document.nodeAtPath([0, 'hex'])!;
+      final swatch = find.byKey(ValueKey('jsonHexSwatch-${hexNode.id.index}'));
+      expect(swatch, findsOneWidget);
+
+      await tester.tap(swatch);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(_hexField), 'AABBCC');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_pickerApply));
+      await tester.pumpAndSettle();
+      expect(doc.document.nodeAtPath([0, 'hex'])!.value, '#AABBCC');
+
+      // Tapping the hex cell opens cell editor with toolbar Pick color button.
+      await tester.tap(find.textContaining('#AABBCC'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jsonTableEditColorPicker')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(_hexField), '445566');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_pickerApply));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(doc.document.nodeAtPath([0, 'hex'])!.value, '#445566');
+
+      // Right-clicking the cell opens context menu with Pick color.
+      await tester.tapAt(
+        tester.getCenter(find.textContaining('#445566')),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Pick color'), findsOneWidget);
+      await tester.tap(find.text('Pick color'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('jsonTreeColorPickerDialog')),
+        findsOneWidget,
+      );
+    },
+  );
 }

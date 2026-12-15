@@ -34,6 +34,7 @@ import '../theme/json_tree_theme.dart';
 import 'chrome/json_editor_button.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
+import 'json_tree_color_picker.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_status_bar.dart';
 import 'json_tree_full_value_dialog.dart';
@@ -3715,6 +3716,52 @@ class _JsonTreeState extends State<JsonTree> {
     if (restoreFocus) _restoreTreeFocus();
   }
 
+  Future<void> _pickColorForNode(JsonNode node, JsonTreeHexColor hex) async {
+    if (!mounted || widget.readOnly) return;
+    if (!_canEditAction(node, JsonEditAction.editValue)) return;
+    final picked = await showJsonTreeColorPicker(
+      context,
+      initialColor: hex.color,
+      hasAlpha: hex.hasAlpha,
+      style: _style,
+      strings: _strings,
+    );
+    if (picked == null || !mounted) return;
+    final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
+    final result = _controller.applyEdit(
+      JsonSetValueEdit(targetId: node.id, value: formatted),
+    );
+    if (!result.applied) {
+      _showNotice(_validationMessage(result.validation));
+      widget.onEditRejected?.call(result);
+      return;
+    }
+    _reportCommitted(result, focusResult: false);
+  }
+
+  Future<void> _pickColorForInlineEdit(JsonTreeHexColor hex) async {
+    if (!mounted || widget.readOnly || _inlineNodeId == null) return;
+    _suppressNextInlineBlur = true;
+    final picked = await showJsonTreeColorPicker(
+      context,
+      initialColor: hex.color,
+      hasAlpha: hex.hasAlpha,
+      style: _style,
+      strings: _strings,
+    );
+    if (!mounted || _inlineNodeId == null) return;
+    if (picked != null) {
+      final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
+      _onInlineChanged(formatted);
+      _syncInlineText(selectAll: false);
+      setState(() {});
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _inlineNodeId == null) return;
+      if (_inlineFocus.canRequestFocus) _inlineFocus.requestFocus();
+    });
+  }
+
   void _toggleExpandedInlineEditor() {
     if (_inlineNodeId == null) return;
     _suppressNextInlineBlur = true;
@@ -3821,6 +3868,17 @@ class _JsonTreeState extends State<JsonTree> {
                   ),
                 ),
                 if (_inlineField == JsonTreeEditField.value) ...[
+                  if (parseJsonTreeHexColor(_draftValue) case final hex?) ...[
+                    JsonEditorIconButton(
+                      key: const ValueKey('jsonTreeEditColorPicker'),
+                      icon: style.icons.colorPicker,
+                      tooltip: strings.edit.pickColor,
+                      size: barSize,
+                      onPressed: () => unawaited(_pickColorForInlineEdit(hex)),
+                      style: style,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   JsonEditorIconButton(
                     key: const ValueKey('jsonTreeExpandEditor'),
                     icon: _expandedInlineEditor
@@ -4359,6 +4417,15 @@ class _JsonTreeState extends State<JsonTree> {
           shortcut: const SingleActivator(LogicalKeyboardKey.enter),
           onSelected: () => _beginEdit(node, JsonTreeEditField.value),
         ),
+      if (!node.isCollection &&
+          _canEditAction(node, JsonEditAction.editValue) &&
+          node.kind == JsonNodeKind.string)
+        if (parseJsonTreeHexColor(node.value as String) case final hex?)
+          JsonTreeContextMenuItem(
+            label: edit.pickColor,
+            icon: icons.colorPicker,
+            onSelected: () => unawaited(_pickColorForNode(node, hex)),
+          ),
       if (_canEditAction(node, JsonEditAction.changeType))
         JsonTreeContextMenuItem(
           label: edit.changeType,
@@ -4582,6 +4649,18 @@ class _JsonTreeState extends State<JsonTree> {
             onSelected: () => _beginEdit(node, JsonTreeEditField.value),
           ),
         );
+        if (node.kind == JsonNodeKind.string) {
+          final hex = parseJsonTreeHexColor(node.value as String);
+          if (hex != null) {
+            items.add(
+              JsonTreeContextMenuItem(
+                label: edit.pickColor,
+                icon: icons.colorPicker,
+                onSelected: () => unawaited(_pickColorForNode(node, hex)),
+              ),
+            );
+          }
+        }
       }
       if (_canEditAction(node, JsonEditAction.changeType)) {
         items.add(
@@ -5486,7 +5565,39 @@ class _JsonTreeState extends State<JsonTree> {
                           widget.options.showDefaultRowActions,
                       rowActionsBuilder: widget.options.rowActionsBuilder,
                       rowBuilder: widget.options.rowBuilder,
-                      valueBuilder: widget.options.valueBuilder,
+                      hasCustomValueBuilder:
+                          widget.options.valueBuilder != null,
+                      valueBuilder:
+                          widget.options.valueBuilder == null &&
+                              !widget.options.showColorSwatches
+                          ? null
+                          : (context, details) {
+                              final custom = widget.options.valueBuilder?.call(
+                                context,
+                                details,
+                              );
+                              if (custom != null) return custom;
+                              if (!widget.options.showColorSwatches) {
+                                return null;
+                              }
+                              final canPick =
+                                  !readOnly &&
+                                  _canEditAction(
+                                    details.node,
+                                    JsonEditAction.editValue,
+                                  );
+                              return buildJsonTreeHexColorSwatch(
+                                node: details.node,
+                                style: details.style,
+                                strings: details.strings,
+                                fontSize: details.fontSize,
+                                rowHeight: details.rowHeight,
+                                onPickColor: canPick
+                                    ? (n, hex) =>
+                                          unawaited(_pickColorForNode(n, hex))
+                                    : null,
+                              );
+                            },
                       enableContextMenu: widget.options.enableContextMenu,
                       enableSelection: widget.options.enableSelection,
                       expandOnRowTap: widget.options.expandOnRowTap,

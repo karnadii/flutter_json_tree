@@ -93,10 +93,6 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     'VS2015': vs2015Theme,
   };
 
-  static final RegExp _hexColorPattern = RegExp(
-    r'^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$',
-  );
-
   final _controllerDocument = JsonDocumentController();
   late final _editor = JsonEditorController(document: _controllerDocument);
   late final _controller = _editor.treeSession;
@@ -371,34 +367,6 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     if (!_config.enableValueDisplay) return null;
     final node = details.node;
     final style = details.style;
-    final borderColor = (style.palette.foreground ?? style.palette.bracket)
-        .withValues(alpha: 0.4);
-
-    if (node.kind == JsonNodeKind.string) {
-      final raw = node.value as String?;
-      if (raw == null || !_hexColorPattern.hasMatch(raw)) return null;
-      final parsed = _parseHexColor(raw);
-      if (parsed == null) return null;
-      final swatchSize = (details.fontSize * 0.85).clamp(
-        10.0,
-        details.rowHeight - 4,
-      );
-      return JsonEditorValueDisplay(
-        leading: WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Container(
-            width: swatchSize,
-            height: swatchSize,
-            margin: const EdgeInsetsDirectional.only(end: 6),
-            decoration: BoxDecoration(
-              color: parsed,
-              borderRadius: BorderRadius.circular(3),
-              border: Border.all(color: borderColor),
-            ),
-          ),
-        ),
-      );
-    }
 
     if (node.kind == JsonNodeKind.boolean) {
       final value = node.value == true;
@@ -420,13 +388,6 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     }
 
     return null;
-  }
-
-  static Color? _parseHexColor(String value) {
-    final hex = value.substring(1);
-    final normalized = hex.length == 6 ? 'FF$hex' : hex;
-    final intValue = int.tryParse(normalized, radix: 16);
-    return intValue == null ? null : Color(intValue);
   }
 
   Widget _buildCustomSearchBar(JsonTreeSearchBarDetails details) {

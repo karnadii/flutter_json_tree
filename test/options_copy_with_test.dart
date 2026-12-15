@@ -48,6 +48,10 @@ void main() {
       expect(full.copyWith(rowBuilder: () => null).rowBuilder, isNull);
       expect(full.copyWith(valueBuilder: () => null).valueBuilder, isNull);
       expect(
+        full.copyWith(showColorSwatches: false).showColorSwatches,
+        isFalse,
+      );
+      expect(
         full.copyWith(contextMenuBuilder: () => null).contextMenuBuilder,
         isNull,
       );
@@ -98,6 +102,10 @@ void main() {
 
       expect(full.copyWith(targetPath: () => null).targetPath, isNull);
       expect(full.copyWith(valueBuilder: () => null).valueBuilder, isNull);
+      expect(
+        full.copyWith(showColorSwatches: false).showColorSwatches,
+        isFalse,
+      );
       expect(full.copyWith(onCopyValue: () => null).onCopyValue, isNull);
       expect(full.copyWith(onCopyPath: () => null).onCopyPath, isNull);
       expect(full.copyWith(copyIndent: () => null).copyIndent, isNull);
@@ -120,6 +128,10 @@ void main() {
         JsonEditorSelectionBarPlacement.floating,
       );
       expect(full.copyWith(selectOnRowTap: true).selectOnRowTap, isTrue);
+      expect(
+        full.copyWith(showColorSwatches: false).showColorSwatches,
+        isFalse,
+      );
     });
 
     test('JsonCodeOptions copyWith replaces non-nullable fields', () {

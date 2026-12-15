@@ -1,10 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
+import 'json_editor_value_display.dart';
 
 /// A parsed `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` hex color string.
 @internal
@@ -114,6 +118,84 @@ const List<Color> _presetColors = [
   Color(0xFF795548),
 ];
 
+/// Builds a compact inline color swatch [JsonEditorValueDisplay] when [node]
+/// is a valid hex color string, or `null` otherwise.
+///
+/// When [onPickColor] is non-null, tapping the swatch opens the color picker.
+@internal
+JsonEditorValueDisplay? buildJsonTreeHexColorSwatch({
+  required JsonNode node,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
+  required double fontSize,
+  required double rowHeight,
+  void Function(JsonNode node, JsonTreeHexColor hex)? onPickColor,
+}) {
+  if (node.kind != JsonNodeKind.string) return null;
+  final raw = node.value as String?;
+  if (raw == null || raw.isEmpty || raw.length > 14) return null;
+  final trimmed = raw.trim();
+  if (!trimmed.startsWith('#')) return null;
+  final hex = parseJsonTreeHexColor(trimmed);
+  if (hex == null) return null;
+
+  final swatchSize = (fontSize * 0.85)
+      .clamp(10.0, math.max(10.0, rowHeight - 4))
+      .toDouble();
+  final borderColor = (style.palette.foreground ?? style.palette.bracket)
+      .withValues(alpha: 0.4);
+  Widget swatch = Container(
+    width: swatchSize,
+    height: swatchSize,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(3),
+      border: Border.all(color: borderColor),
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: hex.hasAlpha
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                const CustomPaint(painter: _CheckerboardPainter()),
+                ColoredBox(color: hex.color),
+              ],
+            )
+          : ColoredBox(color: hex.color),
+    ),
+  );
+
+  if (onPickColor != null) {
+    swatch = Tooltip(
+      message: strings.edit.pickColor,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: ValueKey('jsonHexSwatch-${node.id.index}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onPickColor(node, hex),
+          child: swatch,
+        ),
+      ),
+    );
+  } else {
+    swatch = KeyedSubtree(
+      key: ValueKey('jsonHexSwatch-${node.id.index}'),
+      child: swatch,
+    );
+  }
+
+  return JsonEditorValueDisplay(
+    leading: WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 6),
+        child: swatch,
+      ),
+    ),
+  );
+}
+
 /// Shows the hex color picker dialog and returns the picked color, or
 /// `null` when cancelled.
 ///
@@ -159,6 +241,8 @@ class _JsonTreeColorPickerDialog extends StatefulWidget {
 class _JsonTreeColorPickerDialogState
     extends State<_JsonTreeColorPickerDialog> {
   late Color _color;
+  late HSVColor _hsv;
+  late double _alpha;
   late final TextEditingController _hexController;
   String? _hexError;
 
@@ -168,6 +252,8 @@ class _JsonTreeColorPickerDialogState
   void initState() {
     super.initState();
     _color = widget.initialColor;
+    _alpha = widget.hasAlpha ? _color.a : 1.0;
+    _hsv = HSVColor.fromColor(_color.withValues(alpha: 1.0));
     _hexController = TextEditingController(
       text: _digitsOf(_color, hasAlpha: widget.hasAlpha),
     );
@@ -185,11 +271,33 @@ class _JsonTreeColorPickerDialogState
 
   int _channel(double value) => (value * 255).round();
 
-  void _setColor(Color color) {
+  void _setHsvAndAlpha(HSVColor hsv, double alpha, {bool syncHex = true}) {
+    final clampedAlpha = widget.hasAlpha ? alpha.clamp(0.0, 1.0) : 1.0;
+    final nextColor = hsv.toColor().withValues(alpha: clampedAlpha);
     setState(() {
-      _color = color;
+      _hsv = hsv;
+      _alpha = clampedAlpha;
+      _color = nextColor;
       _hexError = null;
-      _hexController.text = _digitsOf(color, hasAlpha: widget.hasAlpha);
+      if (syncHex) {
+        _hexController.text = _digitsOf(nextColor, hasAlpha: widget.hasAlpha);
+      }
+    });
+  }
+
+  void _setColor(Color color) {
+    final alpha = widget.hasAlpha ? color.a : 1.0;
+    final nextColor = color.withValues(alpha: alpha);
+    final nextHsv = HSVColor.fromColor(nextColor.withValues(alpha: 1.0));
+    setState(() {
+      _color = nextColor;
+      _alpha = alpha;
+      // Preserve existing hue when picking pure white/gray/black.
+      _hsv = nextHsv.saturation == 0
+          ? _hsv.withSaturation(0).withValue(nextHsv.value)
+          : nextHsv;
+      _hexError = null;
+      _hexController.text = _digitsOf(nextColor, hasAlpha: widget.hasAlpha);
     });
   }
 
@@ -202,25 +310,17 @@ class _JsonTreeColorPickerDialogState
       if (error != _hexError) setState(() => _hexError = error);
       return;
     }
-    final alpha = widget.hasAlpha ? (parsed.color.a * 255).round() : 255;
+    final alpha = widget.hasAlpha ? parsed.color.a : 1.0;
+    final nextColor = parsed.color.withValues(alpha: alpha);
+    final nextHsv = HSVColor.fromColor(nextColor.withValues(alpha: 1.0));
     setState(() {
-      _color = Color.fromARGB(
-        alpha,
-        _channel(parsed.color.r),
-        _channel(parsed.color.g),
-        _channel(parsed.color.b),
-      );
+      _color = nextColor;
+      _alpha = alpha;
+      _hsv = nextHsv.saturation == 0
+          ? _hsv.withSaturation(0).withValue(nextHsv.value)
+          : nextHsv;
       _hexError = null;
     });
-  }
-
-  void _setChannel(int channel, double value) {
-    final v = value.round();
-    final r = channel == 0 ? v : _channel(_color.r);
-    final g = channel == 1 ? v : _channel(_color.g);
-    final b = channel == 2 ? v : _channel(_color.b);
-    final a = channel == 3 ? v : _channel(_color.a);
-    _setColor(Color.fromARGB(widget.hasAlpha ? a : 255, r, g, b));
   }
 
   @override
@@ -253,59 +353,57 @@ class _JsonTreeColorPickerDialogState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildSwatch(foreground),
+            _buildSpectrum(foreground),
             const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('jsonTreeColorPickerHexField'),
-              controller: _hexController,
-              style: textStyle,
-              textInputAction: TextInputAction.done,
-              textCapitalization: TextCapitalization.characters,
-              decoration: InputDecoration(
-                labelText: edit.colorHexLabel,
-                prefixText: '#',
-                errorText: _hexError,
-                border: const OutlineInputBorder(),
-                isDense: true,
+            _buildHueBar(foreground),
+            if (widget.hasAlpha) ...[
+              const SizedBox(height: 10),
+              _buildAlphaBar(foreground),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildSwatch(foreground),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('jsonTreeColorPickerHexField'),
+                    controller: _hexController,
+                    style: textStyle,
+                    textInputAction: TextInputAction.done,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                      labelText: edit.colorHexLabel,
+                      prefixText: '#',
+                      errorText: _hexError,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: _onHexChanged,
+                    onSubmitted: (_) {
+                      if (_hexError == null) {
+                        Navigator.of(context).pop(_color);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              widget.hasAlpha
+                  ? 'RGB(${_channel(_color.r)}, ${_channel(_color.g)}, '
+                        '${_channel(_color.b)}) · ${(_alpha * 100).round()}%'
+                  : 'RGB(${_channel(_color.r)}, ${_channel(_color.g)}, '
+                        '${_channel(_color.b)})',
+              style: textStyle.copyWith(
+                fontSize: (metrics.fontSize * 0.85).clamp(10.0, 13.0),
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: muted,
               ),
-              onChanged: _onHexChanged,
-              onSubmitted: (_) {
-                if (_hexError == null) {
-                  Navigator.of(context).pop(_color);
-                }
-              },
             ),
-            const SizedBox(height: 8),
-            _buildChannelSlider(
-              textStyle: textStyle,
-              label: 'R',
-              value: _channel(_color.r),
-              labelColor: const Color(0xFFF44336),
-              onChanged: (v) => _setChannel(0, v),
-            ),
-            _buildChannelSlider(
-              textStyle: textStyle,
-              label: 'G',
-              value: _channel(_color.g),
-              labelColor: const Color(0xFF4CAF50),
-              onChanged: (v) => _setChannel(1, v),
-            ),
-            _buildChannelSlider(
-              textStyle: textStyle,
-              label: 'B',
-              value: _channel(_color.b),
-              labelColor: const Color(0xFF2196F3),
-              onChanged: (v) => _setChannel(2, v),
-            ),
-            if (widget.hasAlpha)
-              _buildChannelSlider(
-                textStyle: textStyle,
-                label: 'A',
-                value: _channel(_color.a),
-                labelColor: muted,
-                onChanged: (v) => _setChannel(3, v),
-              ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             _buildPresets(foreground),
           ],
         ),
@@ -329,7 +427,8 @@ class _JsonTreeColorPickerDialogState
   Widget _buildSwatch(Color foreground) {
     return Container(
       key: const ValueKey('jsonTreeColorPickerSwatch'),
-      height: 48,
+      width: 44,
+      height: 44,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: foreground.withValues(alpha: 0.25)),
@@ -347,45 +446,121 @@ class _JsonTreeColorPickerDialogState
     );
   }
 
-  Widget _buildChannelSlider({
-    required TextStyle textStyle,
-    required String label,
-    required int value,
-    required Color labelColor,
-    required ValueChanged<double> onChanged,
-  }) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 16,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: textStyle.copyWith(
-              color: labelColor,
-              fontWeight: FontWeight.w600,
+  Widget _buildSpectrum(Color foreground) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const height = 168.0;
+        void pick(Offset localPosition) {
+          if (width <= 0) return;
+          final s = (localPosition.dx / width).clamp(0.0, 1.0);
+          final v = 1.0 - (localPosition.dy / height).clamp(0.0, 1.0);
+          _setHsvAndAlpha(_hsv.withSaturation(s).withValue(v), _alpha);
+        }
+
+        return Container(
+          height: height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: foreground.withValues(alpha: 0.2)),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: GestureDetector(
+              key: const ValueKey('jsonTreeColorPickerSpectrum'),
+              behavior: HitTestBehavior.opaque,
+              onPanDown: (d) => pick(d.localPosition),
+              onPanUpdate: (d) => pick(d.localPosition),
+              child: CustomPaint(
+                painter: _HsvSpectrumPainter(
+                  hue: _hsv.hue,
+                  saturation: _hsv.saturation,
+                  value: _hsv.value,
+                ),
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
-        ),
-        Expanded(
-          child: Slider(
-            value: value.toDouble(),
-            min: 0,
-            max: 255,
-            divisions: 255,
-            activeColor: labelColor.withValues(alpha: label == 'A' ? 0.6 : 1),
-            onChanged: onChanged,
+        );
+      },
+    );
+  }
+
+  Widget _buildHueBar(Color foreground) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const height = 16.0;
+        void pick(Offset localPosition) {
+          if (width <= 0) return;
+          final hue = (localPosition.dx / width).clamp(0.0, 1.0) * 360.0;
+          _setHsvAndAlpha(_hsv.withHue(hue), _alpha);
+        }
+
+        return Container(
+          height: height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(height / 2),
+            border: Border.all(color: foreground.withValues(alpha: 0.2)),
           ),
-        ),
-        SizedBox(
-          width: 36,
-          child: Text(
-            '$value',
-            textAlign: TextAlign.end,
-            style: textStyle.copyWith(color: textStyle.color),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(height / 2),
+            child: GestureDetector(
+              key: const ValueKey('jsonTreeColorPickerHueBar'),
+              behavior: HitTestBehavior.opaque,
+              onPanDown: (d) => pick(d.localPosition),
+              onPanUpdate: (d) => pick(d.localPosition),
+              child: CustomPaint(
+                painter: _HueBarPainter(hue: _hsv.hue),
+                child: const SizedBox.expand(),
+              ),
+            ),
           ),
-        ),
-      ],
+        );
+      },
+    );
+  }
+
+  Widget _buildAlphaBar(Color foreground) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const height = 16.0;
+        void pick(Offset localPosition) {
+          if (width <= 0) return;
+          final alpha = (localPosition.dx / width).clamp(0.0, 1.0);
+          _setHsvAndAlpha(_hsv, alpha);
+        }
+
+        return Container(
+          height: height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(height / 2),
+            border: Border.all(color: foreground.withValues(alpha: 0.2)),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(height / 2),
+            child: GestureDetector(
+              key: const ValueKey('jsonTreeColorPickerAlphaBar'),
+              behavior: HitTestBehavior.opaque,
+              onPanDown: (d) => pick(d.localPosition),
+              onPanUpdate: (d) => pick(d.localPosition),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const CustomPaint(painter: _CheckerboardPainter()),
+                  CustomPaint(
+                    painter: _AlphaBarPainter(
+                      opaqueColor: _hsv.toColor(),
+                      alpha: _alpha,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -484,4 +659,124 @@ class _CheckerboardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CheckerboardPainter oldDelegate) => false;
+}
+
+class _HsvSpectrumPainter extends CustomPainter {
+  const _HsvSpectrumPainter({
+    required this.hue,
+    required this.saturation,
+    required this.value,
+  });
+
+  final double hue;
+  final double saturation;
+  final double value;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final pureHue = HSVColor.fromAHSV(1.0, hue, 1.0, 1.0).toColor();
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(colors: [Colors.white, pureHue])
+            .createShader(rect),
+    );
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.black],
+        ).createShader(rect),
+    );
+
+    final thumbCenter = Offset(
+      saturation.clamp(0.0, 1.0) * size.width,
+      (1.0 - value.clamp(0.0, 1.0)) * size.height,
+    );
+    _paintThumb(canvas, thumbCenter);
+  }
+
+  @override
+  bool shouldRepaint(_HsvSpectrumPainter oldDelegate) =>
+      hue != oldDelegate.hue ||
+      saturation != oldDelegate.saturation ||
+      value != oldDelegate.value;
+}
+
+class _HueBarPainter extends CustomPainter {
+  const _HueBarPainter({required this.hue});
+
+  final double hue;
+
+  static const List<Color> _hueColors = [
+    Color(0xFFFF0000),
+    Color(0xFFFFFF00),
+    Color(0xFF00FF00),
+    Color(0xFF00FFFF),
+    Color(0xFF0000FF),
+    Color(0xFFFF00FF),
+    Color(0xFFFF0000),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(colors: _hueColors).createShader(rect),
+    );
+    final x = ((hue / 360.0).clamp(0.0, 1.0)) * size.width;
+    _paintThumb(canvas, Offset(x, size.height / 2), radius: 6.5);
+  }
+
+  @override
+  bool shouldRepaint(_HueBarPainter oldDelegate) => hue != oldDelegate.hue;
+}
+
+class _AlphaBarPainter extends CustomPainter {
+  const _AlphaBarPainter({required this.opaqueColor, required this.alpha});
+
+  final Color opaqueColor;
+  final double alpha;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [opaqueColor.withValues(alpha: 0.0), opaqueColor],
+        ).createShader(rect),
+    );
+    final x = alpha.clamp(0.0, 1.0) * size.width;
+    _paintThumb(canvas, Offset(x, size.height / 2), radius: 6.5);
+  }
+
+  @override
+  bool shouldRepaint(_AlphaBarPainter oldDelegate) =>
+      opaqueColor != oldDelegate.opaqueColor || alpha != oldDelegate.alpha;
+}
+
+void _paintThumb(Canvas canvas, Offset center, {double radius = 7.0}) {
+  canvas.drawCircle(
+    center,
+    radius,
+    Paint()
+      ..color = Colors.black.withValues(alpha: 0.35)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0,
+  );
+  canvas.drawCircle(
+    center,
+    radius,
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0,
+  );
 }

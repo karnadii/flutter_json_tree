@@ -38,6 +38,7 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
+import 'json_tree_color_picker.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
@@ -1849,6 +1850,42 @@ class _JsonTableState extends State<JsonTable> {
     _finishEdit(_doc.insert(target.id, <String, Object?>{}, index: index));
   }
 
+  Future<void> _pickColorForCellNode(
+    JsonNode cell,
+    JsonTreeHexColor hex,
+  ) async {
+    if (!mounted || widget.readOnly) return;
+    if (!_allowed(cell, JsonEditAction.editValue)) return;
+    final picked = await showJsonTreeColorPicker(
+      context,
+      initialColor: hex.color,
+      hasAlpha: hex.hasAlpha,
+      style: JsonEditorTheme.resolve(context, style: widget.style),
+      strings: _resolveStrings(context),
+    );
+    if (picked == null || !mounted) return;
+    final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
+    _finishEdit(_doc.setValue(cell.id, formatted));
+  }
+
+  Future<void> _pickColorForCellEditor(JsonTreeHexColor hex) async {
+    if (!mounted || widget.readOnly || _editingColumn == null) return;
+    final picked = await showJsonTreeColorPicker(
+      context,
+      initialColor: hex.color,
+      hasAlpha: hex.hasAlpha,
+      style: JsonEditorTheme.resolve(context, style: widget.style),
+      strings: _resolveStrings(context),
+    );
+    if (!mounted || _editingColumn == null) return;
+    if (picked != null) {
+      final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
+      _cellText.text = formatted;
+      _changed(formatted);
+    }
+    _focusEditor();
+  }
+
   void _changeCellType(JsonNode cell, JsonNodeKind kind) {
     if (!_allowed(cell, JsonEditAction.changeType)) return;
     if (cell.kind == kind) return;
@@ -2534,7 +2571,36 @@ class _JsonTableState extends State<JsonTable> {
                     viewportWidth: viewportWidth,
                     onBeginEdit: _beginEdit,
                     onToggleBoolean: _toggleBoolean,
-                    valueBuilder: widget.options.valueBuilder,
+                    valueBuilder:
+                        widget.options.valueBuilder == null &&
+                            !widget.options.showColorSwatches
+                        ? null
+                        : (context, details) {
+                            final custom = widget.options.valueBuilder?.call(
+                              context,
+                              details,
+                            );
+                            if (custom != null) return custom;
+                            if (!widget.options.showColorSwatches) return null;
+                            final canPick =
+                                !widget.readOnly &&
+                                _allowed(
+                                  details.node,
+                                  JsonEditAction.editValue,
+                                );
+                            return buildJsonTreeHexColorSwatch(
+                              node: details.node,
+                              style: details.style,
+                              strings: details.strings,
+                              fontSize: details.fontSize,
+                              rowHeight: details.rowHeight,
+                              onPickColor: canPick
+                                  ? (n, hex) =>
+                                        unawaited(_pickColorForCellNode(n, hex))
+                                  : null,
+                            );
+                          },
+                    onPickCellColor: _pickColorForCellNode,
 
                     onEditFirstCell: (row) => _beginEditFirstCell(row, columns),
                     onInsertRowBefore: _insertRowBefore,
@@ -2688,6 +2754,22 @@ class _JsonTableState extends State<JsonTable> {
                                   ),
                                 ),
                                 if (!isBoolean) ...[
+                                  if (parseJsonTreeHexColor(_cellText.text)
+                                      case final hex?) ...[
+                                    JsonEditorIconButton(
+                                      key: const ValueKey(
+                                        'jsonTableEditColorPicker',
+                                      ),
+                                      icon: style.icons.colorPicker,
+                                      tooltip: strings.edit.pickColor,
+                                      size: barSize,
+                                      onPressed: () => unawaited(
+                                        _pickColorForCellEditor(hex),
+                                      ),
+                                      style: style,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
                                   JsonEditorIconButton(
                                     icon: _expandedEditor
                                         ? Icons.close_fullscreen_rounded
@@ -4950,6 +5032,7 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.onBeginEdit,
     required this.onToggleBoolean,
     required this.valueBuilder,
+    required this.onPickCellColor,
     required this.onEditFirstCell,
     required this.onInsertRowBefore,
     required this.onInsertRowAfter,
@@ -5009,6 +5092,8 @@ class _JsonTreeTableRow extends StatefulWidget {
   final void Function(JsonNode row, _TableColumn column, JsonNode cell)
   onToggleBoolean;
   final JsonEditorValueBuilder? valueBuilder;
+  final Future<void> Function(JsonNode cell, JsonTreeHexColor hex)
+  onPickCellColor;
   final ValueChanged<JsonNode> onEditFirstCell;
   final ValueChanged<JsonNode> onInsertRowBefore;
   final ValueChanged<JsonNode> onInsertRowAfter;
@@ -5169,6 +5254,13 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             icon: icons.edit,
             onInvoke: () => widget.onBeginEdit(row, column, cell),
           ),
+        if (canEdit && cell != null && cell.kind == JsonNodeKind.string)
+          if (parseJsonTreeHexColor(cell.value as String) case final hex?)
+            JsonEditorMenuItem(
+              label: edit.pickColor,
+              icon: icons.colorPicker,
+              onInvoke: () => unawaited(widget.onPickCellColor(cell, hex)),
+            ),
         if (cell != null && widget.canActNode(cell, JsonEditAction.changeType))
           JsonEditorMenuItem(
             label: edit.changeType,

@@ -66,6 +66,7 @@ final class JsonTreeOptions {
     this.rowActionsBuilder,
     this.rowBuilder,
     this.valueBuilder,
+    this.showColorSwatches = true,
     this.enableContextMenu = true,
     this.contextMenuBuilder,
     this.onLinkTap,
@@ -136,6 +137,13 @@ final class JsonTreeOptions {
 
   /// Custom value display for primitive values and collapsed collections.
   final JsonEditorValueBuilder? valueBuilder;
+
+  /// Whether hex color strings (`#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`) render
+  /// an inline color swatch that opens the color picker when editable.
+  ///
+  /// When [valueBuilder] returns a non-null `JsonEditorValueDisplay` for a
+  /// node, that custom display takes precedence.
+  final bool showColorSwatches;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -245,6 +253,7 @@ final class JsonTreeOptions {
     ValueGetter<JsonTreeRowActionsBuilder?>? rowActionsBuilder,
     ValueGetter<JsonTreeRowBuilder?>? rowBuilder,
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
+    bool? showColorSwatches,
     bool? enableContextMenu,
     ValueGetter<JsonTreeContextMenuBuilder?>? contextMenuBuilder,
     ValueGetter<ValueChanged<String>?>? onLinkTap,
@@ -287,6 +296,7 @@ final class JsonTreeOptions {
           : rowActionsBuilder(),
       rowBuilder: rowBuilder == null ? this.rowBuilder : rowBuilder(),
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
+      showColorSwatches: showColorSwatches ?? this.showColorSwatches,
       enableContextMenu: enableContextMenu ?? this.enableContextMenu,
       contextMenuBuilder: contextMenuBuilder == null
           ? this.contextMenuBuilder
@@ -344,6 +354,7 @@ final class JsonTreeOptions {
           rowActionsBuilder == other.rowActionsBuilder &&
           rowBuilder == other.rowBuilder &&
           valueBuilder == other.valueBuilder &&
+          showColorSwatches == other.showColorSwatches &&
           enableContextMenu == other.enableContextMenu &&
           contextMenuBuilder == other.contextMenuBuilder &&
           onLinkTap == other.onLinkTap &&
@@ -382,6 +393,7 @@ final class JsonTreeOptions {
     rowActionsBuilder,
     rowBuilder,
     valueBuilder,
+    showColorSwatches,
     enableContextMenu,
     contextMenuBuilder,
     onLinkTap,
@@ -515,6 +527,7 @@ final class JsonTableOptions {
     this.showRowActions = true,
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.valueBuilder,
+    this.showColorSwatches = true,
     this.valueTyping = JsonValueTyping.preserve,
     this.onCopyValue,
     this.onCopyPath,
@@ -572,6 +585,13 @@ final class JsonTableOptions {
   /// Custom value presentation shared with tree mode.
   final JsonEditorValueBuilder? valueBuilder;
 
+  /// Whether hex color strings (`#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`) render
+  /// an inline color swatch that opens the color picker when editable.
+  ///
+  /// When [valueBuilder] returns a non-null `JsonEditorValueDisplay` for a
+  /// node, that custom display takes precedence.
+  final bool showColorSwatches;
+
   /// How to interpret primitive cell input. New properties always infer.
   final JsonValueTyping valueTyping;
 
@@ -619,6 +639,7 @@ final class JsonTableOptions {
     bool? showRowActions,
     JsonEditorRowActionsVisibility? rowActionsVisibility,
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
+    bool? showColorSwatches,
     JsonValueTyping? valueTyping,
     ValueGetter<ValueChanged<JsonNode>?>? onCopyValue,
     ValueGetter<ValueChanged<JsonNode>?>? onCopyPath,
@@ -636,6 +657,7 @@ final class JsonTableOptions {
       showRowActions: showRowActions ?? this.showRowActions,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
+      showColorSwatches: showColorSwatches ?? this.showColorSwatches,
       valueTyping: valueTyping ?? this.valueTyping,
       onCopyValue: onCopyValue == null ? this.onCopyValue : onCopyValue(),
       onCopyPath: onCopyPath == null ? this.onCopyPath : onCopyPath(),
@@ -659,6 +681,7 @@ final class JsonTableOptions {
           showRowActions == other.showRowActions &&
           rowActionsVisibility == other.rowActionsVisibility &&
           valueBuilder == other.valueBuilder &&
+          showColorSwatches == other.showColorSwatches &&
           valueTyping == other.valueTyping &&
           onCopyValue == other.onCopyValue &&
           onCopyPath == other.onCopyPath &&
@@ -677,6 +700,7 @@ final class JsonTableOptions {
     showRowActions,
     rowActionsVisibility,
     valueBuilder,
+    showColorSwatches,
     valueTyping,
     onCopyValue,
     onCopyPath,

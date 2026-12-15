@@ -105,6 +105,7 @@ class JsonTreeRow extends StatefulWidget {
     this.rowActionsBuilder,
     this.rowBuilder,
     this.valueBuilder,
+    this.hasCustomValueBuilder = true,
     this.enableContextMenu = true,
     this.enableSelection = false,
     this.expandOnRowTap = true,
@@ -287,6 +288,10 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Custom value display for primitives and collapsed collections.
   final JsonEditorValueBuilder? valueBuilder;
+
+  /// Whether [valueBuilder] is user-supplied rather than the built-in color
+  /// swatch wrapper; a custom builder replaces the empty-string affordance.
+  final bool hasCustomValueBuilder;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -2039,7 +2044,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       !widget.readOnly &&
       !widget.isEditingRow &&
       widget.onEdit != null &&
-      widget.valueBuilder == null &&
+      (widget.valueBuilder == null || !widget.hasCustomValueBuilder) &&
       node.kind == JsonNodeKind.string &&
       node.value == '';
 
