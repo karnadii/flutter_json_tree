@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
-    show ValueListenable, defaultTargetPlatform;
+    show ValueListenable, defaultTargetPlatform, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_document_controller.dart';
+import '../controller/json_pane_binding.dart';
 import '../controller/json_table_session.dart';
 import '../core/json_document_change.dart';
 import '../core/json_encoder.dart' show encodeJsonArray;
@@ -31,6 +32,8 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_document_host.dart';
+import 'json_editor_host_binding.dart';
+import 'json_history_permission.dart';
 import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
@@ -69,6 +72,23 @@ const double _kTableNarrowBreakpoint = 520;
 /// Column count above which horizontal column virtualization engages.
 const int _kTableVirtualizeColumnsThreshold = 12;
 
+/// Validates [width] for the table grid in every build mode.
+///
+/// `JsonTableOptions` is `const`, so its constructor can only assert; this
+/// check at the single consumption point catches `NaN`, infinities, zero and
+/// negative widths in release builds too.
+@internal
+double resolveJsonTableColumnWidth(double width) {
+  if (!width.isFinite || width <= 0) {
+    throw ArgumentError.value(
+      width,
+      'JsonTableOptions.columnWidth',
+      'columnWidth must be finite and positive',
+    );
+  }
+  return math.max(64.0, width);
+}
+
 /// Table presentation of an array of objects.
 ///
 /// Columns are the union of leaf property paths across rows in first-seen
@@ -98,6 +118,7 @@ class JsonTable extends StatefulWidget {
     super.key,
     this.data,
     this.readOnly = true,
+    this.canEdit,
     this.style,
     this.strings,
     this.options = const JsonTableOptions(),
@@ -110,7 +131,8 @@ class JsonTable extends StatefulWidget {
     this.showStatusBar = true,
     this.statusBarBuilder,
     this.searchBarBuilder,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -128,20 +150,20 @@ class JsonTable extends StatefulWidget {
     this.onChanged,
     this.validator,
     this.schema,
-    this.transitionGuardSink,
-  }) : document = null,
+  }) : _dataIsSource = false,
+       document = null,
        session = null;
 
-  /// Creates a table pane driven by externally owned controllers.
+  /// Creates a table pane that parses encoded JSON [source] with internally
+  /// owned controllers.
   ///
-  /// [document] is expected to have data already loaded. When [session] is
-  /// omitted, the widget creates (and disposes) an internal session. The
-  /// widget never loads or disposes caller-owned controllers.
-  const JsonTable.controlled({
+  /// [source] must be valid JSON text; use the default constructor to show an
+  /// already decoded value, including a literal string.
+  const JsonTable.source({
     super.key,
-    required this.document,
-    this.session,
+    required String source,
     this.readOnly = true,
+    this.canEdit,
     this.style,
     this.strings,
     this.options = const JsonTableOptions(),
@@ -154,7 +176,8 @@ class JsonTable extends StatefulWidget {
     this.showStatusBar = true,
     this.statusBarBuilder,
     this.searchBarBuilder,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -164,8 +187,56 @@ class JsonTable extends StatefulWidget {
     this.onJsonCopied,
     this.onPathCopied,
     this.onEditRejected,
-    this.transitionGuardSink,
-  }) : data = null,
+    this.maxParseDepth = kMaxJsonDepth,
+    this.maxParseNodes = kMaxJsonNodes,
+    this.parseInIsolate = false,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.onChanged,
+    this.validator,
+    this.schema,
+  }) : data = source,
+       _dataIsSource = true,
+       document = null,
+       session = null;
+
+  /// Creates a table pane driven by externally owned controllers.
+  ///
+  /// [document] is expected to have data already loaded. When [session] is
+  /// omitted, the widget creates (and disposes) an internal session. The
+  /// widget never loads or disposes caller-owned controllers.
+  const JsonTable.controlled({
+    super.key,
+    required JsonDocumentController document,
+    this.session,
+    this.readOnly = true,
+    this.canEdit,
+    this.style,
+    this.strings,
+    this.options = const JsonTableOptions(),
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.showToolbar = true,
+    this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
+    this.emptyBuilder,
+    this.narrowLayoutBreakpoint = 520,
+    this.onJsonCopied,
+    this.onPathCopied,
+    this.onEditRejected,
+  }) : document = document, // ignore: prefer_initializing_formals
+       data = null,
+       _dataIsSource = false,
+       loadingBuilder = null,
+       errorBuilder = null,
        maxParseDepth = kMaxJsonDepth,
        maxParseNodes = kMaxJsonNodes,
        parseInIsolate = false,
@@ -178,22 +249,23 @@ class JsonTable extends StatefulWidget {
   /// JSON data to display (owned constructor only).
   final Object? data;
 
+  /// Whether [data] holds encoded JSON source rather than a decoded value.
+  final bool _dataIsSource;
+
   /// Externally owned document controller (controlled constructor only).
   final JsonDocumentController? document;
 
   /// Externally owned table session, or `null` for an internal session.
   final JsonTableSession? session;
 
-  /// Registers the transition guard with a hosting `JsonEditorController`.
-  ///
-  /// Internal plumbing provided by `JsonEditor`; standalone tables leave
-  /// it unset.
-  @internal
-  final ValueChanged<bool Function()?>? transitionGuardSink;
-
   /// Whether cells and row actions are editable. Defaults to `true`
   /// (read-only).
   final bool readOnly;
+
+  /// Optional per-node permission gate for editing cells and rows.
+  ///
+  /// When `null`, every structurally valid action is allowed.
+  final JsonEditorCanEdit? canEdit;
 
   /// Visual style override; resolved from the theme when omitted.
   final JsonEditorStyle? style;
@@ -238,11 +310,20 @@ class JsonTable extends StatefulWidget {
   /// search shortcut); the builder receives the default shared find bar.
   final JsonTableSearchBarBuilder? searchBarBuilder;
 
-  /// Whether the Find panel starts visible.
+  /// Whether the built-in search bar slot is available.
   ///
-  /// Search state (query, options, scope, filter, matches) lives in the
-  /// [JsonTableSession] and is independent of tree and code search.
+  /// Defaults to `true` (the slot still starts collapsed). When `false`, the
+  /// slot is suppressed and its builder is never called; search shortcuts
+  /// still update the session's search visibility state and invoke
+  /// [onSearchVisibilityChanged] for external chrome.
   final bool showSearchBar;
+
+  /// Whether the panel starts open when the search slot is available.
+  ///
+  /// Defaults to `false` so the published layout starts collapsed. Set to
+  /// `true` for explicitly open search; visibility remains independent of
+  /// [showSearchBar].
+  final bool initiallySearchVisible;
 
   /// Whether `Ctrl`/`Cmd`+`F` (and the replace shortcut) toggle Find.
   final bool enableSearchShortcut;
@@ -301,7 +382,7 @@ class JsonTable extends StatefulWidget {
 
 /// One flattened leaf column: a property path from a row object.
 class _TableColumn {
-  const _TableColumn(this.segments, this.label, this.identity);
+  const _TableColumn(this.segments, this.label, this.identity, this.id);
 
   /// String keys and int array indices from the row object to the leaf.
   final List<Object> segments;
@@ -311,6 +392,9 @@ class _TableColumn {
 
   /// Collision-proof identity derived from [segments].
   final String identity;
+
+  /// Typed public column ID scoped to the active target generation.
+  final JsonTableColumnId id;
 }
 
 /// Trie node indexing column segment paths to displayed column indices.
@@ -395,19 +479,30 @@ class _JsonTableState extends State<JsonTable> {
   bool _notifyingDerived = false;
   final List<_TableWalkFrame> _walkStack = <_TableWalkFrame>[];
 
-  late JsonTableSession _session;
+  JsonTableSession? _sessionState;
+  JsonTableSession get _session => _sessionState!;
+  JsonPaneBinding? _sessionBinding;
   bool _ownsSession = true;
+  bool _bound = false;
+  JsonTableSession? _pendingSessionStateNotify;
+  bool _lifecycleSuspended = false;
+  JsonPaneBinding Function(bool Function())? _transitionGuardSink;
+  JsonPaneBinding? _transitionGuardBinding;
+  bool Function()? _transitionGuard;
   JsonDocumentController? _document;
   JsonDocumentController? _listenedDocument;
   JsonDocument? _lastDocument;
   Object? _editingInitialValue;
   bool _editingInitialCaptured = false;
+  bool _mountedStateRestored = false;
+  bool _restoringMountedState = false;
+  bool _editorAutofocus = true;
   // The active row lives in the session (`activeRowId`): the mounted
   // pane reports it so headless bars can target Copy at it.
 
   JsonDocumentController get _doc => _document!;
 
-  String? get _sortIdentity => _session.sortIdentity;
+  JsonTableColumnId? get _sortColumnId => _session.sortColumnId;
   bool get _sortAscending => _session.sortAscending;
 
   /// Existing node id, absent for a new property.
@@ -418,17 +513,127 @@ class _JsonTableState extends State<JsonTable> {
   bool _dirty = false;
   String? _cellError;
 
+  void _setTransitionGuard(bool Function()? guard) {
+    _transitionGuard = guard;
+    _transitionGuardBinding?.release();
+    _transitionGuardBinding = null;
+    if (guard != null) {
+      _transitionGuardBinding = _transitionGuardSink?.call(guard);
+    }
+  }
+
+  void _scheduleDetachedNotify(JsonTableSession session) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!session.isDisposed) session.notifyPaneStateChanged();
+    });
+  }
+
+  void _scheduleSessionStateNotify() {
+    final session = _sessionState;
+    if (session == null || _sessionBinding == null) return;
+    final pending = _pendingSessionStateNotify;
+    if (pending != null) {
+      if (!identical(pending, session)) _pendingSessionStateNotify = session;
+      return;
+    }
+    _pendingSessionStateNotify = session;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _pendingSessionStateNotify;
+      _pendingSessionStateNotify = null;
+      if (!mounted ||
+          target == null ||
+          !identical(target, _sessionState) ||
+          _sessionBinding == null ||
+          target.isDisposed) {
+        return;
+      }
+      target.notifyPaneStateChanged();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final binding = JsonEditorHostBinding.maybeOf(context);
+    final sink = binding?.registerTransitionGuard;
+    if (!identical(sink, _transitionGuardSink)) {
+      _transitionGuardBinding?.release();
+      _transitionGuardBinding = null;
+      _transitionGuardSink = sink;
+      final guard = _transitionGuard;
+      if (sink != null && guard != null) {
+        _transitionGuardBinding = sink(guard);
+      }
+    }
+  }
+
+  @override
+  void deactivate() {
+    super.deactivate();
+    if (!_bound || _lifecycleSuspended) return;
+    _lifecycleSuspended = true;
+    _saveMountedDraft();
+    _session.saveMountedScrollOffsets(
+      vertical: _tableVScroll.hasClients ? _tableVScroll.offset : 0.0,
+      horizontal: _tableHScroll.hasClients ? _tableHScroll.offset : 0.0,
+    );
+    final session = _sessionState;
+    if (session != null) {
+      session.removeListener(_onSessionChanged);
+      _sessionBinding?.release();
+      _sessionBinding = null;
+    }
+    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+    _transitionGuardBinding?.release();
+    _transitionGuardBinding = null;
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (!_bound || !_lifecycleSuspended) return;
+    _lifecycleSuspended = false;
+    _listenedDocument?.documentListenable.addListener(_onDocumentChanged);
+    final session = _sessionState;
+    if (session == null) return;
+    final JsonPaneBinding binding;
+    try {
+      binding = _registerSessionHandlers(session);
+    } catch (_) {
+      return;
+    }
+    session.addListener(_onSessionChanged);
+    _sessionBinding = binding;
+    final guard = _transitionGuard;
+    if (guard != null) {
+      _transitionGuardBinding = _transitionGuardSink?.call(guard);
+    }
+    _scheduleSessionStateNotify();
+  }
+
   @override
   void dispose() {
-    widget.transitionGuardSink?.call(null);
+    _setTransitionGuard(null);
+    _transitionGuardSink = null;
+    final disposedSession = _sessionState;
+    _sessionBinding?.release();
+    _sessionBinding = null;
+    if (disposedSession != null) {
+      disposedSession.removeListener(_onSessionChanged);
+      if (_ownsSession) {
+        disposedSession.dispose();
+      } else {
+        _scheduleDetachedNotify(disposedSession);
+      }
+    }
+    _sessionState = null;
     _toolbarCopyTimer?.cancel();
     _selectionCopyTimer?.cancel();
     _statusCopyTimer?.cancel();
     _tableHScroll.removeListener(_onHorizontalScroll);
+    _tableVScroll.removeListener(_onVerticalScroll);
     _viewRevision.dispose();
     _colRangeTick.dispose();
-    _session.unregisterHeadlessHandlers();
-    _session.removeListener(_onSessionChanged);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _cellText.dispose();
     _cellFocus.dispose();
@@ -438,7 +643,6 @@ class _JsonTableState extends State<JsonTable> {
     _replaceText.dispose();
     _searchFocus.dispose();
     _replaceFocus.dispose();
-    if (_ownsSession) _session.dispose();
     super.dispose();
   }
 
@@ -451,13 +655,10 @@ class _JsonTableState extends State<JsonTable> {
   void initState() {
     super.initState();
     _ownsSession = widget.session == null;
-    _session = widget.session ?? JsonTableSession();
-    _session.addListener(_onSessionChanged);
-    _registerSessionHandlers(_session);
-    if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
-    _searchText = TextEditingController(text: _session.searchQuery);
+    _searchText = TextEditingController();
     _replaceText = TextEditingController();
     _tableHScroll.addListener(_onHorizontalScroll);
+    _tableVScroll.addListener(_onVerticalScroll);
   }
 
   ({int start, int end}) _computeVisibleCols(
@@ -485,7 +686,22 @@ class _JsonTableState extends State<JsonTable> {
     return (start: first, end: last);
   }
 
+  void _onVerticalScroll() {
+    if (!mounted || !_tableVScroll.hasClients) return;
+    _session.saveMountedScrollOffsets(
+      vertical: _tableVScroll.offset,
+      horizontal: _tableHScroll.hasClients ? _tableHScroll.offset : 0.0,
+    );
+  }
+
   void _onHorizontalScroll() {
+    if (!mounted) return;
+    if (_tableVScroll.hasClients || _tableHScroll.hasClients) {
+      _session.saveMountedScrollOffsets(
+        vertical: _tableVScroll.hasClients ? _tableVScroll.offset : 0.0,
+        horizontal: _tableHScroll.hasClients ? _tableHScroll.offset : 0.0,
+      );
+    }
     if (!mounted ||
         _lastColumns.length <= _kTableVirtualizeColumnsThreshold ||
         _lastViewportWidth <= 0) {
@@ -507,40 +723,46 @@ class _JsonTableState extends State<JsonTable> {
   void didUpdateWidget(JsonTable oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.session != oldWidget.session) {
-      widget.transitionGuardSink?.call(null);
-      _session.unregisterHeadlessHandlers();
-      _session.removeListener(_onSessionChanged);
-      if (_ownsSession) _session.dispose();
+      _setTransitionGuard(null);
+      final oldSession = _sessionState;
+      if (oldSession != null) {
+        _sessionBinding?.release();
+        _sessionBinding = null;
+        oldSession.removeListener(_onSessionChanged);
+        if (_ownsSession) {
+          oldSession.dispose();
+        } else {
+          _scheduleDetachedNotify(oldSession);
+        }
+      }
+      _sessionState = null;
       _ownsSession = widget.session == null;
-      _session = widget.session ?? JsonTableSession();
-      _session.addListener(_onSessionChanged);
-      _registerSessionHandlers(_session);
+      _bound = false;
+      _mountedStateRestored = false;
       _derivedValid = false;
       _searchText.dispose();
       _replaceText.dispose();
-      _searchText = TextEditingController(text: _session.searchQuery);
+      _searchText = TextEditingController();
       _replaceText = TextEditingController();
       _replaceExpanded = false;
       _resetEdit();
     }
-    if (widget.showSearchBar != oldWidget.showSearchBar) {
-      final visible = widget.showSearchBar;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _session.setSearchVisible(visible);
-        widget.onSearchVisibilityChanged?.call(visible);
-      });
+    if (oldWidget.readOnly != widget.readOnly ||
+        oldWidget.canEdit != widget.canEdit) {
+      _scheduleSessionStateNotify();
     }
     if (widget.readOnly ||
         oldWidget.options.flattenNested != widget.options.flattenNested ||
         !_samePath(oldWidget.options.targetPath, widget.options.targetPath)) {
       _resetEdit();
     }
-    if (oldWidget.options.enableRowSelection &&
+    if (_sessionState != null &&
+        oldWidget.options.enableRowSelection &&
         !widget.options.enableRowSelection) {
       _session.clearRowSelectionSilently();
     }
     if (_document != null &&
+        _sessionState != null &&
         (widget.session != oldWidget.session ||
             oldWidget.options.flattenNested != widget.options.flattenNested ||
             !_samePath(
@@ -575,11 +797,11 @@ class _JsonTableState extends State<JsonTable> {
   JsonNodeId? _keySessionTargetId;
   List<Object>? _keySessionTargetPath;
   List<Object>? _keyExplicitTargetPath;
-  String? _keySortIdentity;
+  JsonTableColumnId? _keySortColumnId;
   bool _keySortAscending = true;
   String _keySearchQuery = '';
   JsonSearchOptions _keySearchOptions = JsonSearchOptions.defaults;
-  String? _keySearchScope;
+  JsonTableColumnId? _keySearchScope;
   bool _keyFilterMatchingRows = false;
   bool _keyFlattenNested = true;
   int _keyMaxColumns = -1;
@@ -600,6 +822,7 @@ class _JsonTableState extends State<JsonTable> {
 
   List<JsonNode>? _stageColumnRows;
   bool _stageColumnFlatten = true;
+  Object? _stageColumnToken;
   List<_TableColumn>? _stageDiscoveredColumns;
 
   List<_TableColumn>? _stageDisplayColumnSource;
@@ -609,7 +832,7 @@ class _JsonTableState extends State<JsonTable> {
 
   List<JsonNode>? _stageSortRows;
   List<_TableColumn>? _stageSortColumns;
-  String? _stageSortIdentity;
+  JsonTableColumnId? _stageSortColumnId;
   bool _stageSortAscending = true;
   List<JsonNode>? _stageSortedRows;
 
@@ -617,7 +840,7 @@ class _JsonTableState extends State<JsonTable> {
   List<_TableColumn>? _stageMatchColumns;
   String _stageMatchQuery = '';
   JsonSearchOptions? _stageMatchOptions;
-  String? _stageMatchScope;
+  JsonTableColumnId? _stageMatchScope;
   ({
     List<JsonTableSearchMatch> matches,
     Map<JsonNodeId, Set<String>>? matchedCells,
@@ -678,7 +901,7 @@ class _JsonTableState extends State<JsonTable> {
   /// selection-only notifications memoize to a no-op. Silent session
   /// writes inside the derivation never notify, so this cannot recurse.
   void _onSessionChanged() {
-    if (!mounted || _notifyingDerived) return;
+    if (!mounted || _notifyingDerived || _sessionState == null) return;
     if (_document != null) _ensureDerived(_doc.document);
     _viewRevision.value++;
   }
@@ -691,12 +914,12 @@ class _JsonTableState extends State<JsonTable> {
         _keySessionTargetId == _session.targetId &&
         _samePath(_keySessionTargetPath, _session.targetPath) &&
         _samePath(_keyExplicitTargetPath, widget.options.targetPath) &&
-        _keySortIdentity == _session.sortIdentity &&
+        _keySortColumnId == _session.sortColumnId &&
         _keySortAscending == _session.sortAscending &&
         _keySearchQuery == _session.searchQuery &&
         _keySearchOptions == _session.searchOptions &&
-        _keySearchScope == _session.searchColumnIdentity &&
-        _keyFilterMatchingRows == _session.filterMatchingRows &&
+        _keySearchScope == _session.searchColumnId &&
+        _keyFilterMatchingRows == _session.filterToMatches &&
         _keyFlattenNested == widget.options.flattenNested &&
         _keyMaxColumns == widget.options.maxColumns &&
         _keyEnableRowSelection == widget.options.enableRowSelection) {
@@ -711,12 +934,12 @@ class _JsonTableState extends State<JsonTable> {
     _keySessionTargetId = _session.targetId;
     _keySessionTargetPath = _session.targetPath;
     _keyExplicitTargetPath = widget.options.targetPath;
-    _keySortIdentity = _session.sortIdentity;
+    _keySortColumnId = _session.sortColumnId;
     _keySortAscending = _session.sortAscending;
     _keySearchQuery = _session.searchQuery;
     _keySearchOptions = _session.searchOptions;
-    _keySearchScope = _session.searchColumnIdentity;
-    _keyFilterMatchingRows = _session.filterMatchingRows;
+    _keySearchScope = _session.searchColumnId;
+    _keyFilterMatchingRows = _session.filterToMatches;
     _keyFlattenNested = widget.options.flattenNested;
     _keyMaxColumns = widget.options.maxColumns;
     _keyEnableRowSelection = widget.options.enableRowSelection;
@@ -746,9 +969,11 @@ class _JsonTableState extends State<JsonTable> {
     final beforeCurrent = _session.currentSearchMatchIndex;
     final beforeSelected = _session.selectedRowIds;
     final beforeAnchor = _session.selectionAnchorId;
+    final beforeActiveRow = _session.activeRowId;
     final beforeRowCount = _session.rowCount;
     final beforeDisplayedRowCount = _session.displayedRowCount;
     final beforeFormattedTargetPath = _session.formattedTargetPath;
+    final beforeColumns = _session.columns;
 
     final targets = _stagedTargets(document);
     if (targets.isEmpty) {
@@ -766,6 +991,7 @@ class _JsonTableState extends State<JsonTable> {
         rowCount: 0,
         displayedRowCount: 0,
       );
+      _session.setColumnsSilently(const []);
       _lastDisplayedRows = const [];
       _lastColumns = const [];
       if (hadActiveRow ||
@@ -775,7 +1001,8 @@ class _JsonTableState extends State<JsonTable> {
           beforeError != null ||
           beforeRowCount != 0 ||
           beforeDisplayedRowCount != 0 ||
-          beforeFormattedTargetPath != null) {
+          beforeFormattedTargetPath != null ||
+          beforeColumns.isNotEmpty) {
         _scheduleDerivedNotify(_session);
       }
       final derived = _TableDerived(
@@ -807,6 +1034,14 @@ class _JsonTableState extends State<JsonTable> {
     final rows = _stagedRows(document, target);
     final allColumns = _stagedDiscoveredColumns(document, rows);
     final (columns, displayTrie) = _stagedDisplayColumns(allColumns);
+    _session.setColumnsSilently([
+      for (final column in columns)
+        JsonTableColumn.internal(
+          id: column.id,
+          segments: column.segments,
+          label: column.label,
+        ),
+    ]);
     final hiddenCount = allColumns.length - columns.length;
     final sortedRows = _stagedSortedRows(document, rows, allColumns);
     // Table search: matches are computed over every row in displayed
@@ -823,7 +1058,7 @@ class _JsonTableState extends State<JsonTable> {
       searchResult.error,
     );
     var displayedRows = sortedRows;
-    if (_session.filterMatchingRows &&
+    if (_session.filterToMatches &&
         _session.searchQuery.isNotEmpty &&
         searchResult.error == null) {
       final matchedRowIds = {
@@ -863,9 +1098,11 @@ class _JsonTableState extends State<JsonTable> {
         beforeCurrent != _session.currentSearchMatchIndex ||
         !_sameIds(beforeSelected, _session.selectedRowIds) ||
         beforeAnchor != _session.selectionAnchorId ||
+        beforeActiveRow != _session.activeRowId ||
         beforeRowCount != _session.rowCount ||
         beforeDisplayedRowCount != _session.displayedRowCount ||
-        beforeFormattedTargetPath != _session.formattedTargetPath;
+        beforeFormattedTargetPath != _session.formattedTargetPath ||
+        !_sameColumns(beforeColumns, _session.columns);
     if (derivedChanged) _scheduleDerivedNotify(_session);
 
     final derived = _TableDerived(
@@ -898,7 +1135,7 @@ class _JsonTableState extends State<JsonTable> {
       _derivedNotifyScheduled = false;
       final pending = _pendingDerivedSession;
       _pendingDerivedSession = null;
-      if (!mounted || pending == null || !identical(pending, _session)) {
+      if (!mounted || pending == null || !identical(pending, _sessionState)) {
         return;
       }
       _notifyingDerived = true;
@@ -925,14 +1162,38 @@ class _JsonTableState extends State<JsonTable> {
   static bool _sameIds(Set<JsonNodeId> a, Set<JsonNodeId> b) =>
       identical(a, b) || (a.length == b.length && a.containsAll(b));
 
+  static bool _sameColumns(List<JsonTableColumn> a, List<JsonTableColumn> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   /// Binds [document] from the host builder.
   void _bindDocument(JsonDocumentController document) {
-    if (identical(_listenedDocument, document)) {
+    if (identical(_listenedDocument, document) && _bound) {
       _document = document;
       return;
     }
-    final swapped = _listenedDocument != null;
-    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+    final previousDocument = _listenedDocument;
+    final swapped = previousDocument != null;
+    final previousSession = _sessionState;
+    final previousOwned = _ownsSession;
+    if (previousSession != null) {
+      _sessionBinding?.release();
+      _sessionBinding = null;
+      previousSession.removeListener(_onSessionChanged);
+      if (previousOwned) {
+        previousSession.dispose();
+      } else {
+        _scheduleDetachedNotify(previousSession);
+      }
+      _sessionState = null;
+      _bound = false;
+    }
+    previousDocument?.documentListenable.removeListener(_onDocumentChanged);
     _listenedDocument = document;
     _document = document;
     document.documentListenable.addListener(_onDocumentChanged);
@@ -943,14 +1204,137 @@ class _JsonTableState extends State<JsonTable> {
     ]);
     _lastDocument = document.document;
     _lastLoadGeneration = document.loadGeneration;
+    final supplied = widget.session;
+    final JsonTableSession session;
+    if (supplied != null) {
+      if (!identical(supplied.documentController, document)) {
+        throw StateError(
+          'JsonTable.controlled session must be bound to the supplied document',
+        );
+      }
+      _ownsSession = false;
+      session = supplied;
+    } else {
+      _ownsSession = true;
+      session = JsonTableSession(document: document);
+    }
+    final JsonPaneBinding binding;
+    try {
+      binding = _registerSessionHandlers(session);
+    } catch (_) {
+      if (_ownsSession) session.dispose();
+      rethrow;
+    }
+    session.addListener(_onSessionChanged);
+    if (widget.initiallySearchVisible) session.setSearchVisibleSilently(true);
+    _searchText.text = session.searchQuery;
+    _sessionState = session;
+    _sessionBinding = binding;
+    _bound = true;
     if (swapped) {
       // Runs inside the host builder (build): reset silently so no
       // notification can schedule a rebuild during build.
-      _session.resetForNewLoadSilently();
       _derivedValid = false;
       _resetStages();
       _resetEdit();
     }
+    _scheduleSessionStateNotify();
+    _scheduleMountedStateRestore();
+  }
+
+  /// Restores a draft and scroll offsets saved by a previous mount of the
+  /// same session after a keyed replacement.
+  void _scheduleMountedStateRestore() {
+    if (_mountedStateRestored) return;
+    _mountedStateRestored = true;
+    final savedOffsets = _session.mountedScrollOffsets;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _sessionBinding == null) return;
+      final draft = _session.mountedDraft;
+      if (draft == null) {
+        _restoreScrollOffsets(savedOffsets);
+        return;
+      }
+      final document = _doc.document;
+      final row = draft.rowId == null ? null : document.nodeById(draft.rowId!);
+      _TableColumn? column;
+      for (final candidate in _lastColumns) {
+        if (listEquals(candidate.segments, draft.segments)) {
+          column = candidate;
+          break;
+        }
+      }
+      if (row == null || column == null) {
+        _session.clearMountedDraft();
+        _restoreScrollOffsets(savedOffsets);
+        return;
+      }
+      final cell = _resolveSegments(document, row, column.segments);
+      _restoringMountedState = true;
+      _beginEdit(row, column, cell, focus: false);
+      _restoringMountedState = false;
+      if (_editingColumn == null) return;
+      if (_editingNodeId != draft.nodeId) {
+        _cancelEdit();
+        _restoreScrollOffsets(savedOffsets);
+        return;
+      }
+      setState(() {
+        _cellText.value = TextEditingValue(
+          text: draft.text,
+          selection: TextSelection.collapsed(offset: draft.text.length),
+        );
+        _expandedEditor = draft.expanded;
+        _dirty = draft.dirty;
+        _editingInitialCaptured = draft.initialCaptured;
+        _editingInitialValue = draft.initialValue;
+        _cellError = null;
+      });
+      _saveMountedDraft();
+      _restoreScrollOffsets(savedOffsets);
+    });
+  }
+
+  void _restoreScrollOffsets(
+    ({double horizontal, double vertical}) offsets, {
+    int attempt = 0,
+  }) {
+    if (offsets.vertical == 0 && offsets.horizontal == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      var pending = false;
+      if (offsets.vertical != 0) {
+        final position = _tableVScroll.hasClients
+            ? _tableVScroll.position
+            : null;
+        if (position != null &&
+            position.hasContentDimensions &&
+            position.maxScrollExtent > 0) {
+          _tableVScroll.jumpTo(
+            offsets.vertical.clamp(0.0, position.maxScrollExtent),
+          );
+        } else {
+          pending = true;
+        }
+      }
+      if (offsets.horizontal != 0) {
+        final position = _tableHScroll.hasClients
+            ? _tableHScroll.position
+            : null;
+        if (position != null &&
+            position.hasContentDimensions &&
+            position.maxScrollExtent > 0) {
+          _tableHScroll.jumpTo(
+            offsets.horizontal.clamp(0.0, position.maxScrollExtent),
+          );
+        } else {
+          pending = true;
+        }
+      }
+      if (pending && attempt < 3) {
+        _restoreScrollOffsets(offsets, attempt: attempt + 1);
+      }
+    });
   }
 
   /// Reacts to document changes under a possible cell edit.
@@ -968,9 +1352,6 @@ class _JsonTableState extends State<JsonTable> {
     _lastLoadGeneration = generation;
     final identityChanged = !identical(document, _lastDocument);
     _lastDocument = document;
-    if (freshLoad) {
-      _session.resetForNewLoad();
-    }
     if (!identityChanged && !freshLoad) return;
     _ensureDerived(document);
     if (_editingColumn == null) return;
@@ -1059,22 +1440,35 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   bool _allowed(JsonNode node, JsonEditAction action) =>
-      !widget.readOnly && (widget.options.canEdit?.call(node, action) ?? true);
+      !widget.readOnly && (widget.canEdit?.call(node, action) ?? true);
 
-  // Resolve permissions on the actual insertion parent. A missing leaf
-  // under a scalar or an incompatible collection cannot be inserted.
-  JsonNode? _insertParent(JsonNode row, List<Object> segments) {
+  // Resolve the actual insertion parent and its permission separately so a
+  // denied commit can report permissionRestricted instead of looking
+  // structurally invalid. A missing leaf under a scalar or an incompatible
+  // collection cannot be inserted at all.
+  ({JsonNode parent, bool permitted})? _resolveInsertParent(
+    JsonNode row,
+    List<Object> segments,
+  ) {
     var node = row;
     for (final segment in segments) {
       if (segment is String ? !node.isObject : !node.isArray) return null;
       final child = _childAtSegment(_doc.document, node, segment);
       if (child == null) {
         if (segment is int && segment > node.childCount) return null;
-        return _allowed(node, JsonEditAction.insertInside) ? node : null;
+        return (
+          parent: node,
+          permitted: _allowed(node, JsonEditAction.insertInside),
+        );
       }
       node = child;
     }
     return null;
+  }
+
+  JsonNode? _insertParent(JsonNode row, List<Object> segments) {
+    final resolved = _resolveInsertParent(row, segments);
+    return resolved != null && resolved.permitted ? resolved.parent : null;
   }
 
   bool _canEditCell(JsonNode row, _TableColumn column, JsonNode? cell) {
@@ -1096,40 +1490,76 @@ class _JsonTableState extends State<JsonTable> {
     _finishEdit(_doc.setValue(current.id, !(current.value as bool)));
   }
 
-  void _cycleSort(String identity) {
+  void _cycleSort(JsonTableColumnId columnId) {
     if (!_leaveCell()) return;
-    if (_sortIdentity != identity) {
-      _session.setSort(identity: identity, ascending: true);
+    if (_sortColumnId != columnId) {
+      _session.setSort(columnId, ascending: true);
     } else if (_sortAscending) {
-      _session.setSort(identity: identity, ascending: false);
+      _session.setSort(columnId, ascending: false);
     } else {
-      _session.setSort(identity: null, ascending: true);
+      _session.setSort(null, ascending: true);
     }
   }
 
   /// Validates the cell draft once for a guarded mode transition.
   bool _tryLeaveCell() => _leaveCell();
 
+  bool _gateAllowsHistory({required bool redo}) {
+    final gate = widget.canEdit;
+    if (gate == null) return true;
+    final entry = redo ? _doc.peekRedo : _doc.peekUndo;
+    if (entry == null) return true;
+    return historyEditAllowed(
+      edit: entry.edit,
+      current: _doc.document,
+      restored: entry.document,
+      gate: gate,
+      undo: !redo,
+      affectedNodeId: entry.affectedNodeId,
+    );
+  }
+
+  bool _canUndoFromSession() =>
+      !widget.readOnly && _gateAllowsHistory(redo: false) && _doc.canUndo;
+
+  bool _canRedoFromSession() =>
+      !widget.readOnly && _gateAllowsHistory(redo: true) && _doc.canRedo;
+
+  JsonTableEditResult _undoFromSession({required bool redo}) {
+    if (widget.readOnly) {
+      return const JsonTableEditResult.failure(JsonTableEditFailure.readOnly);
+    }
+    if (!_gateAllowsHistory(redo: redo)) {
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.permissionRestricted,
+        message: _resolveStrings(context).edit.permissionRestricted,
+      );
+    }
+    if (_editingColumn != null) {
+      _cancelEdit();
+      return const JsonTableEditResult.success(count: 1);
+    }
+    final applied = redo ? _doc.redo() : _doc.undo();
+    if (!applied) {
+      return JsonTableEditResult.failure(
+        redo
+            ? JsonTableEditFailure.nothingToRedo
+            : JsonTableEditFailure.nothingToUndo,
+      );
+    }
+    return const JsonTableEditResult.success(count: 1);
+  }
+
   /// Toolbar undo routed to the active editor: while a cell draft is open
   /// it cancels that draft instead of touching document history.
   void _tableUndo() {
-    if (widget.readOnly) return;
-    if (_editingColumn != null) {
-      _cancelEdit();
-      return;
-    }
-    _doc.undo();
+    _undoFromSession(redo: false);
   }
 
   /// Toolbar redo, mirroring [_tableUndo]: an open cell draft is cancelled
   /// first and document history is left untouched in the same command.
   void _tableRedo() {
-    if (widget.readOnly) return;
-    if (_editingColumn != null) {
-      _cancelEdit();
-      return;
-    }
-    _doc.redo();
+    _undoFromSession(redo: true);
   }
 
   bool _leaveCell() {
@@ -1142,7 +1572,28 @@ class _JsonTableState extends State<JsonTable> {
     return _editingColumn == null;
   }
 
-  void _beginEdit(JsonNode row, _TableColumn column, JsonNode? cell) {
+  void _saveMountedDraft() {
+    final session = _sessionState;
+    final column = _editingColumn;
+    if (session == null || column == null) return;
+    session.saveMountedDraft(
+      text: _cellText.text,
+      nodeId: _editingNodeId,
+      rowId: _editingRowId,
+      segments: column.segments,
+      expanded: _expandedEditor,
+      dirty: _dirty,
+      initialCaptured: _editingInitialCaptured,
+      initialValue: _editingInitialValue,
+    );
+  }
+
+  void _beginEdit(
+    JsonNode row,
+    _TableColumn column,
+    JsonNode? cell, {
+    bool focus = true,
+  }) {
     if (!_canEditCell(row, column, cell) || !_leaveCell()) return;
     // Editing a cell hides the Find panel (query and matches are kept).
     _session.setSearchVisibleSilently(false);
@@ -1155,6 +1606,7 @@ class _JsonTableState extends State<JsonTable> {
       _editingRowId = row.id;
       _editingColumn = column;
       _expandedEditor = text.contains('\n') || text.length > 80;
+      _editorAutofocus = focus;
       _cellError = null;
       _dirty = false;
       _cellText.value = TextEditingValue(
@@ -1162,11 +1614,13 @@ class _JsonTableState extends State<JsonTable> {
         selection: TextSelection(baseOffset: 0, extentOffset: text.length),
       );
     });
-    _focusEditor();
-    widget.transitionGuardSink?.call(_tryLeaveCell);
+    _saveMountedDraft();
+    if (focus) _focusEditor();
+    _setTransitionGuard(_tryLeaveCell);
   }
 
   void _focusEditor() {
+    if (_restoringMountedState) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _editingColumn == null || _cellFocus.context == null) {
         return;
@@ -1217,6 +1671,7 @@ class _JsonTableState extends State<JsonTable> {
 
   void _changed(String _) {
     _dirty = true;
+    _saveMountedDraft();
     if (_cellError != null) setState(() => _cellError = null);
   }
 
@@ -1233,15 +1688,17 @@ class _JsonTableState extends State<JsonTable> {
 
   void _resetEdit() {
     _noticeMessage = null;
-    widget.transitionGuardSink?.call(null);
+    _setTransitionGuard(null);
     _editingInitialValue = null;
     _editingInitialCaptured = false;
     _editingNodeId = null;
     _editingRowId = null;
     _editingColumn = null;
     _expandedEditor = false;
+    _editorAutofocus = true;
     _dirty = false;
     _cellError = null;
+    _sessionState?.clearMountedDraft();
   }
 
   void _cancelEdit() => setState(_resetEdit);
@@ -1293,7 +1750,15 @@ class _JsonTableState extends State<JsonTable> {
       _reject(parsed.error!);
       return;
     }
-    if (node != null && _allowed(node, JsonEditAction.editValue)) {
+    if (_editingNodeId != null && node == null) {
+      _reject(_resolveStrings(context).draftOutdated);
+      return;
+    }
+    if (node != null) {
+      if (!_allowed(node, JsonEditAction.editValue)) {
+        _reject(_resolveStrings(context).edit.permissionRestricted);
+        return;
+      }
       if (node.value == parsed.value &&
           node.value.runtimeType == parsed.value.runtimeType) {
         _cancelEdit();
@@ -1307,8 +1772,13 @@ class _JsonTableState extends State<JsonTable> {
         ? null
         : document.nodeById(_editingRowId!);
     if (row != null && segments != null) {
-      final parent = _insertParent(row, segments);
-      if (parent != null) {
+      final resolved = _resolveInsertParent(row, segments);
+      if (resolved != null) {
+        if (!resolved.permitted) {
+          _reject(_resolveStrings(context).edit.permissionRestricted);
+          return;
+        }
+        final parent = resolved.parent;
         final remaining = segments.sublist(parent.depth - row.depth);
         final value = _nestedValue(remaining.sublist(1), parsed.value);
         final first = remaining.first;
@@ -1353,42 +1823,47 @@ class _JsonTableState extends State<JsonTable> {
     _finishEdit(_doc.insert(target.id, <String, Object?>{}, index: index));
   }
 
-  Future<void> _copyValue(JsonNode node) async {
+  Future<bool> _copyValue(JsonNode node) async {
     final external = widget.options.onCopyValue;
     if (external != null) {
       external(node);
-      return;
+      return true;
     }
     final document = _doc.document;
     final text = node.isCollection || node.isCircularReference
         ? document.encodeNode(node, indent: widget.options.copyIndent)
         : '${node.value}';
-    await _writeClipboard(text);
+    if (!await _writeClipboard(text)) return false;
     widget.onJsonCopied?.call(text);
+    return true;
   }
 
-  Future<void> _copyPath(JsonNode node) async {
+  Future<bool> _copyPath(JsonNode node) async {
     final external = widget.options.onCopyPath;
     if (external != null) {
       external(node);
-      return;
+      return true;
     }
     final formats = widget.options.copyPathFormats;
     final pathText = _doc.document.formatPath(
       node,
       format: formats.isEmpty ? JsonPathFormat.jsonPath : formats.first,
     );
-    await _writeClipboard(pathText);
+    if (!await _writeClipboard(pathText)) return false;
     widget.onPathCopied?.call(pathText);
+    return true;
   }
 
-  Future<void> _writeClipboard(String text) async {
+  Future<bool> _writeClipboard(String text) async {
     try {
       await Clipboard.setData(ClipboardData(text: text));
     } catch (_) {
-      return;
+      if (mounted) {
+        setState(() => _noticeMessage = _resolveStrings(context).copyFailed);
+      }
+      return false;
     }
-    if (!mounted) return;
+    if (!mounted) return true;
     final strings = _resolveStrings(context);
     if (MediaQuery.supportsAnnounceOf(context)) {
       unawaited(
@@ -1399,6 +1874,7 @@ class _JsonTableState extends State<JsonTable> {
         ),
       );
     }
+    return true;
   }
 
   @override
@@ -1409,6 +1885,7 @@ class _JsonTableState extends State<JsonTable> {
       child: JsonDocumentHost(
         document: widget.document,
         data: widget.data,
+        dataIsSource: widget._dataIsSource,
         maxParseDepth: widget.maxParseDepth,
         maxParseNodes: widget.maxParseNodes,
         parseInIsolate: widget.parseInIsolate,
@@ -1548,7 +2025,9 @@ class _JsonTableState extends State<JsonTable> {
                 (widget.options.showRowActions ? 26 : 12) +
                 (widget.options.enableRowSelection ? 36 : 0),
           );
-          final columnWidth = math.max(64.0, widget.options.columnWidth);
+          final columnWidth = resolveJsonTableColumnWidth(
+            widget.options.columnWidth,
+          );
           _lastRowHeight = rowHeight;
           _lastColumnWidth = columnWidth;
           _lastIndexWidth = indexWidth;
@@ -1690,7 +2169,7 @@ class _JsonTableState extends State<JsonTable> {
                         key: const ValueKey('jsonTableCellField'),
                         controller: _cellText,
                         focusNode: _cellFocus,
-                        autofocus: true,
+                        autofocus: _editorAutofocus,
                         autocorrect: false,
                         enableSuggestions: false,
                         smartQuotesType: SmartQuotesType.disabled,
@@ -1850,8 +2329,8 @@ class _JsonTableState extends State<JsonTable> {
                           waitDuration: const Duration(milliseconds: 500),
                           child: headerCell(
                             columns[i].label,
-                            sorted: _sortIdentity == columns[i].identity,
-                            onTap: () => _cycleSort(columns[i].identity),
+                            sorted: _sortColumnId == columns[i].id,
+                            onTap: () => _cycleSort(columns[i].id),
                           ),
                         )
                     else
@@ -1875,10 +2354,8 @@ class _JsonTableState extends State<JsonTable> {
                                     ),
                                     child: headerCell(
                                       columns[i].label,
-                                      sorted:
-                                          _sortIdentity == columns[i].identity,
-                                      onTap: () =>
-                                          _cycleSort(columns[i].identity),
+                                      sorted: _sortColumnId == columns[i].id,
+                                      onTap: () => _cycleSort(columns[i].id),
                                     ),
                                   ),
                                 if (end < columns.length)
@@ -1950,7 +2427,7 @@ class _JsonTableState extends State<JsonTable> {
                     isActiveRow: activeRowId == row.id,
                     matchedColumns: matchedCells?[row.id],
                     activeMatchColumn: currentSearchMatch?.rowId == row.id
-                        ? currentSearchMatch!.columnIdentity
+                        ? _identityForColumnId(currentSearchMatch!.columnId)
                         : null,
                     onRowTap: () {
                       if (_session.activeRowId != row.id) {
@@ -2066,6 +2543,7 @@ class _JsonTableState extends State<JsonTable> {
                                         () =>
                                             _expandedEditor = !_expandedEditor,
                                       );
+                                      _saveMountedDraft();
                                       _focusEditor();
                                     },
                                     style: style,
@@ -2121,7 +2599,9 @@ class _JsonTableState extends State<JsonTable> {
                           ),
                         ),
                       ),
-                    if (_session.searchVisible && editing == null)
+                    if (widget.showSearchBar &&
+                        _session.searchVisible &&
+                        editing == null)
                       Builder(
                         builder: (context) {
                           final defaultSearchBar = JsonFindBar(
@@ -2157,11 +2637,9 @@ class _JsonTableState extends State<JsonTable> {
                                 JsonEditorMenuItem(
                                   label: strings.tableSearchAllColumns,
                                   selected:
-                                      _session.searchColumnIdentity == null ||
+                                      _session.searchColumnId == null ||
                                       !columns.any(
-                                        (c) =>
-                                            c.identity ==
-                                            _session.searchColumnIdentity,
+                                        (c) => c.id == _session.searchColumnId,
                                       ),
                                   onInvoke: () {
                                     _clearNoticeAndMutate(
@@ -2174,13 +2652,11 @@ class _JsonTableState extends State<JsonTable> {
                                   JsonEditorMenuItem(
                                     label: column.label,
                                     selected:
-                                        column.identity ==
-                                        _session.searchColumnIdentity,
+                                        column.id == _session.searchColumnId,
                                     onInvoke: () {
                                       _clearNoticeAndMutate(
-                                        () => _session.setSearchColumn(
-                                          column.identity,
-                                        ),
+                                        () =>
+                                            _session.setSearchColumn(column.id),
                                       );
                                       _revealTableMatch();
                                     },
@@ -2189,8 +2665,7 @@ class _JsonTableState extends State<JsonTable> {
                               childBuilder: (context, controller) {
                                 var scopeLabel = strings.tableSearchAllColumns;
                                 for (final column in columns) {
-                                  if (column.identity ==
-                                      _session.searchColumnIdentity) {
+                                  if (column.id == _session.searchColumnId) {
                                     scopeLabel = column.label;
                                     break;
                                   }
@@ -2206,9 +2681,9 @@ class _JsonTableState extends State<JsonTable> {
                                 );
                               },
                             ),
-                            filterToMatches: _session.filterMatchingRows,
+                            filterToMatches: _session.filterToMatches,
                             onFilterToMatchesChanged: (value) =>
-                                _session.setFilterMatchingRows(value),
+                                _session.setFilterToMatches(value),
                             trailing: [
                               if (hiddenCount > 0)
                                 Text(
@@ -2300,7 +2775,7 @@ class _JsonTableState extends State<JsonTable> {
                         ),
                       )
                     else if (displayedRows.isEmpty &&
-                        _session.filterMatchingRows &&
+                        _session.filterToMatches &&
                         _session.searchQuery.isNotEmpty)
                       Expanded(
                         child: Center(
@@ -2322,8 +2797,8 @@ class _JsonTableState extends State<JsonTable> {
                                 icon: style.icons.clearSearch,
                                 label: strings.clearSearch,
                                 onPressed: () {
-                                  _session.setFilterMatchingRows(false);
-                                  _session.setSearchQuery('');
+                                  _session.setFilterToMatches(false);
+                                  _session.clearSearch();
                                 },
                                 style: style,
                               ),
@@ -2395,21 +2870,72 @@ class _JsonTableState extends State<JsonTable> {
     );
   }
 
-  /// Chooses [id] as the active array target in the session.
+  /// Chooses [id] as the active array target from the toolbar picker.
   void _selectTarget(JsonDocument document, JsonNodeId? id) {
     if (id == null) return;
     final node = document.nodeById(id);
-    setState(() {
-      _session.selectTarget(
-        id: id,
-        path: node == null ? null : _pathOf(document, node),
-        loadGeneration: _doc.loadGeneration,
-        documentOwner: _doc,
+    if (node == null) return;
+    _selectTargetFromSession(_pathOf(document, node));
+  }
+
+  /// Shared target switch implementation for the toolbar picker and
+  /// [JsonTableSession.selectTarget].
+  JsonTableTargetResult _selectTargetFromSession(List<Object> path) {
+    if (widget.options.targetPath != null) {
+      return const JsonTableTargetResult.failure(
+        JsonTableTargetFailure.fixedByOptions,
       );
-      _session.setSort(identity: null, ascending: true);
-      _noticeMessage = null;
-      _resetEdit();
-    });
+    }
+    // Validate an open cell edit before leaving it; an invalid draft fails
+    // without changing the target.
+    if (_editingColumn != null && !_leaveCell()) {
+      return const JsonTableTargetResult.failure(
+        JsonTableTargetFailure.blockedByEdit,
+      );
+    }
+    final document = _doc.document;
+    final normalizedPath = List<Object>.unmodifiable(path);
+    final node = normalizedPath.isEmpty
+        ? document.root
+        : document.nodeAtPath(normalizedPath);
+    if (node == null) {
+      return const JsonTableTargetResult.failure(
+        JsonTableTargetFailure.notFound,
+      );
+    }
+    if (!node.isArray || !_allChildrenObjects(document.nodes, node)) {
+      return const JsonTableTargetResult.failure(
+        JsonTableTargetFailure.notTabular,
+      );
+    }
+    final resolvedPath = List<Object>.unmodifiable(_pathOf(document, node));
+    if (_session.targetId == node.id &&
+        _samePath(_session.targetPath, resolvedPath) &&
+        identical(_session.targetDocumentOwner, _doc)) {
+      return JsonTableTargetResult.success(targetPath: resolvedPath);
+    }
+    final hadNotice = _noticeMessage != null;
+    _noticeMessage = null;
+    _resetEdit();
+    _session.applyTargetSelection(
+      id: node.id,
+      path: resolvedPath,
+      loadGeneration: _doc.loadGeneration,
+      documentOwner: _doc,
+    );
+    if (mounted) {
+      setState(() {
+        if (hadNotice) _viewRevision.value++;
+      });
+    }
+    return JsonTableTargetResult.success(targetPath: resolvedPath);
+  }
+
+  String? _identityForColumnId(JsonTableColumnId columnId) {
+    for (final column in _lastColumns) {
+      if (column.id == columnId) return column.identity;
+    }
+    return null;
   }
 
   /// Underlying primitive text of [cell] used for table search.
@@ -2473,11 +2999,11 @@ class _JsonTableState extends State<JsonTable> {
       return pattern.hasMatch(text);
     }
 
-    final scopeIdentity = _session.searchColumnIdentity;
+    final scopeId = _session.searchColumnId;
     _TableColumn? scopeColumn;
-    if (scopeIdentity != null) {
+    if (scopeId != null) {
       for (final column in columns) {
-        if (column.identity == scopeIdentity) {
+        if (column.id == scopeId) {
           scopeColumn = column;
           break;
         }
@@ -2485,12 +3011,10 @@ class _JsonTableState extends State<JsonTable> {
     }
     final matches = <JsonTableSearchMatch>[];
     Map<JsonNodeId, Set<String>>? matchedCells;
-    void recordMatch(JsonNodeId rowId, String columnIdentity) {
-      matches.add(
-        JsonTableSearchMatch(rowId: rowId, columnIdentity: columnIdentity),
-      );
+    void recordMatch(JsonNodeId rowId, _TableColumn column) {
+      matches.add(JsonTableSearchMatch(rowId: rowId, columnId: column.id));
       ((matchedCells ??= <JsonNodeId, Set<String>>{})[rowId] ??= <String>{})
-          .add(columnIdentity);
+          .add(column.identity);
     }
 
     if (scopeColumn != null) {
@@ -2498,14 +3022,13 @@ class _JsonTableState extends State<JsonTable> {
       // per row instead of flattening every leaf into a map, so the work is
       // one column per row regardless of row width.
       final segments = scopeColumn.segments;
-      final identity = scopeColumn.identity;
       for (final row in sortedRows) {
         final cell = _resolveSegments(document, row, segments);
         if (cell == null || cell.isCollection || cell.isCircularReference) {
           continue;
         }
         if (matchesText(_cellValueText(cell))) {
-          recordMatch(row.id, identity);
+          recordMatch(row.id, scopeColumn);
         }
       }
       return (
@@ -2526,7 +3049,7 @@ class _JsonTableState extends State<JsonTable> {
           continue;
         }
         if (matchesText(_cellValueText(cell))) {
-          recordMatch(row.id, columns[i].identity);
+          recordMatch(row.id, columns[i]);
         }
       }
     }
@@ -2558,7 +3081,7 @@ class _JsonTableState extends State<JsonTable> {
 
   void _focusTableFindField() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_session.searchVisible) return;
+      if (!mounted || !_session.searchVisible || !widget.showSearchBar) return;
       if (_replaceExpanded) {
         _replaceFocus.requestFocus();
       } else {
@@ -2576,7 +3099,7 @@ class _JsonTableState extends State<JsonTable> {
     if (!_session.searchVisible) return;
     final rev = _viewRevision.value;
     _session.setSearchVisible(false);
-    _session.setSearchQuery('');
+    _session.clearSearch();
     _searchText.clear();
     _replaceExpanded = false;
     _noticeMessage = null;
@@ -2587,7 +3110,7 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   void _onTableFindQuery(String query) {
-    _clearNoticeAndMutate(() => _session.setSearchQuery(query));
+    _clearNoticeAndMutate(() => _session.search(query));
     _revealTableMatch();
   }
 
@@ -2597,12 +3120,12 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   void _nextTableMatch() {
-    _session.nextSearchMatch();
+    _session.nextMatch();
     _revealTableMatch();
   }
 
   void _previousTableMatch() {
-    _session.previousSearchMatch();
+    _session.previousMatch();
     _revealTableMatch();
   }
 
@@ -2617,7 +3140,7 @@ class _JsonTableState extends State<JsonTable> {
         (row) => row.id == match.rowId,
       );
       final columnIndex = _lastColumns.indexWhere(
-        (column) => column.identity == match.columnIdentity,
+        (column) => column.id == match.columnId,
       );
       if (rowIndex < 0) return;
       if (_tableVScroll.hasClients) {
@@ -2639,16 +3162,16 @@ class _JsonTableState extends State<JsonTable> {
   /// Resolves a search [match] against the current document.
   ({JsonNode row, _TableColumn column, JsonNode? cell})? _resolveTableMatch(
     JsonTableSearchMatch match, {
-    Map<String, _TableColumn>? columnByIdentity,
+    Map<JsonTableColumnId, _TableColumn>? columnById,
   }) {
     final document = _doc.document;
     final row = document.nodeById(match.rowId);
     _TableColumn? column;
-    if (columnByIdentity != null) {
-      column = columnByIdentity[match.columnIdentity];
+    if (columnById != null) {
+      column = columnById[match.columnId];
     } else {
       for (final candidate in _lastColumns) {
-        if (candidate.identity == match.columnIdentity) {
+        if (candidate.id == match.columnId) {
           column = candidate;
           break;
         }
@@ -2733,13 +3256,17 @@ class _JsonTableState extends State<JsonTable> {
     }
     final rowNumber = (resolved.row.arrayIndex ?? 0) + 1;
     final cell = resolved.cell;
-    if (cell == null ||
-        cell.isCollection ||
-        cell.isCircularReference ||
-        !_allowed(cell, JsonEditAction.editValue)) {
+    if (cell == null || cell.isCollection || cell.isCircularReference) {
       _rejectTableReplace(rowNumber, resolved.column.label);
       return JsonTableEditResult.failure(
         JsonTableEditFailure.rejected,
+        message: _noticeMessage,
+      );
+    }
+    if (!_allowed(cell, JsonEditAction.editValue)) {
+      _rejectTableReplace(rowNumber, resolved.column.label);
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.permissionRestricted,
         message: _noticeMessage,
       );
     }
@@ -2786,17 +3313,10 @@ class _JsonTableState extends State<JsonTable> {
       );
     }
     final snapshot = _session.searchMatches;
-    if (snapshot.isEmpty) {
-      return const JsonTableEditResult.failure(
-        JsonTableEditFailure.noSearchMatch,
-      );
+    if (snapshot.isEmpty || _session.searchQuery.isEmpty) {
+      return const JsonTableEditResult.success(count: 0);
     }
     final query = _session.searchQuery;
-    if (query.isEmpty) {
-      return const JsonTableEditResult.failure(
-        JsonTableEditFailure.noSearchMatch,
-      );
-    }
     final compiled = compileSearchPattern(
       query,
       _session.searchOptions,
@@ -2810,16 +3330,13 @@ class _JsonTableState extends State<JsonTable> {
       );
     }
     final strings = _resolveStrings(context);
-    final columnByIdentity = <String, _TableColumn>{
-      for (final column in _lastColumns) column.identity: column,
+    final columnById = <JsonTableColumnId, _TableColumn>{
+      for (final column in _lastColumns) column.id: column,
     };
     final edits = <JsonEdit>[];
     var total = 0;
     for (final match in snapshot) {
-      final resolved = _resolveTableMatch(
-        match,
-        columnByIdentity: columnByIdentity,
-      );
+      final resolved = _resolveTableMatch(match, columnById: columnById);
       if (resolved == null) {
         return const JsonTableEditResult.failure(
           JsonTableEditFailure.noSearchMatch,
@@ -2827,13 +3344,17 @@ class _JsonTableState extends State<JsonTable> {
       }
       final rowNumber = (resolved.row.arrayIndex ?? 0) + 1;
       final cell = resolved.cell;
-      if (cell == null ||
-          cell.isCollection ||
-          cell.isCircularReference ||
-          !_allowed(cell, JsonEditAction.editValue)) {
+      if (cell == null || cell.isCollection || cell.isCircularReference) {
         _rejectTableReplace(rowNumber, resolved.column.label);
         return JsonTableEditResult.failure(
           JsonTableEditFailure.rejected,
+          message: _noticeMessage,
+        );
+      }
+      if (!_allowed(cell, JsonEditAction.editValue)) {
+        _rejectTableReplace(rowNumber, resolved.column.label);
+        return JsonTableEditResult.failure(
+          JsonTableEditFailure.permissionRestricted,
           message: _noticeMessage,
         );
       }
@@ -2854,17 +3375,12 @@ class _JsonTableState extends State<JsonTable> {
       total += plan.count;
     }
     if (edits.isEmpty) {
-      return const JsonTableEditResult.failure(
-        JsonTableEditFailure.noSearchMatch,
-      );
+      return const JsonTableEditResult.success(count: 0);
     }
     final result = _doc.applyEdits(edits);
     if (!result.applied) {
       widget.onEditRejected?.call(result);
-      final first = _resolveTableMatch(
-        snapshot.first,
-        columnByIdentity: columnByIdentity,
-      );
+      final first = _resolveTableMatch(snapshot.first, columnById: columnById);
       if (first != null) {
         _rejectTableReplace(
           (first.row.arrayIndex ?? 0) + 1,
@@ -2951,29 +3467,26 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   Future<void> _copyToolbarSelection() async {
-    await _copySelectedRows();
-    _showToolbarCopied();
+    if (await _copySelectedRows()) _showToolbarCopied();
   }
 
   Future<void> _copyToolbarValue(JsonNode row) async {
-    await _copyValue(row);
-    _showToolbarCopied();
+    if (await _copyValue(row)) _showToolbarCopied();
   }
 
   /// Toolbar Copy with no selection and no custom `onCopyValue` hook:
   /// copies [JsonTableSession.copyTargetText] (the active row).
   Future<void> _copyToolbarTarget() async {
     final text = _session.copyTargetText();
-    if (text != null) {
-      await _writeClipboard(text);
+    if (text == null) return;
+    if (await _writeClipboard(text)) {
       widget.onJsonCopied?.call(text);
+      _showToolbarCopied();
     }
-    _showToolbarCopied();
   }
 
   Future<void> _copySelectionWithFeedback() async {
-    await _copySelectedRows();
-    _showSelectionCopied();
+    if (await _copySelectedRows()) _showSelectionCopied();
   }
 
   void _showSelectionCopied() {
@@ -2989,24 +3502,16 @@ class _JsonTableState extends State<JsonTable> {
   /// order (also for a single row), via
   /// [JsonTableSession.encodeSelectedRows] — the same text headless
   /// Copy actions produce.
-  Future<void> _copySelectedRows() async {
-    final text = _session.encodeSelectedRows();
-    if (text == null) return;
-    await _writeClipboard(text);
+  Future<bool> _copySelectedRows() async {
+    final text = _session.encodeSelectedRows(indent: widget.options.copyIndent);
+    if (text == null) return false;
+    if (!await _writeClipboard(text)) return false;
     widget.onJsonCopied?.call(text);
+    return true;
   }
 
-  /// Effective copy indent for a headless encode: an explicit [indent]
-  /// wins (empty means compact), otherwise the pane's `copyIndent`.
-  String? _effectiveCopyIndent(String? indent) =>
-      indent ?? widget.options.copyIndent;
-
   String _encodeRowsAsArray(List<JsonNode> rows, String? indent) =>
-      encodeJsonArray(
-        _doc.document.nodes,
-        rows,
-        indent: indent == null || indent.isEmpty ? null : indent,
-      );
+      encodeJsonArray(_doc.document.nodes, rows, indent: indent);
 
   /// The active displayed row, or `null` (the toolbar Copy fallback).
   JsonNode? _activeDisplayedRow() {
@@ -3021,23 +3526,20 @@ class _JsonTableState extends State<JsonTable> {
   String? _encodeSelectedRowsFromSession({String? indent}) {
     final rows = _selectedRowsInDisplayOrder(_lastDisplayedRows);
     if (rows.isEmpty) return null;
-    return _encodeRowsAsArray(rows, _effectiveCopyIndent(indent));
+    return _encodeRowsAsArray(rows, indent);
   }
 
   String? _encodeActiveRowFromSession({String? indent}) {
     final row = _activeDisplayedRow();
     if (row == null) return null;
-    final effective = _effectiveCopyIndent(indent);
-    return _doc.document.encodeNode(
-      row,
-      indent: effective == null || effective.isEmpty ? null : effective,
-    );
+    return _doc.document.encodeNode(row, indent: indent);
   }
 
   String? _copyTargetTextFromSession() {
-    final selected = _encodeSelectedRowsFromSession();
+    final indent = widget.options.copyIndent;
+    final selected = _encodeSelectedRowsFromSession(indent: indent);
     if (selected != null) return selected;
-    return _encodeActiveRowFromSession();
+    return _encodeActiveRowFromSession(indent: indent);
   }
 
   void _rejectTableBulk() {
@@ -3067,7 +3569,7 @@ class _JsonTableState extends State<JsonTable> {
       if (!_allowed(row, JsonEditAction.duplicate)) {
         _rejectTableBulk();
         return JsonTableEditResult.failure(
-          JsonTableEditFailure.rejected,
+          JsonTableEditFailure.permissionRestricted,
           message: _noticeMessage,
         );
       }
@@ -3112,7 +3614,7 @@ class _JsonTableState extends State<JsonTable> {
       if (!_allowed(row, JsonEditAction.remove)) {
         _rejectTableBulk();
         return JsonTableEditResult.failure(
-          JsonTableEditFailure.rejected,
+          JsonTableEditFailure.permissionRestricted,
           message: _noticeMessage,
         );
       }
@@ -3138,16 +3640,20 @@ class _JsonTableState extends State<JsonTable> {
   /// Registers this pane's row operations as the session's headless
   /// handlers, so the public [JsonTableSession] actions and the
   /// built-in bars run the identical code paths.
-  void _registerSessionHandlers(JsonTableSession session) {
-    session.registerHeadlessHandlers(
+  JsonPaneBinding _registerSessionHandlers(JsonTableSession session) {
+    return session.registerHeadlessHandlers(
       encodeSelectedRows: _encodeSelectedRowsFromSession,
       encodeActiveRow: _encodeActiveRowFromSession,
       copyTargetText: _copyTargetTextFromSession,
+      selectTarget: _selectTargetFromSession,
       replaceCurrent: _replaceCurrentFromSession,
       replaceAll: _replaceAllFromSession,
       duplicateSelectedRows: _duplicateSelectedRowsFromSession,
       removeSelectedRows: _removeSelectedRowsFromSession,
       selectAllDisplayedRows: _selectAllDisplayedRowsFromSession,
+      undo: ({required bool redo}) => _undoFromSession(redo: redo),
+      canUndo: _canUndoFromSession,
+      canRedo: _canRedoFromSession,
     );
   }
 
@@ -3550,7 +4056,7 @@ class _JsonTableState extends State<JsonTable> {
       JsonEditorCommand(
         id: 'find',
         label: strings.find,
-        icon: Icons.search_rounded,
+        icon: style.icons.search,
         toggle: true,
         selected: _session.searchVisible,
         onInvoke: _openTableFind,
@@ -3584,40 +4090,26 @@ class _JsonTableState extends State<JsonTable> {
             _buildTargetPicker(document, targets, target, style, strings),
           ]
         : const <Widget>[];
-    final defaultToolbar = JsonEditorToolbar(
+    final details = JsonEditorToolbarDetails(
       document: doc,
       readOnly: widget.readOnly,
-      commands: commands,
-      canUndo: !widget.readOnly && doc.canUndo,
-      canRedo: !widget.readOnly && doc.canRedo,
-      onUndo: _tableUndo,
-      onRedo: _tableRedo,
+      undo: _tableUndo,
+      redo: _tableRedo,
+      canUndo: _canUndoFromSession(),
+      canRedo: _canRedoFromSession(),
+      isDirty: doc.isDirty,
+      markClean: doc.markClean,
       statusMessage: status,
+      commands: commands,
       style: style,
       strings: strings,
-      narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
       modeActions: modeActions,
+      narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
     );
+    final defaultToolbar = JsonEditorToolbar.fromDetails(details);
     final builder = widget.toolbarBuilder;
     if (builder == null) return defaultToolbar;
-    return builder(
-      context,
-      JsonEditorToolbarDetails(
-        document: doc,
-        readOnly: widget.readOnly,
-        undo: _tableUndo,
-        redo: _tableRedo,
-        canUndo: !widget.readOnly && doc.canUndo,
-        canRedo: !widget.readOnly && doc.canRedo,
-        isDirty: doc.isDirty,
-        markClean: doc.markClean,
-        statusMessage: status,
-        commands: commands,
-        style: style,
-        strings: strings,
-      ),
-      defaultToolbar,
-    );
+    return builder(context, details, defaultToolbar);
   }
 
   /// Tabulable targets, reused while the document and explicit target path
@@ -3647,13 +4139,14 @@ class _JsonTableState extends State<JsonTable> {
     _stageTargetPath = null;
     _stageRows = null;
     _stageColumnRows = null;
+    _stageColumnToken = null;
     _stageDiscoveredColumns = null;
     _stageDisplayColumnSource = null;
     _stageDisplayColumns = null;
     _stageDisplayColumnTrie = null;
     _stageSortRows = null;
     _stageSortColumns = null;
-    _stageSortIdentity = null;
+    _stageSortColumnId = null;
     _stageSortedRows = null;
     _stageMatchRows = null;
     _stageMatchColumns = null;
@@ -3709,11 +4202,13 @@ class _JsonTableState extends State<JsonTable> {
     final cached = _stageDiscoveredColumns;
     if (cached != null &&
         identical(_stageColumnRows, rows) &&
-        _stageColumnFlatten == widget.options.flattenNested) {
+        _stageColumnFlatten == widget.options.flattenNested &&
+        identical(_stageColumnToken, _session.targetToken)) {
       return cached;
     }
     _stageColumnRows = rows;
     _stageColumnFlatten = widget.options.flattenNested;
+    _stageColumnToken = _session.targetToken;
     _columnDiscoveryCount++;
     return _stageDiscoveredColumns = _collectColumns(document, rows);
   }
@@ -3751,19 +4246,19 @@ class _JsonTableState extends State<JsonTable> {
     if (cached != null &&
         identical(_stageSortRows, rows) &&
         identical(_stageSortColumns, allColumns) &&
-        _stageSortIdentity == _sortIdentity &&
+        _stageSortColumnId == _sortColumnId &&
         _stageSortAscending == _sortAscending) {
       return cached;
     }
     _stageSortRows = rows;
     _stageSortColumns = allColumns;
-    _stageSortIdentity = _sortIdentity;
+    _stageSortColumnId = _sortColumnId;
     _stageSortAscending = _sortAscending;
     _sortComputationCount++;
-    final columnByIdentity = <String, _TableColumn>{
-      for (final column in allColumns) column.identity: column,
+    final columnById = <JsonTableColumnId, _TableColumn>{
+      for (final column in allColumns) column.id: column,
     };
-    return _stageSortedRows = _sortedRows(document, rows, columnByIdentity);
+    return _stageSortedRows = _sortedRows(document, rows, columnById);
   }
 
   /// Search result, reused while rows, columns, query, options, and scope
@@ -3785,14 +4280,14 @@ class _JsonTableState extends State<JsonTable> {
         identical(_stageMatchColumns, columns) &&
         _stageMatchQuery == _session.searchQuery &&
         _stageMatchOptions == _session.searchOptions &&
-        _stageMatchScope == _session.searchColumnIdentity) {
+        _stageMatchScope == _session.searchColumnId) {
       return cached;
     }
     _stageMatchRows = sortedRows;
     _stageMatchColumns = columns;
     _stageMatchQuery = _session.searchQuery;
     _stageMatchOptions = _session.searchOptions;
-    _stageMatchScope = _session.searchColumnIdentity;
+    _stageMatchScope = _session.searchColumnId;
     if (_session.searchQuery.isNotEmpty) _matchComputationCount++;
     return _stageMatches = _computeTableMatches(
       document,
@@ -3871,6 +4366,7 @@ class _JsonTableState extends State<JsonTable> {
                 List<Object>.of(segments),
                 _labelFor(segments),
                 _identityForSegments(segments),
+                _session.columnIdForSegments(segments),
               ),
             );
             segments.removeLast();
@@ -3963,10 +4459,10 @@ class _JsonTableState extends State<JsonTable> {
   List<JsonNode> _sortedRows(
     JsonDocument document,
     List<JsonNode> rows,
-    Map<String, _TableColumn> columnByIdentity,
+    Map<JsonTableColumnId, _TableColumn> columnById,
   ) {
-    final identity = _sortIdentity;
-    final column = identity == null ? null : columnByIdentity[identity];
+    final sortId = _sortColumnId;
+    final column = sortId == null ? null : columnById[sortId];
     if (column == null) return rows;
     final entries = <({JsonNode row, Object? key})>[
       for (final row in rows)

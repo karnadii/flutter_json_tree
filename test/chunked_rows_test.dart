@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 JsonTreeSession _controller(int count, {int chunkSize = 3}) {
   final document = JsonDocumentController()
-    ..load({
+    ..loadValue({
       'items': [for (var i = 0; i < count; i++) i],
     });
   final controller = JsonTreeSession(document: document, chunkSize: chunkSize);
@@ -65,7 +65,7 @@ void main() {
 
     test('object chunks label entries and encode their slice', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'obj': {'a': 1, 'b': 2, 'c': 3, 'd': 4},
         });
       final controller = JsonTreeSession(document: document, chunkSize: 2);
@@ -102,7 +102,7 @@ void main() {
 
     test('chunkSize null disables chunking entirely', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'items': [for (var i = 0; i < 50; i++) i],
         });
       final controller = JsonTreeSession(document: document);
@@ -164,6 +164,29 @@ void main() {
             .length,
         10,
       );
+    });
+
+    test('non-positive chunkSize is rejected at construction and update', () {
+      final document = JsonDocumentController()
+        ..loadValue({
+          'items': [for (var i = 0; i < 5; i++) i],
+        });
+      addTearDown(document.dispose);
+      expect(
+        () => JsonTreeSession(document: document, chunkSize: 0),
+        throwsRangeError,
+      );
+      expect(
+        () => JsonTreeSession(document: document, chunkSize: -2),
+        throwsRangeError,
+      );
+
+      final controller = JsonTreeSession(document: document, chunkSize: 2);
+      addTearDown(controller.dispose);
+      final visibleBefore = controller.visibleNodes;
+      expect(() => controller.chunkSize = 0, throwsRangeError);
+      expect(controller.chunkSize, 2);
+      expect(controller.visibleNodes, same(visibleBefore));
     });
   });
 

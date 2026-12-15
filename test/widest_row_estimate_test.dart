@@ -22,7 +22,10 @@ void main() {
     for (var i = 0; i < 60; i++) {
       deep = {'k': deep};
     }
-    final document = JsonDocument.parse({'shallow': 'a' * 40, 'deep': deep});
+    final document = JsonDocument.fromValue({
+      'shallow': 'a' * 40,
+      'deep': deep,
+    });
     final indentWidth = JsonEditorStyle.defaults.metrics.indentWidth;
 
     // The deepest leaf alone needs at least 61 indent columns.
@@ -30,7 +33,7 @@ void main() {
   });
 
   test('values past the cap skip exact measurement but stay over the cap', () {
-    final document = JsonDocument.parse({'huge': 'a' * 200000});
+    final document = JsonDocument.fromValue({'huge': 'a' * 200000});
     expect(_estimate(document, maxWidth: 1000), greaterThan(1000));
   });
 
@@ -38,7 +41,7 @@ void main() {
     tester,
   ) async {
     final controller = JsonDocumentController()
-      ..load({'short': 'a', 'long': 'b' * 80});
+      ..loadValue({'short': 'a', 'long': 'b' * 80});
     addTearDown(controller.dispose);
     final session = JsonTreeSession(document: controller);
     addTearDown(session.dispose);

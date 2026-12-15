@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
@@ -17,8 +18,9 @@ typedef JsonEditorValueBuilder = JsonEditorValueDisplay? Function(
 
 /// Context passed to [JsonEditorValueBuilder] for a single value.
 @immutable
-class JsonEditorValueDetails {
+final class JsonEditorValueDetails {
   /// Creates value metadata for a custom value builder.
+  @internal
   const JsonEditorValueDetails({
     required this.node,
     required this.isExpanded,
@@ -98,7 +100,7 @@ class JsonEditorValueDetails {
 /// )
 /// ```
 @immutable
-class JsonEditorValueDisplay {
+final class JsonEditorValueDisplay {
   /// Creates a value display override.
   const JsonEditorValueDisplay({
     this.text,

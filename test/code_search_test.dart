@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/core/text_search.dart';
+import 'package:flutter_json_tree/src/widgets/code_perf_counters.dart';
 
 // Wide surface: the toolbar now measures its labeled buttons (the test
 // font is much wider than production fonts), so the labeled layout needs
@@ -26,7 +27,7 @@ Widget _wrap(
 }
 
 JsonDocumentController _controller(Object? data) =>
-    JsonDocumentController()..load(data);
+    JsonDocumentController()..loadValue(data);
 
 String _fieldText(WidgetTester tester) => tester
     .widget<TextField>(find.byKey(const ValueKey('jsonCodeField')))
@@ -36,19 +37,6 @@ String _fieldText(WidgetTester tester) => tester
 TextEditingController _findController(WidgetTester tester) => tester
     .widget<TextField>(find.byKey(const ValueKey('jsonFindField')))
     .controller!;
-
-// ignore: must_be_immutable
-class _CountingDocument extends JsonDocument {
-  _CountingDocument(super.nodes);
-
-  int encodeCalls = 0;
-
-  @override
-  String encode({String? indent}) {
-    encodeCalls++;
-    return super.encode(indent: indent);
-  }
-}
 
 void main() {
   group('text_search core', () {
@@ -254,7 +242,7 @@ void main() {
         'other': 1,
       });
       addTearDown(controller.dispose);
-      final session = JsonCodeSession();
+      final session = JsonCodeSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -443,8 +431,7 @@ void main() {
     testWidgets('toolbar does not re-encode on rebuilds with unchanged draft', (
       tester,
     ) async {
-      final counting = _CountingDocument(JsonDocument.parse({'a': 'x'}).nodes);
-      final controller = JsonDocumentController()..setDocument(counting);
+      final controller = JsonDocumentController()..loadValue({'a': 'x'});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -459,7 +446,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      counting.encodeCalls = 0;
+      JsonCodePerfCounters.reset();
       for (var i = 0; i < 3; i++) {
         await tester.pumpWidget(
           _wrap(
@@ -469,7 +456,7 @@ void main() {
         );
         await tester.pump();
       }
-      expect(counting.encodeCalls, 0);
+      expect(JsonCodePerfCounters.documentEncodes, 0);
     });
 
     testWidgets('Replace All keeps out-of-range capture references literal', (
@@ -645,7 +632,9 @@ void main() {
     });
 
     test('session navigation wraps and preserves by start offset', () {
-      final session = JsonCodeSession();
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+      final session = JsonCodeSession(document: document);
       addTearDown(session.dispose);
       session.updateSearch(
         query: 'x',
@@ -653,9 +642,9 @@ void main() {
         source: 'x x x',
       );
       expect(session.searchMatchCount, 3);
-      session.previousSearchMatch();
+      session.previousMatch();
       expect(session.currentSearchMatchIndex, 2);
-      session.nextSearchMatch();
+      session.nextMatch();
       expect(session.currentSearchMatchIndex, 0);
       session.selectSearchMatch(1);
       expect(session.currentSearchMatchIndex, 1);
@@ -720,7 +709,7 @@ void main() {
           'd': {'e': 'other'},
         });
         addTearDown(controller.dispose);
-        final session = JsonCodeSession();
+        final session = JsonCodeSession(document: controller);
         addTearDown(session.dispose);
         await tester.pumpWidget(
           _wrap(
@@ -806,7 +795,9 @@ void main() {
 
   group('match snapshots', () {
     test('searchMatches is one immutable snapshot per scan', () {
-      final session = JsonCodeSession();
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+      final session = JsonCodeSession(document: document);
       addTearDown(session.dispose);
       session.updateSearch(
         query: 'x',
@@ -826,6 +817,91 @@ void main() {
       );
       expect(before, hasLength(2));
       expect(session.searchMatches, hasLength(1));
+    });
+  });
+
+  group('G6 public Code search contract', () {
+    testWidgets('VIEW-03 immediate headless search, UTF-16 offsets and wrap', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      addTearDown(controller.dispose);
+      final session = JsonCodeSession(document: controller);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonCode.controlled(
+            document: controller,
+            session: session,
+            readOnly: false,
+            showToolbar: false,
+            showSearchBar: false,
+            showStatusBar: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(session.nextMatch(), isFalse);
+      expect(session.previousMatch(), isFalse);
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"text":"😀 alpha alpha"}',
+      );
+      await tester.pump();
+      session.search('😀');
+      expect(session.searchMatchCount, 1);
+      expect(session.searchMatches.single.start, 9);
+      expect(session.searchMatches.single.end, 11);
+      session.search('alpha');
+      expect(session.searchMatchCount, 2);
+      expect(session.currentSearchMatchIndex, 0);
+      expect(session.nextMatch(), isTrue);
+      expect(session.currentSearchMatchIndex, 1);
+      expect(session.nextMatch(), isTrue);
+      expect(session.currentSearchMatchIndex, 0);
+      expect(session.previousMatch(), isTrue);
+      expect(session.currentSearchMatchIndex, 1);
+      session.setSearchOptions(const JsonSearchOptions(regex: true));
+      session.search('(?=a)');
+      expect(session.searchMatchCount, greaterThan(1));
+      expect(session.currentSearchMatchIndex, 0);
+      expect(session.nextMatch(), isTrue);
+      expect(session.nextMatch(), isTrue);
+      session.clearSearch();
+      expect(session.searchQuery, isEmpty);
+      expect(session.searchMatchCount, 0);
+      expect(session.currentSearchMatchIndex, -1);
+      expect(session.searchOptions.regex, isTrue);
+      expect(session.nextMatch(), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('VIEW-04 raw draft copy is exact and never reformatted', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      addTearDown(controller.dispose);
+      final session = JsonCodeSession(document: controller);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonCode.controlled(
+            document: controller,
+            session: session,
+            readOnly: false,
+            showToolbar: false,
+            showSearchBar: false,
+            showStatusBar: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      const raw = '{"b":2,   "a":1}';
+      await tester.enterText(find.byKey(const ValueKey('jsonCodeField')), raw);
+      await tester.pump();
+      expect(session.copyTargetText(), raw);
     });
   });
 }

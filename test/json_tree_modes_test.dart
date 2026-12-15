@@ -25,7 +25,7 @@ void main() {
     'table applies custom value display and double-click toggles booleans',
     (tester) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'color': '#ff0000', 'active': false},
         ]);
       addTearDown(document.dispose);
@@ -76,7 +76,7 @@ void main() {
         ),
       );
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'name': 'Ada'},
         ]);
       addTearDown(document.dispose);
@@ -148,7 +148,7 @@ void main() {
     });
 
     testWidgets('controlled form drives the editor controller', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(document: document);
       addTearDown(editor.dispose);
@@ -210,7 +210,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(document: document);
       addTearDown(editor.dispose);
@@ -268,7 +268,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(document: document);
       addTearDown(editor.dispose);
@@ -314,7 +314,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(
         document: document,
@@ -368,7 +368,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       document.validator = (_, _) =>
           const JsonEditValidationResult.invalid('Blocked by host');
@@ -440,7 +440,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(
         document: document,
@@ -495,7 +495,7 @@ void main() {
     tester,
   ) async {
     final document = JsonDocumentController()
-      ..load([
+      ..loadValue([
         {'count': 27},
       ]);
     addTearDown(document.dispose);
@@ -548,7 +548,7 @@ void main() {
     'per-node permissions and row action settings propagate to modes',
     (tester) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'locked': 'private', 'open': 'editable'},
         ]);
       addTearDown(document.dispose);
@@ -559,19 +559,26 @@ void main() {
         JsonEditor.controlled(
           controller: editor,
           readOnly: false,
-          treeOptions: JsonTreeOptions(
-            showDefaultRowActions: false,
-            canEdit: gate,
-          ),
-          tableOptions: JsonTableOptions(showRowActions: false, canEdit: gate),
+          canEdit: gate,
+          treeOptions: const JsonTreeOptions(showDefaultRowActions: false),
+          tableOptions: const JsonTableOptions(showRowActions: false),
         ),
       );
       editor.requestMode(JsonEditorMode.code);
       await tester.pumpWidget(host());
       await tester.pumpAndSettle();
-      // A per-node canEdit callback keeps code mode read-only.
+      // A permission gate keeps whole-document code mode locked with a
+      // localized, announced reason.
       expect(find.byType(TextField), findsNothing);
       expect(find.text('Apply'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('jsonCodePermissionRestricted')),
+        findsOneWidget,
+      );
+      final result = editor.codeSession.apply();
+      expect(result.succeeded, isFalse);
+      expect(result.failure, JsonCodeDraftFailure.permissionRestricted);
+      expect(result.message, isNotNull);
       editor.requestMode(JsonEditorMode.table);
       await tester.pumpWidget(host());
       await tester.pumpAndSettle();
@@ -584,29 +591,21 @@ void main() {
     },
   );
 
-  testWidgets('a permission gate on one mode is enforced in every mode', (
+  testWidgets('standalone Tree and Table accept direct canEdit gates', (
     tester,
   ) async {
     final document = JsonDocumentController()
-      ..load([
+      ..loadValue([
         {'locked': 'private', 'open': 'editable'},
       ]);
     addTearDown(document.dispose);
-    final editor = JsonEditorController(
-      document: document,
-      initialMode: JsonEditorMode.table,
-    );
-    addTearDown(editor.dispose);
     bool gate(JsonNode node, JsonEditAction action) => node.key == 'open';
-
-    // Gate supplied only for the tree still locks table cells.
     await tester.pumpWidget(
       _wrap(
-        JsonEditor.controlled(
-          controller: editor,
+        JsonTable.controlled(
+          document: document,
           readOnly: false,
-          treeOptions: JsonTreeOptions(canEdit: gate),
-          tableOptions: const JsonTableOptions(showRowActions: false),
+          canEdit: gate,
         ),
       ),
     );
@@ -620,32 +619,17 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
 
-    // Gate supplied only for the table still keeps code read-only.
-    expect(editor.requestMode(JsonEditorMode.code), isTrue);
     await tester.pumpWidget(
       _wrap(
-        JsonEditor.controlled(
-          controller: editor,
+        JsonTree.controlled(
+          document: document,
           readOnly: false,
-          tableOptions: JsonTableOptions(canEdit: gate),
+          canEdit: (node, action) => false,
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Apply'), findsNothing);
-
-    // The host-level gate covers both panes too.
-    await tester.pumpWidget(
-      _wrap(
-        JsonEditor.controlled(
-          controller: editor,
-          readOnly: false,
-          canEdit: gate,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Apply'), findsNothing);
+    expect(find.textContaining('private'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -654,7 +638,7 @@ void main() {
   ) async {
     await _useTallSurface(tester);
     final document = JsonDocumentController()
-      ..load([
+      ..loadValue([
         {'a': 1},
       ]);
     addTearDown(document.dispose);
@@ -704,7 +688,7 @@ void main() {
   ) async {
     await _useTallSurface(tester);
     final document = JsonDocumentController()
-      ..load([
+      ..loadValue([
         {'id': 17},
       ]);
     addTearDown(document.dispose);
@@ -738,7 +722,7 @@ void main() {
   ) async {
     await _useTallSurface(tester);
     final document = JsonDocumentController()
-      ..load([
+      ..loadValue([
         {'name': 'Ada'},
       ]);
     addTearDown(document.dispose);
@@ -767,11 +751,104 @@ void main() {
     expect(document.document.nodeAtPath([0, 'name'])!.value, 'Grace');
   });
 
+  testWidgets('table cell keeps its draft when permission is revoked', (
+    tester,
+  ) async {
+    await _useTallSurface(tester);
+    final document = JsonDocumentController()
+      ..loadValue([
+        {'name': 'Ada'},
+      ]);
+    addTearDown(document.dispose);
+    var allowEditValue = true;
+    await tester.pumpWidget(
+      _wrap(
+        JsonTable.controlled(
+          document: document,
+          readOnly: false,
+          canEdit: (node, action) =>
+              action != JsonEditAction.editValue || allowEditValue,
+          options: const JsonTableOptions(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ada'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('jsonTableCellField'));
+    await tester.enterText(field, 'Grace');
+    await tester.pump();
+
+    allowEditValue = false;
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(document.document.nodeAtPath([0, 'name'])!.value, 'Ada');
+    expect(document.undoCount, 0);
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Grace');
+    expect(
+      find.text(JsonEditorStrings.defaults.edit.permissionRestricted),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('table rekey keeps the draft baseline for stale detection', (
+    tester,
+  ) async {
+    await _useTallSurface(tester);
+    final document = JsonDocumentController()
+      ..loadValue([
+        {'name': 'Ada'},
+      ]);
+    addTearDown(document.dispose);
+    final session = JsonTableSession(document: document);
+    addTearDown(session.dispose);
+    Widget table(Key key) => _wrap(
+      JsonTable.controlled(
+        key: key,
+        document: document,
+        session: session,
+        readOnly: false,
+        showToolbar: false,
+        showSearchBar: false,
+        showSelectionBar: false,
+        showStatusBar: false,
+      ),
+    );
+    await tester.pumpWidget(table(const ValueKey('table-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ada'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('jsonTableCellField'));
+    await tester.enterText(field, 'Grace');
+    await tester.pump();
+
+    final cell = document.document.nodeAtPath([0, 'name'])!;
+    document.setValue(cell.id, 'Marie');
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(table(const ValueKey('table-b')));
+    await tester.pumpAndSettle();
+    await tester.tap(field);
+    await tester.pump();
+
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(document.document.nodeAtPath([0, 'name'])!.value, 'Marie');
+    expect(document.undoCount, 1);
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Grace');
+    expect(find.text(JsonEditorStrings.defaults.draftOutdated), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('stale code draft offers confirmed overwrite as one undo step', (
     tester,
   ) async {
     await _useTallSurface(tester);
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     addTearDown(document.dispose);
     final editor = JsonEditorController(
       document: document,
@@ -801,11 +878,96 @@ void main() {
     expect(document.document.nodeAtPath(['a'])!.value, 3);
   });
 
+  testWidgets('overwrite confirmation is bound to the original session', (
+    tester,
+  ) async {
+    await _useTallSurface(tester);
+    final documentA = JsonDocumentController()..loadValue({'a': 1});
+    final documentB = JsonDocumentController()..loadValue({'a': 1});
+    addTearDown(documentA.dispose);
+    addTearDown(documentB.dispose);
+    final sessionA = JsonCodeSession(document: documentA);
+    final sessionB = JsonCodeSession(document: documentB);
+    addTearDown(sessionA.dispose);
+    addTearDown(sessionB.dispose);
+
+    // Give B a stale but valid draft at the same content revision as A.
+    await tester.pumpWidget(
+      _wrap(
+        JsonCode.controlled(
+          document: documentB,
+          session: sessionB,
+          readOnly: false,
+          showToolbar: false,
+          showSearchBar: false,
+          showStatusBar: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('jsonCodeField')),
+      '{"a": 2}',
+    );
+    documentB.setValue(documentB.document.root!.id, {'a': 3});
+    await tester.pumpAndSettle();
+    expect(sessionB.isStale, isTrue);
+    await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+    await tester.pumpAndSettle();
+
+    // Mount A in a host that can swap to B without replacing the Navigator,
+    // so the overwrite dialog stays open across the rebind.
+    final host = ValueNotifier<(JsonDocumentController, JsonCodeSession)>((
+      documentA,
+      sessionA,
+    ));
+    addTearDown(host.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body:
+              ValueListenableBuilder<(JsonDocumentController, JsonCodeSession)>(
+                valueListenable: host,
+                builder: (context, value, _) => JsonCode.controlled(
+                  document: value.$1,
+                  session: value.$2,
+                  readOnly: false,
+                ),
+              ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('jsonCodeField')),
+      '{"a": 2}',
+    );
+    documentA.setValue(documentA.document.root!.id, {'a': 3});
+    await tester.pumpAndSettle();
+    expect(
+      find.text(JsonEditorStrings.defaults.replaceWithDraft),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(JsonEditorStrings.defaults.replaceWithDraft));
+    await tester.pumpAndSettle();
+    host.value = (documentB, sessionB);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply').last);
+    await tester.pumpAndSettle();
+
+    // The dialog must not overwrite B just because the pane now shows it.
+    expect(documentB.document.toJson(), {'a': 3});
+    expect(sessionB.isDiverged, isTrue);
+    expect(documentA.document.toJson(), {'a': 3});
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('two tree sessions over one document stay isolated', (
     tester,
   ) async {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {'x': 1},
         'b': 2,
       });
@@ -835,7 +997,7 @@ void main() {
       int indentSpaces = 4,
     }) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load(data);
+      final document = JsonDocumentController()..loadValue(data);
       addTearDown(document.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -1142,7 +1304,7 @@ void main() {
     ) async {
       // Regression: one giant highlighted paragraph never finished layout.
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           for (var i = 0; i < 2500; i++)
             {
               'id': i,
@@ -1183,7 +1345,7 @@ void main() {
           4,
         );
         await tester.enterText(field, '{"a":2}');
-        controller.load({'a': 3});
+        controller.loadValue({'a': 3});
         await tester.pumpAndSettle();
         // A fresh load is a new document identity: the prior draft is
         // cleared (never an overwrite candidate) and the editor follows
@@ -1270,7 +1432,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -1351,7 +1513,7 @@ void main() {
         (TargetPlatform.android, LogicalKeyboardKey.controlLeft),
         (TargetPlatform.macOS, LogicalKeyboardKey.metaLeft),
       ]) {
-        final document = JsonDocumentController()..load({'a': 1});
+        final document = JsonDocumentController()..loadValue({'a': 1});
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(platform: platform),
@@ -1454,7 +1616,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(
         document: document,
@@ -1488,7 +1650,7 @@ void main() {
       tester,
     ) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(
         document: document,
@@ -1523,7 +1685,7 @@ void main() {
       final controller = await pumpCode(tester, {'a': 1});
       await tester.runAsync(() async {
         await expectLater(
-          controller.loadAsync([1, 2, 3], maxNodes: 1),
+          controller.loadValueAsync([1, 2, 3], maxNodes: 1),
           throwsFormatException,
         );
       });
@@ -1539,7 +1701,7 @@ void main() {
       tester,
     ) async {
       final controller = await pumpCode(tester, {'a': 1});
-      controller.load({'a': 9});
+      controller.loadValue({'a': 9});
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -1581,15 +1743,17 @@ void main() {
       Object? data, {
       bool readOnly = false,
       bool flattenNested = true,
+      JsonEditorCanEdit? canEdit,
     }) async {
       await _useTallSurface(tester);
-      final document = JsonDocumentController()..load(data);
+      final document = JsonDocumentController()..loadValue(data);
       addTearDown(document.dispose);
       await tester.pumpWidget(
         _wrap(
           JsonTable.controlled(
             document: document,
             readOnly: readOnly,
+            canEdit: canEdit,
             options: JsonTableOptions(flattenNested: flattenNested),
           ),
         ),
@@ -1783,6 +1947,42 @@ void main() {
       expect(controller.document.nodeAtPath([0, 'extra'])!.value, isTrue);
     });
 
+    testWidgets('revoking insert permission keeps a missing-cell draft', (
+      tester,
+    ) async {
+      var allowInsert = true;
+      final controller = await pumpTable(
+        tester,
+        records,
+        canEdit: (node, action) =>
+            action != JsonEditAction.insertInside || allowInsert,
+      );
+      final extraHeader = tester.getRect(find.text('extra'));
+      final insertPoint = Offset(
+        extraHeader.center.dx,
+        extraHeader.bottom + 18,
+      );
+      await tester.tapAt(insertPoint);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('jsonTableCellField'));
+      await tester.enterText(field, 'true');
+      await tester.pump();
+
+      allowInsert = false;
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(controller.document.nodeAtPath([0, 'extra']), isNull);
+      expect(controller.undoCount, 0);
+      expect(field, findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'true');
+      expect(
+        find.text(JsonEditorStrings.defaults.edit.permissionRestricted),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('sorting does not shift the header text', (tester) async {
       await pumpTable(tester, records);
       final before = tester.getRect(find.text('id'));
@@ -1949,7 +2149,7 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'name': 'Ada'},
         ]);
       addTearDown(document.dispose);
@@ -1988,7 +2188,7 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'name': 'Ada'},
         ]);
       final controller = JsonTreeSession(document: document);
@@ -2120,7 +2320,7 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'notes': 'one\ntwo\nthree\nfour\nfive'},
         ]);
       final controller = JsonTreeSession(document: document);

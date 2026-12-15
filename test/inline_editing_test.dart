@@ -30,7 +30,7 @@ void _useTallSurface(WidgetTester tester) {
 }
 
 JsonTreeSession _controller(Object? data) {
-  final document = JsonDocumentController()..load(data);
+  final document = JsonDocumentController()..loadValue(data);
   final controller = JsonTreeSession(document: document);
   addTearDown(() {
     controller.dispose();

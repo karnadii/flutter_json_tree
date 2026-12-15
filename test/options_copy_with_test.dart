@@ -12,7 +12,6 @@ void main() {
         vScroll.dispose();
         hScroll.dispose();
       });
-      bool canEdit(JsonNode node, JsonEditAction action) => true;
       final full = JsonTreeOptions(
         indentWidth: 20,
         initialExpandDepth: 2,
@@ -29,13 +28,11 @@ void main() {
         padding: const EdgeInsets.all(4),
         copyIndent: '  ',
         fullValueBuilder: (context, details) => const SizedBox.shrink(),
-        canEdit: canEdit,
         valueEditorBuilder: (context, details, defaultEditor) => defaultEditor,
         noMatchesBuilder: (context, query) => const SizedBox.shrink(),
       );
       // Omitting a parameter keeps the current value.
       expect(full.copyWith().indentWidth, 20);
-      expect(full.copyWith().canEdit, canEdit);
       expect(full.copyWith().copyIndent, '  ');
 
       expect(full.copyWith(indentWidth: () => null).indentWidth, isNull);
@@ -73,7 +70,6 @@ void main() {
         full.copyWith(fullValueBuilder: () => null).fullValueBuilder,
         isNull,
       );
-      expect(full.copyWith(canEdit: () => null).canEdit, isNull);
       expect(
         full.copyWith(valueEditorBuilder: () => null).valueEditorBuilder,
         isNull,
@@ -86,16 +82,13 @@ void main() {
       // Setting through a getter replaces the value.
       expect(full.copyWith(indentWidth: () => 7).indentWidth, 7);
       expect(full.copyWith(copyIndent: () => '\t').copyIndent, '\t');
-      expect(full.copyWith(canEdit: () => canEdit).canEdit, same(canEdit));
     });
 
     test('JsonTableOptions clears every nullable field', () {
-      bool canEdit(JsonNode node, JsonEditAction action) => true;
       void onCopy(JsonNode node) {}
       final full = JsonTableOptions(
         targetPath: const ['items', 0],
         valueBuilder: (context, details) => null,
-        canEdit: canEdit,
         onCopyValue: onCopy,
         onCopyPath: onCopy,
         copyIndent: '  ',
@@ -105,7 +98,6 @@ void main() {
 
       expect(full.copyWith(targetPath: () => null).targetPath, isNull);
       expect(full.copyWith(valueBuilder: () => null).valueBuilder, isNull);
-      expect(full.copyWith(canEdit: () => null).canEdit, isNull);
       expect(full.copyWith(onCopyValue: () => null).onCopyValue, isNull);
       expect(full.copyWith(onCopyPath: () => null).onCopyPath, isNull);
       expect(full.copyWith(copyIndent: () => null).copyIndent, isNull);
@@ -253,37 +245,37 @@ void main() {
     });
 
     test('session collections are unmodifiable views', () {
-      final code = JsonCodeSession();
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+      final code = JsonCodeSession(document: document);
       addTearDown(code.dispose);
       expect(code.isDiverged, isFalse);
       expect(code.hasDraft, isFalse);
       expect(() => code.collapsedFolds.add(1), throwsUnsupportedError);
-      code.setSearchQuery('x');
+      code.search('x');
       expect(code.searchQuery, 'x');
       code.setSearchOptions(const JsonSearchOptions(caseSensitive: true));
       expect(code.searchOptions.caseSensitive, isTrue);
       code.clearSearch();
       expect(code.searchQuery, '');
 
-      final table = JsonTableSession();
+      final table = JsonTableSession(document: document);
       addTearDown(table.dispose);
       expect(table.targetId, isNull);
       expect(table.targetPath, isNull);
-      expect(table.sortIdentity, isNull);
+      expect(table.columns, isEmpty);
+      expect(table.sortColumnId, isNull);
       expect(table.sortAscending, isTrue);
-      table.selectTarget(
-        id: const JsonNodeId(7),
-        path: const ['items'],
-        loadGeneration: 3,
-      );
-      expect(table.targetPath, ['items']);
-      expect(table.targetLoadGeneration, 3);
-      expect(() => table.targetPath!.add('other'), throwsUnsupportedError);
-      table.setSort(identity: 'name', ascending: false);
-      expect(table.sortIdentity, 'name');
-      expect(table.sortAscending, isFalse);
+      final target = table.selectTarget(const ['items']);
+      expect(target.succeeded, isFalse);
+      expect(target.failure, JsonTableTargetFailure.notMounted);
+      expect(table.targetPath, isNull);
+      expect(table.setSort(null).succeeded, isTrue);
+      expect(table.setSearchColumn(null).succeeded, isTrue);
+      expect(table.sortColumnId, isNull);
+      expect(() => table.columns.add(table.columns.first), throwsStateError);
       expect(
-        () => table.selectedRowIds.add(table.targetId!),
+        () => table.selectedRowIds.add(const JsonNodeId(1)),
         throwsUnsupportedError,
       );
     });

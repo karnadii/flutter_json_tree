@@ -8,6 +8,10 @@
 
 A Flutter package with standalone JSON widgets — `JsonTree` (hierarchy), `JsonCode` (JSON text), and `JsonTable` (array grid) — plus a switchable `JsonEditor` host. Virtualized scrolling, literal and regular-expression search in every pane, JSONPath queries, multi-row selection, keyboard navigation, localization, RTL layout support, and composable theming.
 
+## API stability
+
+Before 1.0, minor releases may introduce breaking changes without a deprecation period. Patch releases stay compatible. Check the [changelog](CHANGELOG.md) and migration guide before upgrading to a new minor version. Starting with 1.0, breaking changes require a new major version.
+
 ## Screenshots
 
 The tree view itself, in light and dark themes:
@@ -149,7 +153,7 @@ When `style` is omitted, every pane checks `JsonEditorTheme.styleOf(context)` an
 - **Platform targets:** Touch platforms (`android`, `ios`, `fuchsia`) use `6px` vertical padding, `36px` button targets, and `48px` menu rows; pointer platforms use `2px`, `24px`, and `40px`.
 - **Narrow screens (`< 600px`):** `JsonEditorMetrics.adaptive` uses `13px` text and `12px` per tree indentation level (vs. `14px` and `16px` on wider layouts). Code indentation is separate literal spaces (`JsonCodeOptions.indentSpaces`, default 4).
 - **Bars:** every pane stacks toolbar → find bar → notice strip → content → docked selection bar → footer/status in the same order. The shared find bar wraps its toggles and match controls onto a second row below `500px` (or when the measured wide row would not fit); toolbar labels never ellipsize — labeled buttons collapse to icon-only, then into a trailing **More** menu with Apply pinned; `JsonTreeSelectionBar` switches labeled actions to compact icon buttons below `380px`.
-- **Horizontal scrolling:** Overlay row actions remain pinned to the trailing viewport edge, and `JsonTreeFooter` auto-scrolls breadcrumbs to keep the active segment visible.
+- **Horizontal scrolling:** Overlay row actions remain pinned to the trailing viewport edge, and `JsonTreeStatusBar` auto-scrolls breadcrumbs to keep the active segment visible.
 
 ## Styling & Theming
 
@@ -403,7 +407,7 @@ session.search(
   ),
 );
 session.searchDebounced('query'); // 150 ms default debounce
-session.filterToMatches = true;   // hide non-matching branches
+session.setFilterToMatches(true); // hide non-matching branches
 session.nextMatch();
 session.previousMatch();
 session.clearSearch();
@@ -433,7 +437,7 @@ Unsupported JSONPath syntax (filters, slices, unions) throws `FormatException`. 
 
 ## Builders & Standalone Components
 
-Chrome slots share one rule: `showToolbar`, `showSearchBar`, `showSelectionBar`, and `showStatusBar` (direct parameters on `JsonTree`, `JsonCode`, `JsonTable`, and `JsonEditor`, all defaulting to `true`) decide **whether** a slot is shown; its builder only decides **what** it shows. Builders are never called while their slot is hidden, and hiding a bar never disables its keyboard shortcuts or session updates. Every pane ends with the same status bar: the focused-node breadcrumb in Tree, the target path and item counts in Table, and caret position, JSON validity, and line count in Code.
+Chrome slots share one rule: `showToolbar`, `showSearchBar`, `showSelectionBar`, and `showStatusBar` (direct parameters on `JsonTree`, `JsonCode`, `JsonTable`, and `JsonEditor`, all defaulting to `true`) decide whether a slot is available, and its builder only decides **what** it shows. For search, `showSearchBar` controls slot availability while visibility is a separate open state (`searchVisible`, initially collapsed); pass `initiallySearchVisible: true` to start open. When `showSearchBar: false`, the slot and its builder are never built, but shortcuts still update visibility state and `onSearchVisibilityChanged` for external chrome. Hiding a bar never disables its keyboard shortcuts or session updates. Every pane ends with the same status bar: the focused-node breadcrumb in Tree, the target path and item counts in Table, and caret position, JSON validity, and line count in Code.
 
 Every slot builder receives a details object with the resolved session/document, style, strings, and actions, plus the default widget. Three patterns work for all of them:
 
@@ -481,7 +485,7 @@ Every slot builder receives a details object with the resolved session/document,
 - **`contextMenuBuilder` / `enableContextMenu`:** Replace context-menu items or compose with the built-in ones it receives as `defaultItems` (`[...defaultItems, item]`), return `null` for the defaults, or return `const []` to suppress menus for a row. On web, hovering the tree suppresses the browser's native context menu so right-click opens only this menu. The default menu copies the path in every `copyPathFormats` entry, offers expand-all, collapse-all, and collapse-to-depth actions, and opens the full value of primitive rows.
 - **`fullValueBuilder`:** Replace the content of the "Show full value" dialog. `JsonTreeFullValueDetails` provides the node, complete value text, working `copy` and `close` callbacks, `style`, and `strings`; the dialog shell, semantic label, and `Escape` handling stay.
 - **`loadingBuilder` / `errorBuilder` / `emptyBuilder`:** Customize state views (`errorBuilder` receives `(BuildContext context, Object error, StackTrace? stackTrace)`).
-- **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`) is a thin adapter over the shared `JsonFindBar` bound to a `JsonTreeSession`; `JsonTreeSelectionBar` and `JsonTreeFooter` (`JsonTreeFooter(session: session)`) also bind to a session, and each can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`. `JsonEditorToolbar` is the detachable shared toolbar (explicit commands + callbacks), and `JsonFindBar` can be driven standalone through its plain values and callbacks.
+- **Standalone chrome:** `JsonTreeSearchBar` (including `hintStyle`) is a thin adapter over the shared `JsonFindBar` bound to a `JsonTreeSession`; `JsonTreeSelectionBar` and `JsonTreeStatusBar` (`JsonTreeStatusBar(session: session)`) also bind to a session, and each can be mounted independently of `JsonTree`. All three accept `trailing` widgets; the two bars also accept `narrowLayoutBreakpoint`. `JsonEditorToolbar` is the detachable shared toolbar (explicit commands + callbacks), and `JsonFindBar` can be driven standalone through its plain values and callbacks.
 
 ## Custom chrome / headless
 
@@ -532,9 +536,9 @@ ListenableBuilder(
 
 The surfaces by pane:
 
-- **`JsonCodeSession`**: `apply()` / `revert()` / `format()` / `minify()` / `replaceWithDraft()` returning a `JsonCodeDraftResult` (`succeeded`, a `JsonCodeDraftFailure` reason such as `staleDraft` or `invalidJson`, a localized `message`, and the rejected/accepted `JsonEditResult`); `replaceCurrent(String)` / `replaceAll(String)` find-and-replace in the draft (one local typing-undo step each); `copyText` (draft while editing, else document text); status getters `canApply`, `isStale` / `hasConflict`, `errorMessage`, `caretLine` / `caretColumn`, `isValid`, and `hasMountedEditor`. Actions need a mounted Code pane (the live draft buffer) and are no-op `notMounted` failures without one; `replaceWithDraft()` performs the confirmed overwrite immediately — confirmation and any revision re-check are the caller's job (`isStale`). Note Code keeps its compact Revert/Apply commit strip while a draft diverges even with `showToolbar: false`, so a hidden-toolbar app always has a built-in commit route unless it provides its own.
-- **`JsonTableSession`**: `encodeSelectedRows({String? indent})`, `encodeActiveRow()`, and `copyTargetText()` (selected displayed rows, else the active displayed row, else `null` — the toolbar Copy rule); `activeRowId` / `setActiveRow`; `replaceCurrent(String)` / `replaceAll(String)` (atomic batch), `duplicateSelectedRows()`, and `removeSelectedRows()` returning a `JsonTableEditResult` with a `JsonTableEditFailure` reason and affected count; `selectAllDisplayedRows()`; status getters `formattedTargetPath`, `rowCount`, `displayedRowCount`, `searchMatchCount`, and `currentSearchMatchIndex` (`targetPath` keeps the typed segments). Row actions need a mounted Table pane.
-- **`JsonTreeSession`**: the existing `expandAll()` / `collapseAll()`, `encodeSelection` / `encodeNode`, `search` / `nextMatch` / `previousMatch` / `replaceCurrent` / `replaceAll`, `filterToMatches` (with `setFilterToMatches`), and `searchOptions` scope, plus `focusedNode` / `focusedPath`, `encodeFocusedNode`, `encodeCopyTarget`, `searchVisible` / `setSearchVisible`, and the permission-gated `duplicateSelected()` / `removeSelected()` bulk edits.
+- **`JsonCodeSession`**: `apply()` / `revert()` / `format()` / `minify()` / `replaceWithDraft()` returning a `JsonCodeDraftResult` (`succeeded`, a `JsonCodeDraftFailure` reason such as `staleDraft` or `invalidJson`, a localized `message`, and the rejected/accepted `JsonEditResult`); `replaceCurrent(String)` / `replaceAll(String)` find-and-replace in the draft (one local typing-undo step each); `copyTargetText()` (exact draft while editing, else document text; `null` when no target); `search(query, {options})` / `setSearchOptions(options)` / `clearSearch()` and `nextMatch()` / `previousMatch()` returning `bool`; status getters `canApply`, `isStale` / `hasConflict`, `errorMessage`, `caretLine` / `caretColumn`, `isValid`, and `isMounted`. Actions need a mounted Code pane (the live draft buffer) and are no-op `notMounted` failures without one; `replaceWithDraft()` performs the confirmed overwrite immediately — confirmation and any revision re-check are the caller's job (`isStale`). Note Code keeps its compact Revert/Apply commit strip while a draft diverges even with `showToolbar: false`, so a hidden-toolbar app always has a built-in commit route unless it provides its own.
+- **`JsonTableSession`**: `selectTarget(List<Object> path)` returning `JsonTableTargetResult`; synchronous, unmodifiable `columns` (`JsonTableColumn` with typed `segments`, `label`, and `JsonTableColumnId`); `setSort(id, ascending:)` and `setSearchColumn(id)` returning `JsonTableColumnResult` (`JsonTableColumnFailure.invalidColumn` for foreign/stale/hidden IDs); `search(query, {options})` / `setSearchOptions(options)` / `clearSearch()`, `nextMatch()` / `previousMatch()` returning `bool`, `setFilterToMatches(bool)`; `isMounted`; `encodeSelectedRows({String? indent})`, `encodeActiveRow({String? indent})` (omitted/null compact, empty string multiline zero-indent, spaces indent), and `copyTargetText()` (selected displayed rows, else the active displayed row, else `null` — built-in Copy applies the pane's `copyIndent`); `activeRowId` / `setActiveRow`; `replaceCurrent(String)` / `replaceAll(String)` (atomic batch), `duplicateSelectedRows()`, and `removeSelectedRows()` returning a `JsonTableEditResult` with a `JsonTableEditFailure` reason and affected count; `selectAllDisplayedRows()`; status getters `formattedTargetPath`, `rowCount`, `displayedRowCount`, `searchMatchCount`, and `currentSearchMatchIndex` (`targetPath` keeps the typed segments). Row actions need a mounted Table pane.
+- **`JsonTreeSession`**: the existing `expandAll()` / `collapseAll()`, `encodeSelection` / `encodeNode`, `search` / `nextMatch` / `previousMatch` (both return `bool`) / `replaceCurrent` / `replaceAll`, `filterToMatches` (with `setFilterToMatches`), and `setSearchOptions`, plus `focusedNode` / `focusedPath`, `encodeFocusedNode`, explicit encoders with the compact/zero-indent/spaced `indent` contract, `copyTargetText()`, `setSearchOptions(options)`, `searchVisible` / `setSearchVisible`, `isMounted`, and the permission-gated `duplicateSelected()` / `removeSelected()` bulk edits.
 - **`JsonEditorController`**: `mode`, `requestMode`, and `hasPendingCodeDraft`, with the lazy per-mode sessions (`treeSession`, `codeSession`, `tableSession`).
 
 The example app's **Custom chrome** toggle demonstrates the whole path against the showcased `JsonEditor`.
@@ -604,7 +608,7 @@ This release replaces the single-widget API (`JsonTree(viewMode: …)`, `JsonTre
 | `JsonTree.searchBarBuilder` (and the same top-level parameters on `JsonEditor`) | `searchBarBuilder:` directly on `JsonTree` / `JsonCode` / `JsonTable` (`treeSearchBarBuilder` / `codeSearchBarBuilder` / `tableSearchBarBuilder` on `JsonEditor`); `noMatchesBuilder` stays in `JsonTreeOptions` |
 | Hard-coded two-space Table copy and the single default path format | `JsonTableOptions.copyIndent` (same semantics as Tree: `null` = compact), `JsonTableOptions.copyPathFormats`, `JsonTableOptions.selectionBarPlacement`, and `JsonTable.selectionBarBuilder` |
 | `copyWith` parameters such as `clearColor: true` (nullable fields could not be cleared) | `copyWith(color: () => null)` — every nullable `copyWith` parameter is now a `ValueGetter<T?>`: omit to keep, `() => null` to clear, `() => value` to set |
-| Mutable `JsonCodeSession` / `JsonTableSession` fields (`draft`, `targetId`, `sortIdentity`, …) | Read-only getters plus intent methods (`isDiverged`, `setSearchQuery`, `selectTarget`, `setSort`, …); widget plumbing is `@internal` |
+| Mutable `JsonCodeSession` / `JsonTableSession` fields (`draft`, `targetId`, `sortIdentity`, …) | Read-only getters plus intent methods (`isDiverged`, `search`, `selectTarget`, `setSort`, …); widget plumbing is `@internal` |
 
 ## License
 

@@ -1,21 +1,21 @@
 import 'package:meta/meta.dart';
 
-/// Options controlling how `JsonTreeEngine.search` matches nodes.
+/// Options controlling how Tree, Code, and Table search match text.
 @immutable
-class JsonSearchOptions {
+final class JsonSearchOptions {
   /// Creates search options.
   const JsonSearchOptions({
     this.caseSensitive = false,
     this.regex = false,
     this.wholeWord = false,
     this.maxPatternLength = 512,
-  });
+  }) : assert(maxPatternLength >= 0, 'maxPatternLength must not be negative');
 
   /// Whether matching distinguishes uppercase and lowercase letters.
   final bool caseSensitive;
 
-  /// Whether `JsonTreeEngine.search` treats the query as a regular
-  /// expression instead of a literal string.
+  /// Whether search treats the query as a regular expression instead of a
+  /// literal string.
   final bool regex;
 
   /// Whether matches must be whole words.

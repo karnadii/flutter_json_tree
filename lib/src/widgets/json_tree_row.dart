@@ -9,9 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../controller/json_tree_editing_target.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
-import '../core/json_edit.dart';
 import '../core/json_node.dart';
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';

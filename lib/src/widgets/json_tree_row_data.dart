@@ -9,7 +9,7 @@ import 'row_text_builder.dart';
 
 /// Context passed to `JsonTree.rowBuilder` for a single row.
 @immutable
-class JsonTreeRowData {
+final class JsonTreeRowData {
   /// Creates row metadata for a custom row builder.
   const JsonTreeRowData({
     required this.node,

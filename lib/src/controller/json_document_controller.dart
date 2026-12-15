@@ -3,13 +3,14 @@ import 'package:flutter/foundation.dart';
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
+import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
+import 'json_bound_session.dart';
 import 'json_document_core.dart';
-import 'json_tree_session.dart';
 
 /// Owns a JSON document, its edit history, and document-level schema
 /// diagnostics.
@@ -33,7 +34,7 @@ import 'json_tree_session.dart';
 /// history is cleared and bound sessions reset their view state. Ordinary
 /// edits, undo, and redo keep the identity and preserve session state by
 /// stable node id.
-class JsonDocumentController extends ChangeNotifier {
+final class JsonDocumentController extends ChangeNotifier {
   /// Creates a controller with an empty document.
   ///
   /// [validator] runs after built-in structural validation for every edit
@@ -55,7 +56,7 @@ class JsonDocumentController extends ChangeNotifier {
   }
 
   final JsonDocumentCore _core;
-  final Set<JsonTreeSession> _sessions = <JsonTreeSession>{};
+  final Set<JsonBoundSession> _sessions = <JsonBoundSession>{};
   bool _disposed = false;
 
   /// The internal document core backing this controller.
@@ -102,26 +103,19 @@ class JsonDocumentController extends ChangeNotifier {
   int get contentRevision => _core.contentRevision;
 
   /// Sessions currently bound to this controller.
-  ///
-  /// A bare controller (or one backing only code/table panes) has none;
-  /// tree view state exists only inside these sessions.
   @internal
-  Set<JsonTreeSession> get boundSessions =>
-      Set<JsonTreeSession>.unmodifiable(_sessions);
+  Set<JsonBoundSession> get boundSessions =>
+      Set<JsonBoundSession>.unmodifiable(_sessions);
 
   /// Binds [session] for lifecycle purposes (dispose cascade).
-  ///
-  /// Document synchronization itself flows one way: the session's engine
-  /// reads the core document directly and updates incrementally as the
-  /// core installs changes.
   @internal
-  void attachSession(JsonTreeSession session) {
+  void attachSession(JsonBoundSession session) {
     _sessions.add(session);
   }
 
   /// Removes a previously bound [session] without disposing it.
   @internal
-  void detachSession(JsonTreeSession session) {
+  void detachSession(JsonBoundSession session) {
     _sessions.remove(session);
   }
 
@@ -163,40 +157,79 @@ class JsonDocumentController extends ChangeNotifier {
   /// and notifies [documentListenable].
   void setDocument(JsonDocument document) => _core.setDocument(document);
 
-  /// Parses [data] synchronously and installs the resulting document.
+  /// Parses encoded JSON [source] synchronously and installs the document.
   ///
-  /// [maxDepth] bounds nesting and [maxNodes] bounds the emitted node count;
-  /// both are forwarded to [JsonDocument.parse] (defaulting to
+  /// Use [loadValue] for an already decoded Dart value (including a literal
+  /// [String]). [maxDepth] bounds nesting and [maxNodes] bounds the emitted
+  /// node count; both are forwarded to [JsonDocument.parse] (defaulting to
   /// [kMaxJsonDepth] and [kMaxJsonNodes]) and remembered as the defaults for
-  /// later edits.
+  /// later edits. A parse failure leaves the current document untouched.
   void load(
-    Object? data, {
+    String source, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) => _core.load(
-    data,
+    source,
     maxDepth: maxDepth,
     maxNodes: maxNodes,
     parseNestedJsonStrings: parseNestedJsonStrings,
     nestedJsonStringMaxLength: nestedJsonStringMaxLength,
   );
 
-  /// Parses [data] on a background isolate (main thread on the web).
+  /// Wraps an already decoded JSON [value] synchronously and installs it.
+  ///
+  /// A [String] value is data, not JSON text; use [load] for encoded source.
+  /// Limits and remembered options match [load].
+  void loadValue(
+    Object? value, {
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => _core.loadValue(
+    value,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
+
+  /// Parses encoded JSON [source] on a background isolate (main thread on the
+  /// web).
   ///
   /// A generation counter discards stale results when a newer load starts
   /// before the isolate finishes. [maxDepth] and [maxNodes] are forwarded to
   /// [JsonDocument.parse] in the same way as [load] and remembered as the
   /// defaults for later edits.
   Future<void> loadAsync(
-    Object? data, {
+    String source, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) => _core.loadAsync(
-    data,
+    source,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
+
+  /// Wraps an already decoded JSON [value] on a background isolate (main
+  /// thread on the web).
+  ///
+  /// A [String] value is data, not JSON text; use [loadAsync] for encoded
+  /// source. Stale-result handling matches [loadAsync].
+  Future<void> loadValueAsync(
+    Object? value, {
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => _core.loadValueAsync(
+    value,
     maxDepth: maxDepth,
     maxNodes: maxNodes,
     parseNestedJsonStrings: parseNestedJsonStrings,
@@ -231,6 +264,14 @@ class JsonDocumentController extends ChangeNotifier {
 
   /// Whether there is an edit to undo.
   bool get canUndo => _core.canUndo;
+
+  /// Next history entry that undo would restore, or `null`.
+  @internal
+  JsonEditHistoryEntry? get peekUndo => _core.peekUndo;
+
+  /// Next history entry that redo would restore, or `null`.
+  @internal
+  JsonEditHistoryEntry? get peekRedo => _core.peekRedo;
 
   /// Whether there is an undone edit to redo.
   bool get canRedo => _core.canRedo;
@@ -405,12 +446,20 @@ class JsonDocumentController extends ChangeNotifier {
   /// Replaces the whole document with the subtree at [id] as the new root.
   ///
   /// Recorded as a single undo step (undo restores the previous document).
-  /// Extracting the root itself is rejected. See
+  /// Extracting the root itself is rejected. [maxDepth] and [maxNodes]
+  /// override the limits remembered from [load] / [loadAsync]. See
   /// [JsonDocument.extractSubtree].
   JsonEditResult extractSubtree(
     JsonNodeId id, {
     JsonEditValidator? validator,
-  }) => _core.extractSubtree(id, validator: validator);
+    int? maxDepth,
+    int? maxNodes,
+  }) => _core.extractSubtree(
+    id,
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
 
   /// Applies [transform] to the JSON value of every canonical match of
   /// [expression] as a single undo step.

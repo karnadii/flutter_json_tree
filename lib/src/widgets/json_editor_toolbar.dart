@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
 import '../controller/json_document_controller.dart';
 import '../l10n/json_tree_strings.dart';
@@ -18,7 +19,7 @@ import 'chrome/json_editor_menu.dart';
 /// targets are rechecked by the invoker when a command runs, so a stale
 /// command can never bypass the active mode's editing rules.
 @immutable
-class JsonEditorCommand {
+final class JsonEditorCommand {
   /// Creates a command.
   const JsonEditorCommand({
     required this.id,
@@ -82,8 +83,9 @@ class JsonEditorCommand {
 /// rules. Suppressing the default bar must leave an accessible route to
 /// commit or discard an active draft.
 @immutable
-class JsonEditorToolbarDetails {
+final class JsonEditorToolbarDetails {
   /// Creates toolbar details.
+  @internal
   const JsonEditorToolbarDetails({
     required this.document,
     required this.readOnly,
@@ -97,6 +99,12 @@ class JsonEditorToolbarDetails {
     required this.commands,
     required this.style,
     required this.strings,
+    this.modeActions = const [],
+    this.trailing = const [],
+    this.undoTooltip,
+    this.redoTooltip,
+    this.narrowLayoutBreakpoint = 520,
+    this.padding,
   });
 
   /// Document controller supplying the document and history state.
@@ -134,6 +142,25 @@ class JsonEditorToolbarDetails {
 
   /// Resolved localized strings.
   final JsonEditorStrings strings;
+
+  /// Mode action widgets (for example the Table target picker), shown after
+  /// the commands and before the flexible status space.
+  final List<Widget> modeActions;
+
+  /// Extra widgets appended after the built-in actions.
+  final List<Widget> trailing;
+
+  /// Tooltip override for undo (for example "Undo typing").
+  final String? undoTooltip;
+
+  /// Tooltip override for redo.
+  final String? redoTooltip;
+
+  /// Width below which labeled actions collapse to icons.
+  final double narrowLayoutBreakpoint;
+
+  /// Padding around the bar contents; defaults from `style.metrics`.
+  final EdgeInsetsGeometry? padding;
 }
 
 /// Builds custom content for a toolbar slot.
@@ -166,13 +193,13 @@ class JsonEditorToolbar extends StatelessWidget {
     required this.commands,
     this.document,
     this.readOnly = false,
-    this.canUndo = false,
-    this.canRedo = false,
+    this.canUndo,
+    this.canRedo,
     this.onUndo,
     this.onRedo,
     this.undoTooltip,
     this.redoTooltip,
-    this.isDirty = false,
+    this.isDirty,
     this.statusMessage,
     this.style,
     this.strings,
@@ -181,6 +208,27 @@ class JsonEditorToolbar extends StatelessWidget {
     this.narrowLayoutBreakpoint = 520,
     this.padding,
   });
+
+  /// Rebuilds a toolbar with the exact action state, callbacks, mode actions,
+  /// tooltips, enabled states, style, and strings exposed by [details].
+  JsonEditorToolbar.fromDetails(JsonEditorToolbarDetails details, {super.key})
+    : commands = details.commands,
+      document = details.document,
+      readOnly = details.readOnly,
+      canUndo = details.canUndo,
+      canRedo = details.canRedo,
+      onUndo = details.undo,
+      onRedo = details.redo,
+      undoTooltip = details.undoTooltip,
+      redoTooltip = details.redoTooltip,
+      isDirty = details.isDirty,
+      statusMessage = details.statusMessage,
+      style = details.style,
+      strings = details.strings,
+      trailing = details.trailing,
+      modeActions = details.modeActions,
+      narrowLayoutBreakpoint = details.narrowLayoutBreakpoint,
+      padding = details.padding;
 
   /// Mode commands after history, in display order.
   final List<JsonEditorCommand> commands;
@@ -267,6 +315,20 @@ class JsonEditorToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final doc = document;
+    final needsDocumentFallback =
+        doc != null && (canUndo == null || canRedo == null || isDirty == null);
+    if (!needsDocumentFallback) return _buildToolbar(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        doc.documentListenable,
+        doc.metadataListenable,
+      ]),
+      builder: (context, _) => _buildToolbar(context),
+    );
+  }
+
+  Widget _buildToolbar(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: this.style);
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final strings =
@@ -274,8 +336,12 @@ class JsonEditorToolbar extends StatelessWidget {
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
     final doc = document;
-    final resolvedCanUndo = canUndo ?? doc?.canUndo ?? false;
-    final resolvedCanRedo = canRedo ?? doc?.canRedo ?? false;
+    final resolvedCanUndo = readOnly
+        ? false
+        : (canUndo ?? doc?.canUndo ?? false);
+    final resolvedCanRedo = readOnly
+        ? false
+        : (canRedo ?? doc?.canRedo ?? false);
     final resolvedDirty = isDirty ?? doc?.isDirty ?? false;
     final paletteBg = style.palette.background;
     final surface = paletteBg != null && paletteBg.a > 0

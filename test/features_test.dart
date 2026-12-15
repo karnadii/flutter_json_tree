@@ -57,7 +57,7 @@ void main() {
     final writes = <String>[];
     _mockClipboard(writes);
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'user': {'name': 'Ada'},
       });
     final controller = JsonTreeSession(document: document);
@@ -118,7 +118,7 @@ void main() {
     (tester) async {
       final tapped = <JsonNode>[];
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'group': {'nested': 1},
         });
       final controller = JsonTreeSession(document: document);
@@ -164,7 +164,7 @@ void main() {
     (tester) async {
       final writes = <String>[];
       _mockClipboard(writes);
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -279,7 +279,7 @@ void main() {
   testWidgets(
     'narrow search bar avoids overflow and shows focus border and error pill',
     (tester) async {
-      final document = JsonDocumentController()..load({'hello': 'world'});
+      final document = JsonDocumentController()..loadValue({'hello': 'world'});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -294,6 +294,7 @@ void main() {
               document: controller.documentController,
               session: controller,
               showSearchBar: true,
+              initiallySearchVisible: true,
             ),
           ),
         ),
@@ -315,7 +316,7 @@ void main() {
   ) async {
     const customGuideColor = Color(0xFFAA5500);
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {'b': 1},
       });
     final controller = JsonTreeSession(document: document);
@@ -330,6 +331,7 @@ void main() {
           document: controller.documentController,
           session: controller,
           showSearchBar: true,
+          initiallySearchVisible: true,
           style: const JsonEditorStyle(
             guides: JsonEditorGuideStyle(color: customGuideColor),
             icons: JsonEditorIcons(
@@ -343,7 +345,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.find_in_page), findsOneWidget);
+    expect(find.byIcon(Icons.find_in_page), findsWidgets);
 
     final painter =
         tester
@@ -370,7 +372,7 @@ void main() {
   testWidgets('footer shows selection badge and clears selection', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+    final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -464,7 +466,7 @@ void main() {
   testWidgets(
     'highlight selection style omits checkboxes and renders bordered indicator',
     (tester) async {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -545,7 +547,7 @@ void main() {
     'contiguous selected rows and selected parent subtrees merge seamlessly',
     (tester) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': 1,
           'b': 2,
           'c': 3,
@@ -760,7 +762,7 @@ void main() {
     (tester) async {
       final writes = <String>[];
       _mockClipboard(writes);
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -844,7 +846,8 @@ void main() {
     'search close button, Escape, and Ctrl+F update visibility and callbacks',
     (tester) async {
       final events = <bool>[];
-      final document = JsonDocumentController()..load({'needle': 1, 'hay': 2});
+      final document = JsonDocumentController()
+        ..loadValue({'needle': 1, 'hay': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -857,6 +860,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
+            initiallySearchVisible: true,
             onSearchVisibilityChanged: events.add,
           ),
         ),
@@ -904,33 +908,34 @@ void main() {
     'custom searchBar respects showSearchBar and onSearchVisibilityChanged, '
     'and Close search stays enabled with onSearchVisibilityChanged',
     (tester) async {
-      final document = JsonDocumentController()..load({'needle': 1, 'hay': 2});
+      final document = JsonDocumentController()
+        ..loadValue({'needle': 1, 'hay': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
         document.dispose();
       });
       final events = <bool>[];
-      var visible = true;
+      var builderCalls = 0;
 
       await tester.pumpWidget(
         _wrap(
-          StatefulBuilder(
-            builder: (context, setState) => JsonTree.controlled(
-              document: controller.documentController,
-              session: controller,
-              showSearchBar: visible,
-              searchBarBuilder: (_, _, _) => const Text('Custom Search'),
-              onSearchVisibilityChanged: (next) {
-                events.add(next);
-                setState(() => visible = next);
-              },
-            ),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            showSearchBar: true,
+            initiallySearchVisible: true,
+            searchBarBuilder: (_, _, _) {
+              builderCalls++;
+              return const Text('Custom Search');
+            },
+            onSearchVisibilityChanged: events.add,
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Custom Search'), findsOneWidget);
+      expect(builderCalls, 1);
 
       controller.search('needle');
       await tester.pumpAndSettle();
@@ -947,38 +952,30 @@ void main() {
       expect(controller.hasSearchQuery, isFalse);
       expect(events, [false]);
 
-      // Toggling host showSearchBar back to false from true also clears search.
-      visible = true;
-      await tester.pumpWidget(
-        _wrap(
-          JsonTree.controlled(
-            document: controller.documentController,
-            session: controller,
-            showSearchBar: true,
-            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
-            onSearchVisibilityChanged: events.add,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+      // Suppressing the slot hides the builder even when visibility is on,
+      // while the search state remains intact for external chrome.
+      controller.setSearchVisible(true);
       controller.search('hay');
-      await tester.pumpAndSettle();
-      expect(controller.hasSearchQuery, isTrue);
-
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
             document: controller.documentController,
             session: controller,
             showSearchBar: false,
-            searchBarBuilder: (_, _, _) => const Text('Custom Search'),
+            initiallySearchVisible: true,
+            searchBarBuilder: (_, _, _) {
+              builderCalls++;
+              return const Text('Custom Search');
+            },
             onSearchVisibilityChanged: events.add,
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Custom Search'), findsNothing);
-      expect(controller.hasSearchQuery, isFalse);
+      expect(builderCalls, 1);
+      expect(controller.hasSearchQuery, isTrue);
+      expect(controller.searchVisible, isTrue);
 
       // Close button stays available when onSearchVisibilityChanged is set even
       // if enableSearchShortcut is false.
@@ -989,6 +986,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
+            initiallySearchVisible: true,
             enableSearchShortcut: false,
             onSearchVisibilityChanged: closeEvents.add,
           ),
@@ -1000,7 +998,9 @@ void main() {
       await tester.tap(find.byTooltip('Close search'));
       await tester.pumpAndSettle();
       expect(find.byType(JsonTreeSearchBar), findsNothing);
+      expect(controller.hasSearchQuery, isFalse);
       expect(closeEvents, [false]);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -1009,7 +1009,7 @@ void main() {
     'cross-segment matches',
     (tester) async {
       final document = JsonDocumentController()
-        ..load({'primary': '#4F46E5', 'accent': '#00BFA5'});
+        ..loadValue({'primary': '#4F46E5', 'accent': '#00BFA5'});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1097,7 +1097,7 @@ void main() {
   testWidgets('bracketless tree guides in filter-to-matches mode compute continuation from visible '
       'rows', (tester) async {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'alpha': {'keep': 1, 'drop': 2},
         'bravo': 3,
       });
@@ -1149,7 +1149,7 @@ void main() {
   testWidgets('rootLabel customizes root display, footer breadcrumb, and a11y', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -1201,7 +1201,7 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.byType(JsonTreeFooter),
+        of: find.byType(JsonTreeStatusBar),
         matching: find.text('root'),
       ),
       findsOneWidget,
@@ -1239,7 +1239,7 @@ void main() {
     (tester) async {
       final circular = <String, Object?>{};
       circular['self'] = circular;
-      final document = JsonDocumentController()..load(circular);
+      final document = JsonDocumentController()..loadValue(circular);
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1270,6 +1270,7 @@ void main() {
                 document: controller.documentController,
                 session: controller,
                 showSearchBar: true,
+                initiallySearchVisible: true,
               ),
             ),
           ),
@@ -1296,7 +1297,7 @@ void main() {
     'enableTextSelection excludes chrome and a11y semantics remain clean',
     (tester) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'user': {'name': 'Ada'},
         });
       final controller = JsonTreeSession(document: document);
@@ -1311,6 +1312,7 @@ void main() {
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
+            initiallySearchVisible: true,
             style: const JsonEditorStyle(
               selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
@@ -1370,7 +1372,7 @@ void main() {
       );
 
       final breadcrumb = find.descendant(
-        of: find.byType(JsonTreeFooter),
+        of: find.byType(JsonTreeStatusBar),
         matching: find.text('user'),
       );
       expect(
@@ -1400,7 +1402,7 @@ void main() {
     'checkbox indents with row depth, keeps guides, and mirrors in RTL',
     (tester) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'group': {'child': 1},
         });
       final controller = JsonTreeSession(document: document);
@@ -1489,7 +1491,8 @@ void main() {
   testWidgets(
     'xs and lg metrics scale rows, checkboxes, actions, search bar, selection bar, and footer',
     (tester) async {
-      final document = JsonDocumentController()..load({'alpha': 1, 'beta': 2});
+      final document = JsonDocumentController()
+        ..loadValue({'alpha': 1, 'beta': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1520,6 +1523,7 @@ void main() {
                 document: controller.documentController,
                 session: controller,
                 showSearchBar: true,
+                initiallySearchVisible: true,
                 style: style,
                 options: const JsonTreeOptions(enableSelection: true),
               ),
@@ -1557,7 +1561,9 @@ void main() {
         final selectionBarHeight = tester
             .getSize(find.byType(JsonTreeSelectionBar))
             .height;
-        final footerHeight = tester.getSize(find.byType(JsonTreeFooter)).height;
+        final footerHeight = tester
+            .getSize(find.byType(JsonTreeStatusBar))
+            .height;
 
         return (
           rowHeight: rowHeight,

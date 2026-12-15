@@ -381,6 +381,28 @@ _runModeWorkload(VmServiceClient client, String text, int base) async {
   return (samples: samples, withDraft: withDraft, afterSwitches: afterSwitches);
 }
 
+JsonDocument _parseAny(
+  Object? data, {
+  int maxDepth = kMaxJsonDepth,
+  int maxNodes = kMaxJsonNodes,
+  bool parseNestedJsonStrings = false,
+  int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+}) => data is String
+    ? JsonDocument.parse(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      )
+    : JsonDocument.fromValue(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -418,17 +440,17 @@ void main() {
     final records = _records(_kBroadItems);
     final text = _jsonText(records);
     // Warm up the parser and string interning before measuring.
-    JsonDocument.parse(text);
-    JsonDocument.parse(records);
+    _parseAny(text);
+    _parseAny(records);
 
     await _measureParse(client, 'parse-broad-text', () {
-      return JsonDocument.parse(text);
+      return _parseAny(text);
     }, samplePeak: true);
     await _measureParse(client, 'parse-broad-decoded', () {
-      return JsonDocument.parse(records);
+      return _parseAny(records);
     }, samplePeak: true);
     _report(
-      'MEM parse-broad nodes=${JsonDocument.parse(text).length} '
+      'MEM parse-broad nodes=${_parseAny(text).length} '
       'textChars=${text.length}',
     );
   });
@@ -438,17 +460,17 @@ void main() {
     if (client == null) return;
     final records = _nestedRecords(_kNestedItems);
     final text = _jsonText(records);
-    JsonDocument.parse(text, parseNestedJsonStrings: true);
+    _parseAny(text, parseNestedJsonStrings: true);
 
     await _measureParse(client, 'parse-nested-off', () {
-      return JsonDocument.parse(text);
+      return _parseAny(text);
     });
     await _measureParse(client, 'parse-nested-on', () {
-      return JsonDocument.parse(text, parseNestedJsonStrings: true);
+      return _parseAny(text, parseNestedJsonStrings: true);
     });
     _report(
-      'MEM parse-nested nodesOff=${JsonDocument.parse(text).length} '
-      'nodesOn=${JsonDocument.parse(text, parseNestedJsonStrings: true).length} '
+      'MEM parse-nested nodesOff=${_parseAny(text).length} '
+      'nodesOn=${_parseAny(text, parseNestedJsonStrings: true).length} '
       'textChars=${text.length}',
     );
   });
@@ -458,15 +480,15 @@ void main() {
     if (client == null) return;
     final deep = _deepValue(_kDeepLevels);
     final text = _jsonText(deep);
-    JsonDocument.parse(deep);
+    _parseAny(deep);
 
     await _measureParse(client, 'parse-deep-decoded', () {
-      return JsonDocument.parse(deep);
+      return _parseAny(deep);
     });
     await _measureParse(client, 'parse-deep-text', () {
-      return JsonDocument.parse(text);
+      return _parseAny(text);
     });
-    final document = JsonDocument.parse(deep);
+    final document = _parseAny(deep);
     _report(
       'MEM parse-deep levels=$_kDeepLevels nodes=${document.length} '
       'depth=${document.depth} maxDepth=$kMaxJsonDepth',
@@ -479,7 +501,7 @@ void main() {
     if (client == null) return;
     final records = _records(_kBroadItems);
     final text = _jsonText(records);
-    JsonDocument.parse(text);
+    _parseAny(text);
 
     Object? decoded;
     await _measureParse(client, 'stage-decode', () {
@@ -487,13 +509,13 @@ void main() {
       // Re-wrap the decoded value as a trivial document so the shared
       // measurement helper has a result to hold; the decode is the
       // workload being sampled.
-      return JsonDocument.parse(const <Object?>[]);
+      return _parseAny(const <Object?>[]);
     });
     await _measureParse(client, 'stage-flatten', () {
-      return JsonDocument.parse(decoded);
+      return _parseAny(decoded);
     });
     await _measureParse(client, 'stage-combined', () {
-      return JsonDocument.parse(text);
+      return _parseAny(text);
     });
     decoded = null;
   });
@@ -506,7 +528,7 @@ void main() {
     // baseline so the first sample is not dominated by one-time setup.
     final warmup = JsonDocumentController()..load(text);
     warmup.dispose();
-    JsonDocument.parse(text);
+    _parseAny(text);
     final base = await _settledHeap(client);
 
     final disposeSamples = <int>[];
@@ -544,7 +566,8 @@ void main() {
     final draft = const JsonEncoder.withIndent('  ')
         .convert(_records(_kTypingItems));
     expect(draft.length, greaterThan(1000 * 1024));
-    final session = JsonCodeSession();
+    final document = JsonDocumentController();
+    final session = JsonCodeSession(document: document);
     final base = await _settledHeap(client);
 
     // Range-edit history, exactly the mounted editor's per-keystroke call.

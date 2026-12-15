@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import '../core/json_edit.dart';
+import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_edit_strings.dart';
 import '../l10n/json_tree_strings.dart';

@@ -46,7 +46,7 @@ bool _findToggled(WidgetTester tester) {
 }
 
 JsonDocumentController _controller(Object? data) =>
-    JsonDocumentController()..load(data);
+    JsonDocumentController()..loadValue(data);
 
 const _sharedMenuLabels = {
   'Copy JSON',
@@ -103,7 +103,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('jsonTreeViewport')),
       );
-      final footer = _top(tester, find.byType(JsonTreeFooter));
+      final footer = _top(tester, find.byType(JsonTreeStatusBar));
       expect(toolbar, lessThan(findBar));
       expect(findBar, lessThan(viewport));
       expect(viewport, lessThan(footer));
@@ -376,17 +376,17 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byType(JsonTreeFooter), findsOneWidget);
+      expect(find.byType(JsonTreeStatusBar), findsOneWidget);
       await tester.tap(find.textContaining('a :'));
       await tester.pump();
       expect(
         find.descendant(
-          of: find.byType(JsonTreeFooter),
+          of: find.byType(JsonTreeStatusBar),
           matching: find.text('a'),
         ),
         findsOneWidget,
       );
-      final treeHeight = tester.getSize(find.byType(JsonTreeFooter)).height;
+      final treeHeight = tester.getSize(find.byType(JsonTreeStatusBar)).height;
 
       // Table: target breadcrumb + item count (+ shown when filtered);
       // no status text remains in the toolbar.
@@ -482,17 +482,19 @@ void main() {
       treeSession.toggleSelected(treeDocument.document.nodes[1]);
       await tester.pump();
       expect(find.byType(JsonEditorToolbar), findsNothing);
-      expect(find.byType(JsonTreeFooter), findsNothing);
+      expect(find.byType(JsonTreeStatusBar), findsNothing);
       expect(find.byType(JsonFindBar), findsNothing);
       expect(find.byType(JsonTreeSelectionBar), findsNothing);
-      // Hiding bars never disables shortcuts: Ctrl+F still opens Find.
+      // Hiding the search slot never disables shortcuts: Ctrl+F updates the
+      // session visibility state and callbacks without building the slot.
       await tester.tap(find.textContaining('a :'));
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
       await tester.pump();
-      expect(find.byType(JsonFindBar), findsOneWidget);
+      expect(treeSession.searchVisible, isTrue);
+      expect(find.byType(JsonFindBar), findsNothing);
 
       // Code (view mode, so no commit strip replaces the hidden toolbar).
       await tester.pumpWidget(
@@ -551,7 +553,7 @@ void main() {
       );
       await tester.pump();
       expect(find.byType(JsonEditorToolbar), findsNothing);
-      expect(find.byType(JsonTreeFooter), findsNothing);
+      expect(find.byType(JsonTreeStatusBar), findsNothing);
       expect(find.byType(JsonFindBar), findsNothing);
       await tester.pumpWidget(
         _wrap(
@@ -591,8 +593,8 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(treeDefault, isA<JsonTreeFooter>());
-      expect(find.byType(JsonTreeFooter), findsOneWidget);
+      expect(treeDefault, isA<JsonTreeStatusBar>());
+      expect(find.byType(JsonTreeStatusBar), findsOneWidget);
 
       // Code status + search bars.
       Widget? codeStatusDefault;
@@ -661,7 +663,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(editorTreeDefault, isA<JsonTreeFooter>());
+      expect(editorTreeDefault, isA<JsonTreeStatusBar>());
       Widget? editorCodeDefault;
       await tester.pumpWidget(
         _wrap(

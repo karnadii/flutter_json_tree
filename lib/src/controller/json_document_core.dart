@@ -43,16 +43,14 @@ class JsonDocumentCore extends ChangeNotifier {
     ValueChanged<JsonDocumentChange>? onChanged,
     int maxHistoryEntries = 100,
     Object? schema,
-  }) : assert(maxHistoryEntries >= 0, 'maxHistoryEntries must not be negative'),
-       // ignore: prefer_initializing_formals
-       _schema = schema,
+  }) : _schema = schema, // ignore: prefer_initializing_formals
        // ignore: prefer_initializing_formals
        _validator = validator,
        // ignore: prefer_initializing_formals
        _onChanged = onChanged,
        _history = JsonEditHistory(maxEntries: maxHistoryEntries);
 
-  JsonDocument _document = JsonDocument(const []);
+  JsonDocument _document = JsonDocument.empty();
   final JsonEditHistory _history;
   JsonEditValidator? _validator;
   ValueChanged<JsonDocumentChange>? _onChanged;
@@ -268,6 +266,14 @@ class JsonDocumentCore extends ChangeNotifier {
   /// Whether there is an edit to undo.
   bool get canUndo => _history.canUndo;
 
+  /// Next history entry that undo would restore, or `null`.
+  @internal
+  JsonEditHistoryEntry? get peekUndo => _history.peekUndo;
+
+  /// Next history entry that redo would restore, or `null`.
+  @internal
+  JsonEditHistoryEntry? get peekRedo => _history.peekRedo;
+
   /// Whether there is an undone edit to redo.
   bool get canRedo => _history.canRedo;
 
@@ -325,59 +331,126 @@ class JsonDocumentCore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Parses [data] synchronously and installs the resulting document.
+  /// Parses encoded JSON [source] synchronously and installs the document.
   ///
   /// [maxDepth] bounds nesting and [maxNodes] bounds the emitted node
   /// count; both are remembered as the defaults for later edits. A parse
   /// failure changes nothing: the current document, generation, and any
   /// provisional insert all stay as they were.
   void load(
-    Object? data, {
+    String source, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
-  }) {
-    final document = JsonDocument.parse(
-      data,
+  }) => _installParsed(
+    JsonDocument.parse(
+      source,
       maxDepth: maxDepth,
       maxNodes: maxNodes,
       parseNestedJsonStrings: parseNestedJsonStrings,
       nestedJsonStringMaxLength: nestedJsonStringMaxLength,
-    );
+    ),
+    maxDepth,
+    maxNodes,
+  );
+
+  /// Wraps an already decoded [value] synchronously and installs the document.
+  ///
+  /// A [String] value is data, not JSON text; use [load] for encoded source.
+  void loadValue(
+    Object? value, {
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => _installParsed(
+    JsonDocument.fromValue(
+      value,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
+      parseNestedJsonStrings: parseNestedJsonStrings,
+      nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+    ),
+    maxDepth,
+    maxNodes,
+  );
+
+  void _installParsed(JsonDocument document, int maxDepth, int maxNodes) {
     _maxDepth = maxDepth;
     _maxNodes = maxNodes;
     _discardProvisionals();
     _installFreshLoad(document);
   }
 
-  /// Parses [data] on a background isolate (main thread on the web).
+  /// Parses encoded JSON [source] on a background isolate (main thread on the
+  /// web).
   ///
   /// A generation counter discards stale results when a newer load starts
   /// before the isolate finishes: neither a superseded nor a failed async
   /// load bumps the load generation or touches the current document.
   Future<void> loadAsync(
-    Object? data, {
+    String source, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => _loadAsync(
+    source,
+    isSource: true,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
+
+  /// Wraps an already decoded [value] on a background isolate (main thread on
+  /// the web).
+  ///
+  /// A [String] value is data, not JSON text; use [loadAsync] for encoded
+  /// source. Stale-result handling matches [loadAsync].
+  Future<void> loadValueAsync(
+    Object? value, {
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => _loadAsync(
+    value,
+    isSource: false,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
+
+  Future<void> _loadAsync(
+    Object? data, {
+    required bool isSource,
+    required int maxDepth,
+    required int maxNodes,
+    required bool parseNestedJsonStrings,
+    required int nestedJsonStringMaxLength,
   }) async {
     final generation = ++_loadRequestGeneration;
     final JsonDocument document;
     if (kIsWeb) {
-      document = JsonDocument.parse(
-        data,
-        maxDepth: maxDepth,
-        maxNodes: maxNodes,
-        parseNestedJsonStrings: parseNestedJsonStrings,
-        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      document = _parseLoadRequest(
+        _LoadRequest(
+          data,
+          isSource,
+          maxDepth,
+          maxNodes,
+          parseNestedJsonStrings,
+          nestedJsonStringMaxLength,
+        ),
       );
     } else {
       document = await compute(
         _parseForIsolate,
         _LoadRequest(
           data,
+          isSource,
           maxDepth,
           maxNodes,
           parseNestedJsonStrings,
@@ -594,40 +667,21 @@ class JsonDocumentCore extends ChangeNotifier {
   /// Replaces the whole document with the subtree at [id] as the new root.
   ///
   /// Recorded as a single undo step (undo restores the previous document).
-  /// Extracting the root itself is rejected.
+  /// Extracting the root itself is rejected. [maxDepth] and [maxNodes]
+  /// override the limits remembered from [load] / [loadAsync].
   @internal
-  JsonEditResult extractSubtree(JsonNodeId id, {JsonEditValidator? validator}) {
+  JsonEditResult extractSubtree(
+    JsonNodeId id, {
+    JsonEditValidator? validator,
+    int? maxDepth,
+    int? maxNodes,
+  }) {
     _discardProvisionals();
-    final node = _document.nodeById(id);
-    final rootNode = _document.root;
-    if (node == null || rootNode == null) {
-      return JsonEditResult(
-        document: _document,
-        edit: JsonSetValueEdit(targetId: id, value: null),
-        validation: const JsonEditValidationResult.invalid(
-          'The target node does not exist.',
-          code: JsonEditErrorCode.nodeNotFound,
-          source: JsonEditValidationSource.builtIn,
-        ),
-      );
-    }
-    if (node.id == rootNode.id) {
-      return JsonEditResult(
-        document: _document,
-        edit: JsonSetValueEdit(targetId: id, value: null),
-        validation: const JsonEditValidationResult.invalid(
-          'The root node cannot be extracted.',
-          code: JsonEditErrorCode.cannotExtractRoot,
-          source: JsonEditValidationSource.builtIn,
-        ),
-      );
-    }
     return applyEdit(
-      JsonSetValueEdit(
-        targetId: rootNode.id,
-        value: _document.subtreeJsonValue(node),
-      ),
+      JsonExtractSubtreeEdit(targetId: id),
       validator: validator,
+      maxDepth: maxDepth,
+      maxNodes: maxNodes,
     );
   }
 
@@ -647,7 +701,7 @@ class JsonDocumentCore extends ChangeNotifier {
     if (matches.isEmpty) {
       return JsonEditResult(
         document: _document,
-        edit: const JsonBatchEdit([]),
+        edit: const JsonBatchEdit.empty(),
         validation: const JsonEditValidationResult.valid(),
       );
     }
@@ -675,7 +729,7 @@ class JsonDocumentCore extends ChangeNotifier {
     if (matches.isEmpty) {
       return JsonEditResult(
         document: _document,
-        edit: const JsonBatchEdit([]),
+        edit: const JsonBatchEdit.empty(),
         validation: const JsonEditValidationResult.valid(),
       );
     }
@@ -737,6 +791,7 @@ class JsonDocumentCore extends ChangeNotifier {
         JsonDuplicateEdit(:final targetId) => targetId,
         JsonChangeTypeEdit(:final targetId) => targetId,
         JsonSortEdit(:final targetId) => targetId,
+        JsonExtractSubtreeEdit() => restored.root?.id,
         JsonBatchEdit(:final edits) => _batchUndoTarget(edits, restored),
       };
 
@@ -834,6 +889,7 @@ class JsonDocumentCore extends ChangeNotifier {
 class _LoadRequest {
   const _LoadRequest(
     this.data,
+    this.isSource,
     this.maxDepth,
     this.maxNodes,
     this.parseNestedJsonStrings,
@@ -841,16 +897,36 @@ class _LoadRequest {
   );
 
   final Object? data;
+  final bool isSource;
   final int maxDepth;
   final int maxNodes;
   final bool parseNestedJsonStrings;
   final int nestedJsonStringMaxLength;
 }
 
-JsonDocument _parseForIsolate(_LoadRequest request) => JsonDocument.parse(
-  request.data,
-  maxDepth: request.maxDepth,
-  maxNodes: request.maxNodes,
-  parseNestedJsonStrings: request.parseNestedJsonStrings,
-  nestedJsonStringMaxLength: request.nestedJsonStringMaxLength,
-);
+JsonDocument _parseLoadRequest(_LoadRequest request) {
+  final options = (
+    maxDepth: request.maxDepth,
+    maxNodes: request.maxNodes,
+    nested: request.parseNestedJsonStrings,
+    nestedMax: request.nestedJsonStringMaxLength,
+  );
+  return request.isSource
+      ? JsonDocument.parse(
+          request.data! as String,
+          maxDepth: options.maxDepth,
+          maxNodes: options.maxNodes,
+          parseNestedJsonStrings: options.nested,
+          nestedJsonStringMaxLength: options.nestedMax,
+        )
+      : JsonDocument.fromValue(
+          request.data,
+          maxDepth: options.maxDepth,
+          maxNodes: options.maxNodes,
+          parseNestedJsonStrings: options.nested,
+          nestedJsonStringMaxLength: options.nestedMax,
+        );
+}
+
+JsonDocument _parseForIsolate(_LoadRequest request) =>
+    _parseLoadRequest(request);

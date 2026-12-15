@@ -7,7 +7,7 @@ import 'json_tree_style.dart';
 /// Register it in `ThemeData.extensions` to theme every tree in the app. An
 /// explicit `JsonTree.style` still takes precedence.
 @immutable
-class JsonEditorTheme extends ThemeExtension<JsonEditorTheme> {
+final class JsonEditorTheme extends ThemeExtension<JsonEditorTheme> {
   /// Creates a theme extension wrapping [style].
   const JsonEditorTheme({required this.style});
 

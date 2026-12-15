@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../widgets/json_editor_modes.dart';
 import 'json_code_session.dart';
+import 'json_editor_transition_binding.dart';
 import 'json_document_controller.dart';
 import 'json_table_session.dart';
 import 'json_tree_session.dart';
@@ -21,23 +22,19 @@ import 'json_tree_session.dart';
 /// editor with a possibly-invalid draft is active; a refused request keeps
 /// the current mode, field text, focus, and error untouched. Leaving Code
 /// mode never applies or discards its draft.
-class JsonEditorController extends ChangeNotifier {
+final class JsonEditorController extends ChangeNotifier {
   /// Creates an editor controller for [document] starting in
   /// [initialMode] (Tree by default).
   JsonEditorController({
     required this.document,
     JsonEditorMode initialMode = JsonEditorMode.tree,
-  }) : _mode = ValueNotifier<JsonEditorMode>(initialMode) {
-    document.documentListenable.addListener(_onDocumentChanged);
-    _lastLoadGeneration = document.loadGeneration;
-  }
+  }) : _mode = ValueNotifier<JsonEditorMode>(initialMode);
 
   /// The borrowed document controller shared by all modes.
   final JsonDocumentController document;
 
   final ValueNotifier<JsonEditorMode> _mode;
-  bool Function()? _transitionGuard;
-  int _lastLoadGeneration = 0;
+  final ValueNotifier<bool> _pendingCodeDraft = ValueNotifier<bool>(false);
 
   JsonTreeSession? _treeSession;
   JsonCodeSession? _codeSession;
@@ -54,10 +51,19 @@ class JsonEditorController extends ChangeNotifier {
       _treeSession ??= JsonTreeSession(document: document);
 
   /// The code mode session, created lazily on first access.
-  JsonCodeSession get codeSession => _codeSession ??= JsonCodeSession();
+  JsonCodeSession get codeSession {
+    final existing = _codeSession;
+    if (existing != null) return existing;
+    final session = JsonCodeSession(document: document);
+    _codeSession = session;
+    session.addListener(_onCodeSessionChanged);
+    _pendingCodeDraft.value = session.isDiverged;
+    return session;
+  }
 
   /// The table mode session, created lazily on first access.
-  JsonTableSession get tableSession => _tableSession ??= JsonTableSession();
+  JsonTableSession get tableSession =>
+      _tableSession ??= JsonTableSession(document: document);
 
   /// Whether the tree session has been created.
   bool get hasTreeSession => _treeSession != null;
@@ -75,7 +81,22 @@ class JsonEditorController extends ChangeNotifier {
   /// creates the lazy session. Hosts use it for pending-draft
   /// indicators (for example `JsonModeToggle.hasPendingCodeDraft`)
   /// without reaching into the session.
-  bool get hasPendingCodeDraft => _codeSession?.isDiverged ?? false;
+  bool get hasPendingCodeDraft => _pendingCodeDraft.value;
+
+  /// Fires when [hasPendingCodeDraft] changes (false → true on divergence,
+  /// true → false on apply, revert, or a new load), never on every keystroke
+  /// while the flag stays true.
+  ///
+  /// Subscribes to the code session only when it is created; reading this
+  /// never creates the lazy code session.
+  ValueListenable<bool> get pendingCodeDraftListenable => _pendingCodeDraft;
+
+  void _onCodeSessionChanged() {
+    final next = _codeSession?.isDiverged ?? false;
+    if (next == _pendingCodeDraft.value) return;
+    _pendingCodeDraft.value = next;
+    notifyListeners();
+  }
 
   /// Requests a switch to [next]. Returns whether the switch happened.
   ///
@@ -87,44 +108,22 @@ class JsonEditorController extends ChangeNotifier {
   /// before the switch proceeds.
   bool requestMode(JsonEditorMode next) {
     if (next == _mode.value) return true;
-    final guard = _transitionGuard;
+    final guard = JsonEditorTransitionBinding.guardFor(this);
     if (guard != null && !guard()) return false;
     _mode.value = next;
     notifyListeners();
     return true;
   }
 
-  /// Registers (or clears, with `null`) the active editor's transition
-  /// guard.
-  ///
-  /// Internal: the mounted `JsonEditor` registers a guard while a tree
-  /// inline editor or table cell editor is mounted, and clears it on
-  /// unmount or when the editor closes. Code drafts never guard: leaving
-  /// Code keeps the draft in its session.
-  @internal
-  void setTransitionGuard(bool Function()? guard) {
-    _transitionGuard = guard;
-  }
-
-  void _onDocumentChanged() {
-    final generation = document.loadGeneration;
-    if (generation == _lastLoadGeneration) return;
-    _lastLoadGeneration = generation;
-    // A fresh load is a new document identity: code drafts and table
-    // targets never carry over. The tree session resets itself through its
-    // binding to the document controller.
-    _codeSession?.resetForNewLoad();
-    _tableSession?.resetForNewLoad();
-  }
-
   @override
   void dispose() {
-    document.documentListenable.removeListener(_onDocumentChanged);
-    _transitionGuard = null;
+    JsonEditorTransitionBinding.releaseAll(this);
+    _codeSession?.removeListener(_onCodeSessionChanged);
     _treeSession?.dispose();
     _codeSession?.dispose();
     _tableSession?.dispose();
     _mode.dispose();
+    _pendingCodeDraft.dispose();
     super.dispose();
   }
 }

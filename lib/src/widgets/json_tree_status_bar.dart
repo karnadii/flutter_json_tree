@@ -19,9 +19,9 @@ import 'chrome/json_editor_status_bar.dart';
 /// This is the Tree pane's content for the shared status bar
 /// ([JsonEditorStatusBar] is internal); every pane renders the same
 /// status-bar shell at the bottom of its layout.
-class JsonTreeFooter extends StatefulWidget {
+class JsonTreeStatusBar extends StatefulWidget {
   /// Creates an interactive breadcrumb footer bound to [session].
-  const JsonTreeFooter({
+  const JsonTreeStatusBar({
     super.key,
     required this.session,
     this.node,
@@ -77,10 +77,10 @@ class JsonTreeFooter extends StatefulWidget {
   final List<Widget> trailing;
 
   @override
-  State<JsonTreeFooter> createState() => _JsonTreeFooterState();
+  State<JsonTreeStatusBar> createState() => _JsonTreeStatusBarState();
 }
 
-class _JsonTreeFooterState extends State<JsonTreeFooter> {
+class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
   final ScrollController _breadcrumbScroll = ScrollController();
   bool _copied = false;
   bool _selectionCopied = false;
@@ -88,7 +88,7 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
   Timer? _selectionCopyTimer;
 
   @override
-  void didUpdateWidget(covariant JsonTreeFooter old) {
+  void didUpdateWidget(covariant JsonTreeStatusBar old) {
     super.didUpdateWidget(old);
     if (widget.node != old.node) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -10,12 +10,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_document_controller.dart';
+import '../controller/json_tree_editing_target.dart';
+import '../controller/json_pane_binding.dart';
 import '../controller/json_tree_engine.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_tree_replace.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
@@ -31,7 +34,7 @@ import '../theme/json_tree_theme.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
 import 'json_tree_context_menu.dart';
-import 'json_tree_footer.dart';
+import 'json_tree_status_bar.dart';
 import 'json_tree_full_value_dialog.dart';
 import 'json_tree_node_editor.dart';
 import 'json_tree_row.dart';
@@ -41,6 +44,8 @@ import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_tree_sticky_parents.dart';
 import 'json_document_host.dart';
+import 'json_editor_host_binding.dart';
+import 'json_history_permission.dart';
 import 'json_editor_options.dart';
 import 'json_editor_toolbar.dart';
 import 'json_value_typing.dart';
@@ -65,6 +70,7 @@ class JsonTree extends StatefulWidget {
     super.key,
     this.data,
     this.readOnly = true,
+    this.canEdit,
     this.style,
     this.strings,
     this.options = const JsonTreeOptions(),
@@ -72,7 +78,8 @@ class JsonTree extends StatefulWidget {
     this.onPathCopied,
     this.showScrollbar = true,
     this.scrollbarThumbVisibility,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -95,23 +102,20 @@ class JsonTree extends StatefulWidget {
     this.onChanged,
     this.validator,
     this.schema,
-    this.transitionGuardSink,
-  }) : document = null,
+  }) : _dataIsSource = false,
+       document = null,
        session = null;
 
-  /// Creates a tree driven by externally owned controllers.
-  ///
-  /// [document] is expected to have data already loaded, avoiding an empty
-  /// first frame and a second source of truth. When [session] is omitted,
-  /// the widget creates (and disposes) an internal session bound to
-  /// [document]; share [document] across panes with a distinct supplied
-  /// session per pane. The widget never loads or disposes caller-owned
+  /// Creates a tree that parses encoded JSON [source] with internally owned
   /// controllers.
-  const JsonTree.controlled({
+  ///
+  /// [source] must be valid JSON text; use the default constructor to show an
+  /// already decoded value, including a literal string.
+  const JsonTree.source({
     super.key,
-    required this.document,
-    this.session,
+    required String source,
     this.readOnly = true,
+    this.canEdit,
     this.style,
     this.strings,
     this.options = const JsonTreeOptions(),
@@ -119,7 +123,8 @@ class JsonTree extends StatefulWidget {
     this.onPathCopied,
     this.showScrollbar = true,
     this.scrollbarThumbVisibility,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -134,8 +139,59 @@ class JsonTree extends StatefulWidget {
     this.statusBarBuilder,
     this.searchBarBuilder,
     this.onEditRejected,
-    this.transitionGuardSink,
-  }) : data = null,
+    this.maxParseDepth = kMaxJsonDepth,
+    this.maxParseNodes = kMaxJsonNodes,
+    this.parseInIsolate = false,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.onChanged,
+    this.validator,
+    this.schema,
+  }) : data = source,
+       _dataIsSource = true,
+       document = null,
+       session = null;
+
+  /// Creates a tree driven by externally owned controllers.
+  ///
+  /// [document] is expected to have data already loaded, avoiding an empty
+  /// first frame and a second source of truth. When [session] is omitted,
+  /// the widget creates (and disposes) an internal session bound to
+  /// [document]; share [document] across panes with a distinct supplied
+  /// session per pane. The widget never loads or disposes caller-owned
+  /// controllers.
+  const JsonTree.controlled({
+    super.key,
+    required JsonDocumentController document,
+    this.session,
+    this.readOnly = true,
+    this.canEdit,
+    this.style,
+    this.strings,
+    this.options = const JsonTreeOptions(),
+    this.onJsonCopied,
+    this.onPathCopied,
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
+    this.emptyBuilder,
+    this.narrowLayoutBreakpoint = 520,
+    this.showToolbar = true,
+    this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.selectionBarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
+    this.onEditRejected,
+  }) : document = document, // ignore: prefer_initializing_formals
+       data = null,
+       _dataIsSource = false,
+       loadingBuilder = null,
+       errorBuilder = null,
        maxParseDepth = kMaxJsonDepth,
        maxParseNodes = kMaxJsonNodes,
        parseInIsolate = false,
@@ -151,18 +207,14 @@ class JsonTree extends StatefulWidget {
   /// controlled tree gets its data from the supplied document controller.
   final Object? data;
 
+  /// Whether [data] holds encoded JSON source rather than a decoded value.
+  final bool _dataIsSource;
+
   /// Externally owned document controller (controlled constructor only).
   final JsonDocumentController? document;
 
   /// Externally owned tree session, or `null` for an internal session.
   final JsonTreeSession? session;
-
-  /// Registers the transition guard with a hosting `JsonEditorController`.
-  ///
-  /// Internal plumbing provided by `JsonEditor`; standalone trees leave it
-  /// unset.
-  @internal
-  final ValueChanged<bool Function()?>? transitionGuardSink;
 
   /// Whether the tree is read-only (the default) and only offers viewer
   /// actions.
@@ -171,6 +223,12 @@ class JsonTree extends StatefulWidget {
   /// actions, editing context-menu entries, and editing keyboard
   /// shortcuts.
   final bool readOnly;
+
+  /// Per-node editing permission gate.
+  ///
+  /// Checked before any tree edit affordance, context-menu entry, shortcut,
+  /// or row action is shown or run. Structural limits still apply.
+  final JsonEditorCanEdit? canEdit;
 
   /// Visual style override.
   final JsonEditorStyle? style;
@@ -196,11 +254,20 @@ class JsonTree extends StatefulWidget {
   /// Overrides [Scrollbar.thumbVisibility] when [showScrollbar] is `true`.
   final bool? scrollbarThumbVisibility;
 
-  /// Whether the search bar slot starts visible.
+  /// Whether the built-in search bar slot is available.
   ///
-  /// `Ctrl`/`Cmd`+`F` still toggles visibility at runtime when
-  /// [enableSearchShortcut] is `true`.
+  /// Defaults to `true` (the slot still starts collapsed). When `false`, the
+  /// slot is suppressed and its builder is never called; search shortcuts
+  /// still update the session's search visibility state and invoke
+  /// [onSearchVisibilityChanged] for external chrome.
   final bool showSearchBar;
+
+  /// Whether the panel starts open when the search slot is available.
+  ///
+  /// Defaults to `false` so the published layout starts collapsed. Set to
+  /// `true` for explicitly open search; visibility remains independent of
+  /// [showSearchBar].
+  final bool initiallySearchVisible;
 
   /// Whether `Ctrl`/`Cmd`+`F` toggles the search bar visible/hidden.
   final bool enableSearchShortcut;
@@ -314,6 +381,12 @@ class _JsonTreeState extends State<JsonTree> {
   JsonDocumentController? _documentState;
   JsonTreeEngine? _engineState;
   bool _ownsSession = true;
+  JsonPaneBinding Function(bool Function())? _transitionGuardSink;
+  JsonPaneBinding? _transitionGuardBinding;
+  bool Function()? _transitionGuard;
+  JsonPaneBinding? _sessionBinding;
+  JsonTreeSession? _pendingSessionStateNotify;
+  bool _lifecycleSuspended = false;
   bool _bound = false;
   JsonTreeSession? _boundWidgetSession;
   int _appliedInitialDepthGeneration = -1;
@@ -400,6 +473,46 @@ class _JsonTreeState extends State<JsonTree> {
   bool _toolbarCopied = false;
   Timer? _toolbarCopyTimer;
 
+  void _setTransitionGuard(bool Function()? guard) {
+    _transitionGuard = guard;
+    _transitionGuardBinding?.release();
+    _transitionGuardBinding = null;
+    if (guard != null) {
+      _transitionGuardBinding = _transitionGuardSink?.call(guard);
+    }
+  }
+
+  void _scheduleDetachedNotify(JsonTreeSession session) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!session.isDisposed) session.notifyPaneStateChanged();
+    });
+  }
+
+  void _onFocusIdentityChanged() => _scheduleSessionStateNotify();
+
+  void _scheduleSessionStateNotify() {
+    final session = _sessionState;
+    if (session == null || _sessionBinding == null) return;
+    final pending = _pendingSessionStateNotify;
+    if (pending != null) {
+      if (!identical(pending, session)) _pendingSessionStateNotify = session;
+      return;
+    }
+    _pendingSessionStateNotify = session;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _pendingSessionStateNotify;
+      _pendingSessionStateNotify = null;
+      if (!mounted ||
+          target == null ||
+          !identical(target, _sessionState) ||
+          _sessionBinding == null ||
+          target.isDisposed) {
+        return;
+      }
+      target.notifyPaneStateChanged();
+    });
+  }
+
   void _setKeyboardNavigation(bool active) {
     if (_keyboardNavigationActive == active) return;
     setState(() => _keyboardNavigationActive = active);
@@ -429,6 +542,7 @@ class _JsonTreeState extends State<JsonTree> {
   JsonNodeId? _inlineNodeId;
   JsonTreeEditField _inlineField = JsonTreeEditField.value;
   bool _inlineProvisional = false;
+  _ProvisionalPermission? _provisionalPermission;
   bool _inlineDirty = false;
   String _draftKey = '';
   String _draftValue = '';
@@ -466,16 +580,23 @@ class _JsonTreeState extends State<JsonTree> {
     final documentSwapped = _bound && !identical(_documentState, document);
     if (!_bound || sessionSwapped || documentSwapped) {
       if (_bound) {
-        _sessionState?.unregisterHeadlessHandlers();
+        final previousSession = _sessionState;
+        final previousOwned = _ownsSession;
+        _sessionBinding?.release();
+        _sessionBinding = null;
+        if (previousSession != null && !previousOwned) {
+          _scheduleDetachedNotify(previousSession);
+        }
         _detachControllerListeners();
         _toolbarListenable = null;
-        widget.transitionGuardSink?.call(null);
+        _setTransitionGuard(null);
         _resetInlineSession(clearText: false);
         _resetFocusState();
-        if (_ownsSession) _sessionState?.dispose();
+        if (previousOwned) previousSession?.dispose();
         _sessionState = null;
         _engineState = null;
       }
+      final JsonTreeSession session;
       if (suppliedSession != null) {
         // A tree session is bound to one document controller for life
         // (its engine reads that controller's core directly), so a
@@ -488,23 +609,31 @@ class _JsonTreeState extends State<JsonTree> {
           );
         }
         _ownsSession = false;
-        _sessionState = suppliedSession;
+        session = suppliedSession;
       } else {
         _ownsSession = true;
-        _sessionState = JsonTreeSession(
+        session = JsonTreeSession(
           document: document,
           strings: widget.strings,
           format: widget.options.format,
           chunkSize: widget.options.chunkSize,
         );
       }
+      final JsonPaneBinding binding;
+      try {
+        binding = _registerSessionHandlers(session);
+      } catch (_) {
+        if (_ownsSession) session.dispose();
+        rethrow;
+      }
+      _sessionState = session;
+      _sessionBinding = binding;
       _boundWidgetSession = suppliedSession;
       _documentState = document;
-      _engineState = _session.engine;
-      _registerSessionHandlers(_session);
+      _engineState = session.engine;
       final chunkSize = widget.options.chunkSize;
-      if (chunkSize != null && _session.chunkSize != chunkSize) {
-        _session.chunkSize = chunkSize;
+      if (chunkSize != null && session.chunkSize != chunkSize) {
+        session.setChunkSizeSilently(chunkSize);
       }
       _bound = true;
       _appliedInitialDepthGeneration = -1;
@@ -520,6 +649,7 @@ class _JsonTreeState extends State<JsonTree> {
       _attachControllerListeners();
       _scheduleAdoptEditingTarget();
       _syncPresentationSoon();
+      _scheduleSessionStateNotify();
       return;
     }
     _documentState = document;
@@ -554,8 +684,10 @@ class _JsonTreeState extends State<JsonTree> {
         widget.options.horizontalScrollController == null;
     _horizontalController =
         widget.options.horizontalScrollController ?? ScrollController();
-    _isSearchVisible = widget.showSearchBar;
+    _isSearchVisible = widget.initiallySearchVisible;
     _inlineFocus.addListener(_onInlineFocusChanged);
+    _activeId.addListener(_onFocusIdentityChanged);
+    _footerId.addListener(_onFocusIdentityChanged);
   }
 
   /// Starts a session when the controller is already editing as the tree
@@ -604,6 +736,17 @@ class _JsonTreeState extends State<JsonTree> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final binding = JsonEditorHostBinding.maybeOf(context);
+    final sink = binding?.registerTransitionGuard;
+    if (!identical(sink, _transitionGuardSink)) {
+      _transitionGuardBinding?.release();
+      _transitionGuardBinding = null;
+      _transitionGuardSink = sink;
+      final guard = _transitionGuard;
+      if (sink != null && guard != null) {
+        _transitionGuardBinding = sink(guard);
+      }
+    }
     _resolveStyle();
     final strings = _strings;
     if (strings != _resolvedStrings) {
@@ -615,6 +758,9 @@ class _JsonTreeState extends State<JsonTree> {
   @override
   void didUpdateWidget(covariant JsonTree old) {
     super.didUpdateWidget(old);
+    if (old.readOnly != widget.readOnly || old.canEdit != widget.canEdit) {
+      _scheduleSessionStateNotify();
+    }
     if (old.options.enableContextMenu && !widget.options.enableContextMenu) {
       _releaseWebContextMenuSuppression();
     }
@@ -657,25 +803,10 @@ class _JsonTreeState extends State<JsonTree> {
     // session swaps by _bindDocument in the host builder; nothing to do here.
 
     if (widget.options.chunkSize != old.options.chunkSize &&
-        _sessionState != null) {
-      _session.chunkSize = widget.options.chunkSize;
-    }
-    final wasSearchVisible = _isSearchVisible;
-    if (widget.showSearchBar != old.showSearchBar) {
-      _isSearchVisible = widget.showSearchBar;
-      if (!_isSearchVisible) _isReplaceExpanded = false;
-    }
-    if (!wasSearchVisible && _isSearchVisible) {
-      _focusSearchSoon();
-    } else if (wasSearchVisible && !_isSearchVisible) {
-      if (_engineState?.hasSearchQuery ?? false) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_isSearchVisible && _controller.hasSearchQuery) {
-            _controller.clearSearch();
-          }
-        });
-      }
-      _restoreTreeFocus();
+        _sessionState != null &&
+        _session.chunkSize != widget.options.chunkSize) {
+      _session.setChunkSizeSilently(widget.options.chunkSize);
+      _scheduleSessionStateNotify();
     }
     if (widget.style != old.style || widget.strings != old.strings) {
       _resolveStyle();
@@ -695,6 +826,40 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   @override
+  void deactivate() {
+    super.deactivate();
+    if (!_bound || _lifecycleSuspended) return;
+    _lifecycleSuspended = true;
+    _transitionGuardBinding?.release();
+    _transitionGuardBinding = null;
+    _sessionBinding?.release();
+    _sessionBinding = null;
+    _detachControllerListeners();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (!_bound || !_lifecycleSuspended) return;
+    _lifecycleSuspended = false;
+    final session = _sessionState;
+    if (session == null) return;
+    final JsonPaneBinding binding;
+    try {
+      binding = _registerSessionHandlers(session);
+    } catch (_) {
+      return;
+    }
+    _sessionBinding = binding;
+    _attachControllerListeners();
+    final guard = _transitionGuard;
+    if (guard != null) {
+      _transitionGuardBinding = _transitionGuardSink?.call(guard);
+    }
+    _scheduleSessionStateNotify();
+  }
+
+  @override
   void dispose() {
     _releaseWebContextMenuSuppression();
     _editStatusTimer?.cancel();
@@ -703,10 +868,18 @@ class _JsonTreeState extends State<JsonTree> {
     _toolbarCopyTimer = null;
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
-    widget.transitionGuardSink?.call(null);
-    _sessionState?.unregisterHeadlessHandlers();
+    _setTransitionGuard(null);
+    _transitionGuardSink = null;
+    final disposedSession = _sessionState;
+    _sessionBinding?.release();
+    _sessionBinding = null;
+    if (disposedSession != null && !_ownsSession) {
+      _scheduleDetachedNotify(disposedSession);
+    }
     if (_bound) _detachControllerListeners();
-    if (_ownsSession) _sessionState?.dispose();
+    if (_ownsSession) disposedSession?.dispose();
+    _activeId.removeListener(_onFocusIdentityChanged);
+    _footerId.removeListener(_onFocusIdentityChanged);
     // The document controller is owned (and disposed) by JsonDocumentHost
     // or borrowed from the caller; never dispose it here.
     _scrollController.removeListener(_onScroll);
@@ -1386,7 +1559,10 @@ class _JsonTreeState extends State<JsonTree> {
     List<JsonTreeEncodedClipboardEntry>? entries,
     VoidCallback? onSuccess,
   }) async {
-    if (!await _writeClipboard(text, entries)) return;
+    if (!await _writeClipboard(text, entries)) {
+      if (mounted) _showNotice(_strings.copyFailed);
+      return;
+    }
     if (!mounted) return;
     onCopied?.call(text);
     onSuccess?.call();
@@ -1710,8 +1886,11 @@ class _JsonTreeState extends State<JsonTree> {
   bool _canEditAction(JsonNode node, JsonEditAction action) {
     if (widget.readOnly) return false;
     if (!_structurallyAllows(node, action)) return false;
-    return widget.options.canEdit?.call(node, action) ?? true;
+    return _gateAllows(node, action);
   }
+
+  bool _gateAllows(JsonNode node, JsonEditAction action) =>
+      widget.canEdit?.call(node, action) ?? true;
 
   /// Whether [node] behaves as an object parent for editing: a real
   /// object, or a nested-JSON string originating from an object.
@@ -1755,6 +1934,12 @@ class _JsonTreeState extends State<JsonTree> {
     final selected = controller.selectedNodes;
     if (selected.isEmpty) return false;
     return selected.every((node) => _canEditAction(node, action));
+  }
+
+  bool _gateAllowsSelection(JsonEditAction action) {
+    final gate = widget.canEdit;
+    if (gate == null) return true;
+    return controller.selectedNodes.every((node) => gate(node, action));
   }
 
   /// Whether a row shows an edit affordance in its first action slot.
@@ -1972,6 +2157,27 @@ class _JsonTreeState extends State<JsonTree> {
   }) {
     final local = _localDraftError(draft);
     if (local != null) return (id: null, error: local);
+    if (node != null) {
+      if (node.key != null &&
+          draft.key != null &&
+          draft.key != node.key &&
+          !_canEditAction(node, JsonEditAction.editKey)) {
+        return (id: null, error: _strings.edit.permissionRestricted);
+      }
+      if (draft.kind != node.kind &&
+          !_canEditAction(node, JsonEditAction.changeType)) {
+        return (id: null, error: _strings.edit.permissionRestricted);
+      }
+      if (!node.isCollection &&
+          draft.kind == node.kind &&
+          _draftJsonValue(draft) != node.value &&
+          !_canEditAction(node, JsonEditAction.editValue)) {
+        return (id: null, error: _strings.edit.permissionRestricted);
+      }
+    } else if (parent != null &&
+        !_canEditAction(parent, JsonEditAction.insertInside)) {
+      return (id: null, error: _strings.edit.permissionRestricted);
+    }
     final JsonEditResult result;
     if (node == null) {
       if (parent == null) {
@@ -2250,15 +2456,11 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   void _undo() {
-    if (widget.readOnly) return;
-    if (!controller.undo()) return;
-    _reportStatus(_strings.edit.undoneAnnouncement);
+    _undoFromSession(redo: false);
   }
 
   void _redo() {
-    if (widget.readOnly) return;
-    if (!controller.redo()) return;
-    _reportStatus(_strings.edit.redoneAnnouncement);
+    _undoFromSession(redo: true);
   }
 
   void _markClean() {
@@ -2309,12 +2511,21 @@ class _JsonTreeState extends State<JsonTree> {
   bool _canEditTargets(List<JsonNode> targets, JsonEditAction action) =>
       targets.every((target) => _canEditAction(target, action));
 
-  void _removeNode(
+  JsonTreeEditResult _removeNode(
     JsonNode node, {
     JsonEditAction permission = JsonEditAction.remove,
+    List<JsonNode>? targetsOverride,
   }) {
-    final targets = _editTargetsFor(node);
-    if (!_canEditTargets(targets, permission)) return;
+    final targets = targetsOverride ?? _editTargetsFor(node);
+    if (widget.readOnly) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly);
+    }
+    final gate = widget.canEdit;
+    if (gate != null && !targets.every((target) => gate(target, permission))) {
+      return const JsonTreeEditResult.failure(
+        JsonTreeEditFailure.permissionRestricted,
+      );
+    }
     final previous = controller.document;
     final target = _removalFocusTarget(node, previous);
     final JsonEditResult result;
@@ -2327,12 +2538,19 @@ class _JsonTreeState extends State<JsonTree> {
     }
     if (!result.applied) {
       _handleEditResult(result);
-      return;
+      return JsonTreeEditResult.failure(
+        JsonTreeEditFailure.rejected,
+        editResult: result,
+      );
     }
     _handleEditResult(
       result,
       successMessage: _strings.edit.removedAnnouncement,
       focusId: _resolveSurvivingFocus(target, node, previous),
+    );
+    return JsonTreeEditResult.success(
+      count: targets.length,
+      editResult: result,
     );
   }
 
@@ -2359,9 +2577,18 @@ class _JsonTreeState extends State<JsonTree> {
     );
   }
 
-  void _duplicateNode(JsonNode node) {
+  JsonTreeEditResult _duplicateNode(JsonNode node) {
     final targets = _editTargetsFor(node);
-    if (!_canEditTargets(targets, JsonEditAction.duplicate)) return;
+    if (widget.readOnly) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly);
+    }
+    final gate = widget.canEdit;
+    if (gate != null &&
+        !targets.every((target) => gate(target, JsonEditAction.duplicate))) {
+      return const JsonTreeEditResult.failure(
+        JsonTreeEditFailure.permissionRestricted,
+      );
+    }
     final JsonEditResult result;
     if (targets.length > 1) {
       result = controller.applyEdits([
@@ -2371,20 +2598,37 @@ class _JsonTreeState extends State<JsonTree> {
     } else {
       result = controller.duplicate(node.id);
     }
+    if (!result.applied) {
+      _handleEditResult(result);
+      return JsonTreeEditResult.failure(
+        JsonTreeEditFailure.rejected,
+        editResult: result,
+      );
+    }
     _handleEditResult(result);
+    return JsonTreeEditResult.success(
+      count: targets.length,
+      editResult: result,
+    );
   }
 
   /// Registers this pane's focus/visibility/bulk-edit operations as the
   /// session's headless handlers, so the public [JsonTreeSession]
   /// getters/actions and the built-in bars run the identical code
   /// paths (including the read-only/`canEdit` gates below).
-  void _registerSessionHandlers(JsonTreeSession session) {
-    session.registerHeadlessHandlers(
+  JsonPaneBinding _registerSessionHandlers(JsonTreeSession session) {
+    return session.registerHeadlessHandlers(
       focusedNode: _focusedNodeFromSession,
       searchVisible: () => _isSearchVisible,
       setSearchVisible: _setSearchVisible,
       duplicateSelected: _duplicateSelectedFromSession,
       removeSelected: _removeSelectedFromSession,
+      beginEdit: _beginEditFromSession,
+      replaceCurrent: _replaceCurrentFromSession,
+      replaceAll: _replaceAllFromSession,
+      undo: ({required bool redo}) => _undoFromSession(redo: redo),
+      canUndo: _canUndoFromSession,
+      canRedo: _canRedoFromSession,
       copyTargetText: _copyTargetTextFromSession,
     );
   }
@@ -2398,23 +2642,194 @@ class _JsonTreeState extends State<JsonTree> {
     return engine.document.nodeById(id);
   }
 
-  void _duplicateSelectedFromSession() {
-    if (widget.readOnly || !controller.hasSelection) return;
-    if (!_canEditSelection(JsonEditAction.duplicate)) return;
-    _duplicateNode(controller.selectedNodes.first);
+  JsonTreeEditResult _duplicateSelectedFromSession() {
+    if (widget.readOnly) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly);
+    }
+    if (!controller.hasSelection) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.noSelection);
+    }
+    if (!_gateAllowsSelection(JsonEditAction.duplicate)) {
+      return const JsonTreeEditResult.failure(
+        JsonTreeEditFailure.permissionRestricted,
+      );
+    }
+    return _duplicateNode(controller.selectedNodes.first);
   }
 
-  void _removeSelectedFromSession() {
-    if (widget.readOnly || !controller.hasSelection) return;
-    if (!_canEditSelection(JsonEditAction.remove)) return;
-    _removeNode(controller.selectedNodes.first);
+  JsonTreeEditResult _removeSelectedFromSession() {
+    if (widget.readOnly) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly);
+    }
+    if (!controller.hasSelection) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.noSelection);
+    }
+    if (!_gateAllowsSelection(JsonEditAction.remove)) {
+      return const JsonTreeEditResult.failure(
+        JsonTreeEditFailure.permissionRestricted,
+      );
+    }
+    return _removeNode(controller.selectedNodes.first);
+  }
+
+  JsonTreeEditResult _beginEditFromSession(
+    JsonNodeId nodeId,
+    JsonTreeEditField field,
+  ) {
+    if (widget.readOnly) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly);
+    }
+    final node = controller.document.nodeById(nodeId);
+    if (node == null || node.isClosingBracket) {
+      return const JsonTreeEditResult.failure(
+        JsonTreeEditFailure.invalidTarget,
+      );
+    }
+    if (!_canBeginEdit(node, field)) {
+      return const JsonTreeEditResult.failure(
+        JsonTreeEditFailure.permissionRestricted,
+      );
+    }
+    _beginEdit(node, field);
+    return const JsonTreeEditResult.success();
+  }
+
+  JsonTreeEditResult _replaceFromSession(
+    String replacement,
+    JsonTreeReplaceScope scope,
+    JsonEditValidator? validator,
+    bool Function(JsonNode node, bool isKey)? canReplace, {
+    required bool all,
+  }) {
+    if (widget.readOnly) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly);
+    }
+    bool merged(JsonNode node, bool isKey) {
+      final action = isKey ? JsonEditAction.editKey : JsonEditAction.editValue;
+      if (!_gateAllows(node, action)) return false;
+      return canReplace?.call(node, isKey) ?? true;
+    }
+
+    final result = all
+        ? controller.replaceAll(
+            replacement,
+            scope: scope,
+            canReplace: merged,
+            validator: validator,
+          )
+        : controller.replaceCurrent(
+            replacement,
+            scope: scope,
+            canReplace: merged,
+            validator: validator,
+          );
+    if (result.deniedCount > 0) {
+      _showNotice(_strings.edit.permissionRestricted);
+      return JsonTreeEditResult.failure(
+        JsonTreeEditFailure.permissionRestricted,
+        replaceResult: result,
+      );
+    }
+    final editResult = result.editResult;
+    if (editResult != null && !editResult.applied) {
+      _handleEditResult(editResult);
+      return JsonTreeEditResult.failure(
+        JsonTreeEditFailure.rejected,
+        editResult: editResult,
+        replaceResult: result,
+      );
+    }
+    return JsonTreeEditResult.success(
+      count: result.replacedCount,
+      editResult: editResult,
+      replaceResult: result,
+    );
+  }
+
+  JsonTreeEditResult _replaceCurrentFromSession(
+    String replacement,
+    JsonTreeReplaceScope scope,
+    JsonEditValidator? validator,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+  ) => _replaceFromSession(
+    replacement,
+    scope,
+    validator,
+    canReplace,
+    all: false,
+  );
+
+  JsonTreeEditResult _replaceAllFromSession(
+    String replacement,
+    JsonTreeReplaceScope scope,
+    JsonEditValidator? validator,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+  ) =>
+      _replaceFromSession(replacement, scope, validator, canReplace, all: true);
+
+  bool _gateAllowsHistory({required bool redo}) {
+    final gate = widget.canEdit;
+    if (gate == null) return true;
+    final entry = redo
+        ? _documentController.peekRedo
+        : _documentController.peekUndo;
+    if (entry == null) return true;
+    return historyEditAllowed(
+      edit: entry.edit,
+      current: _documentController.document,
+      restored: entry.document,
+      gate: gate,
+      undo: !redo,
+      affectedNodeId: entry.affectedNodeId,
+    );
+  }
+
+  bool _canUndoFromSession() =>
+      !widget.readOnly &&
+      _gateAllowsHistory(redo: false) &&
+      _documentController.canUndo;
+
+  bool _canRedoFromSession() =>
+      !widget.readOnly &&
+      _gateAllowsHistory(redo: true) &&
+      _documentController.canRedo;
+
+  JsonTreeEditResult _undoFromSession({required bool redo}) {
+    if (widget.readOnly) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly);
+    }
+    if (!_gateAllowsHistory(redo: redo)) {
+      _showNotice(_strings.edit.permissionRestricted);
+      return const JsonTreeEditResult.failure(
+        JsonTreeEditFailure.permissionRestricted,
+      );
+    }
+    if (_inlineNodeId != null && !_tryLeaveInlineSession()) {
+      return const JsonTreeEditResult.failure(JsonTreeEditFailure.rejected);
+    }
+    final applied = redo
+        ? _documentController.redo()
+        : _documentController.undo();
+    if (!applied) {
+      return JsonTreeEditResult.failure(
+        redo
+            ? JsonTreeEditFailure.nothingToRedo
+            : JsonTreeEditFailure.nothingToUndo,
+      );
+    }
+    _reportStatus(
+      redo
+          ? _strings.edit.redoneAnnouncement
+          : _strings.edit.undoneAnnouncement,
+    );
+    return const JsonTreeEditResult.success(count: 1);
   }
 
   /// Toolbar Copy text: selection else focused node, mirroring
-  /// [_copyValue]'s encoding (chunk slices, collections, raw
-  /// primitives) with the pane's copy indent unless overridden.
-  String? _copyTargetTextFromSession({String? indent}) {
-    final effective = indent ?? widget.options.copyIndent;
+  /// [_copyValue]'s encoding (chunk slices, collections, raw primitives)
+  /// with the pane's configured copy indent.
+  String? _copyTargetTextFromSession() {
+    final effective = widget.options.copyIndent;
     if (controller.hasSelection) {
       return controller.encodeSelection(indent: effective);
     }
@@ -2429,13 +2844,34 @@ class _JsonTreeState extends State<JsonTree> {
     return '${node.value}';
   }
 
+  /// Whether an asynchronous pane command still holds the binding and document
+  /// it started with.
+  ///
+  /// Clipboard I/O can outlive a keyed rekey, a controller swap, or a document
+  /// reload. Commands check this after every await before touching a node id
+  /// that may now refer to different content.
+  bool _stillBoundTo(
+    JsonPaneBinding? binding,
+    JsonDocument document,
+    int generation,
+  ) {
+    if (!mounted || binding == null || !binding.isActive) return false;
+    if (!identical(_sessionBinding, binding) || _documentState == null) {
+      return false;
+    }
+    return _documentController.loadGeneration == generation &&
+        identical(_documentController.document, document);
+  }
+
   Future<void> _cutNode(JsonNode node) async {
     final multi = _isMultiSelection(node);
     final allowed = multi
         ? _canEditSelection(JsonEditAction.cut)
         : _canEditAction(node, JsonEditAction.cut);
     if (!allowed) return;
+    final binding = _sessionBinding;
     final document = controller.document;
+    final generation = _documentController.loadGeneration;
     final cutNodes = multi ? controller.selectedNodes : <JsonNode>[node];
     final text = multi
         ? controller.encodeSelection()
@@ -2445,8 +2881,18 @@ class _JsonTreeState extends State<JsonTree> {
         (key: cut.key, encodedJson: document.encodeNode(cut)),
     ];
     if (!await _writeClipboard(text, entries)) return;
-    if (!mounted) return;
-    _removeNode(node, permission: JsonEditAction.cut);
+    if (!_stillBoundTo(binding, document, generation)) return;
+    // Re-resolve the exact nodes that were cut. A concurrent selection or edit
+    // must not turn this completed cut into a different mutation.
+    final currentTargets = <JsonNode>[
+      for (final cut in cutNodes) ?document.nodeById(cut.id),
+    ];
+    if (currentTargets.length != cutNodes.length) return;
+    _removeNode(
+      currentTargets.first,
+      permission: JsonEditAction.cut,
+      targetsOverride: currentTargets,
+    );
   }
 
   void _copyNode(JsonNode node) {
@@ -2460,18 +2906,30 @@ class _JsonTreeState extends State<JsonTree> {
   Future<void> _pasteNode(JsonNode node, {required bool inside}) async {
     if (!_canEditAction(node, JsonEditAction.paste)) return;
     if (controller.isEditing) return;
+    final binding = _sessionBinding;
+    final document = controller.document;
+    final generation = _documentController.loadGeneration;
+    final targetId = node.id;
     final payload = await readJsonTreeClipboard(
       maxDepth: widget.maxParseDepth,
       maxNodes: widget.maxParseNodes,
     );
-    if (!mounted || payload == null) return;
+    if (payload == null) return;
+    if (!_stillBoundTo(binding, document, generation)) return;
+    if (controller.isEditing) return;
+    final currentTarget = document.nodeById(targetId);
+    if (currentTarget == null ||
+        widget.readOnly ||
+        !_canEditAction(currentTarget, JsonEditAction.paste)) {
+      return;
+    }
     final limitError = payload.errorCode;
     if (limitError != null) {
       // The clipboard holds valid JSON that is too large for this tree:
       // report the limit instead of pasting the whole blob as one string.
       final rejected = JsonEditResult(
         document: controller.document,
-        edit: JsonInsertEdit(parentId: node.id, value: null),
+        edit: JsonInsertEdit(parentId: currentTarget.id, value: null),
         validation: JsonEditValidationResult.invalid(
           _strings.edit.errorMessage(limitError),
           code: limitError,
@@ -2483,7 +2941,7 @@ class _JsonTreeState extends State<JsonTree> {
       return;
     }
     if (payload.entries.isEmpty) return;
-    final target = _insertionTarget(node, inside: inside);
+    final target = _insertionTarget(currentTarget, inside: inside);
     if (target == null) return;
     final collection = target.collection;
     final usedKeys = <String>{
@@ -2677,6 +3135,11 @@ class _JsonTreeState extends State<JsonTree> {
       _handleEditResult(result);
       return;
     }
+    _provisionalPermission = _ProvisionalPermission(
+      nodeId: node.id,
+      action: action,
+    );
+    _session.setProvisionalPermission(_provisionalPermission);
     final insertedId = result.affectedNodeId;
     final inserted = insertedId == null
         ? null
@@ -2771,6 +3234,8 @@ class _JsonTreeState extends State<JsonTree> {
       _inlineNodeId = null;
       _inlineError = null;
       _inlineProvisional = false;
+      _provisionalPermission = null;
+      _session.clearProvisionalPermission();
       _inlineDirty = false;
       _requestRebuild();
       return;
@@ -2829,6 +3294,11 @@ class _JsonTreeState extends State<JsonTree> {
     _inlineNodeId = node.id;
     _inlineField = target.field;
     _inlineProvisional = _controller.provisionalNodeId == node.id;
+    final storedPermission = _session.provisionalPermission;
+    _provisionalPermission =
+        _inlineProvisional && storedPermission is _ProvisionalPermission
+        ? storedPermission
+        : null;
     _inlineDirty = false;
     _draftKey = node.key ?? '';
     _draftValue = _initialDraftValue(node);
@@ -2841,7 +3311,7 @@ class _JsonTreeState extends State<JsonTree> {
       if (_inlineFocus.canRequestFocus) _inlineFocus.requestFocus();
     });
     _requestRebuild();
-    widget.transitionGuardSink?.call(_tryLeaveInlineSession);
+    _setTransitionGuard(_tryLeaveInlineSession);
   }
 
   /// Clears the local session without touching the controller.
@@ -2851,12 +3321,14 @@ class _JsonTreeState extends State<JsonTree> {
   /// attached to a mounted field (for example mid-build), so its listeners are
   /// not notified during a build.
   void _resetInlineSession({bool clearText = true}) {
-    widget.transitionGuardSink?.call(null);
+    _setTransitionGuard(null);
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
     _inlineNodeId = null;
     _inlineField = JsonTreeEditField.value;
     _inlineProvisional = false;
+    _provisionalPermission = null;
+    _sessionState?.clearProvisionalPermission();
     _inlineDirty = false;
     _draftKey = '';
     _draftValue = '';
@@ -3043,6 +3515,10 @@ class _JsonTreeState extends State<JsonTree> {
 
     final edits = <JsonEdit>[];
     if (node.key != null && _draftKey != node.key) {
+      if (!_canEditAction(node, JsonEditAction.editKey)) {
+        _showInlineError(_strings.edit.permissionRestricted);
+        return;
+      }
       final keyError = _keyValidationError(node);
       if (keyError != null) {
         _showInlineError(keyError);
@@ -3066,6 +3542,10 @@ class _JsonTreeState extends State<JsonTree> {
       final changed =
           _draftValue != _initialValueText && parsed.value != node.value;
       if (changed) {
+        if (!_canEditAction(node, JsonEditAction.editValue)) {
+          _showInlineError(_strings.edit.permissionRestricted);
+          return;
+        }
         final validation = _controller.validateEdit(
           JsonSetValueEdit(targetId: node.id, value: parsed.value),
         );
@@ -3103,6 +3583,17 @@ class _JsonTreeState extends State<JsonTree> {
 
   /// Commits the provisional row together with [edits] as one undo step.
   void _commitProvisional(List<JsonEdit> edits, {bool focusResult = true}) {
+    final permission = _provisionalPermission;
+    if (permission == null) {
+      _showInlineError(_strings.edit.permissionRestricted);
+      return;
+    }
+    final permissionNode = _controller.document.nodeById(permission.nodeId);
+    if (permissionNode == null ||
+        !_canEditAction(permissionNode, permission.action)) {
+      _showInlineError(_strings.edit.permissionRestricted);
+      return;
+    }
     final result = _controller.commitProvisionalInsert(edits);
     if (!result.applied) {
       _showInlineError(_validationMessage(result.validation));
@@ -3127,13 +3618,15 @@ class _JsonTreeState extends State<JsonTree> {
 
   /// Ends the session, discarding an uncommitted provisional insert.
   void _finishInlineSession({bool restoreFocus = true}) {
-    widget.transitionGuardSink?.call(null);
+    _setTransitionGuard(null);
     _endingInlineSession = true;
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
     _inlineNodeId = null;
     _inlineError = null;
     _inlineProvisional = false;
+    _provisionalPermission = null;
+    _session.clearProvisionalPermission();
     _inlineDirty = false;
     _controller.cancelEdit();
     _endingInlineSession = false;
@@ -3854,9 +4347,10 @@ class _JsonTreeState extends State<JsonTree> {
       _isSearchVisible = visible;
       if (!visible) _isReplaceExpanded = false;
     });
+    _scheduleSessionStateNotify();
     widget.onSearchVisibilityChanged?.call(visible);
     if (visible) {
-      _focusSearchSoon();
+      if (widget.showSearchBar) _focusSearchSoon();
     } else {
       _restoreTreeFocus();
     }
@@ -3886,7 +4380,10 @@ class _JsonTreeState extends State<JsonTree> {
       _isSearchVisible = true;
       _isReplaceExpanded = true;
     });
-    if (!wasVisible) widget.onSearchVisibilityChanged?.call(true);
+    if (!wasVisible) {
+      _scheduleSessionStateNotify();
+      widget.onSearchVisibilityChanged?.call(true);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _isSearchVisible && _isReplaceExpanded) {
         _replaceFocus.requestFocus();
@@ -4094,6 +4591,7 @@ class _JsonTreeState extends State<JsonTree> {
       child: JsonDocumentHost(
         document: widget.document,
         data: widget.data,
+        dataIsSource: widget._dataIsSource,
         maxParseDepth: widget.maxParseDepth,
         maxParseNodes: widget.maxParseNodes,
         parseInIsolate: widget.parseInIsolate,
@@ -4249,7 +4747,7 @@ class _JsonTreeState extends State<JsonTree> {
                           node.isRangeChunk;
                       if (!node.isRangeChunk && !node.isClosingBracket) {
                         final parent = controller.document.parentOf(node);
-                        final gate = widget.options.canEdit;
+                        final gate = widget.canEdit;
                         if (node.key != null && _isObjectLikeForEdit(parent)) {
                           canEditKey =
                               gate?.call(node, JsonEditAction.editKey) ?? true;
@@ -4291,7 +4789,7 @@ class _JsonTreeState extends State<JsonTree> {
                           onToggleBoolean = _toggleBoolean;
                         }
                       } else if (node.isClosingBracket) {
-                        final gate = widget.options.canEdit;
+                        final gate = widget.canEdit;
                         if (gate?.call(node, JsonEditAction.insertInside) ??
                             true) {
                           onInsert = () => _insertNode(node, inside: true);
@@ -4497,7 +4995,7 @@ class _JsonTreeState extends State<JsonTree> {
     );
 
     Widget? searchBar;
-    if (_isSearchVisible) {
+    if (widget.showSearchBar && _isSearchVisible) {
       final close =
           (widget.enableSearchShortcut ||
               widget.onSearchVisibilityChanged != null)
@@ -4516,7 +5014,7 @@ class _JsonTreeState extends State<JsonTree> {
             setState(() => _isReplaceExpanded = expanded);
           }
         },
-        canEdit: widget.options.canEdit,
+        canEdit: widget.canEdit,
         editValidator: widget.validator,
         onClose: close,
       );
@@ -4564,7 +5062,7 @@ class _JsonTreeState extends State<JsonTree> {
             JsonEditorCommand(
               id: 'find',
               label: _strings.find,
-              icon: Icons.search_rounded,
+              icon: _style.icons.search,
               toggle: true,
               selected: _session.searchVisible,
               onInvoke: () =>
@@ -4599,96 +5097,41 @@ class _JsonTreeState extends State<JsonTree> {
               onInvoke: _session.collapseAll,
             ),
           ];
-          final defaultToolbar = JsonEditorToolbar(
+          final details = JsonEditorToolbarDetails(
             document: _documentController,
             readOnly: widget.readOnly,
+            undo: _undo,
+            redo: _redo,
+            canUndo: _canUndoFromSession(),
+            canRedo: _canRedoFromSession(),
+            isDirty: _documentController.isDirty,
+            markClean: _markClean,
+            statusMessage: _editStatusMessage,
             commands: commands,
             style: _style,
             strings: _strings,
-            statusMessage: _editStatusMessage,
             narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
-            onUndo: _undo,
-            onRedo: _redo,
-            canUndo: !widget.readOnly && _documentController.canUndo,
-            canRedo: !widget.readOnly && _documentController.canRedo,
-            isDirty: _documentController.isDirty,
           );
+          final defaultToolbar = JsonEditorToolbar.fromDetails(details);
           final builder = widget.toolbarBuilder;
           if (builder == null) return defaultToolbar;
-          return builder(
-            context,
-            JsonEditorToolbarDetails(
-              document: _documentController,
-              readOnly: widget.readOnly,
-              undo: _undo,
-              redo: _redo,
-              canUndo: !widget.readOnly && _documentController.canUndo,
-              canRedo: !widget.readOnly && _documentController.canRedo,
-              isDirty: _documentController.isDirty,
-              markClean: _markClean,
-              statusMessage: _editStatusMessage,
-              commands: commands,
-              style: _style,
-              strings: _strings,
-            ),
-            defaultToolbar,
-          );
+          return builder(context, details, defaultToolbar);
         },
       );
     }
 
     Widget? selectionBar;
     if (widget.options.enableSelection && widget.showSelectionBar) {
-      selectionBar = ListenableBuilder(
-        listenable: controller.selectionListenable,
-        builder: (context, _) {
-          if (!controller.hasSelection) return const SizedBox.shrink();
-          final anchor = controller.selectedNodes.first;
-          final duplicateSelection =
-              !widget.readOnly && _canEditSelection(JsonEditAction.duplicate)
-              ? _session.duplicateSelected
-              : null;
-          final cutSelection =
-              !widget.readOnly && _canEditSelection(JsonEditAction.cut)
-              ? () => unawaited(_cutNode(anchor))
-              : null;
-          final removeSelection =
-              !widget.readOnly && _canEditSelection(JsonEditAction.remove)
-              ? _session.removeSelected
-              : null;
-          final defaultSelectionBar = JsonTreeSelectionBar(
-            session: _session,
-            style: _style,
-            strings: _strings,
-            onCopySelection: _copySelection,
-            onSelectAll: controller.selectAll,
-            onClearSelection: controller.clearSelection,
-            onDuplicateSelection: duplicateSelection,
-            onCutSelection: cutSelection,
-            onRemoveSelection: removeSelection,
-            placement: widget.options.selectionBarPlacement,
-            listenToSelection: false,
-          );
-          final builder = widget.selectionBarBuilder;
-          if (builder == null) return defaultSelectionBar;
-          return builder(
-            context,
-            JsonTreeSelectionBarDetails(
-              session: _session,
-              selectionCount: controller.selectionCount,
-              copySelection: _copySelection,
-              selectAll: controller.selectAll,
-              clearSelection: controller.clearSelection,
-              duplicateSelection: duplicateSelection,
-              cutSelection: cutSelection,
-              removeSelection: removeSelection,
-              placement: widget.options.selectionBarPlacement,
-              style: _style,
-              strings: _strings,
-            ),
-            defaultSelectionBar,
-          );
-        },
+      selectionBar = _JsonTreeSelectionBarSlot(
+        session: _session,
+        style: _style,
+        strings: _strings,
+        readOnly: widget.readOnly,
+        canEditSelection: _canEditSelection,
+        onCopySelection: _copySelection,
+        onCut: (anchor) => unawaited(_cutNode(anchor)),
+        placement: widget.options.selectionBarPlacement,
+        builder: widget.selectionBarBuilder,
       );
     }
 
@@ -4726,7 +5169,7 @@ class _JsonTreeState extends State<JsonTree> {
         valueListenable: _footerId,
         builder: (context, id, _) {
           final node = id == null ? null : controller.document.nodeById(id);
-          final defaultFooter = JsonTreeFooter(
+          final defaultFooter = JsonTreeStatusBar(
             node: node,
             session: _session,
             style: _style,
@@ -4741,7 +5184,7 @@ class _JsonTreeState extends State<JsonTree> {
           if (builder == null) return defaultFooter;
           return builder(
             context,
-            JsonTreeFooterDetails(
+            JsonTreeStatusBarDetails(
               session: _session,
               focusedNode: node,
               copyPath: _copyPath,
@@ -5111,6 +5554,87 @@ int _intCharCount(int value) {
   return count;
 }
 
+/// Observes the session's selection and builds the selection-bar slot.
+///
+/// Private so selection observation stays an implementation detail of the
+/// tree rather than part of the public selection-bar widget API.
+class _JsonTreeSelectionBarSlot extends StatelessWidget {
+  const _JsonTreeSelectionBarSlot({
+    required this.session,
+    required this.style,
+    required this.strings,
+    required this.readOnly,
+    required this.canEditSelection,
+    required this.onCopySelection,
+    required this.onCut,
+    required this.placement,
+    required this.builder,
+  });
+
+  final JsonTreeSession session;
+  final JsonEditorStyle style;
+  final JsonEditorStrings strings;
+  final bool readOnly;
+  final bool Function(JsonEditAction action) canEditSelection;
+  final VoidCallback onCopySelection;
+  final void Function(JsonNode anchor) onCut;
+  final JsonEditorSelectionBarPlacement placement;
+  final JsonTreeSelectionBarBuilder? builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session.selectionListenable,
+      builder: (context, _) {
+        if (!session.hasSelection) return const SizedBox.shrink();
+        final anchor = session.selectedNodes.first;
+        final duplicateSelection =
+            !readOnly && canEditSelection(JsonEditAction.duplicate)
+            ? session.duplicateSelected
+            : null;
+        final cutSelection = !readOnly && canEditSelection(JsonEditAction.cut)
+            ? () => onCut(anchor)
+            : null;
+        final removeSelection =
+            !readOnly && canEditSelection(JsonEditAction.remove)
+            ? session.removeSelected
+            : null;
+        final defaultSelectionBar = JsonTreeSelectionBar(
+          session: session,
+          style: style,
+          strings: strings,
+          onCopySelection: onCopySelection,
+          onSelectAll: () => session.selectAll(),
+          onClearSelection: session.clearSelection,
+          onDuplicateSelection: duplicateSelection,
+          onCutSelection: cutSelection,
+          onRemoveSelection: removeSelection,
+          placement: placement,
+        );
+        final selectionBuilder = builder;
+        if (selectionBuilder == null) return defaultSelectionBar;
+        return selectionBuilder(
+          context,
+          JsonTreeSelectionBarDetails(
+            session: session,
+            selectionCount: session.selectionCount,
+            copySelection: onCopySelection,
+            selectAll: () => session.selectAll(),
+            clearSelection: session.clearSelection,
+            duplicateSelection: duplicateSelection,
+            cutSelection: cutSelection,
+            removeSelection: removeSelection,
+            placement: placement,
+            style: style,
+            strings: strings,
+          ),
+          defaultSelectionBar,
+        );
+      },
+    );
+  }
+}
+
 class _StickyParentsOverlay extends StatefulWidget {
   const _StickyParentsOverlay({
     required this.stickyOffset,
@@ -5261,3 +5785,14 @@ class _StickyParentsOverlayState extends State<_StickyParentsOverlay> {
 
 /// How the node editor is presented for one edit.
 enum _NodeEditorPresentation { inline, bottomSheet, dialog }
+
+/// Permission target and action captured when a provisional insert starts.
+///
+/// Stored on the session as an opaque value so a replacement pane can
+/// revalidate the original authorization after a rekey.
+class _ProvisionalPermission {
+  const _ProvisionalPermission({required this.nodeId, required this.action});
+
+  final JsonNodeId nodeId;
+  final JsonEditAction action;
+}

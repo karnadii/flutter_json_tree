@@ -12,7 +12,7 @@ class SearchState {
   /// Creates search state using [matcher] for searchable text.
   SearchState(SearchMatcher matcher) : _matcher = matcher;
 
-  JsonDocument _document = JsonDocument(const []);
+  JsonDocument _document = JsonDocument.empty();
   SearchMatcher _matcher;
 
   String _query = '';
@@ -410,18 +410,22 @@ class SearchState {
     );
   }
 
-  /// Moves to the next visible match.
-  void nextMatch() {
-    if (_visibleMatchIndices.isEmpty) return;
+  /// Moves to the next visible match, wrapping once. Returns `false` when
+  /// there is no match.
+  bool nextMatch() {
+    if (_visibleMatchIndices.isEmpty) return false;
     _currentMatchIndex = (_currentMatchIndex + 1) % _visibleMatchIndices.length;
+    return true;
   }
 
-  /// Moves to the previous visible match.
-  void previousMatch() {
-    if (_visibleMatchIndices.isEmpty) return;
+  /// Moves to the previous visible match, wrapping once. Returns `false`
+  /// when there is no match.
+  bool previousMatch() {
+    if (_visibleMatchIndices.isEmpty) return false;
     _currentMatchIndex = _currentMatchIndex <= 0
         ? _visibleMatchIndices.length - 1
         : _currentMatchIndex - 1;
+    return true;
   }
 
   /// Makes the visible match at [index] current, clamped to the match range.

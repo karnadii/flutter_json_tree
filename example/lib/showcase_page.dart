@@ -143,12 +143,12 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
   Future<void> _installData(Object? data) async {
     _activeData = data;
     if (_config.parseInIsolate) {
-      await _controllerDocument.loadAsync(
+      await _controllerDocument.loadValueAsync(
         data,
         parseNestedJsonStrings: _config.nestedJsonStrings,
       );
     } else {
-      _controllerDocument.load(
+      _controllerDocument.loadValue(
         data,
         parseNestedJsonStrings: _config.nestedJsonStrings,
       );
@@ -581,6 +581,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   showToolbar: !_config.customChrome,
                   showSelectionBar: !_config.customChrome,
                   showSearchBar: _config.customChrome ? false : _showSearchBar,
+                  initiallySearchVisible: _config.customChrome
+                      ? false
+                      : _showSearchBar,
                   showStatusBar: !_config.customChrome && _config.showStatusBar,
                   treeSearchBarBuilder: _config.useBuiltInSearchBar
                       ? null
@@ -818,9 +821,9 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
       case JsonEditorMode.tree:
         _tree.search(value);
       case JsonEditorMode.code:
-        _code.setSearchQuery(value);
+        _code.search(value);
       case JsonEditorMode.table:
-        _table.setSearchQuery(value);
+        _table.search(value);
     }
   }
 
@@ -829,9 +832,9 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
       case JsonEditorMode.tree:
         _tree.nextMatch();
       case JsonEditorMode.code:
-        _code.nextSearchMatch();
+        _code.nextMatch();
       case JsonEditorMode.table:
-        _table.nextSearchMatch();
+        _table.nextMatch();
     }
   }
 
@@ -840,9 +843,9 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
       case JsonEditorMode.tree:
         _tree.previousMatch();
       case JsonEditorMode.code:
-        _code.previousSearchMatch();
+        _code.previousMatch();
       case JsonEditorMode.table:
-        _table.previousSearchMatch();
+        _table.previousMatch();
     }
   }
 
@@ -895,9 +898,29 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
     return ListenableBuilder(
       listenable: Listenable.merge([_editor, document, _tree, _code, _table]),
       builder: (context, _) {
+        final (canUndo, canRedo, undo, redo) = switch (_editor.mode) {
+          JsonEditorMode.tree => (
+            _tree.canUndo,
+            _tree.canRedo,
+            _tree.undo,
+            _tree.redo,
+          ),
+          JsonEditorMode.code => (
+            _code.canUndo,
+            _code.canRedo,
+            _code.undo,
+            _code.redo,
+          ),
+          JsonEditorMode.table => (
+            _table.canUndo,
+            _table.canRedo,
+            _table.undo,
+            _table.redo,
+          ),
+        };
         final actions = <Widget>[
-          _button('Undo', editable && document.canUndo ? document.undo : null),
-          _button('Redo', editable && document.canRedo ? document.redo : null),
+          _button('Undo', editable && canUndo ? () => undo() : null),
+          _button('Redo', editable && canRedo ? () => redo() : null),
         ];
         switch (_editor.mode) {
           case JsonEditorMode.tree:
@@ -907,7 +930,7 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
               _button(
                 'Copy',
                 _tree.hasSelection || _tree.focusedNode != null
-                    ? () => _copy(_tree.encodeCopyTarget())
+                    ? () => _copy(_tree.copyTargetText())
                     : null,
               ),
             ]);
@@ -920,6 +943,7 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
               ),
               _button('Format', editable ? _code.format : null),
               _button('Minify', editable ? _code.minify : null),
+              _button('Copy', () => _copy(_code.copyTargetText())),
             ]);
           case JsonEditorMode.table:
             final hasCopyTarget =

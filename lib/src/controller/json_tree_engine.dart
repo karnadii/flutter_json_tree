@@ -12,6 +12,7 @@ import '../core/json_node.dart';
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
+import 'json_tree_editing_target.dart';
 import '../core/json_search_options.dart';
 import '../core/search_matcher.dart';
 import '../l10n/json_tree_strings.dart';
@@ -48,12 +49,8 @@ class JsonTreeEngine extends ChangeNotifier {
     JsonEditorStrings? strings,
     JsonTreeFormat format = JsonTreeFormat.defaults,
     int? chunkSize,
-  }) : assert(
-         chunkSize == null || chunkSize >= 1,
-         'chunkSize must be positive when set',
-       ),
-       _core = core,
-       _chunkSize = chunkSize,
+  }) : _core = core,
+       _chunkSize = _validatedChunkSize(chunkSize),
        _strings = strings ?? JsonEditorStrings.defaults,
        _format = format,
        _document = core.document,
@@ -233,13 +230,38 @@ class JsonTreeEngine extends ChangeNotifier {
   int? get chunkSize => _chunkSize;
 
   set chunkSize(int? value) {
-    assert(value == null || value >= 1, 'chunkSize must be positive when set');
-    final normalized = (value == null || value < 1) ? null : value;
-    if (normalized == _chunkSize) return;
-    _chunkSize = normalized;
+    if (_applyChunkSize(_validatedChunkSize(value))) notifyListeners();
+  }
+
+  /// Applies [value] without notifying (configuration during build/update).
+  ///
+  /// The mounted pane schedules one post-frame session notification so
+  /// listeners still observe the new chunking.
+  @internal
+  void setChunkSizeSilently(int? value) {
+    _applyChunkSize(_validatedChunkSize(value));
+  }
+
+  bool _applyChunkSize(int? checked) {
+    if (checked == _chunkSize) return false;
+    _chunkSize = checked;
     _expandedChunks.clear();
     _updateVisibleNodes();
-    notifyListeners();
+    return true;
+  }
+
+  /// Rejects non-positive chunk sizes in every build mode.
+  static int? _validatedChunkSize(int? value) {
+    if (value != null && value < 1) {
+      throw RangeError.range(
+        value,
+        1,
+        null,
+        'chunkSize',
+        'chunkSize must be positive when set',
+      );
+    }
+    return value;
   }
 
   final ValueNotifier<JsonTreeEditingTarget?> _editingTarget =
@@ -1485,18 +1507,30 @@ class JsonTreeEngine extends ChangeNotifier {
     _search.restoreCollapsedIds(_expansion.restoreCollapsedIds);
   }
 
-  /// Moves to the next visible match.
-  void nextMatch() {
+  /// Moves to the next visible match, wrapping once. Returns `false` when
+  /// there is no match.
+  bool nextMatch() {
+    if (_search.visibleMatchIndices.isEmpty) return false;
+    final before = _search.currentMatchIndex;
     _search.nextMatch();
-    _searchVersion.value++;
-    notifyListeners();
+    if (_search.currentMatchIndex != before) {
+      _searchVersion.value++;
+      notifyListeners();
+    }
+    return true;
   }
 
-  /// Moves to the previous visible match.
-  void previousMatch() {
+  /// Moves to the previous visible match, wrapping once. Returns `false`
+  /// when there is no match.
+  bool previousMatch() {
+    if (_search.visibleMatchIndices.isEmpty) return false;
+    final before = _search.currentMatchIndex;
     _search.previousMatch();
-    _searchVersion.value++;
-    notifyListeners();
+    if (_search.currentMatchIndex != before) {
+      _searchVersion.value++;
+      notifyListeners();
+    }
+    return true;
   }
 
   /// Clears the active search.
@@ -1553,8 +1587,17 @@ class JsonTreeEngine extends ChangeNotifier {
       nodes: <JsonNode>[node],
       canReplace: canReplace,
     );
+    if (plan.deniedCount > 0) {
+      return JsonTreeReplaceResult(
+        skippedCount: plan.skippedCount,
+        deniedCount: plan.deniedCount,
+      );
+    }
     if (plan.isEmpty) {
-      return JsonTreeReplaceResult(skippedCount: plan.skippedCount);
+      return JsonTreeReplaceResult(
+        skippedCount: plan.skippedCount,
+        deniedCount: plan.deniedCount,
+      );
     }
     final JsonEditResult editResult;
     if (plan.edits.length == 1) {
@@ -1565,6 +1608,8 @@ class JsonTreeEngine extends ChangeNotifier {
     if (!editResult.applied) {
       return JsonTreeReplaceResult(
         skippedCount: plan.skippedCount + plan.edits.length,
+        deniedCount: plan.deniedCount,
+        editResult: editResult,
       );
     }
     _advanceAfterReplace(node.id);
@@ -1572,6 +1617,7 @@ class JsonTreeEngine extends ChangeNotifier {
       replacedCount: plan.replacedCount,
       affectedNodeCount: plan.affectedNodeCount,
       skippedCount: plan.skippedCount,
+      deniedCount: plan.deniedCount,
       editResult: editResult,
     );
   }
@@ -1599,13 +1645,24 @@ class JsonTreeEngine extends ChangeNotifier {
       scope: scope,
       canReplace: canReplace,
     );
+    if (plan.deniedCount > 0) {
+      return JsonTreeReplaceResult(
+        skippedCount: plan.skippedCount,
+        deniedCount: plan.deniedCount,
+      );
+    }
     if (plan.isEmpty) {
-      return JsonTreeReplaceResult(skippedCount: plan.skippedCount);
+      return JsonTreeReplaceResult(
+        skippedCount: plan.skippedCount,
+        deniedCount: plan.deniedCount,
+      );
     }
     final result = applyEdits(plan.edits, validator: validator);
     if (!result.applied) {
       return JsonTreeReplaceResult(
         skippedCount: plan.skippedCount + plan.edits.length,
+        deniedCount: plan.deniedCount,
+        editResult: result,
       );
     }
     _searchVersion.value++;
@@ -1613,6 +1670,7 @@ class JsonTreeEngine extends ChangeNotifier {
       replacedCount: plan.replacedCount,
       affectedNodeCount: plan.affectedNodeCount,
       skippedCount: plan.skippedCount,
+      deniedCount: plan.deniedCount,
       editResult: result,
     );
   }

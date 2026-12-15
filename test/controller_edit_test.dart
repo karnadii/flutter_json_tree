@@ -12,7 +12,7 @@ void main() {
   group('edit API', () {
     test('every convenience method funnels through applyEdit', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'group': {'x': 1},
           'b': 2,
         });
@@ -116,7 +116,7 @@ void main() {
 
     test('toJson and encode reflect the edited document', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': [1],
         });
       final controller = JsonTreeSession(document: document);
@@ -142,7 +142,7 @@ void main() {
     });
 
     test('rejected edits leave the controller untouched', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -167,7 +167,8 @@ void main() {
     });
 
     test('load remembers parse limits as edit defaults', () {
-      final depthBoundDocument = JsonDocumentController()..load(1, maxDepth: 0);
+      final depthBoundDocument = JsonDocumentController()
+        ..loadValue(1, maxDepth: 0);
       final depthBound = JsonTreeSession(document: depthBoundDocument);
       addTearDown(() {
         depthBound.dispose();
@@ -189,7 +190,7 @@ void main() {
       expect(depthOverride.applied, isTrue);
 
       final nodeBoundDocument = JsonDocumentController()
-        ..load({'a': 1}, maxNodes: 3);
+        ..loadValue({'a': 1}, maxNodes: 3);
       final nodeBound = JsonTreeSession(document: nodeBoundDocument);
       addTearDown(() {
         nodeBound.dispose();
@@ -217,7 +218,7 @@ void main() {
   group('history', () {
     test('undo, redo, counts, dirty state, and bounded history', () {
       final document = JsonDocumentController(maxHistoryEntries: 2)
-        ..load({'a': 1});
+        ..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -263,30 +264,42 @@ void main() {
       expect(document.redo(), isFalse);
     });
 
-    test('maxHistoryEntries zero keeps no undo steps but tracks dirtiness', () {
-      final document = JsonDocumentController(maxHistoryEntries: 0)
-        ..load({'a': 1});
-      final controller = JsonTreeSession(document: document);
-      addTearDown(() {
-        controller.dispose();
-        document.dispose();
-      });
-      document.setValue(nodeWithKey(controller, 'a').id, 2);
-      expect(document.canUndo, isFalse);
-      expect(document.undoCount, 0);
-      expect(document.isDirty, isTrue);
-      expect(document.undo(), isFalse);
-    });
+    test(
+      'CORE-05 maxHistoryEntries zero keeps no undo steps but tracks dirtiness',
+      () {
+        final document = JsonDocumentController(maxHistoryEntries: 0)
+          ..loadValue({'a': 1});
+        final controller = JsonTreeSession(document: document);
+        addTearDown(() {
+          controller.dispose();
+          document.dispose();
+        });
+        var changes = 0;
+        var notifications = 0;
+        document.onChanged = (_) => changes++;
+        document.addListener(() => notifications++);
+        document.setValue(nodeWithKey(controller, 'a').id, 2);
+        expect(changes, 1);
+        expect(notifications, 1);
+        expect(document.canUndo, isFalse);
+        expect(document.undoCount, 0);
+        expect(document.isDirty, isTrue);
+        expect(document.undo(), isFalse);
+      },
+    );
 
-    test('negative maxHistoryEntries is rejected', () {
-      expect(
-        () => JsonDocumentController(maxHistoryEntries: -1),
-        throwsAssertionError,
-      );
-    });
+    test(
+      'CORE-05 negative maxHistoryEntries is rejected in every build mode',
+      () {
+        expect(
+          () => JsonDocumentController(maxHistoryEntries: -1),
+          throwsRangeError,
+        );
+      },
+    );
 
     test('setDocument and load reset history', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -296,14 +309,14 @@ void main() {
       document.setValue(nodeWithKey(controller, 'a').id, 2);
       expect(document.canUndo, isTrue);
 
-      document.load({'b': 2});
+      document.loadValue({'b': 2});
       expect(document.canUndo, isFalse);
       expect(document.canRedo, isFalse);
       expect(document.isDirty, isFalse);
 
       document.setValue(nodeWithKey(controller, 'b').id, 3);
       expect(document.canUndo, isTrue);
-      document.setDocument(JsonDocument.parse({'c': 3}));
+      document.setDocument(JsonDocument.fromValue({'c': 3}));
       expect(document.canUndo, isFalse);
       expect(document.isDirty, isFalse);
     });
@@ -324,7 +337,7 @@ void main() {
 
   group('change notifications', () {
     test('onChanged reports edits, undo, and redo accurately', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -371,7 +384,7 @@ void main() {
     });
 
     test('documentListenable fires for every document transition', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -387,7 +400,7 @@ void main() {
       document.redo();
       expect(notifications, 3);
 
-      document.setDocument(JsonDocument.parse({'b': 2}));
+      document.setDocument(JsonDocument.fromValue({'b': 2}));
       expect(notifications, 4);
 
       document.setValue(nodeWithKey(controller, 'b').id, 3);
@@ -401,7 +414,7 @@ void main() {
 
     test('undo and redo report meaningful affected node ids', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'obj': {'a': 1, 'b': 2},
           'list': [1, 2],
           'num': 3,
@@ -482,7 +495,7 @@ void main() {
     });
 
     test('node ids stay monotonic across undo and redo', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -513,7 +526,7 @@ void main() {
           calls.add('controller');
           return JsonEditValidationResult.valid();
         },
-      )..load({'a': 1});
+      )..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -557,7 +570,7 @@ void main() {
     });
 
     test('validators inspect the pre-edit document', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -581,7 +594,7 @@ void main() {
   group('state preservation across edits', () {
     test('collapsed collections survive edits and are pruned when retyped', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'b': 1},
           'c': {'d': 2},
         });
@@ -610,7 +623,7 @@ void main() {
 
     test('removing a collapsed collection prunes it from expansion state', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'b': 1},
           'c': {'d': 2},
         });
@@ -630,7 +643,7 @@ void main() {
 
     test('selection survives edits and re-canonicalizes after moves', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'x': 1},
           'b': {'y': 2},
         });
@@ -662,7 +675,7 @@ void main() {
     });
 
     test('removing a selected node prunes it and clears its anchor', () {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -682,7 +695,7 @@ void main() {
     });
 
     test('selectionListenable fires when a selected node is edited', () {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -707,7 +720,7 @@ void main() {
     });
 
     test('active search re-evaluates matches after edit, undo, and redo', () {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -731,7 +744,7 @@ void main() {
     });
 
     test('filter-to-matches search keeps working across edits', () {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -751,7 +764,7 @@ void main() {
 
   group('batch edits', () {
     test('applyEdits records one undo step and one change notification', () {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -782,7 +795,7 @@ void main() {
     });
 
     test('a rejected batch leaves history and listeners untouched', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -809,7 +822,7 @@ void main() {
     });
 
     test('undo of a batch reports a restored sub-edit target', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -842,7 +855,7 @@ void main() {
           calls.add('controller');
           return const JsonEditValidationResult.valid();
         },
-      )..load({'a': 1}, maxDepth: 3);
+      )..loadValue({'a': 1}, maxDepth: 3);
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -900,7 +913,7 @@ void main() {
   group('editing target', () {
     test('begin, cancel, and listenable notifications', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': 1,
           'b': {'c': 2},
         });
@@ -915,7 +928,7 @@ void main() {
       expect(controller.editingTarget, isNull);
 
       final a = nodeWithKey(controller, 'a');
-      controller.beginEdit(a.id);
+      controller.engine.beginEdit(a.id);
       expect(controller.isEditing, isTrue);
       expect(
         controller.editingTarget,
@@ -923,7 +936,7 @@ void main() {
       );
       expect(notifications, 1);
 
-      controller.beginEdit(a.id, field: JsonTreeEditField.key);
+      controller.engine.beginEdit(a.id, field: JsonTreeEditField.key);
       expect(controller.editingTarget!.field, JsonTreeEditField.key);
       expect(notifications, 2);
 
@@ -936,20 +949,20 @@ void main() {
     });
 
     test('missing ids and closing brackets are ignored', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
         document.dispose();
       });
-      controller.beginEdit(const JsonNodeId(9999));
+      controller.engine.beginEdit(const JsonNodeId(9999));
       expect(controller.editingTarget, isNull);
-      controller.beginEdit(controller.document.nodes.last.id);
+      controller.engine.beginEdit(controller.document.nodes.last.id);
       expect(controller.editingTarget, isNull);
     });
 
     test('clears when the target is removed or the document is replaced', () {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -957,21 +970,21 @@ void main() {
       });
 
       final b = nodeWithKey(controller, 'b');
-      controller.beginEdit(b.id);
+      controller.engine.beginEdit(b.id);
       document.remove(b.id);
       expect(controller.editingTarget, isNull);
 
       final a = nodeWithKey(controller, 'a');
-      controller.beginEdit(a.id);
+      controller.engine.beginEdit(a.id);
       document.setValue(a.id, 10);
       expect(controller.editingTarget, isNotNull);
 
-      document.setDocument(JsonDocument.parse({'x': 1}));
+      document.setDocument(JsonDocument.fromValue({'x': 1}));
       expect(controller.editingTarget, isNull);
     });
 
     test('undo that removes the target clears the editing target', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -980,7 +993,7 @@ void main() {
       final root = controller.document.root!;
       final inserted = document.insert(root.id, 2, key: 'b');
       final id = inserted.affectedNodeId!;
-      controller.beginEdit(id);
+      controller.engine.beginEdit(id);
       expect(controller.editingTarget, isNotNull);
 
       expect(document.undo(), isTrue);
@@ -992,7 +1005,7 @@ void main() {
     test(
       'begin and discard leave history, dirty state, and onChanged clean',
       () {
-        final document = JsonDocumentController()..load({'a': 1});
+        final document = JsonDocumentController()..loadValue({'a': 1});
         final controller = JsonTreeSession(document: document);
         addTearDown(() {
           controller.dispose();
@@ -1025,7 +1038,7 @@ void main() {
     );
 
     test('commit records one undo step and one change notification', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1055,7 +1068,7 @@ void main() {
     });
 
     test('commit without follow-up edits records the insert alone', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1075,7 +1088,7 @@ void main() {
     });
 
     test('a failed follow-up keeps the provisional row open', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1104,7 +1117,7 @@ void main() {
     });
 
     test('external operations discard the provisional row first', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1135,12 +1148,12 @@ void main() {
       controller.beginProvisionalInsert(
         JsonInsertEdit(parentId: root.id, key: 'e', value: 5),
       );
-      document.setDocument(JsonDocument.parse({'x': 1}));
+      document.setDocument(JsonDocument.fromValue({'x': 1}));
       expect(document.toJson(), {'x': 1});
     });
 
     test('cancelEdit discards an active provisional insert', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1150,7 +1163,7 @@ void main() {
       controller.beginProvisionalInsert(
         JsonInsertEdit(parentId: root.id, key: 'b', value: 2),
       );
-      controller.beginEdit(root.id);
+      controller.engine.beginEdit(root.id);
       controller.cancelEdit();
       expect(document.toJson(), {'a': 1});
       expect(controller.editingTarget, isNull);
@@ -1159,7 +1172,7 @@ void main() {
 
     test('repro A: setValue during a pending insert survives cancelEdit', () {
       final document = JsonDocumentController()
-        ..load({'a': 1, 'list': <Object?>[]});
+        ..loadValue({'a': 1, 'list': <Object?>[]});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1183,7 +1196,7 @@ void main() {
       'repro B: committing a pending insert after another edit is rejected',
       () {
         final document = JsonDocumentController()
-          ..load({'a': 1, 'list': <Object?>[]});
+          ..loadValue({'a': 1, 'list': <Object?>[]});
         final first = JsonTreeSession(document: document);
         final second = JsonTreeSession(document: document);
         addTearDown(() {
@@ -1208,7 +1221,7 @@ void main() {
 
     test('a session-originated engine edit discards other provisionals', () {
       final document = JsonDocumentController()
-        ..load({'a': 1, 'list': <Object?>[]});
+        ..loadValue({'a': 1, 'list': <Object?>[]});
       final first = JsonTreeSession(document: document);
       final second = JsonTreeSession(document: document);
       addTearDown(() {
@@ -1232,9 +1245,11 @@ void main() {
       expect(first.document.toJson(), document.toJson());
     });
 
-    test('a session replace discards other sessions pending inserts', () {
+    testWidgets('a session replace discards other sessions pending inserts', (
+      tester,
+    ) async {
       final document = JsonDocumentController()
-        ..load({'a': 1, 'list': <Object?>[]});
+        ..loadValue({'a': 1, 'list': <Object?>[]});
       final first = JsonTreeSession(document: document);
       final second = JsonTreeSession(document: document);
       addTearDown(() {
@@ -1242,6 +1257,20 @@ void main() {
         second.dispose();
         document.dispose();
       });
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: document,
+            session: second,
+            readOnly: false,
+            showToolbar: false,
+            showSearchBar: false,
+            showSelectionBar: false,
+            showStatusBar: false,
+          ),
+        ),
+      );
+      await tester.pump();
       final listId = nodeWithKey(first, 'list').id;
 
       first.beginProvisionalInsert(
@@ -1249,10 +1278,12 @@ void main() {
       );
       second.search('1');
       final replaced = second.replaceAll('5');
-      expect(replaced.replacedCount, greaterThanOrEqualTo(1));
+      expect(replaced.succeeded, isTrue);
+      expect(replaced.count, greaterThanOrEqualTo(1));
       first.cancelEdit();
 
       expect(document.toJson(), {'a': 5, 'list': <Object?>[]});
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     test(
@@ -1381,7 +1412,7 @@ void main() {
 
         for (final c in cases) {
           final document = JsonDocumentController()
-            ..load({
+            ..loadValue({
               'a': 1,
               'list': <Object?>[],
               'obj': {'y': 2, 'x': 1},
@@ -1404,7 +1435,7 @@ void main() {
     );
 
     test('committing without an active provisional insert throws', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1427,7 +1458,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'users': [
             {'name': 'a', 'active': true},
             {'name': 'b', 'active': false},
@@ -1500,7 +1531,7 @@ void main() {
 
     testWidgets('removing the focused node falls back cleanly', (tester) async {
       final document = JsonDocumentController()
-        ..load({'first': 1, 'target': 2, 'last': 3});
+        ..loadValue({'first': 1, 'target': 2, 'last': 3});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1546,7 +1577,7 @@ void main() {
     testWidgets('in-place edits, undo, and redo keep keyboard focus', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1594,7 +1625,10 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load({for (var i = 0; i < 100; i++) 'key$i': i, 'needle': 'found'});
+        ..loadValue({
+          for (var i = 0; i < 100; i++) 'key$i': i,
+          'needle': 'found',
+        });
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1632,7 +1666,8 @@ void main() {
     testWidgets('editing while a search is active keeps rows consistent', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'alpha': 1, 'beta': 2});
+      final document = JsonDocumentController()
+        ..loadValue({'alpha': 1, 'beta': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();

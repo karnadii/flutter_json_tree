@@ -452,7 +452,9 @@ void main() {
       quoteKeys: true,
       keyValueSeparator: ': ',
     );
-    expect(JsonTreeFormat.lerp(baseFormat, customFormat, 0.7)!.quoteKeys, true);
+    expect(customFormat.quoteKeys, isTrue);
+    expect(customFormat.showBrackets, isFalse);
+    expect(customFormat == baseFormat, isFalse);
   });
 
   testWidgets('adaptive metrics and style adjust to platform and viewport', (
@@ -619,10 +621,6 @@ void main() {
     expect(rootFormat.copyWith(rootLabel: () => null).rootLabel, isNull);
     expect(rootFormat == defaultFormat, isFalse);
     expect(rootFormat.hashCode, isNot(defaultFormat.hashCode));
-    expect(
-      JsonTreeFormat.lerp(defaultFormat, rootFormat, 0.75)!.rootLabel,
-      'root',
-    );
     expect(rootFormat.rootLabel, 'root');
   });
 

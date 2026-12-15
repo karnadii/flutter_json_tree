@@ -2,10 +2,10 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import '../controller/json_code_session.dart';
 import '../controller/json_editor_controller.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
+import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 
 /// Which presentation a `JsonEditor` shows for its document.
@@ -42,6 +42,7 @@ class JsonModeToggle extends StatefulWidget {
     required this.viewMode,
     required this.onChanged,
     this.strings,
+    this.style,
     this.hasPendingCodeDraft = false,
   }) : _controller = null;
 
@@ -53,6 +54,7 @@ class JsonModeToggle extends StatefulWidget {
     super.key,
     required JsonEditorController controller,
     this.strings,
+    this.style,
   }) : _controller = controller,
        hasPendingCodeDraft = false,
        viewMode = JsonEditorMode.tree,
@@ -72,6 +74,9 @@ class JsonModeToggle extends StatefulWidget {
   /// English defaults.
   final JsonEditorStrings? strings;
 
+  /// Visual style override; defaults to the inherited [JsonEditorTheme].
+  final JsonEditorStyle? style;
+
   /// Whether to show the pending-draft indicator dot on the Code segment
   /// (value form only; the controlled form derives it from the editor
   /// controller's code session).
@@ -85,66 +90,48 @@ class JsonModeToggle extends StatefulWidget {
 }
 
 class _JsonModeToggleState extends State<JsonModeToggle> {
-  JsonCodeSession? _codeSession;
-  bool _sessionCheckScheduled = false;
   JsonEditorMode? _lastMode;
-  bool _lastDiverged = false;
+  bool _lastPending = false;
 
   JsonEditorController? get _controller => widget._controller;
 
   void _syncSnapshot() {
     _lastMode = _controller?.mode;
-    _lastDiverged = _codeSession?.isDiverged ?? false;
+    _lastPending = _controller?.hasPendingCodeDraft ?? false;
   }
 
-  void _handleControllerChange() {
+  void _handleModeChanged() {
     if (!mounted) return;
-    _maybeSubscribeToCodeSession();
     final nextMode = _controller?.mode;
-    final nextDiverged = _codeSession?.isDiverged ?? false;
-    if (nextMode == _lastMode && nextDiverged == _lastDiverged) return;
+    if (nextMode == _lastMode) return;
     _lastMode = nextMode;
-    _lastDiverged = nextDiverged;
     setState(() {});
   }
 
-  /// Subscribes to the editor's code session without creating it: when it
-  /// does not exist yet, a post-frame check subscribes once a sibling or
-  /// host build (entering Code mode, or the first frame) creates it. This
-  /// avoids notifying listeners while a build is in progress.
-  void _maybeSubscribeToCodeSession() {
-    final controller = _controller;
-    if (controller == null || _codeSession != null) return;
-    if (controller.hasCodeSession) {
-      final session = controller.codeSession;
-      _codeSession = session;
-      session.addListener(_handleControllerChange);
-      return;
-    }
-    if (_sessionCheckScheduled) return;
-    _sessionCheckScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _sessionCheckScheduled = false;
-      if (!mounted) return;
-      final before = _codeSession;
-      _maybeSubscribeToCodeSession();
-      if (!identical(before, _codeSession) && mounted) {
-        final nextMode = _controller?.mode;
-        final nextDiverged = _codeSession?.isDiverged ?? false;
-        if (nextMode != _lastMode || nextDiverged != _lastDiverged) {
-          _lastMode = nextMode;
-          _lastDiverged = nextDiverged;
-          setState(() {});
-        }
-      }
-    });
+  void _handlePendingChanged() {
+    if (!mounted) return;
+    final nextPending = _controller?.hasPendingCodeDraft ?? false;
+    if (nextPending == _lastPending) return;
+    _lastPending = nextPending;
+    setState(() {});
+  }
+
+  void _attachController(JsonEditorController? controller) {
+    controller?.modeListenable.addListener(_handleModeChanged);
+    controller?.pendingCodeDraftListenable.addListener(_handlePendingChanged);
+  }
+
+  void _detachController(JsonEditorController? controller) {
+    controller?.modeListenable.removeListener(_handleModeChanged);
+    controller?.pendingCodeDraftListenable.removeListener(
+      _handlePendingChanged,
+    );
   }
 
   @override
   void initState() {
     super.initState();
-    _controller?.modeListenable.addListener(_handleControllerChange);
-    _maybeSubscribeToCodeSession();
+    _attachController(_controller);
     _syncSnapshot();
   }
 
@@ -152,21 +139,15 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
   void didUpdateWidget(JsonModeToggle oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget._controller != widget._controller) {
-      oldWidget._controller?.modeListenable.removeListener(
-        _handleControllerChange,
-      );
-      _codeSession?.removeListener(_handleControllerChange);
-      _codeSession = null;
-      _controller?.modeListenable.addListener(_handleControllerChange);
+      _detachController(oldWidget._controller);
+      _attachController(widget._controller);
     }
-    _maybeSubscribeToCodeSession();
     _syncSnapshot();
   }
 
   @override
   void dispose() {
-    _controller?.modeListenable.removeListener(_handleControllerChange);
-    _codeSession?.removeListener(_handleControllerChange);
+    _detachController(_controller);
     super.dispose();
   }
 
@@ -185,7 +166,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
       context,
       controller.mode,
       (next) => controller.requestMode(next),
-      showPendingCodeDraft: _codeSession?.isDiverged ?? false,
+      showPendingCodeDraft: controller.hasPendingCodeDraft,
     );
   }
 
@@ -199,7 +180,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
         widget.strings ??
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
-    final style = JsonEditorTheme.resolve(context);
+    final style = JsonEditorTheme.resolve(context, style: widget.style);
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final accent = style.palette.focusRing;

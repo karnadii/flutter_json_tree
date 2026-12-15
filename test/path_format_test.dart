@@ -2,7 +2,7 @@ import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final document = JsonDocument.parse({
+  final document = JsonDocument.fromValue({
     'users': [
       {'name': 'Ada', 'first name': 'Ada Lovelace'},
       {'name': 'Grace'},
@@ -52,7 +52,7 @@ void main() {
       expect(javaScript(second), 'data.users[1]');
       expect(jq(second), '.users[1]');
 
-      final array = JsonDocument.parse([1, 2]);
+      final array = JsonDocument.fromValue([1, 2]);
       final firstItem = array.nodes[1];
       expect(array.formatPath(firstItem), r'$[0]');
       expect(
@@ -108,7 +108,7 @@ void main() {
 
     test('javascript escapes quotes, backslashes, controls and line '
         'separators', () {
-      final tricky = JsonDocument.parse({'a\n"b\\c\u2028d': 1});
+      final tricky = JsonDocument.fromValue({'a\n"b\\c\u2028d': 1});
       final node = tricky.nodes[1];
       expect(
         tricky.formatPath(node, format: JsonPathFormat.javaScript),
@@ -141,7 +141,7 @@ void main() {
       for (var i = 0; i < depth; i++) {
         data = {'n': data};
       }
-      final deep = JsonDocument.parse(data, maxDepth: depth + 10);
+      final deep = JsonDocument.fromValue(data, maxDepth: depth + 10);
       final leaf = deep.nodes.lastWhere((node) => node.key == 'leaf');
 
       final js = deep.formatPath(leaf, format: JsonPathFormat.javaScript);

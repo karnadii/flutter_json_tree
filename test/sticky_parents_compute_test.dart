@@ -6,7 +6,7 @@ void main() {
   test('a header hidden under the sticky region is pinned too', () {
     // Visible rows: 0 `{`, 1 `a: {`, 2 `x: 1`, 3 `b: {`, 4.. b's children.
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {
           'x': 1,
           'b': {for (var i = 0; i < 20; i++) 'k$i': i},
@@ -34,7 +34,7 @@ void main() {
 
   test('scrolled to the top pins nothing', () {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {'x': 1},
       });
     final controller = JsonTreeSession(document: document);
@@ -55,7 +55,7 @@ void main() {
 
   test('topPadding shifts the effective scroll offset', () {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {
           'b': {for (var i = 0; i < 10; i++) 'k$i': i},
         },
@@ -93,7 +93,7 @@ void main() {
     // Rows: 0 `{`, 1 `outer: {`, 2 `inner: [`, 3 `[0]: 1`, 4 `[1]: 2`,
     // 5 `]`, 6 `tail: true`, 7 `}`, 8 `}`.
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'outer': {
           'inner': [1, 2],
           'tail': true,

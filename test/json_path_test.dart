@@ -29,7 +29,7 @@ class _PathCase {
 }
 
 void main() {
-  final sample = JsonDocument.parse({
+  final sample = JsonDocument.fromValue({
     'users': [
       {'id': 1, 'name': 'a'},
       {'id': 2, 'name': 'b'},
@@ -132,10 +132,10 @@ void main() {
     for (final testCase in cases) {
       test(testCase.description, () {
         final document = testCase.emptyDocument
-            ? JsonDocument(const <JsonNode>[])
+            ? JsonDocument.empty()
             : (testCase.source == null
                   ? sample
-                  : JsonDocument.parse(testCase.source));
+                  : JsonDocument.fromValue(testCase.source));
 
         if (testCase.throws) {
           expect(
@@ -154,13 +154,13 @@ void main() {
 
   test('recursive wildcard on a flat document excludes the root', () {
     expect(
-      JsonDocument.parse({'a': 1}).queryJsonPath(r'$..*').map((n) => n.key),
+      JsonDocument.fromValue({'a': 1}).queryJsonPath(r'$..*').map((n) => n.key),
       ['a'],
     );
   });
 
   test('invalid syntax is rejected even on an empty document', () {
-    final empty = JsonDocument(const <JsonNode>[]);
+    final empty = JsonDocument.empty();
     for (final expression in [
       r"$['a','b']",
       r"$['a'junk]",
@@ -209,7 +209,7 @@ void main() {
   test('a rewound subtreeEndIndex cannot trap child traversal in a loop', () {
     // Hand-built nodes: the child 'a' is a collection whose subtree end is
     // -1. Advancing by subtreeEndIndex + 1 would restart at index 0 forever.
-    final malformed = JsonDocument(<JsonNode>[
+    final malformed = JsonDocument.fromNodes(<JsonNode>[
       JsonNode(
         id: JsonNodeId(0),
         kind: JsonNodeKind.object,

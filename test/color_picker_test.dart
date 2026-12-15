@@ -22,7 +22,7 @@ Future<JsonTreeSession> _pumpTree(WidgetTester tester, Object? data) async {
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final document = JsonDocumentController()..load(data);
+  final document = JsonDocumentController()..loadValue(data);
   final controller = JsonTreeSession(document: document);
   addTearDown(() {
     controller.dispose();

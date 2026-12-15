@@ -17,14 +17,7 @@ const int kMaxGuideMaskBits = 30;
 /// `id.index == node.flatIndex`.
 ///
 /// Use [JsonNode.path] for a human-readable, document-independent location.
-extension type const JsonNodeId(int index) {
-  /// Whether the numeric id lies in `[0, length)`.
-  ///
-  /// This is a cheap range check for unedited documents, where ids and flat
-  /// indices coincide. After edits, ids stay stable while the node count can
-  /// shrink, so prefer `JsonDocument.nodeById(id) != null` to test membership.
-  bool isValidFor(int length) => index >= 0 && index < length;
-}
+extension type const JsonNodeId(int index) {}
 
 /// The semantic kind of a node in a parsed JSON document.
 ///
@@ -61,8 +54,11 @@ enum JsonNodeKind {
 /// Immutable metadata for a single row in a flattened JSON document.
 ///
 /// Instances are created by `JsonDocument.parse` and exposed from `JsonDocument`.
+/// Equality is identity-based (`identical`) for O(1) structural-sharing checks
+/// across large trees; compare [id] or [path] rather than node instances across
+/// separate parses.
 @immutable
-class JsonNode {
+final class JsonNode {
   /// Creates a node. Internal to the parser; callers obtain instances from a
   /// `JsonDocument`.
   ///
@@ -130,13 +126,21 @@ class JsonNode {
   /// The semantic kind of this row.
   final JsonNodeKind kind;
 
-  /// The primitive payload, or `null` for collections and special kinds.
+  /// The primitive payload, or `null` for plain collections and special kinds.
+  ///
+  /// For a string node with [hasNestedJson], this holds the original string
+  /// from when the node was parsed; if its decoded children are later edited,
+  /// this property keeps the pre-edit string while encoding (`encodeNode` /
+  /// `toJson`) reflects the edited children.
   final Object? value;
 
   /// Nesting depth (0 for the root).
   final int depth;
 
-  /// The JSONPath to this node, with object keys escaped for JSONPath.
+  /// The JSONPath to this node in single-quoted bracket notation (for example
+  /// `$['users'][0]['name']`), with object keys escaped for JSONPath.
+  ///
+  /// Use `JsonDocument.formatPath` for dot-notation, JavaScript, or jq paths.
   final String path;
 
   /// The id of the parent node, or `null` for the root.
@@ -227,7 +231,8 @@ class JsonNode {
   @internal
   bool get closesObject => (_flags & _flagClosesObject) != 0;
 
-  /// The opening bracket for a collection, or an empty string otherwise.
+  /// The opening bracket for a collection (`'{'` or `'['`), or an empty string
+  /// otherwise (including nested-JSON string nodes).
   String get openBracket => isObject ? '{' : (isArray ? '[' : '');
 
   /// The closing bracket for a collection, or an empty string otherwise.
@@ -340,6 +345,13 @@ class JsonNode {
 
   static int _bit(int depth) =>
       depth >= 0 && depth < kMaxGuideMaskBits ? 1 << depth : 0;
+
+  @override
+  String toString() =>
+      'JsonNode(id: $id, kind: $kind, '
+      '${key != null ? 'key: $key, ' : ''}'
+      '${arrayIndex != null ? 'arrayIndex: $arrayIndex, ' : ''}'
+      'path: $path)';
 }
 
 @immutable

@@ -53,7 +53,7 @@ void main() {
   testWidgets('custom search field receives details.focusNode and close', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -101,7 +101,7 @@ void main() {
   testWidgets(
     'searchBarBuilder is skipped while hidden and can wrap the default bar',
     (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -132,9 +132,11 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
+            key: const ValueKey('visible-search-bar'),
             document: controller.documentController,
             session: controller,
             showSearchBar: true,
+            initiallySearchVisible: true,
             searchBarBuilder: (context, details, defaultSearchBar) {
               calls++;
               return Row(
@@ -158,7 +160,8 @@ void main() {
       'and is hidden with showSelectionBar: false', (tester) async {
     final writes = <String>[];
     _mockClipboard(writes);
-    final document = JsonDocumentController()..load({'alpha': 1, 'beta': 2});
+    final document = JsonDocumentController()
+      ..loadValue({'alpha': 1, 'beta': 2});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -244,7 +247,7 @@ void main() {
 
   testWidgets('statusBarBuilder rebuilds when focus moves and respects '
       'showStatusBar', (tester) async {
-    final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+    final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -288,7 +291,7 @@ void main() {
   });
 
   testWidgets('noMatchesBuilder receives the active query', (tester) async {
-    final document = JsonDocumentController()..load({'needle': 1});
+    final document = JsonDocumentController()..loadValue({'needle': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -316,7 +319,7 @@ void main() {
 
   testWidgets('trailing widgets render in every bar, wide and narrow, in '
       'both text directions', (tester) async {
-    final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+    final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -362,7 +365,7 @@ void main() {
 
         await _pumpBar(
           tester,
-          JsonTreeFooter(
+          JsonTreeStatusBar(
             session: controller,
             node: controller.document.nodes[1],
             enableSelection: true,
@@ -384,7 +387,7 @@ void main() {
   testWidgets('rowActionsVisibility.always shows actions without hover', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -426,7 +429,7 @@ void main() {
       'still expands', (tester) async {
     final tapped = <String>[];
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {'x': 1},
         'b': 2,
       });
@@ -485,7 +488,7 @@ void main() {
     expect(custom.copyWith(clearSelection: Icons.clear), icons);
     expect(icons.hashCode, const JsonEditorIcons().hashCode);
 
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -508,7 +511,7 @@ void main() {
 
     await _pumpBar(
       tester,
-      JsonTreeFooter(
+      JsonTreeStatusBar(
         session: controller,
         node: controller.document.nodes[1],
         enableSelection: true,
@@ -519,5 +522,215 @@ void main() {
       direction: TextDirection.ltr,
     );
     expect(find.byIcon(Icons.delete_forever), findsOneWidget);
+  });
+
+  group('G7 replaceable chrome', () {
+    testWidgets('UI-01 toolbar fallback, explicit overrides, and fromDetails', (
+      tester,
+    ) async {
+      final doc = JsonDocumentController()..loadValue({'a': 1});
+      addTearDown(doc.dispose);
+      final undo = <String>[];
+      await tester.pumpWidget(
+        _wrap(JsonEditorToolbar(document: doc, commands: const [])),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('jsonEditorToolbarDirtyDot')),
+        findsNothing,
+      );
+      final root = doc.document.root!;
+      expect(doc.setValue(root.id, 2).applied, isTrue);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('jsonEditorToolbarDirtyDot')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Undo'), findsOneWidget);
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pump();
+      expect(doc.toJson(), {'a': 1});
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonEditorToolbar(
+            document: doc,
+            commands: const [],
+            canUndo: false,
+            canRedo: false,
+            isDirty: false,
+            onUndo: () => undo.add('undo'),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(doc.setValue(root.id, 3).applied, isTrue);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('jsonEditorToolbarDirtyDot')),
+        findsNothing,
+      );
+      await tester.tap(find.byTooltip('Undo'), warnIfMissed: false);
+      expect(undo, isEmpty);
+
+      final tableDoc = JsonDocumentController()
+        ..loadValue({
+          'x': [
+            {'v': 1},
+          ],
+          'y': [
+            {'v': 2},
+          ],
+        });
+      addTearDown(tableDoc.dispose);
+      JsonEditorToolbarDetails? captured;
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 1400,
+            child: JsonTable.controlled(
+              document: tableDoc,
+              readOnly: false,
+              toolbarBuilder: (context, details, defaultToolbar) {
+                captured = details;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    defaultToolbar,
+                    JsonEditorToolbar.fromDetails(details),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(captured, isNotNull);
+      expect(captured!.modeActions, isNotEmpty);
+      expect(find.byType(JsonEditorToolbar), findsNWidgets(2));
+      expect(
+        find.byKey(const ValueKey('jsonTableTargetPicker')),
+        findsNWidgets(2),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'UI-02 showSearchBar gates the slot, initially seeds visibility',
+      (tester) async {
+        for (final show in [false, true]) {
+          for (final initial in [false, true]) {
+            // Tree.
+            final treeDoc = JsonDocumentController()..loadValue({'a': 1});
+            final tree = JsonTreeSession(document: treeDoc);
+            var treeCalls = 0;
+            await tester.pumpWidget(
+              _wrap(
+                JsonTree.controlled(
+                  document: treeDoc,
+                  session: tree,
+                  showToolbar: false,
+                  showSearchBar: show,
+                  initiallySearchVisible: initial,
+                  searchBarBuilder: (_, _, defaultBar) {
+                    treeCalls++;
+                    return defaultBar;
+                  },
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(
+              find.byType(JsonFindBar),
+              findsNWidgets(show && initial ? 1 : 0),
+            );
+            if (show && initial) {
+              expect(treeCalls, greaterThan(0));
+            } else {
+              expect(treeCalls, 0);
+            }
+            expect(tree.searchVisible, initial);
+            tree.dispose();
+            treeDoc.dispose();
+
+            // Code.
+            final codeDoc = JsonDocumentController()..loadValue({'a': 1});
+            final code = JsonCodeSession(document: codeDoc);
+            var codeCalls = 0;
+            await tester.pumpWidget(
+              _wrap(
+                JsonCode.controlled(
+                  document: codeDoc,
+                  session: code,
+                  readOnly: true,
+                  showToolbar: false,
+                  showSearchBar: show,
+                  initiallySearchVisible: initial,
+                  showStatusBar: false,
+                  searchBarBuilder: (_, _, defaultBar) {
+                    codeCalls++;
+                    return defaultBar;
+                  },
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(
+              find.byType(JsonFindBar),
+              findsNWidgets(show && initial ? 1 : 0),
+            );
+            if (show && initial) {
+              expect(codeCalls, greaterThan(0));
+            } else {
+              expect(codeCalls, 0);
+            }
+            expect(code.searchVisible, initial);
+            code.dispose();
+            codeDoc.dispose();
+
+            // Table.
+            final tableDoc = JsonDocumentController()
+              ..loadValue([
+                {'a': 1},
+              ]);
+            final table = JsonTableSession(document: tableDoc);
+            var tableCalls = 0;
+            await tester.pumpWidget(
+              _wrap(
+                JsonTable.controlled(
+                  document: tableDoc,
+                  session: table,
+                  readOnly: true,
+                  showToolbar: false,
+                  showSearchBar: show,
+                  initiallySearchVisible: initial,
+                  showStatusBar: false,
+                  showSelectionBar: false,
+                  searchBarBuilder: (_, _, defaultBar) {
+                    tableCalls++;
+                    return defaultBar;
+                  },
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(
+              find.byType(JsonFindBar),
+              findsNWidgets(show && initial ? 1 : 0),
+            );
+            if (show && initial) {
+              expect(tableCalls, greaterThan(0));
+            } else {
+              expect(tableCalls, 0);
+            }
+            expect(table.searchVisible, initial);
+            table.dispose();
+            tableDoc.dispose();
+          }
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

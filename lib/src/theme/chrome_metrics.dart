@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'json_tree_metrics.dart';
 
 /// Derived layout measurements for chrome widgets (`JsonTreeSearchBar`,
-/// `JsonTreeSelectionBar`, `JsonEditorToolbar`, `JsonTreeFooter`, and context
+/// `JsonTreeSelectionBar`, `JsonEditorToolbar`, `JsonTreeStatusBar`, and context
 /// menus) and adaptive row controls scaled from [JsonEditorMetrics].
 @immutable
 class JsonEditorChromeMetrics {

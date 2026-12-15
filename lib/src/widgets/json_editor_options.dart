@@ -55,7 +55,7 @@ enum JsonTreeValueOverflow {
 /// All fields are immutable configuration; mutable view state lives in the
 /// pane's `JsonTreeSession`.
 @immutable
-class JsonTreeOptions {
+final class JsonTreeOptions {
   /// Creates tree options.
   const JsonTreeOptions({
     this.format = JsonTreeFormat.defaults,
@@ -88,7 +88,6 @@ class JsonTreeOptions {
     this.fullValueBuilder,
     this.showStickyParents = false,
     this.maxStickyParents = 5,
-    this.canEdit,
     this.enableEditShortcuts = true,
     this.valueTyping = JsonValueTyping.preserve,
     this.editorPresentation = JsonTreeEditorPresentation.auto,
@@ -214,11 +213,6 @@ class JsonTreeOptions {
   /// is `true`.
   final int maxStickyParents;
 
-  /// Gates editing affordances per node and action.
-  ///
-  /// When `null`, every structurally valid action is allowed.
-  final JsonEditorCanEdit? canEdit;
-
   /// Whether editing keyboard shortcuts are enabled while editable.
   final bool enableEditShortcuts;
 
@@ -273,7 +267,6 @@ class JsonTreeOptions {
     ValueGetter<JsonTreeFullValueBuilder?>? fullValueBuilder,
     bool? showStickyParents,
     int? maxStickyParents,
-    ValueGetter<JsonEditorCanEdit?>? canEdit,
     bool? enableEditShortcuts,
     JsonValueTyping? valueTyping,
     JsonTreeEditorPresentation? editorPresentation,
@@ -327,7 +320,6 @@ class JsonTreeOptions {
           : fullValueBuilder(),
       showStickyParents: showStickyParents ?? this.showStickyParents,
       maxStickyParents: maxStickyParents ?? this.maxStickyParents,
-      canEdit: canEdit == null ? this.canEdit : canEdit(),
       enableEditShortcuts: enableEditShortcuts ?? this.enableEditShortcuts,
       valueTyping: valueTyping ?? this.valueTyping,
       editorPresentation: editorPresentation ?? this.editorPresentation,
@@ -374,7 +366,6 @@ class JsonTreeOptions {
           fullValueBuilder == other.fullValueBuilder &&
           showStickyParents == other.showStickyParents &&
           maxStickyParents == other.maxStickyParents &&
-          canEdit == other.canEdit &&
           enableEditShortcuts == other.enableEditShortcuts &&
           valueTyping == other.valueTyping &&
           editorPresentation == other.editorPresentation &&
@@ -413,7 +404,6 @@ class JsonTreeOptions {
     fullValueBuilder,
     showStickyParents,
     maxStickyParents,
-    canEdit,
     enableEditShortcuts,
     valueTyping,
     editorPresentation,
@@ -424,7 +414,7 @@ class JsonTreeOptions {
 
 /// Typed behavior settings for a `JsonCode` pane.
 @immutable
-class JsonCodeOptions {
+final class JsonCodeOptions {
   /// Creates code options. [indentSpaces] must be positive.
   const JsonCodeOptions({
     this.indentSpaces = 4,
@@ -514,7 +504,7 @@ class JsonCodeOptions {
 
 /// Typed behavior settings for a `JsonTable` pane.
 @immutable
-class JsonTableOptions {
+final class JsonTableOptions {
   /// Creates table options.
   const JsonTableOptions({
     this.columnWidth = 160,
@@ -526,13 +516,13 @@ class JsonTableOptions {
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.valueBuilder,
     this.valueTyping = JsonValueTyping.preserve,
-    this.canEdit,
     this.onCopyValue,
     this.onCopyPath,
     this.copyIndent,
     this.copyPathFormats = const [JsonPathFormat.jsonPath],
     this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
-  }) : assert(maxColumns >= 1, 'maxColumns must be at least 1');
+  }) : assert(maxColumns >= 1, 'maxColumns must be at least 1'),
+       assert(columnWidth > 0, 'columnWidth must be positive');
 
   /// Data column width in logical pixels, with a 64 pixel minimum applied
   /// by the widget.
@@ -578,9 +568,6 @@ class JsonTableOptions {
   /// How to interpret primitive cell input. New properties always infer.
   final JsonValueTyping valueTyping;
 
-  /// Host permissions for editing cells and rows.
-  final JsonEditorCanEdit? canEdit;
-
   /// Copies a row node's value/subtree; the table copies to the system
   /// clipboard itself when omitted (and no `onJsonCopied` is supplied).
   final ValueChanged<JsonNode>? onCopyValue;
@@ -625,7 +612,6 @@ class JsonTableOptions {
     JsonEditorRowActionsVisibility? rowActionsVisibility,
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
     JsonValueTyping? valueTyping,
-    ValueGetter<JsonEditorCanEdit?>? canEdit,
     ValueGetter<ValueChanged<JsonNode>?>? onCopyValue,
     ValueGetter<ValueChanged<JsonNode>?>? onCopyPath,
     ValueGetter<String?>? copyIndent,
@@ -642,7 +628,6 @@ class JsonTableOptions {
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
       valueTyping: valueTyping ?? this.valueTyping,
-      canEdit: canEdit == null ? this.canEdit : canEdit(),
       onCopyValue: onCopyValue == null ? this.onCopyValue : onCopyValue(),
       onCopyPath: onCopyPath == null ? this.onCopyPath : onCopyPath(),
       copyIndent: copyIndent == null ? this.copyIndent : copyIndent(),
@@ -665,7 +650,6 @@ class JsonTableOptions {
           rowActionsVisibility == other.rowActionsVisibility &&
           valueBuilder == other.valueBuilder &&
           valueTyping == other.valueTyping &&
-          canEdit == other.canEdit &&
           onCopyValue == other.onCopyValue &&
           onCopyPath == other.onCopyPath &&
           copyIndent == other.copyIndent &&
@@ -683,7 +667,6 @@ class JsonTableOptions {
     rowActionsVisibility,
     valueBuilder,
     valueTyping,
-    canEdit,
     onCopyValue,
     onCopyPath,
     copyIndent,

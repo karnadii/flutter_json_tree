@@ -18,6 +18,9 @@ import 'json_editor_options.dart';
 import 'json_editor_toolbar.dart';
 import 'json_table.dart';
 import 'json_tree.dart';
+import 'json_editor_host_binding.dart';
+import '../controller/json_editor_transition_binding.dart';
+import '../controller/json_pane_binding.dart';
 import 'json_tree_slot_builders.dart';
 
 /// Switchable JSON editor hosting Tree, Code, and Table presentations of
@@ -73,7 +76,8 @@ class JsonEditor extends StatefulWidget {
     this.onEditRejected,
     this.onJsonCopied,
     this.onPathCopied,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -88,17 +92,18 @@ class JsonEditor extends StatefulWidget {
     this.onChanged,
     this.validator,
     this.schema,
-  }) : controller = null;
+  }) : _dataIsSource = false,
+       controller = null;
 
-  /// Creates an editor host driven by an externally owned [controller].
+  /// Creates an editor host that parses encoded JSON [source] with
+  /// internally owned controllers.
   ///
-  /// The controller's document is expected to have data already loaded.
-  /// The widget never loads or disposes the caller's controllers; dispose
-  /// the editor controller (which disposes its sessions) before its
-  /// document controller.
-  const JsonEditor.controlled({
+  /// [source] must be valid JSON text; use the default constructor to show an
+  /// already decoded value, including a literal string.
+  const JsonEditor.source({
     super.key,
-    required this.controller,
+    required String source,
+    this.initialMode = JsonEditorMode.tree,
     this.readOnly = true,
     this.canEdit,
     this.style,
@@ -124,14 +129,71 @@ class JsonEditor extends StatefulWidget {
     this.onEditRejected,
     this.onJsonCopied,
     this.onPathCopied,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
     this.errorBuilder,
     this.emptyBuilder,
     this.narrowLayoutBreakpoint = 520,
-  }) : data = null,
+    this.maxParseDepth = kMaxJsonDepth,
+    this.maxParseNodes = kMaxJsonNodes,
+    this.parseInIsolate = false,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.onChanged,
+    this.validator,
+    this.schema,
+  }) : data = source,
+       _dataIsSource = true,
+       controller = null;
+
+  /// Creates an editor host driven by an externally owned [controller].
+  ///
+  /// The controller's document is expected to have data already loaded.
+  /// The widget never loads or disposes the caller's controllers; dispose
+  /// the editor controller (which disposes its sessions) before its
+  /// document controller.
+  const JsonEditor.controlled({
+    super.key,
+    required JsonEditorController controller,
+    this.readOnly = true,
+    this.canEdit,
+    this.style,
+    this.strings,
+    this.treeOptions = const JsonTreeOptions(),
+    this.codeOptions = const JsonCodeOptions(),
+    this.tableOptions = const JsonTableOptions(),
+    this.showModeToggle = true,
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.showToolbar = true,
+    this.toolbarBuilder,
+    this.showSelectionBar = true,
+    this.treeSelectionBarBuilder,
+    this.tableSelectionBarBuilder,
+    this.showStatusBar = true,
+    this.treeStatusBarBuilder,
+    this.codeStatusBarBuilder,
+    this.tableStatusBarBuilder,
+    this.treeSearchBarBuilder,
+    this.codeSearchBarBuilder,
+    this.tableSearchBarBuilder,
+    this.onEditRejected,
+    this.onJsonCopied,
+    this.onPathCopied,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
+    this.emptyBuilder,
+    this.narrowLayoutBreakpoint = 520,
+  }) : controller = controller, // ignore: prefer_initializing_formals
+       data = null,
+       _dataIsSource = false,
+       loadingBuilder = null,
+       errorBuilder = null,
        initialMode = JsonEditorMode.tree,
        maxParseDepth = kMaxJsonDepth,
        maxParseNodes = kMaxJsonNodes,
@@ -144,6 +206,9 @@ class JsonEditor extends StatefulWidget {
 
   /// JSON data to display (owned constructor only).
   final Object? data;
+
+  /// Whether [data] holds encoded JSON source rather than a decoded value.
+  final bool _dataIsSource;
 
   /// Mode shown first (owned constructor only; controlled hosts observe
   /// their controller's mode).
@@ -158,12 +223,11 @@ class JsonEditor extends StatefulWidget {
 
   /// Per-node editing permission enforced in every mode.
   ///
-  /// The host combines this gate with any `canEdit` in [treeOptions] and
-  /// [tableOptions] (an action is allowed only when every supplied gate
-  /// allows it) and passes the combined gate to both the Tree and Table
-  /// panes, so a node locked in one mode stays locked in the other. Code
-  /// mode replaces the whole document and cannot enforce per-node
-  /// permissions, so it is read-only whenever any gate is supplied.
+  /// The host passes this gate to the Tree, Table, and Code panes, so a
+  /// node locked in one mode stays locked in the other. Code mode replaces
+  /// the whole document and cannot enforce per-node permissions, so any
+  /// gate locks whole-document Code writes with a `permissionRestricted`
+  /// result.
   final JsonEditorCanEdit? canEdit;
 
   /// Visual style override shared by all modes.
@@ -230,11 +294,16 @@ class JsonEditor extends StatefulWidget {
   /// Builds custom Table search-bar content.
   final JsonTableSearchBarBuilder? tableSearchBarBuilder;
 
-  /// Whether the active pane's Find panel starts visible.
+  /// Whether each active pane's built-in search slot is available.
   ///
-  /// Each pane (tree, code, table) keeps its own independent search state
-  /// in its session; this only seeds initial visibility.
+  /// Defaults to `true` (the slot still starts collapsed). When `false`, no
+  /// built-in search bar is built; shortcuts still update session state and
+  /// [onSearchVisibilityChanged] for external chrome.
   final bool showSearchBar;
+
+  /// Whether the active pane's Find panel starts open when the slot is
+  /// available. Defaults to `false`.
+  final bool initiallySearchVisible;
 
   /// Called whenever the active pane's edit is rejected by validation.
   ///
@@ -301,33 +370,18 @@ class JsonEditor extends StatefulWidget {
 class _JsonEditorState extends State<JsonEditor> {
   JsonEditorController? _editor;
   bool _ownsEditor = true;
+  JsonEditorController? _guardController;
+  JsonPaneBinding Function(bool Function())? _guardRegistrar;
 
-  List<JsonEditorCanEdit>? _gateSources;
-  JsonEditorCanEdit? _combinedGate;
-
-  /// The permission gate every pane enforces, or `null` when unrestricted.
-  ///
-  /// Memoized by the identity of its sources so the options passed to the
-  /// panes stay equal across rebuilds.
-  JsonEditorCanEdit? get _effectiveCanEdit {
-    final sources = [
-      ?widget.canEdit,
-      ?widget.treeOptions.canEdit,
-      ?widget.tableOptions.canEdit,
-    ];
-    final previous = _gateSources;
-    if (previous != null &&
-        previous.length == sources.length &&
-        Iterable<int>.generate(sources.length)
-            .every((i) => identical(previous[i], sources[i]))) {
-      return _combinedGate;
+  JsonPaneBinding Function(bool Function()) _guardRegistrarFor(
+    JsonEditorController editor,
+  ) {
+    if (!identical(editor, _guardController)) {
+      _guardController = editor;
+      _guardRegistrar = (guard) =>
+          JsonEditorTransitionBinding.register(editor, guard);
     }
-    _gateSources = sources;
-    return _combinedGate = switch (sources) {
-      [] => null,
-      [final only] => only,
-      _ => (node, action) => sources.every((gate) => gate(node, action)),
-    };
+    return _guardRegistrar!;
   }
 
   /// Returns the editor controller for [document], creating (or adopting)
@@ -385,6 +439,7 @@ class _JsonEditorState extends State<JsonEditor> {
       child: JsonDocumentHost(
         document: supplied?.document,
         data: widget.data,
+        dataIsSource: widget._dataIsSource,
         maxParseDepth: widget.maxParseDepth,
         maxParseNodes: widget.maxParseNodes,
         parseInIsolate: widget.parseInIsolate,
@@ -394,8 +449,6 @@ class _JsonEditorState extends State<JsonEditor> {
         validator: widget.validator,
         schema: widget.schema,
         strings: widget.strings,
-        loadingBuilder: widget.loadingBuilder,
-        errorBuilder: widget.errorBuilder,
         builder: (context, document) {
           final editor = supplied != null ? _editor! : _editorFor(document);
           return ListenableBuilder(
@@ -415,7 +468,7 @@ class _JsonEditorState extends State<JsonEditor> {
     JsonEditorStyle style,
   ) {
     final mode = editor.mode;
-    final canEdit = _effectiveCanEdit;
+    final canEdit = widget.canEdit;
     final Widget pane = switch (mode) {
       JsonEditorMode.tree => JsonTree.controlled(
         document: document,
@@ -423,9 +476,8 @@ class _JsonEditorState extends State<JsonEditor> {
         readOnly: widget.readOnly,
         style: style,
         strings: widget.strings,
-        options: canEdit == null
-            ? widget.treeOptions
-            : widget.treeOptions.copyWith(canEdit: () => canEdit),
+        canEdit: canEdit,
+        options: widget.treeOptions,
         showScrollbar: widget.showScrollbar,
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
@@ -436,23 +488,22 @@ class _JsonEditorState extends State<JsonEditor> {
         statusBarBuilder: widget.treeStatusBarBuilder,
         searchBarBuilder: widget.treeSearchBarBuilder,
         showSearchBar: widget.showSearchBar,
+        initiallySearchVisible: widget.initiallySearchVisible,
         onEditRejected: widget.onEditRejected,
         onJsonCopied: widget.onJsonCopied,
         onPathCopied: widget.onPathCopied,
         enableSearchShortcut: widget.enableSearchShortcut,
         onSearchVisibilityChanged: widget.onSearchVisibilityChanged,
-        loadingBuilder: widget.loadingBuilder,
-        errorBuilder: widget.errorBuilder,
         emptyBuilder: widget.emptyBuilder,
         narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
-        transitionGuardSink: editor.setTransitionGuard,
       ),
       JsonEditorMode.code => JsonCode.controlled(
         document: document,
         session: editor.codeSession,
         autofocus: !widget.readOnly,
         // A full replacement cannot enforce per-node permissions.
-        readOnly: widget.readOnly || canEdit != null,
+        readOnly: widget.readOnly,
+        canEdit: canEdit,
         style: style,
         strings: widget.strings,
         options: widget.codeOptions,
@@ -464,10 +515,9 @@ class _JsonEditorState extends State<JsonEditor> {
         statusBarBuilder: widget.codeStatusBarBuilder,
         searchBarBuilder: widget.codeSearchBarBuilder,
         showSearchBar: widget.showSearchBar,
+        initiallySearchVisible: widget.initiallySearchVisible,
         enableSearchShortcut: widget.enableSearchShortcut,
         onSearchVisibilityChanged: widget.onSearchVisibilityChanged,
-        loadingBuilder: widget.loadingBuilder,
-        errorBuilder: widget.errorBuilder,
         emptyBuilder: widget.emptyBuilder,
         narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
         onEditRejected: widget.onEditRejected,
@@ -479,9 +529,8 @@ class _JsonEditorState extends State<JsonEditor> {
         readOnly: widget.readOnly,
         style: style,
         strings: widget.strings,
-        options: canEdit == null
-            ? widget.tableOptions
-            : widget.tableOptions.copyWith(canEdit: () => canEdit),
+        canEdit: canEdit,
+        options: widget.tableOptions,
         showScrollbar: widget.showScrollbar,
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
@@ -492,19 +541,21 @@ class _JsonEditorState extends State<JsonEditor> {
         statusBarBuilder: widget.tableStatusBarBuilder,
         searchBarBuilder: widget.tableSearchBarBuilder,
         showSearchBar: widget.showSearchBar,
+        initiallySearchVisible: widget.initiallySearchVisible,
         enableSearchShortcut: widget.enableSearchShortcut,
         onSearchVisibilityChanged: widget.onSearchVisibilityChanged,
-        loadingBuilder: widget.loadingBuilder,
-        errorBuilder: widget.errorBuilder,
         emptyBuilder: widget.emptyBuilder,
         narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
         onEditRejected: widget.onEditRejected,
         onJsonCopied: widget.onJsonCopied,
         onPathCopied: widget.onPathCopied,
-        transitionGuardSink: editor.setTransitionGuard,
       ),
     };
-    if (!widget.showModeToggle) return pane;
+    final boundPane = JsonEditorHostBinding(
+      registerTransitionGuard: _guardRegistrarFor(editor),
+      child: pane,
+    );
+    if (!widget.showModeToggle) return boundPane;
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final scheme = Theme.of(context).colorScheme;
     final baseSurface = style.palette.background ?? scheme.surface;
@@ -532,11 +583,12 @@ class _JsonEditorState extends State<JsonEditor> {
               child: JsonModeToggle.controlled(
                 controller: editor,
                 strings: widget.strings,
+                style: style,
               ),
             ),
           ),
         ),
-        Expanded(child: pane),
+        Expanded(child: boundPane),
       ],
     );
   }

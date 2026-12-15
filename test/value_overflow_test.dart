@@ -102,7 +102,7 @@ void main() {
         addTearDown(tester.view.reset);
 
         final document = JsonDocumentController()
-          ..load({
+          ..loadValue({
             'outer': {'inner': longValue},
           });
         final controller = JsonTreeSession(document: document);

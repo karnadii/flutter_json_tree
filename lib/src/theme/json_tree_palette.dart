@@ -7,7 +7,7 @@ import 'color_contrast.dart';
 /// Defaults are contrast-checked for both light and dark surfaces and are
 /// deliberately independent of raw Material primary swatches.
 @immutable
-class JsonEditorPalette {
+final class JsonEditorPalette {
   /// Creates a palette with explicit colors.
   const JsonEditorPalette({
     this.background,

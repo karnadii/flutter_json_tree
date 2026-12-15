@@ -36,7 +36,7 @@ void main() {
       final paths = <String>[];
       _mockClipboard(writes);
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'b': 1},
         });
       final controller = JsonTreeSession(document: document);
@@ -90,7 +90,7 @@ void main() {
     testWidgets('a single format keeps the plain Copy JSON Path item', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -117,7 +117,7 @@ void main() {
       final paths = <String>[];
       _mockClipboard(writes);
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'b': 1},
         });
       final controller = JsonTreeSession(document: document);
@@ -161,7 +161,7 @@ void main() {
       final writes = <String>[];
       _mockClipboard(writes);
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'مفتاح': {'b': 1},
         });
       final controller = JsonTreeSession(document: document);
@@ -199,7 +199,7 @@ void main() {
     testWidgets('expand all and collapse all work and hide when not '
         'applicable', (tester) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {
             'b': {'c': 1},
           },
@@ -246,7 +246,7 @@ void main() {
 
     testWidgets('collapse to this level keeps the row visible', (tester) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {
             'b': {'c': 1},
           },
@@ -284,7 +284,7 @@ void main() {
     });
 
     testWidgets('closing-bracket rows omit the depth actions', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -315,7 +315,7 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {
             'b': {'c': 1},
           },

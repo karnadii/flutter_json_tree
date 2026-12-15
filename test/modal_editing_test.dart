@@ -21,7 +21,7 @@ Widget _wrap(
 );
 
 JsonTreeSession _controller(Object? data) {
-  final document = JsonDocumentController()..load(data);
+  final document = JsonDocumentController()..loadValue(data);
   final controller = JsonTreeSession(document: document);
   addTearDown(() {
     controller.dispose();
@@ -76,12 +76,12 @@ Future<void> _pumpTree(
         document: controller.documentController,
         session: controller,
         readOnly: readOnly,
+        canEdit: canEdit,
         narrowLayoutBreakpoint: narrowLayoutBreakpoint,
         options: JsonTreeOptions(
           editorPresentation: editorPresentation,
           valueEditorBuilder: valueEditorBuilder,
           enableSelection: enableSelection,
-          canEdit: canEdit,
         ),
       ),
       width: width,

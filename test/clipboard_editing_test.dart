@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
@@ -47,7 +49,7 @@ void _mockClipboard(
 }
 
 JsonTreeSession _controller(Object? data) {
-  final document = JsonDocumentController()..load(data);
+  final document = JsonDocumentController()..loadValue(data);
   final controller = JsonTreeSession(document: document);
   addTearDown(() {
     controller.dispose();
@@ -60,6 +62,7 @@ Future<void> _pumpTree(
   WidgetTester tester,
   JsonTreeSession controller, {
   bool enableSelection = false,
+  JsonEditorCanEdit? canEdit,
 }) async {
   await tester.pumpWidget(
     _wrap(
@@ -67,6 +70,7 @@ Future<void> _pumpTree(
         document: controller.documentController,
         session: controller,
         readOnly: false,
+        canEdit: canEdit,
         options: JsonTreeOptions(enableSelection: enableSelection),
       ),
     ),
@@ -206,6 +210,111 @@ void main() {
       await tester.pumpAndSettle();
       expect(_node(controller, 'a').isObject, isTrue);
     });
+
+    testWidgets(
+      'a cut write that finishes after a reload does not remove reloaded nodes',
+      (tester) async {
+        _useTallSurface(tester);
+        final writes = <String>[];
+        final writeGate = Completer<void>();
+        final writeStarted = Completer<void>();
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            writes.add(call.arguments['text'] as String);
+            writeStarted.complete();
+            await writeGate.future;
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+        final controller = _controller({
+          'a': {'x': 1},
+          'b': 2,
+        });
+        await _pumpTree(tester, controller);
+
+        await _tapRow(tester, _node(controller, 'a'));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+        await writeStarted.future;
+
+        // Replace the document while the clipboard write is still pending.
+        controller.documentController.loadValue({
+          'a': {'x': 9},
+          'b': 2,
+        });
+        await tester.pumpAndSettle();
+        writeGate.complete();
+        await tester.pumpAndSettle();
+
+        expect(controller.document.toJson(), {
+          'a': {'x': 9},
+          'b': 2,
+        });
+        expect(controller.documentController.undoCount, 0);
+        expect(writes, ['{"x":1}']);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'paste rechecks permission after the clipboard read completes',
+      (tester) async {
+        _useTallSurface(tester);
+        final readGate = Completer<void>();
+        final readStarted = Completer<void>();
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.getData') {
+            readStarted.complete();
+            await readGate.future;
+            return <String, dynamic>{'text': '{"x":1}'};
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+        var allowPaste = true;
+        final controller = _controller({'a': 1, 'target': <String, Object?>{}});
+        await _pumpTree(
+          tester,
+          controller,
+          canEdit: (node, action) =>
+              action != JsonEditAction.paste || allowPaste,
+        );
+
+        await _tapRow(
+          tester,
+          _closing(controller, _node(controller, 'target')),
+        );
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+        await readStarted.future;
+
+        allowPaste = false;
+        readGate.complete();
+        await tester.pumpAndSettle();
+
+        expect(
+          controller.document.childrenOf(_node(controller, 'target')),
+          isEmpty,
+        );
+        expect(controller.documentController.undoCount, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('pasting into an array drops memo keys', (tester) async {
       _useTallSurface(tester);
@@ -574,6 +683,50 @@ void main() {
         isEmpty,
       );
       expect(controller.documentController.undoCount, 0);
+    });
+  });
+
+  group('G6 copy success and failure contract', () {
+    testWidgets('VIEW-04 reports success once and failure as a notice', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final clipboard = <String>[];
+      _mockClipboard(clipboard);
+      final copied = <String>[];
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      addTearDown(document.dispose);
+      final session = JsonTreeSession(document: document);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 900,
+              height: 700,
+              child: JsonTree.controlled(
+                document: document,
+                session: session,
+                readOnly: true,
+                onJsonCopied: copied.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final a = _node(session, 'a');
+      await _tapRow(tester, a);
+      await _sendCtrl(tester, LogicalKeyboardKey.keyC);
+      expect(clipboard, ['1']);
+      expect(copied, ['1']);
+      // A failed write reports a localized notice and never fires the
+      // success callback.
+      _mockClipboard(clipboard, failWrite: true);
+      await _sendCtrl(tester, LogicalKeyboardKey.keyC);
+      expect(copied, ['1']);
+      expect(find.text(JsonEditorStrings.defaults.copyFailed), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

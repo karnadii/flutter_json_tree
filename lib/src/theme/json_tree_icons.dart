@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 /// Configurable icon set used across `JsonTree`, its search bar, footer,
 /// selection checkboxes, and context menus.
 @immutable
-class JsonEditorIcons {
+final class JsonEditorIcons {
   /// Creates an icon set with Material defaults.
   const JsonEditorIcons({
     this.expanded = Icons.expand_more,

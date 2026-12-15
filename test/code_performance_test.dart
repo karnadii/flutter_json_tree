@@ -24,7 +24,9 @@ List<Map<String, Object?>> _data() => [
 
 void main() {
   test('typing history retains changed text, not full snapshots', () {
-    final session = JsonCodeSession();
+    final document = JsonDocumentController();
+    addTearDown(document.dispose);
+    final session = JsonCodeSession(document: document);
     addTearDown(session.dispose);
     final big = StringBuffer('[0');
     for (var i = 1; i < 120000; i++) {
@@ -80,7 +82,7 @@ void main() {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final controller = JsonDocumentController()..load(_data());
+    final controller = JsonDocumentController()..loadValue(_data());
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -121,7 +123,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final controller = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'first': {
           'nested': {'x': 1, 'y': 2},
           for (var i = 0; i < 100; i++) 'key$i': i,
@@ -175,9 +177,10 @@ void main() {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final controller = JsonDocumentController()..load({'big': 'x' * 150000});
+    final controller = JsonDocumentController()
+      ..loadValue({'big': 'x' * 150000});
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -210,7 +213,7 @@ void main() {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final controller = JsonDocumentController()..load(_data());
+    final controller = JsonDocumentController()..loadValue(_data());
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _wrap(JsonCode.controlled(document: controller, readOnly: true)),
@@ -238,7 +241,7 @@ void main() {
     tester,
   ) async {
     _useSurface(tester);
-    final controller = JsonDocumentController()..load(_data());
+    final controller = JsonDocumentController()..loadValue(_data());
     addTearDown(controller.dispose);
     final editor = JsonEditorController(
       document: controller,
@@ -389,7 +392,9 @@ void main() {
   });
 
   test('typing undo keeps whole graphemes and composing metadata', () {
-    final session = JsonCodeSession();
+    final document = JsonDocumentController();
+    addTearDown(document.dispose);
+    final session = JsonCodeSession(document: document);
     addTearDown(session.dispose);
     var value = const TextEditingValue(
       text: '{"a": "x"}',
@@ -425,7 +430,7 @@ void main() {
 
     // Replacing an emoji with one sharing its high surrogate is recorded as
     // two whole clusters, never one surrogate half.
-    final emoji = JsonCodeSession();
+    final emoji = JsonCodeSession(document: document);
     addTearDown(emoji.dispose);
     const before = TextEditingValue(
       text: 'a😀b',
@@ -442,9 +447,9 @@ void main() {
 
   testWidgets('selection-only moves record no typing history', (tester) async {
     _useSurface(tester);
-    final controller = JsonDocumentController()..load(_data());
+    final controller = JsonDocumentController()..loadValue(_data());
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -482,9 +487,9 @@ void main() {
   ) async {
     _useSurface(tester);
     final source = '${'x' * 200000}TAILMARKER';
-    final controller = JsonDocumentController()..load({'big': source});
+    final controller = JsonDocumentController()..loadValue({'big': source});
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -544,9 +549,9 @@ void main() {
     addTearDown(() => JsonCodePerfCounters.windowMaxCharsOverride = null);
     _useSurface(tester);
     final controller = JsonDocumentController()
-      ..load({'big': '${'😀' * 400}TAIL'});
+      ..loadValue({'big': '${'😀' * 400}TAIL'});
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -593,9 +598,9 @@ void main() {
     JsonCodePerfCounters.windowMaxCharsOverride = 100;
     addTearDown(() => JsonCodePerfCounters.windowMaxCharsOverride = null);
     _useSurface(tester);
-    final controller = JsonDocumentController()..load({'big': 'a' * 2000});
+    final controller = JsonDocumentController()..loadValue({'big': 'a' * 2000});
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -661,7 +666,7 @@ void main() {
     });
     _useSurface(tester);
     final controller = JsonDocumentController()
-      ..load({'big': '${'x' * 8000}MIDDLE${'y' * 8000}'});
+      ..loadValue({'big': '${'x' * 8000}MIDDLE${'y' * 8000}'});
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _wrap(JsonCode.controlled(document: controller, readOnly: true)),
@@ -687,9 +692,9 @@ void main() {
 
   testWidgets('one syntax decode per draft revision', (tester) async {
     _useSurface(tester);
-    final controller = JsonDocumentController()..load({'a': 1});
+    final controller = JsonDocumentController()..loadValue({'a': 1});
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -724,11 +729,11 @@ void main() {
   testWidgets('typing at start, middle and end undoes exactly', (tester) async {
     _useSurface(tester);
     final controller = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': [1, 2, 3],
       });
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -800,13 +805,13 @@ void main() {
   ) async {
     _useSurface(tester);
     final controller = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': [1, 2, 3],
         'b': 'héllo 😀',
         'c': {'nested': true},
       });
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -922,9 +927,9 @@ void main() {
     tester,
   ) async {
     _useSurface(tester);
-    final controller = JsonDocumentController()..load({'a': 1});
+    final controller = JsonDocumentController()..loadValue({'a': 1});
     addTearDown(controller.dispose);
-    final session = JsonCodeSession();
+    final session = JsonCodeSession(document: controller);
     addTearDown(session.dispose);
     Widget pane() => _wrap(
       JsonCode.controlled(
@@ -969,7 +974,7 @@ void main() {
     await tester.enterText(field, '{"a": 4}');
     await tester.pump();
     expect(session.canUndoTyping, isTrue);
-    controller.load({'b': 2});
+    controller.loadValue({'b': 2});
     await tester.pumpAndSettle();
     expect(session.canUndoTyping, isFalse);
     expect(

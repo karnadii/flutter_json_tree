@@ -32,7 +32,7 @@ void main() {
     'search bar handles Enter, Shift+Enter, hintStyle and option chips',
     (tester) async {
       final document = JsonDocumentController()
-        ..load({'needle': 1, 'match': 2});
+        ..loadValue({'needle': 1, 'match': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -85,9 +85,9 @@ void main() {
   testWidgets('search bar swaps external controllers and text controllers', (
     tester,
   ) async {
-    final firstDocument = JsonDocumentController()..load({'a': 1});
+    final firstDocument = JsonDocumentController()..loadValue({'a': 1});
     final first = JsonTreeSession(document: firstDocument);
-    final secondDocument = JsonDocumentController()..load({'b': 2});
+    final secondDocument = JsonDocumentController()..loadValue({'b': 2});
     final second = JsonTreeSession(document: secondDocument);
     final text = TextEditingController();
     final focus = FocusNode();
@@ -120,7 +120,7 @@ void main() {
   testWidgets('custom row, action and context-menu builders are used', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -153,7 +153,7 @@ void main() {
   testWidgets('context menu builder returning null uses defaults', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -179,7 +179,7 @@ void main() {
   testWidgets('context menu builder receives and can extend defaults', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -225,7 +225,7 @@ void main() {
     _mockClipboard(writes);
     // 'a' is a collection so the default context menu offers Copy JSON.
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {'x': 1},
         'b': 2,
       });
@@ -240,6 +240,7 @@ void main() {
           document: controller.documentController,
           session: controller,
           showSearchBar: true,
+          initiallySearchVisible: true,
           onJsonCopied: values.add,
           onPathCopied: paths.add,
           options: JsonTreeOptions(enableSelection: true),
@@ -311,8 +312,8 @@ void main() {
     StackTrace? capturedStack;
     await tester.pumpWidget(
       _wrap(
-        JsonTree(
-          data: '{bad json',
+        JsonTree.source(
+          source: '{bad json',
           errorBuilder: (_, error, stackTrace) {
             capturedStack = stackTrace;
             return Text('ERR: $error');
@@ -353,13 +354,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('standalone JsonTreeFooter works with only controller', (
+  testWidgets('standalone JsonTreeStatusBar works with only controller', (
     tester,
   ) async {
     final writes = <String>[];
     _mockClipboard(writes);
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {'b': 1},
       });
     final controller = JsonTreeSession(document: document);
@@ -370,7 +371,7 @@ void main() {
     final leaf = controller.document.nodes.firstWhere((n) => n.key == 'b');
 
     await tester.pumpWidget(
-      _wrap(JsonTreeFooter(session: controller, node: leaf)),
+      _wrap(JsonTreeStatusBar(session: controller, node: leaf)),
     );
     await tester.pumpAndSettle();
 
@@ -382,9 +383,9 @@ void main() {
   });
 
   testWidgets('changing controller and data updates the tree', (tester) async {
-    final firstDocument = JsonDocumentController()..load({'a': 1});
+    final firstDocument = JsonDocumentController()..loadValue({'a': 1});
     final first = JsonTreeSession(document: firstDocument);
-    final secondDocument = JsonDocumentController()..load({'b': 2});
+    final secondDocument = JsonDocumentController()..loadValue({'b': 2});
     final second = JsonTreeSession(document: secondDocument);
     addTearDown(() {
       first.dispose();
@@ -413,7 +414,7 @@ void main() {
 
   testWidgets('reveal from JSONPath scrolls and focuses', (tester) async {
     final document = JsonDocumentController()
-      ..load(List<int>.generate(100, (index) => index));
+      ..loadValue(List<int>.generate(100, (index) => index));
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -457,7 +458,7 @@ void main() {
 
   testWidgets('style resolution and showBrackets toggle', (tester) async {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': [1],
       });
     final controller = JsonTreeSession(document: document);
@@ -585,7 +586,7 @@ void main() {
 
     testWidgets('Enter and Space toggle a focused collection', (tester) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'b': 1},
         });
       final controller = JsonTreeSession(document: document);
@@ -622,7 +623,7 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'b': 1},
         });
       final controller = JsonTreeSession(document: document);

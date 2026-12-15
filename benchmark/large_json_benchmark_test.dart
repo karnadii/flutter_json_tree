@@ -35,6 +35,28 @@ String _ms(Stopwatch watch) => '${watch.elapsedMilliseconds} ms';
 
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
+JsonDocument _parseAny(
+  Object? data, {
+  int maxDepth = kMaxJsonDepth,
+  int maxNodes = kMaxJsonNodes,
+  bool parseNestedJsonStrings = false,
+  int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+}) => data is String
+    ? JsonDocument.parse(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      )
+    : JsonDocument.fromValue(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -42,7 +64,7 @@ void main() {
     final data = _buildData(10_000);
 
     var watch = Stopwatch()..start();
-    final plain = JsonDocument.parse(data);
+    final plain = _parseAny(data);
     watch.stop();
     // ignore: avoid_print
     print('parse plain10k nodes=${plain.length} ${_ms(watch)}');
@@ -50,16 +72,13 @@ void main() {
     final nestedData = _buildNestedData(2_000);
 
     watch = Stopwatch()..start();
-    final nestedOff = JsonDocument.parse(nestedData);
+    final nestedOff = _parseAny(nestedData);
     watch.stop();
     // ignore: avoid_print
     print('parse nestedData OFF nodes=${nestedOff.length} ${_ms(watch)}');
 
     watch = Stopwatch()..start();
-    final nestedOn = JsonDocument.parse(
-      nestedData,
-      parseNestedJsonStrings: true,
-    );
+    final nestedOn = _parseAny(nestedData, parseNestedJsonStrings: true);
     watch.stop();
     // ignore: avoid_print
     print('parse nestedData ON nodes=${nestedOn.length} ${_ms(watch)}');
@@ -88,7 +107,7 @@ void main() {
   });
 
   test('controller ops benchmark at 100k nodes', () {
-    final document = JsonDocument.parse(_buildData(10_000));
+    final document = _parseAny(_buildData(10_000));
     final docController = JsonDocumentController()..setDocument(document);
     final controller = JsonTreeSession(document: docController);
     addTearDown(() {
@@ -160,7 +179,7 @@ void main() {
     final reversed = <String, Object?>{
       for (var i = 20_000; i >= 0; i--) 'key${i.toString().padLeft(6, '0')}': i,
     };
-    final sortDoc = JsonDocument.parse(reversed);
+    final sortDoc = _parseAny(reversed);
     var watch = Stopwatch()..start();
     final sorted = sortDoc.sortChildren(sortDoc.root!.id);
     watch.stop();
@@ -169,7 +188,7 @@ void main() {
     print('sortChildren keys=20001 nodes=${sortDoc.length} ${_ms(watch)}');
 
     // Extract a subtree from the 100k document.
-    final document = JsonDocument.parse(_buildData(10_000));
+    final document = _parseAny(_buildData(10_000));
     final mid = document.nodeAtPath([5000, 'data'])!;
     watch = Stopwatch()..start();
     final extracted = document.extractSubtree(mid.id);
@@ -203,7 +222,7 @@ void main() {
   });
 
   test('schema validation benchmark at 100k nodes', () {
-    final document = JsonDocument.parse(_buildData(10_000));
+    final document = _parseAny(_buildData(10_000));
     final schema = <String, Object?>{
       'type': 'array',
       'items': {r'$ref': '#/\$defs/record'},
@@ -281,7 +300,7 @@ void main() {
           'maxExtent=${maxExtent.toStringAsFixed(0)}';
     }
 
-    final doc = JsonDocument.parse(_buildData(2_500));
+    final doc = _parseAny(_buildData(2_500));
     final docController = JsonDocumentController()..setDocument(doc);
     final controller = JsonTreeSession(document: docController);
     addTearDown(() {
@@ -321,7 +340,7 @@ void main() {
     };
 
     Future<(int, int)> runCase({required bool chunked}) async {
-      final docController = JsonDocumentController()..load(bigData());
+      final docController = JsonDocumentController()..loadValue(bigData());
       final controller = JsonTreeSession(
         document: docController,
         chunkSize: chunked ? 100 : null,

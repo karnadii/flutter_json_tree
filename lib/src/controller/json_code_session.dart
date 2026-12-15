@@ -9,6 +9,9 @@ import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
 import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
+import 'json_bound_session.dart';
+import 'json_document_controller.dart';
+import 'json_pane_binding.dart';
 
 /// Why a headless Code draft action (see [JsonCodeSession.apply] and
 /// friends) did not run.
@@ -45,6 +48,16 @@ enum JsonCodeDraftFailure {
   /// The document controller rejected the edit; see
   /// [JsonCodeDraftResult.editResult].
   rejected,
+
+  /// The mounted pane has a `canEdit` permission gate; whole-document Code
+  /// writes are restricted.
+  permissionRestricted,
+
+  /// There is no draft-typing or eligible document history to undo.
+  nothingToUndo,
+
+  /// There is no draft-typing or eligible document history to redo.
+  nothingToRedo,
 }
 
 /// Outcome of a headless Code draft action ([JsonCodeSession.apply],
@@ -57,16 +70,20 @@ enum JsonCodeDraftFailure {
 /// the validator's rejection message); [editResult] carries the rejected
 /// [JsonEditResult] when the document controller refused the edit.
 @immutable
-class JsonCodeDraftResult {
+final class JsonCodeDraftResult {
   /// A successful action. [editResult] is set for Apply/Replace-with-draft
   /// commits and `null` for local draft actions (Revert, Format, Minify).
-  const JsonCodeDraftResult.success({this.editResult, this.message})
-    : succeeded = true,
-      failure = null;
+  const JsonCodeDraftResult.success({
+    this.count = 0,
+    this.editResult,
+    this.message,
+  }) : succeeded = true,
+       failure = null;
 
   /// A failed action with the given [failure] reason.
   const JsonCodeDraftResult.failure(
     this.failure, {
+    this.count = 0,
     this.message,
     this.editResult,
   }) : succeeded = false;
@@ -76,6 +93,9 @@ class JsonCodeDraftResult {
 
   /// Why the action failed, or `null` on success.
   final JsonCodeDraftFailure? failure;
+
+  /// Replacements applied or single edit steps performed (`0` otherwise).
+  final int count;
 
   /// Localized detail for [failure], when available.
   final String? message;
@@ -89,16 +109,18 @@ class JsonCodeDraftResult {
       other is JsonCodeDraftResult &&
           succeeded == other.succeeded &&
           failure == other.failure &&
+          count == other.count &&
           message == other.message &&
           editResult == other.editResult;
 
   @override
-  int get hashCode => Object.hash(succeeded, failure, message, editResult);
+  int get hashCode =>
+      Object.hash(succeeded, failure, count, message, editResult);
 
   @override
   String toString() =>
       'JsonCodeDraftResult(succeeded: $succeeded, failure: $failure, '
-      'message: $message, editResult: $editResult)';
+      'count: $count, message: $message, editResult: $editResult)';
 }
 
 /// One reversible text edit in the typing history.
@@ -267,13 +289,68 @@ class _TypingEdit {
 ///
 /// The session also carries the headless draft actions ([apply], [revert],
 /// [format], [minify], [replaceWithDraft], [replaceCurrent], [replaceAll],
-/// [copyText], [canApply], [isStale]) so an app can hide every built-in bar
+/// [copyTargetText], [canApply], [isStale]) so an app can hide every built-in bar
 /// and drive the pane from its own UI with a `ListenableBuilder`; the
 /// mounted pane registers the live-draft handlers behind them, and the
 /// built-in bars call the same methods. Without a mounted pane the
 /// actions are no-ops returning a [JsonCodeDraftFailure.notMounted]
-/// failure (see [hasMountedEditor]).
-class JsonCodeSession extends ChangeNotifier {
+/// failure (see [isMounted]).
+final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
+  /// Creates a session bound to [document] for life.
+  ///
+  /// The session adopts [document]'s load generation changes (a fresh load
+  /// clears the draft and local typing history) and detaches when either the
+  /// session or the document controller is disposed. Dispose the session
+  /// before its document controller.
+  JsonCodeSession({required JsonDocumentController document})
+    : _documentController = document,
+      _lastLoadGeneration = document.loadGeneration {
+    document.attachSession(this);
+    document.documentListenable.addListener(_onDocumentChanged);
+  }
+
+  final JsonDocumentController _documentController;
+  int _lastLoadGeneration;
+  bool _disposed = false;
+  bool _detachedFromDocument = false;
+  JsonPaneBinding? _activeBinding;
+
+  /// The document controller this session is bound to.
+  JsonDocumentController get documentController => _documentController;
+
+  /// Whether this session has been disposed.
+  @internal
+  bool get isDisposed => _disposed;
+
+  void _onDocumentChanged() {
+    if (_disposed) return;
+    final generation = _documentController.loadGeneration;
+    if (generation == _lastLoadGeneration) return;
+    _lastLoadGeneration = generation;
+    resetForNewLoad();
+  }
+
+  /// Detaches from the owning document controller without disposing this
+  /// session.
+  @internal
+  @override
+  void detachFromDocument() {
+    if (_detachedFromDocument) return;
+    _detachedFromDocument = true;
+    _documentController.documentListenable.removeListener(_onDocumentChanged);
+    _documentController.detachSession(this);
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _activeBinding?.release();
+    _activeBinding = null;
+    detachFromDocument();
+    super.dispose();
+  }
+
   TextEditingValue? _draft;
   JsonDocument? _baselineDocument;
   int? _baselineRevision;
@@ -422,34 +499,47 @@ class JsonCodeSession extends ChangeNotifier {
   @internal
   void setSearchVisibleSilently(bool visible) => _searchVisible = visible;
 
-  /// Sets the search query, recomputing matches against the last searched
-  /// source (if any), and notifies listeners on change.
-  void setSearchQuery(String query) {
+  String _currentSearchSource() =>
+      _searchSourceHandler?.call() ?? _draft?.text ?? _lastSearchSource ?? '';
+
+  /// Applies search [query] (and optionally [options]) immediately against
+  /// the live draft source, notifying listeners on change.
+  void search(String query, {JsonSearchOptions? options}) {
+    final nextOptions = options ?? _searchOptions;
+    if (query == _searchQuery && nextOptions == _searchOptions) return;
     updateSearch(
       query: query,
-      options: _searchOptions,
-      source: _lastSearchSource ?? '',
+      options: nextOptions,
+      source: _currentSearchSource(),
       resetCurrent: true,
     );
   }
 
-  /// Sets the search options, recomputing matches against the last
-  /// searched source (if any), and notifies listeners on change.
+  /// Replaces the search options, preserving the query and recomputing
+  /// matches immediately against the live draft source.
   void setSearchOptions(JsonSearchOptions options) {
+    if (options == _searchOptions) return;
     updateSearch(
       query: _searchQuery,
       options: options,
-      source: _lastSearchSource ?? '',
+      source: _currentSearchSource(),
       resetCurrent: true,
     );
   }
 
-  /// Clears the search query and matches, and notifies listeners.
+  /// Clears the search query, matches and active match index, preserving
+  /// [searchOptions].
   void clearSearch() {
+    if (_searchQuery.isEmpty &&
+        _searchMatches.isEmpty &&
+        _currentSearchMatchIndex == -1 &&
+        _searchError.isEmpty) {
+      return;
+    }
     updateSearch(
       query: '',
       options: _searchOptions,
-      source: _lastSearchSource ?? '',
+      source: _currentSearchSource(),
       resetCurrent: true,
     );
   }
@@ -464,7 +554,7 @@ class JsonCodeSession extends ChangeNotifier {
   ///
   /// Widget-to-session plumbing: the mounted `JsonCode` widget recomputes
   /// matches against the live draft source. Hosts should prefer
-  /// [setSearchQuery] / [setSearchOptions] / [clearSearch].
+  /// [search] / [setSearchOptions] / [clearSearch].
   @internal
   void updateSearch({
     required String query,
@@ -521,21 +611,30 @@ class JsonCodeSession extends ChangeNotifier {
     if (notify && changed) notifyListeners();
   }
 
-  /// Moves to the next match, wrapping around, and notifies listeners.
-  void nextSearchMatch() {
-    if (_searchMatches.isEmpty) return;
-    _currentSearchMatchIndex =
-        (_currentSearchMatchIndex + 1) % _searchMatches.length;
-    notifyListeners();
+  /// Moves to the next match, wrapping once. Returns `false` when there is
+  /// no match.
+  bool nextMatch() {
+    if (_searchMatches.isEmpty) return false;
+    final next = (_currentSearchMatchIndex + 1) % _searchMatches.length;
+    if (next != _currentSearchMatchIndex) {
+      _currentSearchMatchIndex = next;
+      notifyListeners();
+    }
+    return true;
   }
 
-  /// Moves to the previous match, wrapping around, and notifies listeners.
-  void previousSearchMatch() {
-    if (_searchMatches.isEmpty) return;
-    _currentSearchMatchIndex = _currentSearchMatchIndex <= 0
+  /// Moves to the previous match, wrapping once. Returns `false` when there
+  /// is no match.
+  bool previousMatch() {
+    if (_searchMatches.isEmpty) return false;
+    final previous = _currentSearchMatchIndex <= 0
         ? _searchMatches.length - 1
         : _currentSearchMatchIndex - 1;
-    notifyListeners();
+    if (previous != _currentSearchMatchIndex) {
+      _currentSearchMatchIndex = previous;
+      notifyListeners();
+    }
+    return true;
   }
 
   /// Makes the match at [index] active (clamped) and notifies listeners.
@@ -579,30 +678,51 @@ class JsonCodeSession extends ChangeNotifier {
   JsonCodeDraftResult Function()? _formatHandler;
   JsonCodeDraftResult Function()? _minifyHandler;
   JsonCodeDraftResult Function()? _replaceWithDraftHandler;
-  int Function(String)? _replaceCurrentHandler;
-  int Function(String)? _replaceAllHandler;
+  JsonCodeDraftResult Function(String)? _replaceCurrentHandler;
+  JsonCodeDraftResult Function(String)? _replaceAllHandler;
+  JsonCodeDraftResult Function({required bool typingOnly})? _undoHandler;
+  JsonCodeDraftResult Function({required bool typingOnly})? _redoHandler;
+  bool Function()? _canUndoHandler;
+  bool Function()? _canRedoHandler;
   String? Function()? _copyTextHandler;
+  String Function()? _searchSourceHandler;
   bool Function()? _canApplyHandler;
   bool Function()? _isStaleHandler;
 
-  /// Registers the mounted pane's headless handlers.
+  /// Registers the mounted pane's headless handlers and returns the
+  /// idempotent release handle for that binding.
   ///
   /// Internal plumbing: the mounted `JsonCode` widget registers its draft
-  /// operations on mount (and on session swap) and unregisters them on
-  /// dispose, so session actions always act on the live editor buffer.
+  /// operations on bind and releases them on teardown/session swap, so
+  /// session actions always act on the live editor buffer. A second active
+  /// pane registration throws and leaves the first binding intact.
   @internal
-  void registerHeadlessHandlers({
+  JsonPaneBinding registerHeadlessHandlers({
     required JsonCodeDraftResult Function() apply,
     required JsonCodeDraftResult Function() revert,
     required JsonCodeDraftResult Function() format,
     required JsonCodeDraftResult Function() minify,
     required JsonCodeDraftResult Function() replaceWithDraft,
-    required int Function(String) replaceCurrent,
-    required int Function(String) replaceAll,
+    required JsonCodeDraftResult Function(String) replaceCurrent,
+    required JsonCodeDraftResult Function(String) replaceAll,
+    required JsonCodeDraftResult Function({required bool typingOnly}) undo,
+    required JsonCodeDraftResult Function({required bool typingOnly}) redo,
+    required bool Function() canUndo,
+    required bool Function() canRedo,
     required String? Function() copyText,
+    required String Function() searchSource,
     required bool Function() canApply,
     required bool Function() isStale,
   }) {
+    if (_disposed) {
+      throw StateError('This JsonCodeSession has been disposed.');
+    }
+    if (_activeBinding != null) {
+      throw StateError(
+        'This JsonCodeSession is already mounted by another JsonCode pane. '
+        'Create a separate JsonCodeSession for each mounted pane.',
+      );
+    }
     _applyHandler = apply;
     _revertHandler = revert;
     _formatHandler = format;
@@ -610,33 +730,43 @@ class JsonCodeSession extends ChangeNotifier {
     _replaceWithDraftHandler = replaceWithDraft;
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
+    _undoHandler = undo;
+    _redoHandler = redo;
+    _canUndoHandler = canUndo;
+    _canRedoHandler = canRedo;
     _copyTextHandler = copyText;
+    _searchSourceHandler = searchSource;
     _canApplyHandler = canApply;
     _isStaleHandler = isStale;
-  }
-
-  /// Clears the mounted pane's headless handlers (on unmount/swap).
-  ///
-  /// Internal plumbing shared with the mounted `JsonCode` widget.
-  @internal
-  void unregisterHeadlessHandlers() {
-    _applyHandler = null;
-    _revertHandler = null;
-    _formatHandler = null;
-    _minifyHandler = null;
-    _replaceWithDraftHandler = null;
-    _replaceCurrentHandler = null;
-    _replaceAllHandler = null;
-    _copyTextHandler = null;
-    _canApplyHandler = null;
-    _isStaleHandler = null;
+    late final JsonPaneBinding binding;
+    binding = JsonPaneBinding(() {
+      if (!identical(_activeBinding, binding)) return;
+      _activeBinding = null;
+      _applyHandler = null;
+      _revertHandler = null;
+      _formatHandler = null;
+      _minifyHandler = null;
+      _replaceWithDraftHandler = null;
+      _replaceCurrentHandler = null;
+      _replaceAllHandler = null;
+      _undoHandler = null;
+      _redoHandler = null;
+      _canUndoHandler = null;
+      _canRedoHandler = null;
+      _copyTextHandler = null;
+      _searchSourceHandler = null;
+      _canApplyHandler = null;
+      _isStaleHandler = null;
+    });
+    _activeBinding = binding;
+    return binding;
   }
 
   /// Whether a `JsonCode` pane is currently mounted for this session.
   ///
   /// [apply] and friends are no-ops returning
   /// [JsonCodeDraftFailure.notMounted] while this is `false`.
-  bool get hasMountedEditor => _applyHandler != null;
+  bool get isMounted => _activeBinding != null;
 
   /// Applies the current draft as one undoable document edit.
   ///
@@ -693,33 +823,65 @@ class JsonCodeSession extends ChangeNotifier {
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
 
   /// Replaces the active find match in the draft (one local typing-undo
-  /// step) and returns `1`, or `0` when there is nothing to replace.
+  /// step).
   ///
-  /// This is the find bar's Replace action: a no-op returning `0` in
-  /// read-only panes and when no pane is mounted.
-  int replaceCurrent(String replacement) =>
-      _replaceCurrentHandler?.call(replacement) ?? 0;
+  /// This is the find bar's Replace action and matches the built-in
+  /// control's result semantics: success with [JsonCodeDraftResult.count]
+  /// `1` when replaced or `0` when nothing matched; failures carry a
+  /// [JsonCodeDraftFailure] reason.
+  JsonCodeDraftResult replaceCurrent(String replacement) =>
+      _replaceCurrentHandler?.call(replacement) ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
 
   /// Replaces every find match in the draft from one snapshot (one local
-  /// typing-undo step, zero-width safe) and returns the replacement
-  /// count, or `0` when nothing matched.
+  /// typing-undo step, zero-width safe).
   ///
-  /// This is the find bar's Replace all action: a no-op returning `0` in
-  /// read-only panes and when no pane is mounted.
-  int replaceAll(String replacement) =>
-      _replaceAllHandler?.call(replacement) ?? 0;
+  /// Success with [JsonCodeDraftResult.count] equal to the number of
+  /// replacements (`0` when nothing matched); failures carry a
+  /// [JsonCodeDraftFailure] reason.
+  JsonCodeDraftResult replaceAll(String replacement) =>
+      _replaceAllHandler?.call(replacement) ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
 
-  /// The text the built-in Copy action copies: the live draft while
-  /// editing, otherwise the current document text.
+  /// Whether [undo] or [undoTyping] can act right now.
   ///
-  /// When no pane is mounted, falls back to the saved draft snapshot, or
-  /// the saved baseline document encoded with four-space indentation, or
-  /// an empty string when neither exists.
-  String get copyText =>
-      _copyTextHandler?.call() ??
-      _draft?.text ??
-      _baselineDocument?.encode(indent: '    ') ??
-      '';
+  /// Draft typing history is available while the draft diverges; document
+  /// history is offered only while a pristine draft is current. `false`
+  /// when no pane is mounted or editing is restricted.
+  bool get canUndo => _canUndoHandler?.call() ?? false;
+
+  /// Whether [redo] or [redoTyping] can act right now.
+  bool get canRedo => _canRedoHandler?.call() ?? false;
+
+  /// Undoes the draft typing stack first, falling back to document history
+  /// only while the draft is pristine and current. Never mixes the two in
+  /// one call.
+  JsonCodeDraftResult undo() =>
+      _undoHandler?.call(typingOnly: false) ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Undoes only draft typing history; never falls back to document undo.
+  JsonCodeDraftResult undoTyping() =>
+      _undoHandler?.call(typingOnly: true) ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Redoes the draft typing stack first, falling back to document history
+  /// only while the draft is pristine and current.
+  JsonCodeDraftResult redo() =>
+      _redoHandler?.call(typingOnly: false) ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Redoes only draft typing history; never falls back to document redo.
+  JsonCodeDraftResult redoTyping() =>
+      _redoHandler?.call(typingOnly: true) ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// The text the built-in Copy action copies: the exact live draft while
+  /// editing, otherwise the current document text, or `null` when no pane
+  /// is mounted and no draft exists.
+  ///
+  /// Code copy text is never reformatted.
+  String? copyTargetText() => _copyTextHandler?.call() ?? _draft?.text;
 
   /// Whether the built-in Apply action is currently enabled: a mounted,
   /// editable, non-stale draft in the current load.
@@ -919,6 +1081,7 @@ class JsonCodeSession extends ChangeNotifier {
   /// Restores the value before the most recent typing edit. Returns `null`
   /// when nothing can be undone or the buffer no longer matches the recorded
   /// edit (the history is then discarded instead of corrupting the text).
+  @internal
   TextEditingValue? undoTypingTo(TextEditingValue current) =>
       undoTypingWithHint(current)?.value;
 
@@ -952,10 +1115,12 @@ class JsonCodeSession extends ChangeNotifier {
 
   /// Restores the value after the most recently undone typing edit. Returns
   /// `null` when nothing can be redone or the buffer no longer matches.
+  @internal
   TextEditingValue? redoTypingTo(TextEditingValue current) =>
       redoTypingWithHint(current)?.value;
 
   /// Drops local typing history (after Apply, Revert, or a new baseline).
+  @internal
   void clearTypingHistory() {
     _undoStack.clear();
     _undoRetainedChars = 0;
@@ -1066,8 +1231,7 @@ class JsonCodeSession extends ChangeNotifier {
   /// discarded and recomputed against the next source); a fresh load still
   /// discards the draft itself via [resetForNewLoad].
   void clearDraft() {
-    clearDraftSilently();
-    notifyListeners();
+    if (_clearDraftState()) notifyListeners();
   }
 
   /// Clears the draft without notifying.
@@ -1076,6 +1240,26 @@ class JsonCodeSession extends ChangeNotifier {
   /// notifying would schedule a rebuild during build.
   @internal
   void clearDraftSilently() {
+    _clearDraftState();
+  }
+
+  bool _clearDraftState() {
+    final changed =
+        _draft != null ||
+        _baselineDocument != null ||
+        _baselineRevision != null ||
+        _baselineLoadGeneration != null ||
+        _baselineDocumentOwner != null ||
+        _errorMessage != null ||
+        _isDiverged ||
+        _collapsedFolds.isNotEmpty ||
+        _scrollOffset != 0 ||
+        _undoStack.isNotEmpty ||
+        _redoStack.isNotEmpty ||
+        _searchMatches.isNotEmpty ||
+        _currentSearchMatchIndex != -1 ||
+        _searchError.isNotEmpty ||
+        _lastSearchSource != null;
     _draft = null;
     _baselineDocument = null;
     _baselineRevision = null;
@@ -1095,6 +1279,7 @@ class JsonCodeSession extends ChangeNotifier {
     _currentSearchMatchIndex = -1;
     _searchError = '';
     _lastSearchSource = null;
+    return changed;
   }
 
   /// Resets the session for a fresh document load.
@@ -1114,5 +1299,14 @@ class JsonCodeSession extends ChangeNotifier {
   /// listeners observe recomputed state without any notification firing
   /// during build.
   @internal
-  void notifyDerivedChanged() => notifyListeners();
+  void notifyDerivedChanged() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Notifies listeners after mounted-pane lifecycle state (mount state or
+  /// external capability changes) changed.
+  @internal
+  void notifyPaneStateChanged() {
+    if (!_disposed) notifyListeners();
+  }
 }

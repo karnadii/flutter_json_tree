@@ -35,6 +35,7 @@ class JsonDocumentHost extends StatefulWidget {
     super.key,
     this.document,
     this.data,
+    this.dataIsSource = false,
     this.maxParseDepth = kMaxJsonDepth,
     this.maxParseNodes = kMaxJsonNodes,
     this.parseInIsolate = false,
@@ -54,7 +55,16 @@ class JsonDocumentHost extends StatefulWidget {
   final JsonDocumentController? document;
 
   /// Data for the owned controller. Ignored when [document] is supplied.
+  ///
+  /// Treated as an already decoded Dart value unless [dataIsSource] is set.
   final Object? data;
+
+  /// Whether [data] is encoded JSON source to parse instead of a decoded
+  /// value.
+  ///
+  /// Managed by the panes' `.source` constructors; consumer code never sets
+  /// it directly.
+  final bool dataIsSource;
 
   /// Maximum nesting depth when parsing [data].
   final int maxParseDepth;
@@ -138,13 +148,24 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     }
   }
 
-  JsonDocument _parse(Object? data) => JsonDocument.parse(
-    data,
-    maxDepth: widget.maxParseDepth,
-    maxNodes: widget.maxParseNodes,
-    parseNestedJsonStrings: widget.parseNestedJsonStrings,
-    nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-  );
+  JsonDocument _parse(Object? data) {
+    if (widget.dataIsSource) {
+      return JsonDocument.parse(
+        data! as String,
+        maxDepth: widget.maxParseDepth,
+        maxNodes: widget.maxParseNodes,
+        parseNestedJsonStrings: widget.parseNestedJsonStrings,
+        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+      );
+    }
+    return JsonDocument.fromValue(
+      data,
+      maxDepth: widget.maxParseDepth,
+      maxNodes: widget.maxParseNodes,
+      parseNestedJsonStrings: widget.parseNestedJsonStrings,
+      nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+    );
+  }
 
   void _setup() {
     final supplied = widget.document;
@@ -166,7 +187,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     final data = widget.data;
     if (data == null) {
       if (_ownsController) {
-        _controller.setDocument(JsonDocument(const []));
+        _controller.setDocument(JsonDocument.empty());
       }
       if (mounted) {
         setState(() {
@@ -178,13 +199,29 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       return;
     }
     try {
-      await _controller.loadAsync(
-        data,
+      final options = (
         maxDepth: widget.maxParseDepth,
         maxNodes: widget.maxParseNodes,
-        parseNestedJsonStrings: widget.parseNestedJsonStrings,
-        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+        nested: widget.parseNestedJsonStrings,
+        nestedMax: widget.nestedJsonStringMaxLength,
       );
+      if (widget.dataIsSource) {
+        await _controller.loadAsync(
+          data as String,
+          maxDepth: options.maxDepth,
+          maxNodes: options.maxNodes,
+          parseNestedJsonStrings: options.nested,
+          nestedJsonStringMaxLength: options.nestedMax,
+        );
+      } else {
+        await _controller.loadValueAsync(
+          data,
+          maxDepth: options.maxDepth,
+          maxNodes: options.maxNodes,
+          parseNestedJsonStrings: options.nested,
+          nestedJsonStringMaxLength: options.nestedMax,
+        );
+      }
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _isParsing = false;
@@ -194,7 +231,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     } catch (error, stackTrace) {
       if (!mounted || generation != _loadGeneration) return;
       if (_ownsController) {
-        _controller.setDocument(JsonDocument(const []));
+        _controller.setDocument(JsonDocument.empty());
       }
       setState(() {
         _isParsing = false;
@@ -239,6 +276,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       final schemaChanged = !identical(widget.schema, old.schema);
       final needsReload =
           widget.data != old.data ||
+          widget.dataIsSource != old.dataIsSource ||
           widget.reloadRevision != old.reloadRevision ||
           widget.maxParseDepth != old.maxParseDepth ||
           widget.maxParseNodes != old.maxParseNodes ||
@@ -258,9 +296,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
           _loadGeneration++;
           try {
             _controller.setDocument(
-              widget.data == null
-                  ? JsonDocument(const [])
-                  : _parse(widget.data!),
+              widget.data == null ? JsonDocument.empty() : _parse(widget.data!),
             );
             setState(() {
               _isParsing = false;
@@ -268,7 +304,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
               _errorStackTrace = null;
             });
           } catch (error, stackTrace) {
-            _controller.setDocument(JsonDocument(const []));
+            _controller.setDocument(JsonDocument.empty());
             setState(() {
               _isParsing = false;
               _error = error;

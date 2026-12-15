@@ -13,7 +13,7 @@ void main() {
   group('document core ownership', () {
     test('bare controller creates no session engine or visible rows', () {
       final controller = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': [1, 2, 3],
         });
       addTearDown(controller.dispose);
@@ -36,7 +36,8 @@ void main() {
           'a': {'type': 'integer'},
         },
       };
-      final controller = JsonDocumentController(schema: schema)..load({'a': 1});
+      final controller = JsonDocumentController(schema: schema)
+        ..loadValue({'a': 1});
       addTearDown(controller.dispose);
       expect(controller.core.schemaValidationCount, 1);
 
@@ -67,7 +68,7 @@ void main() {
     });
 
     test('metadata changes fire only the metadata channel', () {
-      final controller = JsonDocumentController()..load({'a': 1});
+      final controller = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(controller.dispose);
       var documentChanges = 0;
       var metadataChanges = 0;
@@ -96,7 +97,7 @@ void main() {
     });
 
     test('failed and superseded loads do not bump generation', () async {
-      final controller = JsonDocumentController()..load({'a': 1});
+      final controller = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(controller.dispose);
       final generation = controller.loadGeneration;
       final revision = controller.contentRevision;
@@ -109,8 +110,8 @@ void main() {
       expect(controller.contentRevision, revision);
 
       // Superseded async load: the newer synchronous load wins.
-      final pending = controller.loadAsync({'b': 2});
-      controller.load({'c': 3});
+      final pending = controller.loadValueAsync({'b': 2});
+      controller.loadValue({'c': 3});
       await pending;
       expect(controller.toJson(), {'c': 3});
       expect(controller.loadGeneration, generation + 1);
@@ -120,7 +121,7 @@ void main() {
   group('two tree sessions over one core', () {
     test('isolated view state, shared history and edits', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'users': [
             {'name': 'needle'},
           ],
@@ -160,7 +161,7 @@ void main() {
 
     test('committing one preview discards the other session preview', () {
       final document = JsonDocumentController()
-        ..load({'a': 1, 'list': <Object?>[]});
+        ..loadValue({'a': 1, 'list': <Object?>[]});
       addTearDown(document.dispose);
       final first = JsonTreeSession(document: document);
       final second = JsonTreeSession(document: document);
@@ -195,19 +196,19 @@ void main() {
 
   group('standalone panes never create tree state', () {
     testWidgets('JsonCode mount creates no tree session', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       await tester.pumpWidget(
         _wrap(JsonCode.controlled(document: document, readOnly: true)),
       );
       await tester.pump();
-      expect(document.boundSessions, isEmpty);
+      expect(document.boundSessions.whereType<JsonTreeSession>(), isEmpty);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('JsonTable mount creates no tree session', (tester) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'name': 'Ada'},
         ]);
       addTearDown(document.dispose);
@@ -215,14 +216,14 @@ void main() {
         _wrap(JsonTable.controlled(document: document, readOnly: true)),
       );
       await tester.pump();
-      expect(document.boundSessions, isEmpty);
+      expect(document.boundSessions.whereType<JsonTreeSession>(), isEmpty);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('JsonEditor in code/table mode creates no tree session', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final editor = JsonEditorController(
         document: document,
@@ -234,17 +235,17 @@ void main() {
       );
       await tester.pump();
       expect(editor.hasTreeSession, isFalse);
-      expect(document.boundSessions, isEmpty);
+      expect(document.boundSessions.whereType<JsonTreeSession>(), isEmpty);
 
       editor.requestMode(JsonEditorMode.table);
       await tester.pump();
       expect(editor.hasTreeSession, isFalse);
-      expect(document.boundSessions, isEmpty);
+      expect(document.boundSessions.whereType<JsonTreeSession>(), isEmpty);
 
       editor.requestMode(JsonEditorMode.tree);
       await tester.pump();
       expect(editor.hasTreeSession, isTrue);
-      expect(document.boundSessions, hasLength(1));
+      expect(document.boundSessions.whereType<JsonTreeSession>(), hasLength(1));
     });
 
     testWidgets('owned JsonTree parses synchronously on frame 1', (
@@ -270,7 +271,7 @@ void main() {
     testWidgets('controlled JsonTree unmount disposes nothing caller-owned', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       addTearDown(document.dispose);
       final session = JsonTreeSession(document: document);
       addTearDown(session.dispose);
@@ -291,7 +292,9 @@ void main() {
 
   group('derivation memoization', () {
     test('code session search memoizes identical source and query', () {
-      final session = JsonCodeSession();
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+      final session = JsonCodeSession(document: document);
       addTearDown(session.dispose);
       const source = '{"a":"needle","b":"needle"}';
 
@@ -325,12 +328,12 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'name': 'Ada'},
           {'name': 'Bob'},
         ]);
       addTearDown(document.dispose);
-      final session = JsonTableSession()..setSearchQuery('Ada');
+      final session = JsonTableSession(document: document)..search('Ada');
       addTearDown(session.dispose);
 
       Widget table() => _wrap(
@@ -366,7 +369,7 @@ void main() {
 
       // A changed query does recompute matches, but no columns, sorting or
       // target discovery.
-      session.setSearchQuery('Bob');
+      session.search('Bob');
       await tester.pump();
       expect(
         state.tableSearchMatchComputations as int,
@@ -379,12 +382,16 @@ void main() {
 
       // A filter-only toggle reuses the match result.
       final matchesAfterQuery = state.tableSearchMatchComputations as int;
-      session.setFilterMatchingRows(true);
+      session.setFilterToMatches(true);
       await tester.pump();
       expect(state.tableSearchMatchComputations, matchesAfterQuery);
 
       // Sorting re-sorts but never rediscovers columns or targets.
-      session.setSort(identity: 'name', ascending: true);
+      final nameColumn = session.columns.singleWhere(
+        (column) =>
+            column.segments.length == 1 && column.segments.first == 'name',
+      );
+      expect(session.setSort(nameColumn.id, ascending: true).succeeded, isTrue);
       await tester.pump();
       expect(state.tableSortComputations as int, greaterThan(sortsAfterMount));
       expect(state.tableColumnDiscoveryComputations, columnsAfterMount);
@@ -405,47 +412,53 @@ void main() {
       tester,
     ) async {
       final first = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'name': 'Ada'},
           {'name': 'Bob'},
         ]);
       addTearDown(first.dispose);
       final second = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'name': 'Cy'},
         ]);
       addTearDown(second.dispose);
-      final session = JsonTableSession();
-      addTearDown(session.dispose);
+      final firstSession = JsonTableSession(document: first);
+      addTearDown(firstSession.dispose);
+      final secondSession = JsonTableSession(document: second);
+      addTearDown(secondSession.dispose);
 
-      Widget table(JsonDocumentController document, {bool selection = false}) =>
-          _wrap(
-            JsonTable.controlled(
-              document: document,
-              session: session,
-              readOnly: true,
-              options: JsonTableOptions(enableRowSelection: selection),
-            ),
-          );
+      Widget table(
+        JsonDocumentController document,
+        JsonTableSession session, {
+        bool selection = false,
+      }) => _wrap(
+        JsonTable.controlled(
+          document: document,
+          session: session,
+          readOnly: true,
+          options: JsonTableOptions(enableRowSelection: selection),
+        ),
+      );
 
-      await tester.pumpWidget(table(first));
+      await tester.pumpWidget(table(first, firstSession));
       await tester.pump();
       final state = tester.state(find.byType(JsonTable)) as dynamic;
       expect(state.tableRetainsRowStage, isTrue);
       // Selection disabled: the header never walks the displayed rows.
       expect(state.tableHeaderScanRows, 0);
 
-      // Swapping controllers with the same load generation re-derives for
-      // the new document instead of reusing the old stages.
-      await tester.pumpWidget(table(second));
+      // Swapping controllers and their bound sessions with the same load
+      // generation re-derives for the new document instead of reusing the
+      // old stages.
+      await tester.pumpWidget(table(second, secondSession));
       await tester.pump();
       expect(state.tableRetainsRowStage, isTrue);
-      expect(session.rowCount, 1);
+      expect(secondSession.rowCount, 1);
 
       // No tabulable target: the old rows and columns are released, and the
       // new document is scanned for targets exactly because it changed.
       final targetsBefore = state.tableTargetScanComputations as int;
-      second.load({'plain': 1});
+      second.loadValue({'plain': 1});
       await tester.pump();
       expect(state.tableRetainsRowStage, isFalse);
       expect(
@@ -455,42 +468,42 @@ void main() {
 
       // With selection enabled but nothing selected the header still does
       // no work; a partial selection stops at the first non-selected row.
-      await tester.pumpWidget(table(first, selection: true));
+      await tester.pumpWidget(table(first, firstSession, selection: true));
       await tester.pump();
       expect(state.tableHeaderScanRows, 0);
-      session.selectRows([
+      firstSession.selectRows([
         first.document.nodeAtPath([0])!.id,
       ]);
       await tester.pump();
       expect(state.tableHeaderScanRows, 2); // row 0 selected, row 1 not
       final row = first.document.nodeAtPath([0])!;
-      session.setActiveRow(row.id);
-      session.setSearchQuery('Ada');
+      firstSession.setActiveRow(row.id);
+      firstSession.search('Ada');
       await tester.pump();
-      expect(session.searchMatchCount, 1);
+      expect(firstSession.searchMatchCount, 1);
       expect(first.setValue(first.document.root!.id, 42).applied, isTrue);
       await tester.pump();
-      expect(session.hasRowSelection, isFalse);
-      expect(session.activeRowId, isNull);
-      expect(session.searchMatchCount, 0);
-      expect(session.searchQuery, 'Ada');
+      expect(firstSession.hasRowSelection, isFalse);
+      expect(firstSession.activeRowId, isNull);
+      expect(firstSession.searchMatchCount, 0);
+      expect(firstSession.searchQuery, 'Ada');
       expect(first.undo(), isTrue);
       await tester.pump();
-      expect(session.searchMatchCount, 1);
+      expect(firstSession.searchMatchCount, 1);
     });
 
     testWidgets('flatten change rediscovers columns and matches', (
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {
             'name': 'Ada',
             'meta': {'city': 'Paris'},
           },
         ]);
       addTearDown(document.dispose);
-      final session = JsonTableSession()..setSearchQuery('Paris');
+      final session = JsonTableSession(document: document)..search('Paris');
       addTearDown(session.dispose);
 
       Widget table({required bool flatten}) => _wrap(
@@ -523,9 +536,9 @@ void main() {
       tester,
     ) async {
       final document = JsonDocumentController()
-        ..load({'a': 'needle', 'b': 'needle'});
+        ..loadValue({'a': 'needle', 'b': 'needle'});
       addTearDown(document.dispose);
-      final session = JsonCodeSession();
+      final session = JsonCodeSession(document: document);
       addTearDown(session.dispose);
 
       Widget code() => _wrap(
@@ -559,7 +572,7 @@ void main() {
 
   group('tree scalar-edit fast path', () {
     JsonDocumentController load() => JsonDocumentController()
-      ..load({
+      ..loadValue({
         'items': [
           for (var i = 0; i < 5; i++) {'value': i},
         ],
@@ -697,7 +710,7 @@ void main() {
 
     test('collapsed subtree is skipped by the full visibility traversal', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'items': [
             for (var i = 0; i < 1000; i++) {'value': i},
           ],
@@ -726,7 +739,7 @@ void main() {
       expect(session.engine.visibilityRecomputations, greaterThan(before));
 
       final nested = JsonDocumentController()
-        ..load({'a': '{"x":1}'}, parseNestedJsonStrings: true);
+        ..loadValue({'a': '{"x":1}'}, parseNestedJsonStrings: true);
       addTearDown(nested.dispose);
       final nestedSession = JsonTreeSession(document: nested);
       addTearDown(nestedSession.dispose);

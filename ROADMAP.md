@@ -1,11 +1,14 @@
 # Roadmap
 
+See the [public API stabilization plan](docs/api-stability-plan.md) for the proposed 0.7 migration, regression tests and 1.0 release criteria.
+
 Planned work for `flutter_json_tree`, smallest and most self-contained first.
 The long-term goal is a full JSON editor in the spirit of tools like JSON
 Editor Online, built on top of the read-only viewer without slowing it down.
 
-The package is pre-1.0, so breaking changes land in minor versions. The public
-API is frozen at 1.0.0.
+Before 1.0, minor releases can remove superseded APIs immediately. Each break
+needs a migration example and regression coverage. Patch releases stay
+compatible. Starting with 1.0, breaking changes require a new major version.
 
 Status: ✅ done · 🚧 in progress · ⬜ planned
 
@@ -104,7 +107,7 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Schema-assisted editing (enum suggestions and required-property hints in
   inline and modal editors)
 
-## 0.7.0 — Multi-mode views: standalone panes and a switchable editor (shipped)
+## 0.7.0 — Multi-mode views: standalone panes and a switchable editor (in development)
 
 - ✅ Standalone `JsonTree`, `JsonCode`, and `JsonTable` with a shared
   `JsonEditor` host over one document and one undo history
@@ -126,7 +129,11 @@ Quality-of-life additions on top of 0.4.0.
   and a toolbar Copy that targets the selected/active row in displayed order
 - ✅ Mode-specific showcase settings
 
-## 0.8.0 — Structural Diff view
+- ⬜ Pass G1–G7 and G9 for the clean break from 0.4.0. Publish the migration guide.
+
+## 0.8.0 — Consumer trials and Structural Diff view
+
+- ⬜ Pass G8 and repeat G9. Trial custom chrome and independent panes over one document.
 
 ### Carried over from 0.7.0
 
@@ -138,7 +145,10 @@ Quality-of-life additions on top of 0.4.0.
 - ⬜ Side-by-side and unified diff viewer widgets with jump-to-next-change
   navigation
 
-## 1.0.0 — Stable API freeze
+## 0.9.0 — Release candidate preparation
 
-- ⬜ Public API audit, pre-1.0 deprecation cleanup, migration guide, and
-  performance/accessibility sign-off
+- ⬜ Resolve trial findings, record consumer fixtures and repeat G9.
+
+## 1.0.0 — Stable API commitment
+
+- ⬜ Pass all gates and verify unchanged 0.9 consumer fixtures against the candidate.

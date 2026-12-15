@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import '../core/json_edit.dart';
+import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
 import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';

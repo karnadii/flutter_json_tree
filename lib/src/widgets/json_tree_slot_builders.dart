@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
 import '../controller/json_code_session.dart';
 import '../controller/json_table_session.dart';
@@ -73,7 +74,7 @@ enum JsonTreeEditorPresentation {
 
 /// A pending key, type, and value produced by the modal node editor.
 @immutable
-class JsonTreeEditDraft {
+final class JsonTreeEditDraft {
   /// Creates a draft with an optional [key], a [kind], and an optional
   /// primitive [value].
   const JsonTreeEditDraft({this.key, required this.kind, this.value});
@@ -260,7 +261,7 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 /// `true`.
 ///
 /// The builder is called inside a listenable that tracks the focused row, so
-/// it rebuilds whenever [JsonTreeFooterDetails.focusedNode] changes. It is
+/// it rebuilds whenever [JsonTreeStatusBarDetails.focusedNode] changes. It is
 /// never called while the slot is hidden.
 ///
 /// Three common patterns:
@@ -276,10 +277,10 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 /// ),
 /// ```
 ///
-/// 2. Rebuild the built-in `JsonTreeFooter` with different parameters:
+/// 2. Rebuild the built-in `JsonTreeStatusBar` with different parameters:
 ///
 /// ```dart
-/// statusBarBuilder: (context, details, defaultStatusBar) => JsonTreeFooter(
+/// statusBarBuilder: (context, details, defaultStatusBar) => JsonTreeStatusBar(
 ///   session: details.session,
 ///   node: details.focusedNode,
 ///   onCopyPath: details.copyPath,
@@ -299,13 +300,9 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 /// ```
 typedef JsonTreeStatusBarBuilder = Widget Function(
   BuildContext context,
-  JsonTreeFooterDetails details,
+  JsonTreeStatusBarDetails details,
   Widget defaultStatusBar,
 );
-
-/// Alias of [JsonTreeStatusBarBuilder] (the Tree status bar was formerly
-/// called the footer).
-typedef JsonTreeFooterBuilder = JsonTreeStatusBarBuilder;
 
 /// Builds the placeholder shown when a search query hides every row.
 ///
@@ -339,8 +336,9 @@ typedef JsonTreeFullValueBuilder = Widget Function(
 
 /// Context passed to a [JsonTreeSearchBarBuilder].
 @immutable
-class JsonTreeSearchBarDetails {
+final class JsonTreeSearchBarDetails {
   /// Creates search bar details.
+  @internal
   const JsonTreeSearchBarDetails({
     required this.session,
     required this.focusNode,
@@ -390,8 +388,9 @@ class JsonTreeSearchBarDetails {
 
 /// Context passed to a [JsonTreeSelectionBarBuilder].
 @immutable
-class JsonTreeSelectionBarDetails {
+final class JsonTreeSelectionBarDetails {
   /// Creates selection bar details.
+  @internal
   const JsonTreeSelectionBarDetails({
     required this.session,
     required this.selectionCount,
@@ -455,8 +454,9 @@ typedef JsonTableSelectionBarBuilder = Widget Function(
 
 /// Context passed to a [JsonTableSelectionBarBuilder].
 @immutable
-class JsonTableSelectionBarDetails {
+final class JsonTableSelectionBarDetails {
   /// Creates table selection bar details.
+  @internal
   const JsonTableSelectionBarDetails({
     required this.session,
     required this.selectionCount,
@@ -513,8 +513,9 @@ class JsonTableSelectionBarDetails {
 
 /// Context passed to a [JsonTreeValueEditorBuilder].
 @immutable
-class JsonTreeValueEditorDetails {
+final class JsonTreeValueEditorDetails {
   /// Creates value editor details.
+  @internal
   const JsonTreeValueEditorDetails({
     required this.node,
     required this.isNewNode,
@@ -559,9 +560,10 @@ class JsonTreeValueEditorDetails {
 
 /// Context passed to a [JsonTreeStatusBarBuilder].
 @immutable
-class JsonTreeFooterDetails {
+final class JsonTreeStatusBarDetails {
   /// Creates footer details.
-  const JsonTreeFooterDetails({
+  @internal
+  const JsonTreeStatusBarDetails({
     required this.session,
     required this.focusedNode,
     required this.copyPath,
@@ -600,10 +602,6 @@ class JsonTreeFooterDetails {
   final JsonEditorStrings strings;
 }
 
-/// Alias of [JsonTreeFooterDetails] (the Tree status bar was formerly
-/// called the footer).
-typedef JsonTreeStatusBarDetails = JsonTreeFooterDetails;
-
 /// Builds the search bar slot shown while Code search is visible.
 ///
 /// The slot is shown when the pane's search visibility is on (the
@@ -619,8 +617,9 @@ typedef JsonCodeSearchBarBuilder = Widget Function(
 
 /// Context passed to a [JsonCodeSearchBarBuilder].
 @immutable
-class JsonCodeSearchBarDetails {
+final class JsonCodeSearchBarDetails {
   /// Creates Code search bar details.
+  @internal
   const JsonCodeSearchBarDetails({
     required this.session,
     required this.focusNode,
@@ -676,8 +675,9 @@ typedef JsonTableSearchBarBuilder = Widget Function(
 
 /// Context passed to a [JsonTableSearchBarBuilder].
 @immutable
-class JsonTableSearchBarDetails {
+final class JsonTableSearchBarDetails {
   /// Creates Table search bar details.
+  @internal
   const JsonTableSearchBarDetails({
     required this.session,
     required this.focusNode,
@@ -731,8 +731,9 @@ typedef JsonCodeStatusBarBuilder = Widget Function(
 
 /// Context passed to a [JsonCodeStatusBarBuilder].
 @immutable
-class JsonCodeStatusBarDetails {
+final class JsonCodeStatusBarDetails {
   /// Creates Code status bar details.
+  @internal
   const JsonCodeStatusBarDetails({
     required this.session,
     required this.caretLine,
@@ -778,8 +779,9 @@ typedef JsonTableStatusBarBuilder = Widget Function(
 
 /// Context passed to a [JsonTableStatusBarBuilder].
 @immutable
-class JsonTableStatusBarDetails {
+final class JsonTableStatusBarDetails {
   /// Creates Table status bar details.
+  @internal
   const JsonTableStatusBarDetails({
     required this.session,
     required this.target,
@@ -825,8 +827,9 @@ const int kMaxFullValuePreviewChars = 100000;
 
 /// Context passed to a [JsonTreeFullValueBuilder].
 @immutable
-class JsonTreeFullValueDetails {
+final class JsonTreeFullValueDetails {
   /// Creates full-value details.
+  @internal
   const JsonTreeFullValueDetails({
     required this.node,
     required this.valueText,

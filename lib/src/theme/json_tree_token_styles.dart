@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 /// are computed from `JsonEditorMetrics`. Weight, style, decoration, color,
 /// letter spacing, and font features are safe to override.
 @immutable
-class JsonEditorTokenStyles {
+final class JsonEditorTokenStyles {
   /// Creates per-token style overrides. Unset tokens keep their palette style.
   const JsonEditorTokenStyles({
     this.key,

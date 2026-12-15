@@ -20,13 +20,15 @@ import 'json_path_format.dart';
 /// ids equal to positions and allocates no id lookup map; documents produced by
 /// edits carry one.
 @immutable
-class JsonDocument {
-  /// Wraps [nodes] in an immutable document.
+final class JsonDocument {
+  /// Wraps already validated [nodes] in an immutable document.
   ///
-  /// The list is copied, so later caller mutations cannot corrupt the tree.
-  /// [depth] is computed once here from the copied nodes. When every
-  /// `nodes[i].id.index == i` no id lookup map is allocated.
-  JsonDocument(
+  /// Internal plumbing for the parser, editor, and tests that need to build
+  /// deliberately malformed documents. Consumer code obtains documents from
+  /// `JsonDocument.parse`, `JsonDocument.fromValue`, or
+  /// `JsonDocumentController`.
+  @internal
+  JsonDocument.fromNodes(
     Iterable<JsonNode> nodes, {
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
@@ -36,11 +38,27 @@ class JsonDocument {
          nestedJsonStringMaxLength: nestedJsonStringMaxLength,
        );
 
-  /// Parses [input] into an immutable [JsonDocument].
+  /// Creates an empty document with no root node.
   ///
-  /// [input] may be a [Map], [List], a JSON-encoded [String], or a JSON scalar
-  /// (`num`, `bool`, or `null`). [maxDepth] limits accepted nesting depth and
-  /// [maxNodes] limits total emitted nodes.
+  /// Distinct from a document holding JSON `null`, which has exactly one
+  /// root node of kind [JsonNodeKind.nullValue].
+  JsonDocument.empty()
+    : this._(
+        const <JsonNode>[],
+        parseNestedJsonStrings: false,
+        nestedJsonStringMaxLength: kDefaultNestedJsonStringMaxLength,
+      );
+
+  /// Parses encoded JSON [source] into an immutable document.
+  ///
+  /// [source] must be valid JSON text, so a quoted string yields a JSON
+  /// string root and `null` yields a JSON null root. Use
+  /// [JsonDocument.fromValue] to wrap
+  /// an already decoded Dart value, including a literal [String].
+  ///
+  /// [maxDepth] limits accepted nesting depth and [maxNodes] limits total
+  /// emitted nodes. Malformed source throws a [FormatException]; a result
+  /// over the limits also throws a [FormatException].
   ///
   /// Circular references in in-memory collections become
   /// [JsonNodeKind.circularReference] rows rather than string primitives. Shared
@@ -52,13 +70,34 @@ class JsonDocument {
   /// [JsonNode.hasNestedJson]); the options are remembered on the document so
   /// later edits parse inserted strings the same way.
   factory JsonDocument.parse(
-    Object? input, {
+    String source, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) => parseJson(
-    input,
+    source,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+    parseNestedJsonStrings: parseNestedJsonStrings,
+    nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+  );
+
+  /// Wraps an already decoded Dart JSON [value] in an immutable document.
+  ///
+  /// `value` may be a `Map`, `List`, `String`, `num`, `bool`, or `null`. A
+  /// string value is treated as data, so `fromValue('false')` is a string
+  /// root; use [JsonDocument.parse] for encoded JSON text. Limits and
+  /// nested-string behavior match [JsonDocument.parse].
+  factory JsonDocument.fromValue(
+    Object? value, {
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+    bool parseNestedJsonStrings = false,
+    int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  }) => parseJson(
+    value,
+    decodeStringInput: false,
     maxDepth: maxDepth,
     maxNodes: maxNodes,
     parseNestedJsonStrings: parseNestedJsonStrings,
@@ -622,39 +661,12 @@ class JsonDocument {
     JsonEditValidator? validator,
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
-  }) {
-    final node = nodeById(id);
-    final rootNode = root;
-    if (node == null || rootNode == null) {
-      return JsonEditResult(
-        document: this,
-        edit: JsonSetValueEdit(targetId: id, value: null),
-        validation: const JsonEditValidationResult.invalid(
-          'The target node does not exist.',
-          code: JsonEditErrorCode.nodeNotFound,
-          source: JsonEditValidationSource.builtIn,
-        ),
-      );
-    }
-    if (node.id == rootNode.id) {
-      return JsonEditResult(
-        document: this,
-        edit: JsonSetValueEdit(targetId: id, value: null),
-        validation: const JsonEditValidationResult.invalid(
-          'The root node cannot be extracted.',
-          code: JsonEditErrorCode.cannotExtractRoot,
-          source: JsonEditValidationSource.builtIn,
-        ),
-      );
-    }
-    return setValue(
-      rootNode.id,
-      subtreeJsonValue(node),
-      validator: validator,
-      maxDepth: maxDepth,
-      maxNodes: maxNodes,
-    );
-  }
+  }) => applyEdit(
+    JsonExtractSubtreeEdit(targetId: id),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
 
   /// Returns the canonical matches for a JSONPath [expression]: closing
   /// brackets dropped, duplicates removed, and any match nested inside

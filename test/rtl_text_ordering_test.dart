@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/row_text_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +18,7 @@ Widget _wrap(Widget child, {TextDirection direction = TextDirection.ltr}) {
 }
 
 JsonNode _nodeFor(Object? data, String? key) {
-  final document = JsonDocument.parse(data);
+  final document = JsonDocument.fromValue(data);
   return document.nodes.firstWhere((node) => node.key == key);
 }
 
@@ -241,7 +242,7 @@ void main() {
     });
 
     test('expanded collection brackets are not isolated', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'items': [1],
       });
       final node = document.nodes.firstWhere((n) => n.key == 'items');
@@ -472,6 +473,60 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('G7 accessibility fallback', () {
+    testWidgets('UI-03 narrow RTL large-text Code keeps Apply/Revert route', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      addTearDown(document.dispose);
+      final session = JsonCodeSession(document: document);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: SizedBox(
+                  width: 340,
+                  height: 540,
+                  child: JsonCode.controlled(
+                    document: document,
+                    session: session,
+                    readOnly: false,
+                    showToolbar: false,
+                    showSearchBar: false,
+                    showStatusBar: false,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a":2}',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jsonCodeCommitStrip')), findsOneWidget);
+      expect(find.byTooltip('Apply'), findsWidgets);
+      expect(find.byTooltip('Revert'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      // Ctrl+Enter still applies the draft without any built-in toolbar.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+      expect(document.toJson(), {'a': 2});
     });
   });
 }

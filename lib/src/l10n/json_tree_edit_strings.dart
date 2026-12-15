@@ -73,6 +73,7 @@ class JsonEditorEditStrings {
     this.errorMaxNodesExceeded =
         'The edit would exceed the maximum node count.',
     this.errorRejectedByValidator = 'The edit was rejected.',
+    this.permissionRestricted = 'Editing is restricted by permissions.',
     this.replaceHint = 'Replace',
     this.replace = 'Replace',
     this.replaceAll = 'Replace all',
@@ -254,7 +255,7 @@ class JsonEditorEditStrings {
   /// Message for [JsonEditErrorCode.duplicateKey].
   final String errorDuplicateKey;
 
-  /// Message for [JsonEditErrorCode.invalidArrayIndex].
+  /// Message for [JsonEditErrorCode.indexOutOfRange].
   final String errorInvalidArrayIndex;
 
   /// Message for [JsonEditErrorCode.invalidKind].
@@ -271,6 +272,9 @@ class JsonEditorEditStrings {
 
   /// Message for [JsonEditErrorCode.rejectedByValidator].
   final String errorRejectedByValidator;
+
+  /// Reason shown when a permission gate restricts whole-document editing.
+  final String permissionRestricted;
 
   /// Hint text of the replace input.
   final String replaceHint;
@@ -395,7 +399,7 @@ class JsonEditorEditStrings {
     JsonEditErrorCode.invalidTarget => errorInvalidTarget,
     JsonEditErrorCode.missingKey => errorMissingKey,
     JsonEditErrorCode.duplicateKey => errorDuplicateKey,
-    JsonEditErrorCode.invalidArrayIndex => errorInvalidArrayIndex,
+    JsonEditErrorCode.indexOutOfRange => errorInvalidArrayIndex,
     JsonEditErrorCode.invalidKind => errorInvalidKind,
     JsonEditErrorCode.invalidValue => errorInvalidValue,
     JsonEditErrorCode.maxDepthExceeded => errorMaxDepthExceeded,
@@ -470,6 +474,7 @@ class JsonEditorEditStrings {
     String? errorMaxDepthExceeded,
     String? errorMaxNodesExceeded,
     String? errorRejectedByValidator,
+    String? permissionRestricted,
     String? replaceHint,
     String? replace,
     String? replaceAll,
@@ -561,6 +566,7 @@ class JsonEditorEditStrings {
           errorMaxNodesExceeded ?? this.errorMaxNodesExceeded,
       errorRejectedByValidator:
           errorRejectedByValidator ?? this.errorRejectedByValidator,
+      permissionRestricted: permissionRestricted ?? this.permissionRestricted,
       replaceHint: replaceHint ?? this.replaceHint,
       replace: replace ?? this.replace,
       replaceAll: replaceAll ?? this.replaceAll,
@@ -653,6 +659,7 @@ class JsonEditorEditStrings {
           errorMaxDepthExceeded == other.errorMaxDepthExceeded &&
           errorMaxNodesExceeded == other.errorMaxNodesExceeded &&
           errorRejectedByValidator == other.errorRejectedByValidator &&
+          permissionRestricted == other.permissionRestricted &&
           replaceHint == other.replaceHint &&
           replace == other.replace &&
           replaceAll == other.replaceAll &&
@@ -737,6 +744,7 @@ class JsonEditorEditStrings {
     errorMaxDepthExceeded,
     errorMaxNodesExceeded,
     errorRejectedByValidator,
+    permissionRestricted,
     replaceHint,
     replace,
     replaceAll,

@@ -10,9 +10,11 @@ import 'search_pattern.dart';
 /// Dart string indices are UTF-16 code units, so these offsets line up
 /// directly with `TextSelection` offsets in the Code editor.
 @immutable
-class JsonTextMatch {
+final class JsonTextMatch {
   /// Creates a match.
-  const JsonTextMatch(this.start, this.end);
+  const JsonTextMatch(this.start, this.end)
+    : assert(start >= 0, 'start must not be negative'),
+      assert(end >= start, 'end must not precede start');
 
   /// Start offset in UTF-16 code units (inclusive), matching Dart string
   /// indices and `TextSelection` offsets.
@@ -21,6 +23,12 @@ class JsonTextMatch {
   /// End offset in UTF-16 code units (exclusive); equal to [start] for a
   /// zero-width match.
   final int end;
+
+  /// Number of UTF-16 code units spanned by this match.
+  int get length => end - start;
+
+  /// Whether this match spans zero code units (`start == end`).
+  bool get isEmpty => start == end;
 
   @override
   bool operator ==(Object other) =>

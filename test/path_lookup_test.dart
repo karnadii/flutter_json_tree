@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 
 void main() {
-  final document = JsonDocument.parse({
+  final document = JsonDocument.fromValue({
     'users': [
       {'id': 1, 'name': 'a'},
       {'id': 2, 'name': 'b'},
@@ -52,15 +52,15 @@ void main() {
     });
 
     test('empty document returns null', () {
-      expect(JsonDocument(const []).nodeAtPath(['a']), isNull);
-      expect(JsonDocument(const []).nodeAtPath(const []), isNull);
+      expect(JsonDocument.empty().nodeAtPath(['a']), isNull);
+      expect(JsonDocument.empty().nodeAtPath(const []), isNull);
     });
   });
 
   group('JsonTreeSession path lookup', () {
     test('nodeAtPath delegates to the document', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'x': [42],
         });
       final controller = JsonTreeSession(document: document);
@@ -74,7 +74,7 @@ void main() {
 
     test('revealPath expands ancestors and makes node visible', () {
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {
             'b': {'c': 7},
           },
@@ -98,7 +98,7 @@ void main() {
     });
 
     test('revealPath returns false for unresolved paths', () {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();

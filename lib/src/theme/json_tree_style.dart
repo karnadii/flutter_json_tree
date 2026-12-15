@@ -27,7 +27,7 @@ enum JsonEditorSelectionIndicator {
 /// [guides], icons in [icons], and optional
 /// per-token text overrides in [tokenStyles].
 @immutable
-class JsonEditorStyle {
+final class JsonEditorStyle {
   /// Creates a style from its composable parts.
   const JsonEditorStyle({
     this.palette = JsonEditorPalette.defaults,

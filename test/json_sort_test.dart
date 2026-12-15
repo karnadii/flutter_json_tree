@@ -16,7 +16,7 @@ List<Object?> _childValues(JsonDocument document, JsonNode parent) => [
 void main() {
   group('JsonDocument.sortChildren', () {
     test('sorts object keys ascending and descending, preserving ids', () {
-      final document = JsonDocument.parse({'b': 2, 'a': 1, 'c': 3});
+      final document = JsonDocument.fromValue({'b': 2, 'a': 1, 'c': 3});
       final root = document.root!;
       final idOfB = document.nodeAtPath(['b'])!.id;
 
@@ -39,7 +39,7 @@ void main() {
     });
 
     test('sorts arrays by value with canonical JSON ordering', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'items': [
           3,
           'a',
@@ -88,7 +88,7 @@ void main() {
     });
 
     test('sorts objects by values, stably for equal values', () {
-      final document = JsonDocument.parse({'b': 1, 'a': 1, 'c': 0});
+      final document = JsonDocument.fromValue({'b': 1, 'a': 1, 'c': 0});
       final result = document.sortChildren(
         document.root!.id,
         mode: JsonSortMode.byValues,
@@ -102,7 +102,7 @@ void main() {
     });
 
     test('compares nested arrays and objects element-wise', () {
-      final document = JsonDocument.parse([
+      final document = JsonDocument.fromValue([
         [2],
         [1, 9],
         [1, 2],
@@ -125,7 +125,7 @@ void main() {
     });
 
     test('rejects invalid targets', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'n': 1,
         'arr': [2, 1],
       });
@@ -145,7 +145,7 @@ void main() {
     });
 
     test('already-sorted and single-child collections still apply', () {
-      final document = JsonDocument.parse({'a': 1, 'b': 2});
+      final document = JsonDocument.fromValue({'a': 1, 'b': 2});
       final result = document.sortChildren(document.root!.id);
       expect(result.applied, isTrue);
       expect(result.document.encode(), '{"a":1,"b":2}');
@@ -154,7 +154,8 @@ void main() {
 
   group('JsonTreeSession.sortChildren', () {
     test('sort is a single undo step', () {
-      final document = JsonDocumentController()..load({'b': 2, 'a': 1, 'c': 3});
+      final document = JsonDocumentController()
+        ..loadValue({'b': 2, 'a': 1, 'c': 3});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -181,7 +182,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'obj': {'b': 2, 'a': 1},
       });
     final controller = JsonTreeSession(document: document);

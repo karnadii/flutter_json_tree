@@ -91,7 +91,7 @@ void main() {
     testWidgets('defaults hide edit chrome and ignore editing input', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -136,7 +136,7 @@ void main() {
   group('edit bar', () {
     testWidgets('undo and redo enable reactively and dirty state tracks '
         'history', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -188,7 +188,7 @@ void main() {
     testWidgets('markClean notifies listeners and hides the unsaved badge', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -225,7 +225,7 @@ void main() {
 
     testWidgets('narrow layouts show a dot, builders can wrap the bar, and '
         'showEditBar hides it', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -289,7 +289,7 @@ void main() {
     testWidgets('fixed slots on wide rows and only more on narrow rows', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -372,7 +372,7 @@ void main() {
     });
 
     testWidgets('canEdit gates row actions and menu entries', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -384,11 +384,11 @@ void main() {
             document: controller.documentController,
             session: controller,
             readOnly: false,
-            options: JsonTreeOptions(
+            canEdit: (node, action) =>
+                action != JsonEditAction.editValue &&
+                action != JsonEditAction.remove,
+            options: const JsonTreeOptions(
               rowActionsVisibility: JsonEditorRowActionsVisibility.always,
-              canEdit: (node, action) =>
-                  action != JsonEditAction.editValue &&
-                  action != JsonEditAction.remove,
             ),
           ),
         ),
@@ -411,7 +411,7 @@ void main() {
     testWidgets('change type uses smart conversions', (tester) async {
       _useTallSurface(tester);
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           's': '42',
           'c': {'x': 1},
         });
@@ -450,7 +450,7 @@ void main() {
 
     testWidgets('insert before, after, and inside', (tester) async {
       _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -500,11 +500,100 @@ void main() {
       );
     });
 
+    testWidgets('provisional insert rechecks its permission before commit', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      var allowInsertInside = true;
+      Widget tree(Key key) => _wrap(
+        JsonTree.controlled(
+          key: key,
+          document: controller.documentController,
+          session: controller,
+          readOnly: false,
+          canEdit: (node, action) =>
+              action != JsonEditAction.insertInside || allowInsertInside,
+        ),
+      );
+      await tester.pumpWidget(tree(const ValueKey('tree-a')));
+      await tester.pumpAndSettle();
+
+      final root = controller.document.root!;
+      await _openMenu(tester, find.byKey(ValueKey(root.id)));
+      await _tapMenu(tester, 'Insert');
+      await _tapMenu(tester, 'Insert inside');
+      expect(controller.document.root!.childCount, 2);
+      expect(document.document.root!.childCount, 1);
+      expect(document.canUndo, isFalse);
+
+      // Rekey while the provisional row is active; the permission metadata
+      // must travel with the session preview.
+      await tester.pumpWidget(tree(const ValueKey('tree-b')));
+      await tester.pumpAndSettle();
+      allowInsertInside = false;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      // The provisional preview remains, but nothing reached the document.
+      expect(document.document.root!.childCount, 1);
+      expect(document.undoCount, 0);
+      expect(controller.editingTarget, isNotNull);
+      expect(
+        find.text(JsonEditorStrings.defaults.edit.permissionRestricted),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('provisional insert permission survives a keyed rekey', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      Widget tree(Key key) => _wrap(
+        JsonTree.controlled(
+          key: key,
+          document: controller.documentController,
+          session: controller,
+          readOnly: false,
+          canEdit: (node, action) => action == JsonEditAction.insertInside,
+        ),
+      );
+      await tester.pumpWidget(tree(const ValueKey('tree-a')));
+      await tester.pumpAndSettle();
+      final root = controller.document.root!;
+      await _openMenu(tester, find.byKey(ValueKey(root.id)));
+      await _tapMenu(tester, 'Insert');
+      await _tapMenu(tester, 'Insert inside');
+
+      await tester.pumpWidget(tree(const ValueKey('tree-b')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(document.document.root!.childCount, 2);
+      expect(document.undoCount, 1);
+      expect(controller.editingTarget, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('insert before and after place object properties exactly', (
       tester,
     ) async {
       _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final document = JsonDocumentController()
+        ..loadValue({'a': 1, 'b': 2, 'c': 3});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -544,7 +633,7 @@ void main() {
     testWidgets('an empty contextMenuBuilder list suppresses the whole menu', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -573,7 +662,7 @@ void main() {
 
     testWidgets('duplicate and remove are single undo steps', (tester) async {
       _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -612,7 +701,8 @@ void main() {
       tester,
     ) async {
       _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final document = JsonDocumentController()
+        ..loadValue({'a': 1, 'b': 2, 'c': 3});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -663,7 +753,7 @@ void main() {
       final clipboard = <String>[];
       _mockClipboard(clipboard);
       final document = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'x': 1},
           'b': 2,
         });
@@ -711,7 +801,7 @@ void main() {
         'onEditRejected', (tester) async {
       _useTallSurface(tester);
       final rejected = <JsonEditResult>[];
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       document.validator = (document, edit) =>
           const JsonEditValidationResult.invalid('Blocked by host');
@@ -744,7 +834,8 @@ void main() {
     testWidgets('undo, redo, duplicate, delete and boolean toggle', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1, 'flag': true});
+      final document = JsonDocumentController()
+        ..loadValue({'a': 1, 'flag': true});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -784,7 +875,8 @@ void main() {
 
     testWidgets('multi-selection delete and duplicate respect canEdit on '
         'every selected node', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final document = JsonDocumentController()
+        ..loadValue({'a': 1, 'b': 2, 'c': 3});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -796,13 +888,11 @@ void main() {
             document: controller.documentController,
             session: controller,
             readOnly: false,
-            options: JsonTreeOptions(
-              enableSelection: true,
-              canEdit: (node, action) =>
-                  node.key != 'b' ||
-                  (action != JsonEditAction.remove &&
-                      action != JsonEditAction.duplicate),
-            ),
+            canEdit: (node, action) =>
+                node.key != 'b' ||
+                (action != JsonEditAction.remove &&
+                    action != JsonEditAction.duplicate),
+            options: const JsonTreeOptions(enableSelection: true),
           ),
         ),
       );
@@ -834,7 +924,7 @@ void main() {
 
     testWidgets('disallowed edit shortcuts fall through instead of being '
         'swallowed', (tester) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -852,7 +942,7 @@ void main() {
               document: controller.documentController,
               session: controller,
               readOnly: false,
-              options: JsonTreeOptions(canEdit: (node, action) => false),
+              canEdit: (node, action) => false,
             ),
           ),
         ),
@@ -880,7 +970,7 @@ void main() {
     testWidgets('Delete restores focus to next, previous, then parent', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load([0, 1, 2]);
+      final document = JsonDocumentController()..loadValue([0, 1, 2]);
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -918,7 +1008,7 @@ void main() {
     testWidgets('shortcuts are ignored while editing or when disabled', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'a': 1});
+      final document = JsonDocumentController()..loadValue({'a': 1});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1004,7 +1094,7 @@ void main() {
   ) async {
     _useTallSurface(tester);
     final semantics = tester.ensureSemantics();
-    final document = JsonDocumentController()..load({'a': 1});
+    final document = JsonDocumentController()..loadValue({'a': 1});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -1048,7 +1138,7 @@ void main() {
     'context menu highlights triggering row and restores focus on dismiss',
     (tester) async {
       _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2});
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -1088,7 +1178,8 @@ void main() {
     'selection bar exposes bulk duplicate, cut, remove and floating placement',
     (tester) async {
       _useTallSurface(tester);
-      final document = JsonDocumentController()..load({'a': 1, 'b': 2, 'c': 3});
+      final document = JsonDocumentController()
+        ..loadValue({'a': 1, 'b': 2, 'c': 3});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();

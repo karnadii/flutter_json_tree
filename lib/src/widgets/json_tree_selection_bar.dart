@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:meta/meta.dart';
 
 import '../controller/json_tree_session.dart';
 import '../l10n/json_tree_strings.dart';
@@ -43,7 +42,6 @@ class JsonTreeSelectionBar extends StatefulWidget {
     this.padding,
     this.trailing = const [],
     this.narrowLayoutBreakpoint = 380,
-    this.listenToSelection = true,
   });
 
   /// Session supplying live selection state.
@@ -89,13 +87,6 @@ class JsonTreeSelectionBar extends StatefulWidget {
   /// Width below which the bar switches to compact icon buttons.
   final double narrowLayoutBreakpoint;
 
-  /// Whether this bar subscribes directly to [JsonTreeSession.selectionListenable].
-  ///
-  /// Internal callers (such as `JsonTree`) that already wrap the bar in their
-  /// own selection listener set this to `false` to avoid duplicate rebuilds.
-  @internal
-  final bool listenToSelection;
-
   @override
   State<JsonTreeSelectionBar> createState() => _JsonTreeSelectionBarState();
 }
@@ -122,6 +113,13 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.session.selectionListenable,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final strings =
@@ -342,12 +340,6 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
       );
     }
 
-    if (!widget.listenToSelection) {
-      return buildBody(context);
-    }
-    return ListenableBuilder(
-      listenable: widget.session.selectionListenable,
-      builder: (context, _) => buildBody(context),
-    );
+    return buildBody(context);
   }
 }

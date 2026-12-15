@@ -25,7 +25,7 @@ List<Map<String, Object?>> _buildData(int items) {
 
 String _ms(Stopwatch watch) => '${watch.elapsedMilliseconds} ms';
 
-JsonDocument _parseJsonBenchmark(Object data) => JsonDocument.parse(data);
+JsonDocument _parseJsonBenchmark(Object data) => _parseAny(data);
 
 void _expectValidTree(JsonDocument document) {
   final nodes = document.nodes;
@@ -67,6 +67,28 @@ void _expectSortedVisible(JsonTreeSession controller) {
   }
 }
 
+JsonDocument _parseAny(
+  Object? data, {
+  int maxDepth = kMaxJsonDepth,
+  int maxNodes = kMaxJsonNodes,
+  bool parseNestedJsonStrings = false,
+  int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+}) => data is String
+    ? JsonDocument.parse(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      )
+    : JsonDocument.fromValue(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -75,7 +97,7 @@ void main() {
       final data = _buildData(items);
 
       final parseWatch = Stopwatch()..start();
-      final document = JsonDocument.parse(data);
+      final document = _parseAny(data);
       parseWatch.stop();
 
       final widthWatch = Stopwatch()..start();
@@ -224,7 +246,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final document = JsonDocument.parse(_buildData(10_000));
+    final document = _parseAny(_buildData(10_000));
     final docController = JsonDocumentController()..setDocument(document);
     final controller = JsonTreeSession(document: docController);
     final vertical = ScrollController();

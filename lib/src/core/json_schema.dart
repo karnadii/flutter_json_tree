@@ -15,7 +15,7 @@ enum JsonSchemaDiagnosticSeverity {
 
 /// One problem found while validating a document against a schema.
 @immutable
-class JsonSchemaDiagnostic {
+final class JsonSchemaDiagnostic {
   /// Creates a diagnostic.
   const JsonSchemaDiagnostic({
     required this.nodeId,
@@ -40,7 +40,8 @@ class JsonSchemaDiagnostic {
   /// `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`,
   /// `minItems`, `maxItems`, `uniqueItems`, `items`, `minProperties`,
   /// `maxProperties`, `anyOf`, `oneOf`, `not`, `if`, `falseSchema`, or —
-  /// for schema problems — `invalidSchema`, `invalidRef`, `refCycle`.
+  /// for schema problems — `invalidSchema`, `invalidRef`, `refCycle`,
+  /// `refHopLimit`, `unsupportedRef`.
   final String code;
 
   /// Human-readable English explanation.
@@ -87,11 +88,20 @@ List<JsonSchemaDiagnostic> validateJsonSchema(
 ) {
   final validator = _SchemaValidator(document, schema);
   final root = document.root;
-  if (root == null) return validator.diagnostics;
+  if (root == null) {
+    return List<JsonSchemaDiagnostic>.unmodifiable(
+      const <JsonSchemaDiagnostic>[],
+    );
+  }
+  // Resolve positions once: node ids are stable but a document edit can move
+  // a node, so ids alone do not encode current document order.
+  final positionById = <JsonNodeId, int>{
+    for (final node in document.nodes) node.id: node.flatIndex,
+  };
   validator.validateSchemaShape(schema, root);
   validator.validateNode(root, schema, validator.diagnostics);
-  validator.diagnostics.sort(_compareDiagnostics);
-  return List.unmodifiable(validator.diagnostics);
+  validator.diagnostics.sort((a, b) => _compareDiagnostics(a, b, positionById));
+  return List<JsonSchemaDiagnostic>.unmodifiable(validator.diagnostics);
 }
 
 /// Returns the effective schema applying to [node] in [document] under
@@ -171,12 +181,25 @@ Object? propertySchemaForKey(
       : null;
 }
 
-int _compareDiagnostics(JsonSchemaDiagnostic a, JsonSchemaDiagnostic b) {
-  final byId = (a.nodeId?.index ?? -1).compareTo(b.nodeId?.index ?? -1);
-  if (byId != 0) return byId;
+int _compareDiagnostics(
+  JsonSchemaDiagnostic a,
+  JsonSchemaDiagnostic b,
+  Map<JsonNodeId, int> positionById,
+) {
+  // Schema problems carry no node id and sort first.
+  final positionA = a.nodeId == null ? -1 : (positionById[a.nodeId] ?? -1);
+  final positionB = b.nodeId == null ? -1 : (positionById[b.nodeId] ?? -1);
+  final byPosition = positionA.compareTo(positionB);
+  if (byPosition != 0) return byPosition;
   final bySeverity = a.severity.index.compareTo(b.severity.index);
   if (bySeverity != 0) return bySeverity;
-  return a.code.compareTo(b.code);
+  final byCode = a.code.compareTo(b.code);
+  if (byCode != 0) return byCode;
+  final byPath = a.path.compareTo(b.path);
+  if (byPath != 0) return byPath;
+  final byNode = (a.nodeId?.index ?? -1).compareTo(b.nodeId?.index ?? -1);
+  if (byNode != 0) return byNode;
+  return a.message.compareTo(b.message);
 }
 
 /// Resolves local JSON Pointers (`#`, `#/a/b`) against a root schema.
@@ -184,12 +207,14 @@ class _RefResolver {
   _RefResolver(this.rootSchema);
 
   final Object? rootSchema;
-  final Set<String> _warnedRefs = {};
   final Map<String, Object?> _pointerCache = {};
 
   /// Follows `$ref` hops from [schema]; returns the effective schema
   /// (a `Map`, a boolean, or the input unchanged when not a map/bool).
-  /// Unresolvable refs are recorded once per ref into [sink] when provided.
+  /// Problems are recorded once per code and ref into [sink] when provided:
+  /// `refCycle` for a repeated ref, `refHopLimit` for an over-long chain,
+  /// `invalidRef` for a missing pointer, and `unsupportedRef` for a
+  /// non-local ref.
   Object? resolve(
     Object? schema, {
     JsonNode? node,
@@ -204,15 +229,50 @@ class _RefResolver {
     var hops = 0;
     while (current is Map && current[r'$ref'] is String) {
       final ref = current[r'$ref'] as String;
-      if (!seen.add(ref) || hops++ > 32) {
-        _emitUnresolvable(ref, node, sink, validatorWarnedRefs);
+      if (!ref.startsWith('#')) {
+        _emitRefProblem(
+          'unsupportedRef',
+          ref,
+          'Schema reference "$ref" is not a local reference and was ignored.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
+        return current;
+      }
+      if (!seen.add(ref)) {
+        _emitRefProblem(
+          'refCycle',
+          ref,
+          'Schema reference "$ref" forms a cycle and was ignored.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
+        return const <String, Object?>{};
+      }
+      if (hops++ >= _maxRefHops) {
+        _emitRefProblem(
+          'refHopLimit',
+          ref,
+          'Schema reference chain exceeds $_maxRefHops hops at "$ref" and '
+              'was ignored.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
         return const <String, Object?>{};
       }
       final target = _resolvePointer(ref);
       if (target == _unresolved) {
-        if (_warnedRefs.add(ref)) {
-          _emitUnresolvable(ref, node, sink, validatorWarnedRefs);
-        }
+        _emitRefProblem(
+          'invalidRef',
+          ref,
+          'Schema reference "$ref" could not be resolved.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
         return current;
       }
       current = target;
@@ -223,26 +283,31 @@ class _RefResolver {
     return current;
   }
 
-  static void _emitUnresolvable(
+  /// Maximum number of `$ref` hops followed from one schema before the chain
+  /// is treated as pathological. Cycles are detected separately by tracking
+  /// the refs seen in the chain, so legal recursive schemas that advance to a
+  /// child node are unaffected.
+  static const int _maxRefHops = 64;
+
+  static void _emitRefProblem(
+    String code,
     String ref,
+    String message,
     JsonNode? node,
     List<JsonSchemaDiagnostic>? sink,
     Set<String>? warnedRefs,
   ) {
     if (sink == null || node == null || warnedRefs == null) return;
-    if (warnedRefs.add(ref)) {
-      sink.add(
-        JsonSchemaDiagnostic(
-          nodeId: node.id,
-          path: node.path,
-          severity: JsonSchemaDiagnosticSeverity.warning,
-          code: ref.startsWith('#') ? 'invalidRef' : 'unsupportedRef',
-          message: ref.startsWith('#')
-              ? 'Schema reference "$ref" could not be resolved.'
-              : 'Schema reference "$ref" is not a local reference and was ignored.',
-        ),
-      );
-    }
+    if (!warnedRefs.add('$code\u0000$ref')) return;
+    sink.add(
+      JsonSchemaDiagnostic(
+        nodeId: node.id,
+        path: node.path,
+        severity: JsonSchemaDiagnosticSeverity.warning,
+        code: code,
+        message: message,
+      ),
+    );
   }
 
   static const Object _unresolved = Object();

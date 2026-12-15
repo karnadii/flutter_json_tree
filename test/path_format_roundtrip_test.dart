@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('jsonPath format round-trips through queryJsonPath', () {
-    final doc = JsonDocument.parse({
+    final doc = JsonDocument.fromValue({
       'users': [
         {
           'name': 'a',

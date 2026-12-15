@@ -13,7 +13,7 @@ Widget _wrap(Widget child, {TextDirection direction = TextDirection.ltr}) =>
     );
 
 JsonDocumentController _controller(Object? data) =>
-    JsonDocumentController()..load(data);
+    JsonDocumentController()..loadValue(data);
 
 String _fieldText(WidgetTester tester) => tester
     .widget<TextField>(find.byKey(const ValueKey('jsonCodeField')))
@@ -378,7 +378,7 @@ void main() {
     testWidgets('Ctrl+Z undoes typing once, Ctrl+Y redoes it', (tester) async {
       final controller = _controller({'a': 1});
       addTearDown(controller.dispose);
-      final session = JsonCodeSession();
+      final session = JsonCodeSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(

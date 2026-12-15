@@ -31,13 +31,35 @@ List<Map<String, Object?>> _buildData(int items) {
   return (avgMs: totalUs / iterations / 1000, minMs: minUs / 1000);
 }
 
+JsonDocument _parseAny(
+  Object? data, {
+  int maxDepth = kMaxJsonDepth,
+  int maxNodes = kMaxJsonNodes,
+  bool parseNestedJsonStrings = false,
+  int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+}) => data is String
+    ? JsonDocument.parse(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      )
+    : JsonDocument.fromValue(
+        data,
+        maxDepth: maxDepth,
+        maxNodes: maxNodes,
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('document core edit timing: raw vs controller 0/1/2 sessions', () {
     const items = 30_000;
     const iterations = 20;
-    final document = JsonDocument.parse(_buildData(items));
+    final document = _parseAny(_buildData(items));
     // Leaf ids spread across the document.
     final allValues = [
       for (final node in document.nodes)
@@ -98,7 +120,7 @@ void main() {
 
   test('document core edit timing with schema: 0/1/2 sessions', () {
     const iterations = 10;
-    final document = JsonDocument.parse(_buildData(10_000));
+    final document = _parseAny(_buildData(10_000));
     final schema = <String, Object?>{
       'type': 'array',
       'items': {

@@ -12,7 +12,7 @@ class SelectionState {
   /// Creates an empty selection state.
   SelectionState();
 
-  JsonDocument _document = JsonDocument(const []);
+  JsonDocument _document = JsonDocument.empty();
   final Set<JsonNodeId> _selected = <JsonNodeId>{};
   Set<JsonNodeId>? _partialAncestors;
   JsonNodeId? _anchor;

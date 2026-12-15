@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 
 void main() {
-  JsonDocument doc() => JsonDocument.parse({
+  JsonDocument doc() => JsonDocument.fromValue({
     'users': [
       {'id': 1, 'name': 'a'},
       {'id': 2, 'name': 'b'},
@@ -14,7 +14,7 @@ void main() {
   test('load and setDocument install a document and reset state', () {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
-    document.load({
+    document.loadValue({
       'a': [1, 2],
     });
     expect(controller.document.length, 6);
@@ -42,12 +42,37 @@ void main() {
   test('loadAsync installs parsed data on the controller', () async {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
-    await document.loadAsync({'x': 1});
+    await document.loadValueAsync({'x': 1});
     expect(controller.document.length, 3);
     expect(controller.visibleMatchCount, 0);
     controller.dispose();
     document.dispose();
   });
+
+  test(
+    'load and loadValue distinguish source text from decoded strings',
+    () async {
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+
+      document.load('false');
+      expect(document.document.root!.value, false);
+
+      document.loadValue('false');
+      expect(document.document.root!.kind, JsonNodeKind.string);
+      expect(document.document.root!.value, 'false');
+
+      await document.loadAsync('"null"');
+      expect(document.document.root!.value, 'null');
+
+      await document.loadValueAsync('null');
+      expect(document.document.root!.kind, JsonNodeKind.string);
+      expect(document.document.root!.value, 'null');
+
+      expect(() => document.load('{bad json'), throwsFormatException);
+      expect(document.document.root!.value, 'null');
+    },
+  );
 
   test('expansion APIs update visible rows and granular listenable', () {
     final document = JsonDocumentController();
@@ -170,10 +195,12 @@ void main() {
     expect(controller.filterToMatches, isTrue);
     controller.filterToMatches = false;
 
-    controller.searchOptions = const JsonSearchOptions(
-      caseSensitive: true,
-      regex: true,
-      wholeWord: true,
+    controller.setSearchOptions(
+      const JsonSearchOptions(
+        caseSensitive: true,
+        regex: true,
+        wholeWord: true,
+      ),
     );
     expect(controller.searchOptions.regex, isTrue);
     controller.search('[');
@@ -282,7 +309,7 @@ void main() {
     final controller = JsonTreeSession(document: document);
     controller.filterToMatches = true;
     document.setDocument(
-      JsonDocument.parse({
+      JsonDocument.fromValue({
         'a': {'x': 1},
       }),
     );
@@ -333,7 +360,7 @@ void main() {
   test('expansion changes invalidate collection search text cache', () {
     final firstDocument = JsonDocumentController();
     final first = JsonTreeSession(document: firstDocument);
-    firstDocument.load({
+    firstDocument.loadValue({
       'a': {'property': 1},
     });
     first.collapseAll();
@@ -344,7 +371,7 @@ void main() {
 
     final secondDocument = JsonDocumentController();
     final second = JsonTreeSession(document: secondDocument);
-    secondDocument.load({
+    secondDocument.loadValue({
       'a': {'property': 1},
     });
     second.search('property');
@@ -360,7 +387,7 @@ void main() {
       final document = JsonDocumentController();
       final controller = JsonTreeSession(document: document);
       document.setDocument(
-        JsonDocument.parse({
+        JsonDocument.fromValue({
           'a': {'x': 1, 'y': 2},
         }),
       );
@@ -371,7 +398,7 @@ void main() {
         ),
       );
       document.setDocument(
-        JsonDocument.parse({
+        JsonDocument.fromValue({
           'a': {'x': 1, 'y': 2},
         }),
       );
@@ -381,7 +408,7 @@ void main() {
 
       // A further matcher rebuild must not revert to the English default.
       document.setDocument(
-        JsonDocument.parse({
+        JsonDocument.fromValue({
           'a': {'x': 1, 'y': 2},
         }),
       );
@@ -396,7 +423,7 @@ void main() {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
     document.setDocument(
-      JsonDocument.parse({
+      JsonDocument.fromValue({
         'a': {'b': 1},
         'c': 2,
       }),
@@ -408,7 +435,7 @@ void main() {
     expect(controller.takeRevealId(), stale.id);
 
     document.setDocument(
-      JsonDocument.parse({
+      JsonDocument.fromValue({
         'a': {'b': 1},
         'c': 2,
       }),
@@ -504,7 +531,7 @@ void main() {
   test('fast-path search reuses lowercased text after a cache fill', () {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
-    document.setDocument(JsonDocument.parse({'Alpha': 1, 'alpha': 2}));
+    document.setDocument(JsonDocument.fromValue({'Alpha': 1, 'alpha': 2}));
     // The first matching pass fills the text cache and the visible-row pass
     // reads it back; both hold lowercase text on the fast path.
     controller.search('ALPHA');
@@ -520,7 +547,9 @@ void main() {
   test('Turkish I variants match consistently with Dart case folding', () {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
-    document.setDocument(JsonDocument.parse({'a': 'İ', 'b': 'ı', 'c': 'i'}));
+    document.setDocument(
+      JsonDocument.fromValue({'a': 'İ', 'b': 'ı', 'c': 'i'}),
+    );
     const whole = JsonSearchOptions(wholeWord: true);
 
     // Whole-word matching uses Unicode RegExp case folding and must not
@@ -547,7 +576,7 @@ void main() {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
     document.setDocument(
-      JsonDocument.parse({
+      JsonDocument.fromValue({
         'a': 'über',
         'b': 'übers',
         'c': '日本',
@@ -574,7 +603,7 @@ void main() {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
     document.setDocument(
-      JsonDocument.parse({
+      JsonDocument.fromValue({
         'a': {'b': 1},
         'c': 2,
       }),
@@ -612,7 +641,7 @@ void main() {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
     document.setDocument(
-      JsonDocument.parse({
+      JsonDocument.fromValue({
         'a': {'b': 1},
         'c': 2,
       }),
@@ -636,7 +665,7 @@ void main() {
 
   test('hierarchical selection absorbs descendants and splits ancestors cleanly', () {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'group': {'x': 1, 'y': 2},
         'other': 3,
       });
@@ -692,7 +721,7 @@ void main() {
 
   test('selectRangeTo supports replace and additive modes', () {
     final document = JsonDocumentController()
-      ..load({'a': 1, 'b': 2, 'c': 3, 'd': 4});
+      ..loadValue({'a': 1, 'b': 2, 'c': 3, 'd': 4});
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
@@ -726,14 +755,17 @@ void main() {
 
       final syncDocument = JsonDocumentController();
       final sync = JsonTreeSession(document: syncDocument);
-      expect(() => syncDocument.load(dag, maxNodes: 5), throwsFormatException);
+      expect(
+        () => syncDocument.loadValue(dag, maxNodes: 5),
+        throwsFormatException,
+      );
       sync.dispose();
       syncDocument.dispose();
 
       final asynchronousDocument = JsonDocumentController();
       final asynchronous = JsonTreeSession(document: asynchronousDocument);
       await expectLater(
-        asynchronousDocument.loadAsync(dag, maxNodes: 5),
+        asynchronousDocument.loadValueAsync(dag, maxNodes: 5),
         throwsFormatException,
       );
       asynchronous.dispose();
@@ -744,8 +776,8 @@ void main() {
   test('a stale loadAsync result cannot overwrite a newer document', () async {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
-    final stale = document.loadAsync({'stale': 1});
-    document.load({'fresh': 2});
+    final stale = document.loadValueAsync({'stale': 1});
+    document.loadValue({'fresh': 2});
     await stale;
 
     final keys = controller.document.nodes
@@ -767,7 +799,7 @@ void main() {
         controller.dispose();
         document.dispose();
       });
-      document.load({
+      document.loadValue({
         'a': {'x': 1},
         'b': 2,
       });
@@ -778,7 +810,7 @@ void main() {
       expect(controller.isExpanded(a), isFalse);
 
       await expectLater(
-        document.loadAsync([1, 2, 3], maxNodes: 1),
+        document.loadValueAsync([1, 2, 3], maxNodes: 1),
         throwsFormatException,
       );
 
@@ -791,16 +823,16 @@ void main() {
     },
   );
 
-  test('a superseded async load is discarded', () async {
+  test('CORE-01 a superseded async load is discarded', () async {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();
       document.dispose();
     });
-    document.load({'initial': 0});
-    final stale = document.loadAsync({'stale': 1});
-    final fresh = document.loadAsync({'fresh': 2});
+    document.loadValue({'initial': 0});
+    final stale = document.loadValueAsync({'stale': 1});
+    final fresh = document.loadValueAsync({'fresh': 2});
     await Future.wait([stale, fresh]);
 
     expect(document.toJson(), {'fresh': 2});
@@ -816,16 +848,16 @@ void main() {
         controller.dispose();
         document.dispose();
       });
-      document.load({
+      document.loadValue({
         'a': {'x': 1},
       });
       controller.setExpanded(controller.document.nodeAtPath(['a'])!, false);
 
       await expectLater(
-        document.loadAsync([1, 2, 3], maxNodes: 1),
+        document.loadValueAsync([1, 2, 3], maxNodes: 1),
         throwsFormatException,
       );
-      await document.loadAsync({'z': 9});
+      await document.loadValueAsync({'z': 9});
 
       expect(document.toJson(), {'z': 9});
       expect(controller.document.toJson(), {'z': 9});
@@ -837,7 +869,7 @@ void main() {
   test('bounded regex quantifiers do not trip the nesting guard', () {
     final document = JsonDocumentController();
     final controller = JsonTreeSession(document: document);
-    document.setDocument(JsonDocument.parse({'x': 'aa'}));
+    document.setDocument(JsonDocument.fromValue({'x': 'aa'}));
     controller.search(
       'a{2}',
       options: const JsonSearchOptions(regex: true, wholeWord: true),
@@ -852,7 +884,7 @@ void main() {
     final cycle = <String, Object?>{};
     cycle['self'] = cycle;
     final document = JsonDocumentController()
-      ..setDocument(JsonDocument.parse(cycle));
+      ..setDocument(JsonDocument.fromValue(cycle));
     final controller = JsonTreeSession(document: document);
     controller.search('Circular Reference');
     expect(controller.visibleMatchCount, greaterThan(0));
@@ -862,7 +894,7 @@ void main() {
 
   test('encodeNode and encodeSelection honor indent parameter', () {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'a': {'x': 1},
         'b': 2,
       });
@@ -894,7 +926,7 @@ void main() {
 
   test('updatePresentation updates key formatting in active searches', () {
     final document = JsonDocumentController()
-      ..load({
+      ..loadValue({
         'alpha': [10, 20],
       });
     final controller = JsonTreeSession(document: document);

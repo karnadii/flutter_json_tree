@@ -9,7 +9,7 @@ import 'json_tree_row_data.dart';
 /// cascading [SubmenuButton], and [JsonTreeContextMenuItem.divider] renders a
 /// horizontal separator.
 @immutable
-class JsonTreeContextMenuItem {
+final class JsonTreeContextMenuItem {
   /// Creates a menu item.
   ///
   /// [onSelected] is required for regular items; leave it out only when the

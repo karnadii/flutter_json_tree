@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_code_session.dart';
+import '../controller/json_pane_binding.dart';
 import '../controller/json_document_controller.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
@@ -68,6 +69,7 @@ class JsonCode extends StatefulWidget {
     super.key,
     this.data,
     this.readOnly = true,
+    this.canEdit,
     this.style,
     this.strings,
     this.options = const JsonCodeOptions(),
@@ -80,7 +82,8 @@ class JsonCode extends StatefulWidget {
     this.searchBarBuilder,
     this.onEditRejected,
     this.onJsonCopied,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -96,20 +99,20 @@ class JsonCode extends StatefulWidget {
     this.onChanged,
     this.validator,
     this.schema,
-  }) : document = null,
+  }) : _dataIsSource = false,
+       document = null,
        session = null;
 
-  /// Creates a code pane driven by externally owned controllers.
+  /// Creates a code pane that parses encoded JSON [source] with internally
+  /// owned controllers.
   ///
-  /// [document] is expected to have data already loaded. When [session] is
-  /// omitted, the widget creates (and disposes) an internal session; draft
-  /// state then survives widget rebuilds but not unmount. The widget never
-  /// loads or disposes caller-owned controllers.
-  const JsonCode.controlled({
+  /// [source] must be valid JSON text; use the default constructor to show an
+  /// already decoded value, including a literal string.
+  const JsonCode.source({
     super.key,
-    required this.document,
-    this.session,
+    required String source,
     this.readOnly = true,
+    this.canEdit,
     this.style,
     this.strings,
     this.options = const JsonCodeOptions(),
@@ -122,7 +125,8 @@ class JsonCode extends StatefulWidget {
     this.searchBarBuilder,
     this.onEditRejected,
     this.onJsonCopied,
-    this.showSearchBar = false,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
     this.enableSearchShortcut = true,
     this.onSearchVisibilityChanged,
     this.loadingBuilder,
@@ -130,7 +134,55 @@ class JsonCode extends StatefulWidget {
     this.emptyBuilder,
     this.narrowLayoutBreakpoint = 520,
     this.autofocus = false,
-  }) : data = null,
+    this.maxParseDepth = kMaxJsonDepth,
+    this.maxParseNodes = kMaxJsonNodes,
+    this.parseInIsolate = false,
+    this.parseNestedJsonStrings = false,
+    this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.onChanged,
+    this.validator,
+    this.schema,
+  }) : data = source,
+       _dataIsSource = true,
+       document = null,
+       session = null;
+
+  /// Creates a code pane driven by externally owned controllers.
+  ///
+  /// [document] is expected to have data already loaded. When [session] is
+  /// omitted, the widget creates (and disposes) an internal session; draft
+  /// state then survives widget rebuilds but not unmount. The widget never
+  /// loads or disposes caller-owned controllers.
+  const JsonCode.controlled({
+    super.key,
+    required JsonDocumentController document,
+    this.session,
+    this.readOnly = true,
+    this.canEdit,
+    this.style,
+    this.strings,
+    this.options = const JsonCodeOptions(),
+    this.showScrollbar = true,
+    this.scrollbarThumbVisibility,
+    this.showToolbar = true,
+    this.toolbarBuilder,
+    this.showStatusBar = true,
+    this.statusBarBuilder,
+    this.searchBarBuilder,
+    this.onEditRejected,
+    this.onJsonCopied,
+    this.showSearchBar = true,
+    this.initiallySearchVisible = false,
+    this.enableSearchShortcut = true,
+    this.onSearchVisibilityChanged,
+    this.emptyBuilder,
+    this.narrowLayoutBreakpoint = 520,
+    this.autofocus = false,
+  }) : document = document, // ignore: prefer_initializing_formals
+       data = null,
+       _dataIsSource = false,
+       loadingBuilder = null,
+       errorBuilder = null,
        maxParseDepth = kMaxJsonDepth,
        maxParseNodes = kMaxJsonNodes,
        parseInIsolate = false,
@@ -143,6 +195,9 @@ class JsonCode extends StatefulWidget {
   /// JSON data to display (owned constructor only).
   final Object? data;
 
+  /// Whether [data] holds encoded JSON source rather than a decoded value.
+  final bool _dataIsSource;
+
   /// Externally owned document controller (controlled constructor only).
   final JsonDocumentController? document;
 
@@ -152,6 +207,13 @@ class JsonCode extends StatefulWidget {
   /// Whether text editing is disabled (viewing, folding, and copying still
   /// work). Defaults to `true`.
   final bool readOnly;
+
+  /// Whole-document editing permission gate.
+  ///
+  /// Code replaces the whole document, so any non-null gate locks editing
+  /// with a `permissionRestricted` failure and an announced reason; per-node
+  /// policies cannot be enforced on a whole-document text replacement.
+  final JsonEditorCanEdit? canEdit;
 
   /// Visual style override; resolved from the theme when omitted.
   final JsonEditorStyle? style;
@@ -193,11 +255,20 @@ class JsonCode extends StatefulWidget {
   /// Called when the document JSON (or draft) is copied.
   final ValueChanged<String>? onJsonCopied;
 
-  /// Whether the Find panel starts visible.
+  /// Whether the built-in search bar slot is available.
   ///
-  /// Search state itself (query, options, matches) lives in the
-  /// [JsonCodeSession] and is independent of tree search.
+  /// Defaults to `true` (the slot still starts collapsed). When `false`, the
+  /// slot is suppressed and its builder is never called; search shortcuts
+  /// still update the session's search visibility state and invoke
+  /// [onSearchVisibilityChanged] for external chrome.
   final bool showSearchBar;
+
+  /// Whether the panel starts open when the search slot is available.
+  ///
+  /// Defaults to `false` so the published layout starts collapsed. Set to
+  /// `true` for explicitly open search; visibility remains independent of
+  /// [showSearchBar].
+  final bool initiallySearchVisible;
 
   /// Whether `Ctrl`/`Cmd`+`F` (and the replace shortcut) toggle Find.
   final bool enableSearchShortcut;
@@ -419,9 +490,13 @@ class _JsonCodeState extends State<JsonCode> {
 
   JsonDocumentController? _document;
   JsonDocumentController? _listenedDocument;
-  late JsonCodeSession _session;
+  JsonCodeSession? _sessionState;
+  JsonCodeSession get _session => _sessionState!;
+  JsonPaneBinding? _sessionBinding;
   bool _ownsSession = true;
   bool _bound = false;
+  JsonCodeSession? _pendingSessionStateNotify;
+  bool _lifecycleSuspended = false;
   int? _draftRevision;
   int? _draftLoadGeneration;
   TextEditingValue _lastTextValue = TextEditingValue.empty;
@@ -443,35 +518,78 @@ class _JsonCodeState extends State<JsonCode> {
   /// Indentation for every pretty-print in this pane.
   String get _codeIndent => widget.options.indent;
 
+  /// Whether a permission gate locks whole-document editing.
+  bool get _permissionLocked => widget.canEdit != null;
+
+  /// Whether Code is effectively read-only (explicit or permission-locked).
+  bool get _locked => widget.readOnly || _permissionLocked;
+
+  JsonCodeDraftResult _lockedFailure() {
+    if (widget.readOnly) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.readOnly);
+    }
+    return JsonCodeDraftResult.failure(
+      JsonCodeDraftFailure.permissionRestricted,
+      message: _resolveStrings(context).edit.permissionRestricted,
+    );
+  }
+
+  // Effective undo/redo: draft typing history first, document history only
+  // while a pristine draft is current.
+  bool get _effectiveCanUndo {
+    if (_locked) return false;
+    final doc = _document;
+    final source = _draftSource;
+    if (doc != null &&
+        _editing &&
+        (source == null || source != doc.document || !_isPristine(source))) {
+      return _canUndoTyping;
+    }
+    return _canUndoTyping || (doc?.canUndo ?? false);
+  }
+
+  bool get _effectiveCanRedo {
+    if (_locked) return false;
+    final doc = _document;
+    final source = _draftSource;
+    if (doc != null &&
+        _editing &&
+        (source == null || source != doc.document || !_isPristine(source))) {
+      return _canRedoTyping;
+    }
+    return _canRedoTyping || (doc?.canRedo ?? false);
+  }
+
   @override
   void didUpdateWidget(JsonCode oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.session != oldWidget.session) {
-      _session.unregisterHeadlessHandlers();
-      _session.removeListener(_onSessionChanged);
-      if (_ownsSession) _session.dispose();
+      final oldSession = _sessionState;
+      if (oldSession != null) {
+        _sessionBinding?.release();
+        _sessionBinding = null;
+        oldSession.removeListener(_onSessionChanged);
+        if (_ownsSession) {
+          oldSession.dispose();
+        } else {
+          _scheduleDetachedNotify(oldSession);
+        }
+      }
+      _sessionState = null;
       _ownsSession = widget.session == null;
-      _session = widget.session ?? JsonCodeSession();
-      _session.addListener(_onSessionChanged);
-      _registerSessionHandlers(_session);
+      _bound = false;
       _searchText.dispose();
       _replaceText.dispose();
-      _searchText = TextEditingController(text: _session.searchQuery);
+      _searchText = TextEditingController();
       _replaceText = TextEditingController();
       _replaceExpanded = false;
       _viewer = null;
-      _bound = false;
     }
-    if (widget.showSearchBar != oldWidget.showSearchBar) {
-      final visible = widget.showSearchBar;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _session.setSearchVisible(visible);
-        _syncChromeVersions();
-        widget.onSearchVisibilityChanged?.call(visible);
-      });
+    if (oldWidget.readOnly != widget.readOnly ||
+        oldWidget.canEdit != widget.canEdit) {
+      _scheduleSessionStateNotify();
     }
-    if (widget.readOnly) {
+    if (_locked) {
       if (_draftSource != null) {
         _draftSource = null;
         _error = null;
@@ -482,9 +600,12 @@ class _JsonCodeState extends State<JsonCode> {
         // Runs during didUpdateWidget: a detached mode toggle listening to
         // this session must not be marked dirty mid-build, so clear silently
         // and let the post-frame notification update external listeners.
-        _session.clearDraftSilently();
-        _text.lines.clearCollapsed();
-        _scheduleDerivedNotify(_session);
+        final session = _sessionState;
+        if (session != null) {
+          session.clearDraftSilently();
+          _text.lines.clearCollapsed();
+          _scheduleDerivedNotify(session);
+        }
       }
       return;
     }
@@ -496,18 +617,18 @@ class _JsonCodeState extends State<JsonCode> {
       // follows immediately, a diverged draft stays untouched until
       // Format or Revert.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || widget.readOnly || !_editing) return;
+        if (!mounted || _locked || !_editing) return;
         setState(_revertDraft);
         _saveDraft();
       });
       return;
     }
-    if (oldWidget.readOnly) {
+    if (oldWidget.readOnly || oldWidget.canEdit != null) {
       if (_draftRestartPending) return;
       _draftRestartPending = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _draftRestartPending = false;
-        if (!mounted || widget.readOnly) return;
+        if (!mounted || _locked) return;
         setState(_revertDraft);
         _saveDraft();
         _focusEditor();
@@ -519,11 +640,7 @@ class _JsonCodeState extends State<JsonCode> {
   void initState() {
     super.initState();
     _ownsSession = widget.session == null;
-    _session = widget.session ?? JsonCodeSession();
-    _session.addListener(_onSessionChanged);
-    _registerSessionHandlers(_session);
-    if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
-    _searchText = TextEditingController(text: _session.searchQuery);
+    _searchText = TextEditingController();
     _replaceText = TextEditingController();
     // An autofocused editor is about to be typed into: mount its window.
     _windowActive = widget.autofocus;
@@ -837,7 +954,7 @@ class _JsonCodeState extends State<JsonCode> {
 
   /// Restarts the settle timer on every vertical scroll offset change.
   void _onEditorScrolled() {
-    if (!_editing || widget.readOnly || !_windowed) return;
+    if (!_editing || _locked || !_windowed) return;
     _scrollSettleTimer?.cancel();
     _scrollSettleTimer = Timer(_kScrollSettleDelay, _followViewport);
   }
@@ -852,7 +969,7 @@ class _JsonCodeState extends State<JsonCode> {
     if (block != _editorSliceBlock && mounted) {
       setState(() => _editorSliceBlock = block);
     }
-    if (!_editing || widget.readOnly || !_windowed) return;
+    if (!_editing || _locked || !_windowed) return;
     _scrollSettleTimer?.cancel();
     _scrollSettleTimer = Timer(_kScrollSettleDelay, _followViewport);
   }
@@ -882,7 +999,7 @@ class _JsonCodeState extends State<JsonCode> {
   /// the draft directly, see [_onBeyondWindowKey]); programmatic window
   /// updates never scroll the caret into view.
   void _followViewport() {
-    if (!mounted || !_editing || widget.readOnly || !_windowed) return;
+    if (!mounted || !_editing || _locked || !_windowed) return;
     if (!_editorScroll.hasClients || _codeLineHeight <= 0) return;
     final composing = _text.value.composing;
     if (composing.isValid && !composing.isCollapsed) return;
@@ -1270,9 +1387,24 @@ class _JsonCodeState extends State<JsonCode> {
       _document = document;
       return;
     }
-    final previous = _listenedDocument;
-    final swapped = previous != null && !identical(previous, document);
-    previous?.documentListenable.removeListener(_onDocumentChanged);
+    final previousDocument = _listenedDocument;
+    final swappedDocument =
+        previousDocument != null && !identical(previousDocument, document);
+    final previousSession = _sessionState;
+    final previousOwned = _ownsSession;
+    if (previousSession != null) {
+      _sessionBinding?.release();
+      _sessionBinding = null;
+      previousSession.removeListener(_onSessionChanged);
+      if (previousOwned) {
+        previousSession.dispose();
+      } else {
+        _scheduleDetachedNotify(previousSession);
+      }
+      _sessionState = null;
+      _bound = false;
+    }
+    previousDocument?.documentListenable.removeListener(_onDocumentChanged);
     _listenedDocument = document;
     _document = document;
     document.documentListenable.addListener(_onDocumentChanged);
@@ -1282,32 +1414,77 @@ class _JsonCodeState extends State<JsonCode> {
       document.metadataListenable,
       _chromeVersion,
     ]);
-    if (!_bound) {
-      _bound = true;
-      _viewer = null;
-      if (!widget.readOnly) {
-        _restoreOrStartDraft();
-      }
-      _snapshotChromeState();
-      return;
-    }
-    if (swapped) {
-      // Runs inside the host builder (build): reset silently so no
-      // notification can schedule a rebuild during build.
-      _session.resetForNewLoadSilently();
+    if (swappedDocument) {
       _draftSource = null;
       _error = null;
       _pristineCache = null;
       _pristineSnapshotValid = false;
       _modifiedValueLines.clear();
-      _bound = true;
-      _viewer = null;
       _editorSliceBlock = 0;
       _viewerSliceBlock = 0;
-      _indexedDocument = document.document;
-      if (!widget.readOnly) _startDraft();
-      _snapshotChromeState();
     }
+    final supplied = widget.session;
+    final JsonCodeSession session;
+    if (supplied != null) {
+      if (!identical(supplied.documentController, document)) {
+        throw StateError(
+          'JsonCode.controlled session must be bound to the supplied document',
+        );
+      }
+      _ownsSession = false;
+      session = supplied;
+    } else {
+      _ownsSession = true;
+      session = JsonCodeSession(document: document);
+    }
+    final JsonPaneBinding binding;
+    try {
+      binding = _registerSessionHandlers(session);
+    } catch (_) {
+      if (_ownsSession) session.dispose();
+      rethrow;
+    }
+    session.addListener(_onSessionChanged);
+    if (widget.initiallySearchVisible) session.setSearchVisibleSilently(true);
+    _searchText.text = session.searchQuery;
+    _sessionState = session;
+    _sessionBinding = binding;
+    _bound = true;
+    _viewer = null;
+    if (!_locked) {
+      _restoreOrStartDraft();
+    }
+    _snapshotChromeState();
+    _scheduleSessionStateNotify();
+  }
+
+  void _scheduleDetachedNotify(JsonCodeSession session) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!session.isDisposed) session.notifyPaneStateChanged();
+    });
+  }
+
+  void _scheduleSessionStateNotify() {
+    final session = _sessionState;
+    if (session == null || _sessionBinding == null) return;
+    final pending = _pendingSessionStateNotify;
+    if (pending != null) {
+      if (!identical(pending, session)) _pendingSessionStateNotify = session;
+      return;
+    }
+    _pendingSessionStateNotify = session;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _pendingSessionStateNotify;
+      _pendingSessionStateNotify = null;
+      if (!mounted ||
+          target == null ||
+          !identical(target, _sessionState) ||
+          _sessionBinding == null ||
+          target.isDisposed) {
+        return;
+      }
+      target.notifyPaneStateChanged();
+    });
   }
 
   /// Restores a saved session draft from the same load, or starts fresh.
@@ -1432,10 +1609,8 @@ class _JsonCodeState extends State<JsonCode> {
     _chromeStaleValid = stale && _draftIsValidJson;
     _chromeDiverged =
         _editing && _draftSource != null && !_isPristine(_draftSource!);
-    _chromeCanUndo =
-        !widget.readOnly && (_canUndoTyping || (doc?.canUndo ?? false));
-    _chromeCanRedo =
-        !widget.readOnly && (_canRedoTyping || (doc?.canRedo ?? false));
+    _chromeCanUndo = _effectiveCanUndo;
+    _chromeCanRedo = _effectiveCanRedo;
     _chromeError = _error;
     _chromeSearchVisible = _session.searchVisible;
     _chromeSearchQuery = _session.searchQuery;
@@ -1455,8 +1630,8 @@ class _JsonCodeState extends State<JsonCode> {
     final staleValid = stale && _draftIsValidJson;
     final diverged =
         _editing && _draftSource != null && !_isPristine(_draftSource!);
-    final canUndo = !widget.readOnly && (_canUndoTyping || _doc.canUndo);
-    final canRedo = !widget.readOnly && (_canRedoTyping || _doc.canRedo);
+    final canUndo = _effectiveCanUndo;
+    final canRedo = _effectiveCanRedo;
     final matches = _session.searchMatches;
     final matchIndex = _session.currentSearchMatchIndex;
 
@@ -1505,7 +1680,7 @@ class _JsonCodeState extends State<JsonCode> {
   /// for the current baseline is adopted into the live editor. The
   /// widget's own saves save the live text, so they never re-adopt.
   void _onSessionChanged() {
-    if (!mounted) return;
+    if (!mounted || _sessionState == null) return;
     if (_editing) {
       final draft = _session.draft;
       final baseline = _session.baselineDocument;
@@ -1537,7 +1712,7 @@ class _JsonCodeState extends State<JsonCode> {
       _derivedNotifyScheduled = false;
       final pending = _pendingDerivedSession;
       _pendingDerivedSession = null;
-      if (!mounted || pending == null || !identical(pending, _session)) {
+      if (!mounted || pending == null || !identical(pending, _sessionState)) {
         return;
       }
       pending.notifyDerivedChanged();
@@ -1609,10 +1784,58 @@ class _JsonCodeState extends State<JsonCode> {
   }
 
   @override
+  void deactivate() {
+    super.deactivate();
+    if (!_bound || _lifecycleSuspended) return;
+    _lifecycleSuspended = true;
+    final session = _sessionState;
+    if (session != null) {
+      if (_document != null) _saveDraft(notify: false);
+      session.removeListener(_onSessionChanged);
+      _sessionBinding?.release();
+      _sessionBinding = null;
+    }
+    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (!_bound || !_lifecycleSuspended) return;
+    _lifecycleSuspended = false;
+    final document = _listenedDocument;
+    document?.documentListenable.addListener(_onDocumentChanged);
+    final session = _sessionState;
+    if (session == null) return;
+    final JsonPaneBinding binding;
+    try {
+      binding = _registerSessionHandlers(session);
+    } catch (_) {
+      return;
+    }
+    session.addListener(_onSessionChanged);
+    _sessionBinding = binding;
+    _scheduleSessionStateNotify();
+  }
+
+  @override
   void dispose() {
-    _session.unregisterHeadlessHandlers();
-    _session.removeListener(_onSessionChanged);
-    if (_document != null) _saveDraft(notify: false);
+    final disposedSession = _sessionState;
+    final hadActiveBinding = _sessionBinding != null;
+    _sessionBinding?.release();
+    _sessionBinding = null;
+    if (disposedSession != null) {
+      disposedSession.removeListener(_onSessionChanged);
+      if (_document != null && _bound && hadActiveBinding) {
+        _saveDraft(notify: false);
+      }
+      if (_ownsSession) {
+        disposedSession.dispose();
+      } else {
+        _scheduleDetachedNotify(disposedSession);
+      }
+    }
+    _sessionState = null;
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _text.removeListener(_onTextChanged);
     _window.removeListener(_onWindowChanged);
@@ -1635,7 +1858,6 @@ class _JsonCodeState extends State<JsonCode> {
     _chromeVersion.dispose();
     _searchVersion.dispose();
     _text.dispose();
-    if (_ownsSession) _session.dispose();
     super.dispose();
   }
 
@@ -1661,6 +1883,7 @@ class _JsonCodeState extends State<JsonCode> {
         return slot.text;
       }
     }
+    JsonCodePerfCounters.documentEncodes++;
     final text = document.encode(indent: indent);
     if (_prettySlots.length >= 2) _prettySlots.removeLast();
     _prettySlots.insert(0, (doc: document, indent: indent, text: text));
@@ -1765,22 +1988,25 @@ class _JsonCodeState extends State<JsonCode> {
   }
 
   void _onDocumentChanged() {
-    if (!mounted || _applying || widget.readOnly) return;
+    if (!mounted || _applying || _locked) return;
     final draftSource = _draftSource;
     final document = _doc.document;
     if (draftSource == null || identical(draftSource, document)) return;
     // A fresh load is a new document identity: prior drafts and local
     // history never carry across it (and are never overwrite candidates).
+    // The bound session has already cleared its snapshot on the load.
     if (_draftLoadGeneration != null &&
         _doc.loadGeneration != _draftLoadGeneration) {
-      _session.resetForNewLoad();
       setState(_revertDraft);
       _saveDraft();
       return;
     }
     // A diverged draft stays stale/conflicting (see build); Revert or the
     // confirmed overwrite resolves it. A pristine draft follows silently.
-    if (!_isPristine(draftSource)) return;
+    if (!_isPristine(draftSource)) {
+      _scheduleSessionStateNotify();
+      return;
+    }
     setState(_revertDraft);
     _saveDraft();
   }
@@ -1798,8 +2024,8 @@ class _JsonCodeState extends State<JsonCode> {
     }
     final strings = _resolveStrings(context);
     final doc = _doc;
-    if (widget.readOnly) {
-      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.readOnly);
+    if (_locked) {
+      return _lockedFailure();
     }
     if (!_editing) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
@@ -1916,7 +2142,7 @@ class _JsonCodeState extends State<JsonCode> {
     _session.clearTypingHistory();
     _saveDraft();
     _focusEditor();
-    return JsonCodeDraftResult.success(editResult: result);
+    return JsonCodeDraftResult.success(count: 1, editResult: result);
   }
 
   /// Asks before replacing a changed document with a stale valid draft.
@@ -1927,7 +2153,13 @@ class _JsonCodeState extends State<JsonCode> {
   /// of applying.
   Future<void> _confirmOverwrite() async {
     final strings = _resolveStrings(context);
-    final revisionAtPrompt = _doc.contentRevision;
+    final session = _session;
+    final document = _doc;
+    final binding = _sessionBinding;
+    if (binding == null) return;
+    final generationAtPrompt = document.loadGeneration;
+    final revisionAtPrompt = document.contentRevision;
+    final draftAtPrompt = _text.text;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => JsonEditorDialog(
@@ -1949,13 +2181,22 @@ class _JsonCodeState extends State<JsonCode> {
         ],
       ),
     );
-    if (!mounted || confirmed != true || widget.readOnly) return;
-    if (_doc.contentRevision != revisionAtPrompt) {
+    if (!mounted || confirmed != true) return;
+    if (!identical(_session, session) ||
+        !identical(_doc, document) ||
+        !identical(_sessionBinding, binding) ||
+        !binding.isActive ||
+        document.loadGeneration != generationAtPrompt) {
+      return;
+    }
+    if (_locked) return;
+    if (document.contentRevision != revisionAtPrompt ||
+        _text.text != draftAtPrompt) {
       setState(() => _error = strings.draftOutdated);
       _saveDraft();
       return;
     }
-    _session.replaceWithDraft();
+    session.replaceWithDraft();
   }
 
   /// Decodes [draft] at most once per text revision.
@@ -2067,7 +2308,7 @@ class _JsonCodeState extends State<JsonCode> {
   /// Composing text is always left to the platform editor so IME input is
   /// preserved.
   KeyEventResult _onEditorKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || !_editing || widget.readOnly) {
+    if (event is! KeyDownEvent || !_editing || _locked) {
       return KeyEventResult.ignored;
     }
     final composing = _text.value.composing;
@@ -2344,11 +2585,11 @@ class _JsonCodeState extends State<JsonCode> {
   void _openFind({bool replace = false}) {
     final wasVisible = _session.searchVisible;
     _session.setSearchVisible(true);
-    if (replace && _editing && !widget.readOnly) _replaceExpanded = true;
+    if (replace && _editing && !_locked) _replaceExpanded = true;
     if (!wasVisible) widget.onSearchVisibilityChanged?.call(true);
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_session.searchVisible) return;
+      if (!mounted || !_session.searchVisible || !widget.showSearchBar) return;
       if (_replaceExpanded) {
         _replaceFocus.requestFocus();
       } else {
@@ -2365,12 +2606,7 @@ class _JsonCodeState extends State<JsonCode> {
   void _closeFind() {
     if (!_session.searchVisible) return;
     _session.setSearchVisible(false);
-    _session.updateSearch(
-      query: '',
-      options: _session.searchOptions,
-      source: _searchSource,
-      resetCurrent: true,
-    );
+    _session.clearSearch();
     _searchText.clear();
     _replaceExpanded = false;
     widget.onSearchVisibilityChanged?.call(false);
@@ -2383,42 +2619,35 @@ class _JsonCodeState extends State<JsonCode> {
   }
 
   void _onFindQuery(String query) {
-    _session.updateSearch(
-      query: query,
-      options: _session.searchOptions,
-      source: _searchSource,
-      resetCurrent: true,
-    );
+    _session.search(query);
     _syncChromeVersions();
     _revealCurrentMatch();
   }
 
   void _onFindOptions(JsonSearchOptions options) {
-    _session.updateSearch(
-      query: _session.searchQuery,
-      options: options,
-      source: _searchSource,
-      resetCurrent: true,
-    );
+    _session.setSearchOptions(options);
     _syncChromeVersions();
     _revealCurrentMatch();
   }
 
   void _nextFindMatch() {
-    _session.nextSearchMatch();
+    _session.nextMatch();
     _syncChromeVersions();
     _revealCurrentMatch();
   }
 
   void _previousFindMatch() {
-    _session.previousSearchMatch();
+    _session.previousMatch();
     _syncChromeVersions();
     _revealCurrentMatch();
   }
 
   /// Replaces the active match in the draft only (one typing-undo step).
-  int _replaceCurrentFromFind(String replacement) {
-    if (widget.readOnly || !_editing) return 0;
+  JsonCodeDraftResult _replaceCurrentFromFind(String replacement) {
+    if (_locked) return _lockedFailure();
+    if (!_editing) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
+    }
     final match = _session.currentSearchMatch;
     final result = replaceTextMatchAt(
       _text.text,
@@ -2428,7 +2657,7 @@ class _JsonCodeState extends State<JsonCode> {
       _session.currentSearchMatchIndex,
       knownMatch: match,
     );
-    if (result == null) return 0;
+    if (result == null) return const JsonCodeDraftResult.success(count: 0);
     final replaced = TextEditingValue(
       text: result.text,
       selection: TextSelection.collapsed(offset: result.end),
@@ -2454,19 +2683,30 @@ class _JsonCodeState extends State<JsonCode> {
     _saveDraft();
     _syncChromeVersions();
     _revealCurrentMatch();
-    return 1;
+    return const JsonCodeDraftResult.success(count: 1);
   }
 
   /// Replaces every match in the draft from one snapshot (one undo step).
-  int _replaceAllFromFind(String replacement) {
-    if (widget.readOnly || !_editing) return 0;
+  JsonCodeDraftResult _replaceAllFromFind(String replacement) {
+    if (_locked) return _lockedFailure();
+    if (!_editing) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
+    }
     final result = replaceAllTextMatches(
       _text.text,
       _session.searchQuery,
       replacement,
       _session.searchOptions,
     );
-    if (result.error != null || result.count == 0) return 0;
+    if (result.error != null) {
+      return JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.rejected,
+        message: result.error,
+      );
+    }
+    if (result.count == 0) {
+      return const JsonCodeDraftResult.success(count: 0);
+    }
     final selection = _text.selection;
     final newBase = mapOffsetThroughReplacements(
       selection.baseOffset,
@@ -2493,7 +2733,7 @@ class _JsonCodeState extends State<JsonCode> {
     _syncChromeVersions();
     // No reveal-to-match here: the mapped caret/selection stays on the
     // same logical text the user was editing.
-    return result.count;
+    return JsonCodeDraftResult.success(count: result.count);
   }
 
   /// Opens only the folds enclosing the active match and scrolls both
@@ -2575,7 +2815,7 @@ class _JsonCodeState extends State<JsonCode> {
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
-    if (!widget.readOnly && _isReplaceShortcut(event)) {
+    if (!_locked && _isReplaceShortcut(event)) {
       _openFind(replace: true);
       return KeyEventResult.handled;
     }
@@ -2615,10 +2855,76 @@ class _JsonCodeState extends State<JsonCode> {
     return key == LogicalKeyboardKey.keyH && keyboard.isControlPressed;
   }
 
+  /// Shared undo command: draft typing stack first, then document history
+  /// only while the draft is pristine and current. Typing-only never falls
+  /// back.
+  JsonCodeDraftResult _undoFromSession({required bool typingOnly}) {
+    if (_locked) return _lockedFailure();
+    if (_editing) {
+      if (_canUndoTyping) {
+        _undoTyping();
+        return const JsonCodeDraftResult.success(count: 1);
+      }
+      if (typingOnly) {
+        return const JsonCodeDraftResult.failure(
+          JsonCodeDraftFailure.nothingToUndo,
+        );
+      }
+      final source = _draftSource;
+      if (source == null || source != _doc.document || !_isPristine(source)) {
+        return const JsonCodeDraftResult.failure(
+          JsonCodeDraftFailure.nothingToUndo,
+        );
+      }
+    } else if (typingOnly) {
+      return const JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.nothingToUndo,
+      );
+    }
+    if (!_doc.undo()) {
+      return const JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.nothingToUndo,
+      );
+    }
+    return const JsonCodeDraftResult.success(count: 1);
+  }
+
+  /// Shared redo command, mirroring [_undoFromSession].
+  JsonCodeDraftResult _redoFromSession({required bool typingOnly}) {
+    if (_locked) return _lockedFailure();
+    if (_editing) {
+      if (_canRedoTyping) {
+        _redoTyping();
+        return const JsonCodeDraftResult.success(count: 1);
+      }
+      if (typingOnly) {
+        return const JsonCodeDraftResult.failure(
+          JsonCodeDraftFailure.nothingToRedo,
+        );
+      }
+      final source = _draftSource;
+      if (source == null || source != _doc.document || !_isPristine(source)) {
+        return const JsonCodeDraftResult.failure(
+          JsonCodeDraftFailure.nothingToRedo,
+        );
+      }
+    } else if (typingOnly) {
+      return const JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.nothingToRedo,
+      );
+    }
+    if (!_doc.redo()) {
+      return const JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.nothingToRedo,
+      );
+    }
+    return const JsonCodeDraftResult.success(count: 1);
+  }
+
   /// Keyboard undo, routed exactly like the toolbar so the editor's native
   /// undo history never becomes a second source of truth.
   void _keyboardUndo() {
-    if (widget.readOnly || !_editing) return;
+    if (_locked || !_editing) return;
     final composing = _text.value.composing;
     if (composing.isValid && !composing.isCollapsed) return;
     _toolbarUndo();
@@ -2626,35 +2932,27 @@ class _JsonCodeState extends State<JsonCode> {
 
   /// Keyboard redo, mirroring [_keyboardUndo].
   void _keyboardRedo() {
-    if (widget.readOnly || !_editing) return;
+    if (_locked || !_editing) return;
     final composing = _text.value.composing;
     if (composing.isValid && !composing.isCollapsed) return;
     _toolbarRedo();
   }
 
   /// Scoped undo: draft typing first while it diverges from its baseline,
-  /// otherwise document history. Never falls through in one command.
+  /// otherwise document history only while pristine and current.
   void _toolbarUndo() {
-    if (widget.readOnly) return;
+    if (_locked) return;
     final composing = _text.value.composing;
     if (composing.isValid && !composing.isCollapsed) return;
-    if (_canUndoTyping) {
-      _undoTyping();
-      return;
-    }
-    _doc.undo();
+    _undoFromSession(typingOnly: false);
   }
 
   /// Scoped redo, mirroring [_toolbarUndo].
   void _toolbarRedo() {
-    if (widget.readOnly) return;
+    if (_locked) return;
     final composing = _text.value.composing;
     if (composing.isValid && !composing.isCollapsed) return;
-    if (_canRedoTyping) {
-      _redoTyping();
-      return;
-    }
-    _doc.redo();
+    _redoFromSession(typingOnly: false);
   }
 
   /// Discards draft changes and reverts to the current document, staying
@@ -2671,8 +2969,8 @@ class _JsonCodeState extends State<JsonCode> {
   /// Draft mutation goes through `_text.value` (`_setTextValue`), which
   /// resyncs the mounted edit window via `_onTextChanged` — the windowed
   /// editor machinery is untouched.
-  void _registerSessionHandlers(JsonCodeSession session) {
-    session.registerHeadlessHandlers(
+  JsonPaneBinding _registerSessionHandlers(JsonCodeSession session) {
+    return session.registerHeadlessHandlers(
       apply: () => _processDraft(),
       revert: _revertFromSession,
       format: () => _processDraft(pretty: true),
@@ -2680,16 +2978,23 @@ class _JsonCodeState extends State<JsonCode> {
       replaceWithDraft: _replaceWithDraftFromSession,
       replaceCurrent: _replaceCurrentFromFind,
       replaceAll: _replaceAllFromFind,
+      undo: ({required bool typingOnly}) =>
+          _undoFromSession(typingOnly: typingOnly),
+      redo: ({required bool typingOnly}) =>
+          _redoFromSession(typingOnly: typingOnly),
       copyText: () =>
           _editing ? _text.text : (_document == null ? null : _prettyText),
+      searchSource: () => _searchSource,
       canApply: _canApplyFromSession,
       isStale: _isStaleFromSession,
+      canUndo: () => _effectiveCanUndo,
+      canRedo: () => _effectiveCanRedo,
     );
   }
 
   JsonCodeDraftResult _revertFromSession() {
-    if (widget.readOnly) {
-      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.readOnly);
+    if (_locked) {
+      return _lockedFailure();
     }
     if (!_editing) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
@@ -2706,8 +3011,8 @@ class _JsonCodeState extends State<JsonCode> {
     if (_document == null) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
     }
-    if (widget.readOnly) {
-      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.readOnly);
+    if (_locked) {
+      return _lockedFailure();
     }
     if (!_editing) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
@@ -2736,7 +3041,7 @@ class _JsonCodeState extends State<JsonCode> {
   /// Toolbar Apply enablement, read live: editing, editable, not stale,
   /// and not a fresh load.
   bool _canApplyFromSession() {
-    if (_document == null || widget.readOnly || !_editing) return false;
+    if (_document == null || _locked || !_editing) return false;
     final doc = _doc;
     final freshLoad =
         _draftLoadGeneration != null &&
@@ -2748,7 +3053,8 @@ class _JsonCodeState extends State<JsonCode> {
       _document != null && _editing && _draftSource != _doc.document;
 
   Future<void> _copyJson() async {
-    final text = _session.copyText;
+    final text = _session.copyTargetText();
+    if (text == null) return;
     var success = true;
     try {
       await Clipboard.setData(ClipboardData(text: text));
@@ -2789,7 +3095,7 @@ class _JsonCodeState extends State<JsonCode> {
       JsonEditorCommand(
         id: 'find',
         label: strings.find,
-        icon: Icons.search_rounded,
+        icon: style.icons.search,
         toggle: true,
         selected: _session.searchVisible,
         onInvoke: _openFind,
@@ -2834,43 +3140,27 @@ class _JsonCodeState extends State<JsonCode> {
         ),
       ],
     ];
-    final defaultToolbar = JsonEditorToolbar(
+    final details = JsonEditorToolbarDetails(
       document: doc,
-      readOnly: widget.readOnly,
-      commands: commands,
-      canUndo: !widget.readOnly && (_canUndoTyping || doc.canUndo),
-      canRedo: !widget.readOnly && (_canRedoTyping || doc.canRedo),
-      onUndo: _toolbarUndo,
-      onRedo: _toolbarRedo,
-      undoTooltip: _canUndoTyping ? strings.undoTyping : null,
-      redoTooltip: null,
+      readOnly: _locked,
+      undo: _toolbarUndo,
+      redo: _toolbarRedo,
+      canUndo: _effectiveCanUndo,
+      canRedo: _effectiveCanRedo,
       isDirty: doc.isDirty,
-      // Draft state is reported in the status bar, like Tree and Table.
+      markClean: doc.markClean,
+      statusMessage: null,
+      commands: commands,
       style: style,
       strings: strings,
+      undoTooltip: _canUndoTyping ? strings.undoTyping : null,
+      redoTooltip: null,
       narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
     );
+    final defaultToolbar = JsonEditorToolbar.fromDetails(details);
     final builder = widget.toolbarBuilder;
     if (builder == null) return defaultToolbar;
-    return builder(
-      context,
-      JsonEditorToolbarDetails(
-        document: doc,
-        readOnly: widget.readOnly,
-        undo: _toolbarUndo,
-        redo: _toolbarRedo,
-        canUndo: !widget.readOnly && (_canUndoTyping || doc.canUndo),
-        canRedo: !widget.readOnly && (_canRedoTyping || doc.canRedo),
-        isDirty: doc.isDirty,
-        markClean: doc.markClean,
-        // Draft state is reported in the status bar (see above).
-        statusMessage: null,
-        commands: commands,
-        style: style,
-        strings: strings,
-      ),
-      defaultToolbar,
-    );
+    return builder(context, details, defaultToolbar);
   }
 
   /// Compact commit/discard strip shown in place of the toolbar when
@@ -3075,6 +3365,7 @@ class _JsonCodeState extends State<JsonCode> {
       child: JsonDocumentHost(
         document: widget.document,
         data: widget.data,
+        dataIsSource: widget._dataIsSource,
         maxParseDepth: widget.maxParseDepth,
         maxParseNodes: widget.maxParseNodes,
         parseInIsolate: widget.parseInIsolate,
@@ -3163,7 +3454,7 @@ class _JsonCodeState extends State<JsonCode> {
               _editing &&
               stale &&
               !freshLoad &&
-              !widget.readOnly &&
+              !_locked &&
               _draftIsValidJson &&
               _doc.maxHistoryEntries > 0;
           return JsonCodePerfCounters.time(
@@ -3176,9 +3467,9 @@ class _JsonCodeState extends State<JsonCode> {
                 children: [
                   if (widget.showToolbar)
                     _toolbar(context, strings, style, stale)
-                  else if (_editing && !widget.readOnly && (stale || diverged))
+                  else if (_editing && !_locked && (stale || diverged))
                     _commitStrip(context, strings, style, stale),
-                  if (_session.searchVisible)
+                  if (widget.showSearchBar && _session.searchVisible)
                     Builder(
                       builder: (context) {
                         final defaultSearchBar = JsonFindBar(
@@ -3192,19 +3483,21 @@ class _JsonCodeState extends State<JsonCode> {
                           onPreviousMatch: _previousFindMatch,
                           onNextMatch: _nextFindMatch,
                           onClose: _closeFind,
-                          enableReplace: _editing && !widget.readOnly,
+                          enableReplace: _editing && !_locked,
                           replaceExpanded: _replaceExpanded,
                           onReplaceExpandedChanged: (value) =>
                               setState(() => _replaceExpanded = value),
-                          onReplace: _session.replaceCurrent,
-                          onReplaceAll: _session.replaceAll,
+                          onReplace: (replacement) =>
+                              _session.replaceCurrent(replacement).count,
+                          onReplaceAll: (replacement) =>
+                              _session.replaceAll(replacement).count,
                           canReplace:
                               _editing &&
-                              !widget.readOnly &&
+                              !_locked &&
                               _session.searchMatchCount > 0,
                           canReplaceAll:
                               _editing &&
-                              !widget.readOnly &&
+                              !_locked &&
                               _session.searchMatchCount > 0,
                           hintText: strings.codeSearchHint,
                           style: style,
@@ -3224,7 +3517,7 @@ class _JsonCodeState extends State<JsonCode> {
                                 close: _closeFind,
                                 style: style,
                                 strings: strings,
-                                enableReplace: _editing && !widget.readOnly,
+                                enableReplace: _editing && !_locked,
                                 isReplaceExpanded: _replaceExpanded,
                                 setReplaceExpanded: (value) =>
                                     setState(() => _replaceExpanded = value),
@@ -3233,6 +3526,16 @@ class _JsonCodeState extends State<JsonCode> {
                             ) ??
                             defaultSearchBar;
                       },
+                    ),
+                  if (_permissionLocked)
+                    JsonEditorNotice(
+                      message: strings.edit.permissionRestricted,
+                      severity: JsonEditorNoticeSeverity.info,
+                      messageKey: const ValueKey(
+                        'jsonCodePermissionRestricted',
+                      ),
+                      style: style,
+                      strings: strings,
                     ),
                   if (error != null)
                     JsonEditorNotice(
@@ -3491,7 +3794,7 @@ class _JsonCodeState extends State<JsonCode> {
           ],
         );
       }
-      if (_editing && !widget.readOnly) {
+      if (_editing && !_locked) {
         // Rows outside the mounted window are plain text: a tap mounts
         // the edit field around the tapped position.
         text = GestureDetector(

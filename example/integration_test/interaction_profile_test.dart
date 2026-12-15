@@ -158,11 +158,11 @@ void main() {
     }
     record('decodeOnly10k', stats(decodeSamples));
     final cases = <String, Object? Function()>{
-      'decoded10k': () => JsonDocument.parse(decoded),
-      'string10k': () => JsonDocument.parse(encoded),
-      'nestedOff2k': () => JsonDocument.parse(nestedData),
+      'decoded10k': () => JsonDocument.fromValue(decoded),
+      'string10k': () => JsonDocument.fromValue(encoded),
+      'nestedOff2k': () => JsonDocument.fromValue(nestedData),
       'nestedOn2k': () =>
-          JsonDocument.parse(nestedData, parseNestedJsonStrings: true),
+          JsonDocument.fromValue(nestedData, parseNestedJsonStrings: true),
     };
     final summary = <String, Object?>{};
     for (final entry in cases.entries) {
@@ -192,7 +192,7 @@ void main() {
     final samples = <int>[];
     for (var i = 0; i < 5; i++) {
       final watch = Stopwatch()..start();
-      final future = controller.loadAsync(source);
+      final future = controller.loadValueAsync(source);
       await future;
       watch.stop();
       samples.add(watch.elapsedMicroseconds);
@@ -219,8 +219,8 @@ void main() {
   profileWidgets('code-large', 'Code typing in a 10k-record draft', (
     tester,
   ) async {
-    final document = JsonDocumentController()..load(data(10000));
-    final session = JsonCodeSession();
+    final document = JsonDocumentController()..loadValue(data(10000));
+    final session = JsonCodeSession(document: document);
     addTearDown(document.dispose);
     addTearDown(session.dispose);
     await mount(
@@ -281,7 +281,7 @@ void main() {
     // Active search: submit a query with thousands of matches, then type
     // again while the matches are live.
     final searchWatch = Stopwatch()..start();
-    session.setSearchQuery('Item #1');
+    session.search('Item #1');
     await pumpFrame(tester);
     searchWatch.stop();
     final matches = session.searchMatchCount;
@@ -327,12 +327,12 @@ void main() {
     'code typing, invalid input, caret, folds, undo, search',
     (tester) async {
       final controller = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'b': 'hello world'},
           'c': [1, 2, 3],
         });
       addTearDown(controller.dispose);
-      final session = JsonCodeSession();
+      final session = JsonCodeSession(document: controller);
       addTearDown(session.dispose);
       await mount(
         tester,
@@ -422,7 +422,7 @@ void main() {
       // Active search over the draft, submitted through the session and
       // measured through the next frame.
       final searchWatch = Stopwatch()..start();
-      session.setSearchQuery('unterminated');
+      session.search('unterminated');
       await pumpFrame(tester);
       searchWatch.stop();
       summary['searchUs'] = searchWatch.elapsedMicroseconds;
@@ -439,9 +439,9 @@ void main() {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final controller = JsonDocumentController()..load(data(10000));
+    final controller = JsonDocumentController()..loadValue(data(10000));
     addTearDown(controller.dispose);
-    final session = JsonTableSession();
+    final session = JsonTableSession(document: controller);
     addTearDown(session.dispose);
     await mount(
       tester,
@@ -467,7 +467,7 @@ void main() {
     final counts = <String, Object?>{};
     for (final query in expected.keys) {
       final watch = Stopwatch()..start();
-      session.setSearchQuery(query);
+      session.search(query);
       await pumpFrame(tester);
       watch.stop();
       expect(session.searchMatchCount, expected[query]);
@@ -486,10 +486,10 @@ void main() {
     summary['queryCounts'] = counts;
 
     // Filter-only toggle (matches already computed).
-    session.setSearchQuery('Item #2');
+    session.search('Item #2');
     await pumpFrame(tester);
     final filterWatch = Stopwatch()..start();
-    session.setFilterMatchingRows(true);
+    session.setFilterToMatches(true);
     await pumpFrame(tester);
     filterWatch.stop();
     summary['filterToggleUs'] = filterWatch.elapsedMicroseconds;
@@ -498,7 +498,11 @@ void main() {
     expect(session.displayedRowCount, 1111);
     // Sort.
     final sortWatch = Stopwatch()..start();
-    session.setSort(identity: jsonEncode(['label']), ascending: false);
+    final labelColumn = session.columns.singleWhere(
+      (column) =>
+          column.segments.length == 1 && column.segments.first == 'label',
+    );
+    expect(session.setSort(labelColumn.id, ascending: false).succeeded, isTrue);
     await pumpFrame(tester);
     sortWatch.stop();
     summary['sortUs'] = sortWatch.elapsedMicroseconds;
@@ -510,7 +514,7 @@ void main() {
     final sorted = <String, int>{};
     for (final entry in expected.entries) {
       final watch = Stopwatch()..start();
-      session.setSearchQuery(entry.key);
+      session.search(entry.key);
       await pumpFrame(tester);
       sorted[entry.key] = watch.elapsedMicroseconds;
       expect(session.searchMatchCount, entry.value);
@@ -522,7 +526,7 @@ void main() {
     summary['sortedFilteredQueryUs'] = sorted;
 
     // Selection: select all displayed, scroll, copy, clear.
-    session.setFilterMatchingRows(false);
+    session.setFilterToMatches(false);
     await pumpFrame(tester);
     final selectWatch = Stopwatch()..start();
     session.selectAllDisplayedRows();
@@ -564,7 +568,7 @@ void main() {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final controller = JsonDocumentController()..load(data(2000));
+      final controller = JsonDocumentController()..loadValue(data(2000));
       addTearDown(controller.dispose);
       final session = JsonTreeSession(document: controller);
       addTearDown(session.dispose);
@@ -618,7 +622,7 @@ void main() {
     'tree',
     'scalar edits with zero, one and two sessions, then chunking',
     () {
-      final fixture = JsonDocument.parse(data(10000));
+      final fixture = JsonDocument.fromValue(data(10000));
       final target = fixture.nodeAtPath([5000, 'payload', 'value'])!;
       final summary = <String, Object?>{};
       for (var count = 0; count <= 2; count++) {
@@ -667,7 +671,7 @@ void main() {
     'modes',
     'pending Code draft survives a round trip through Tree and Table',
     (tester) async {
-      final doc = JsonDocumentController()..load(data(10));
+      final doc = JsonDocumentController()..loadValue(data(10));
       final editor = JsonEditorController(
         document: doc,
         initialMode: JsonEditorMode.code,
@@ -743,7 +747,9 @@ void main() {
     'code-large',
     'typing history retention: 200 edits on a ~1 MB draft',
     () {
-      final session = JsonCodeSession();
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+      final session = JsonCodeSession(document: document);
       addTearDown(session.dispose);
       final buffer = StringBuffer('{"rows":[');
       for (var i = 0; i < 60000; i++) {
@@ -786,7 +792,7 @@ void main() {
       final summary = <String, Object?>{};
       void measure(String name, Object? input, {bool nested = false}) {
         final watch = Stopwatch()..start();
-        final document = JsonDocument.parse(
+        final document = JsonDocument.fromValue(
           input,
           parseNestedJsonStrings: nested,
         );

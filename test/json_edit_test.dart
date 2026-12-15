@@ -19,7 +19,7 @@ void expectStructurallyEquivalent(JsonDocument edited) {
     expect(edited.encode(), '');
     return;
   }
-  final parsed = JsonDocument.parse(json);
+  final parsed = JsonDocument.fromValue(json);
 
   expect(edited.length, parsed.length, reason: 'node count');
   expect(edited.depth, parsed.depth, reason: 'depth');
@@ -103,7 +103,7 @@ void expectStructurallyEquivalent(JsonDocument edited) {
   }
 }
 
-JsonDocument sample() => JsonDocument.parse({
+JsonDocument sample() => JsonDocument.fromValue({
   'user': {
     'name': 'Ada',
     'tags': ['math', 'code'],
@@ -319,7 +319,7 @@ void main() {
       for (final index in [-1, 4]) {
         final result = document.insert(parent.id, 1, key: 'x', index: index);
         expect(result.applied, isFalse, reason: '$index');
-        expect(result.validation.code, JsonEditErrorCode.invalidArrayIndex);
+        expect(result.validation.code, JsonEditErrorCode.indexOutOfRange);
       }
     });
 
@@ -359,7 +359,7 @@ void main() {
     });
 
     test('nested collection into an empty array', () {
-      final document = JsonDocument.parse({'items': <Object?>[]});
+      final document = JsonDocument.fromValue({'items': <Object?>[]});
       final array = nodeAt(document, r"$['items']");
       final result = document.insert(array.id, {
         'x': [1],
@@ -924,7 +924,7 @@ void main() {
           newParentId: tags,
           index: -1,
         ),
-        JsonEditErrorCode.invalidArrayIndex,
+        JsonEditErrorCode.indexOutOfRange,
       );
     });
 
@@ -934,12 +934,12 @@ void main() {
       expectCode(
         document,
         JsonInsertEdit(parentId: tags, value: 1, index: -1),
-        JsonEditErrorCode.invalidArrayIndex,
+        JsonEditErrorCode.indexOutOfRange,
       );
       expectCode(
         document,
         JsonInsertEdit(parentId: tags, value: 1, index: 3),
-        JsonEditErrorCode.invalidArrayIndex,
+        JsonEditErrorCode.indexOutOfRange,
       );
       expectCode(
         document,
@@ -948,7 +948,7 @@ void main() {
           newParentId: tags,
           index: 99,
         ),
-        JsonEditErrorCode.invalidArrayIndex,
+        JsonEditErrorCode.indexOutOfRange,
       );
     });
 
@@ -1026,7 +1026,7 @@ void main() {
     });
 
     test('maxDepthExceeded and maxNodesExceeded', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': [1],
       });
       final element = idAt(document, r"$['a'][0]");
@@ -1092,6 +1092,147 @@ void main() {
       expect(result.applied, isFalse);
       expect(identical(result.document, document), isTrue);
       expect(result.affectedNodeId, isNull);
+    });
+  });
+
+  group('frozen payloads', () {
+    test(
+      'CORE-04 mutating input collections cannot change a constructed edit',
+      () {
+        final source = <String, Object?>{
+          'name': 'a',
+          'tags': ['x'],
+        };
+        final edit = JsonSetValueEdit(
+          targetId: const JsonNodeId(1),
+          value: source,
+        );
+        source['name'] = 'changed';
+        (source['tags']! as List<Object?>).add('y');
+
+        expect((edit.value! as Map)['name'], 'a');
+        expect((edit.value! as Map)['tags'], ['x']);
+        expect(
+          edit,
+          JsonSetValueEdit(
+            targetId: const JsonNodeId(1),
+            value: {
+              'name': 'a',
+              'tags': ['x'],
+            },
+          ),
+        );
+      },
+    );
+
+    test('insert and changeType payloads freeze the same way', () {
+      final map = <String, Object?>{
+        'k': [1],
+      };
+      final insert = JsonInsertEdit(
+        parentId: const JsonNodeId(1),
+        key: 'a',
+        value: map,
+      );
+      final change = JsonChangeTypeEdit(
+        targetId: const JsonNodeId(2),
+        newKind: JsonNodeKind.object,
+        initialValue: map,
+      );
+      (map['k']! as List<Object?>).add(2);
+      expect((insert.value! as Map)['k'], [1]);
+      expect((change.initialValue! as Map)['k'], [1]);
+    });
+
+    test('CORE-04 equal maps compare independently of key insertion order', () {
+      final a = JsonSetValueEdit(
+        targetId: const JsonNodeId(1),
+        value: {
+          'x': 1,
+          'y': [1, 2],
+        },
+      );
+      final b = JsonSetValueEdit(
+        targetId: const JsonNodeId(1),
+        value: {
+          'y': [1, 2],
+          'x': 1,
+        },
+      );
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect({a, b}, hasLength(1));
+
+      // Lists stay ordered: the same elements in another order differ.
+      final forward = JsonSetValueEdit(
+        targetId: const JsonNodeId(1),
+        value: [1, 2],
+      );
+      final reversed = JsonSetValueEdit(
+        targetId: const JsonNodeId(1),
+        value: [2, 1],
+      );
+      expect(forward == reversed, isFalse);
+    });
+
+    test('shared references are copied once and stay shared', () {
+      final shared = <String, Object?>{'x': 1};
+      final edit = JsonSetValueEdit(
+        targetId: const JsonNodeId(1),
+        value: {'a': shared, 'b': shared},
+      );
+      final frozen = edit.value! as Map;
+      expect(identical(frozen['a'], frozen['b']), isTrue);
+      expect(identical(frozen['a'], shared), isFalse);
+      expect(
+        edit,
+        JsonSetValueEdit(
+          targetId: const JsonNodeId(1),
+          value: {
+            'a': {'x': 1},
+            'b': {'x': 1},
+          },
+        ),
+      );
+    });
+
+    test('nullable and scalar payloads are preserved exactly', () {
+      for (final value in <Object?>[
+        null,
+        false,
+        0,
+        1.5,
+        '',
+        'text',
+        <Object?>[],
+        <String, Object?>{},
+      ]) {
+        final edit = JsonSetValueEdit(
+          targetId: const JsonNodeId(1),
+          value: value,
+        );
+        expect(edit.value, value);
+        expect(
+          edit,
+          JsonSetValueEdit(targetId: const JsonNodeId(1), value: value),
+        );
+      }
+    });
+
+    test('CORE-04 deep payloads freeze iteratively without stack overflow', () {
+      Object deep = 'leaf';
+      for (var i = 0; i < 5000; i++) {
+        deep = [deep];
+      }
+      final edit = JsonSetValueEdit(targetId: const JsonNodeId(1), value: deep);
+      Object? cursor = edit.value;
+      var depth = 0;
+      while (cursor is List) {
+        cursor = cursor.first;
+        depth++;
+      }
+      expect(depth, 5000);
+      expect(cursor, 'leaf');
     });
   });
 
@@ -1221,7 +1362,7 @@ void main() {
 
   group('circular reference rows', () {
     test('can be repaired with setValue, changeType, and renameKey', () {
-      final document = JsonDocument.parse(_circularMap());
+      final document = JsonDocument.fromValue(_circularMap());
       final circularId = document.nodes
           .firstWhere((node) => node.isCircularReference)
           .id;
@@ -1268,7 +1409,7 @@ void main() {
 
   group('structural sharing', () {
     test('appending to a large document reuses unchanged nodes', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'items': [
           for (var i = 0; i < 250; i++) {'id': i, 'name': 'item $i'},
         ],
@@ -1293,7 +1434,7 @@ void main() {
     });
 
     test('editing near the end shares the untouched prefix', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'head': [for (var i = 0; i < 300; i++) i],
         'tail': {'a': 1},
       });
@@ -1329,7 +1470,7 @@ void main() {
       for (var i = 0; i < 200; i++) {
         deep = {'n': deep};
       }
-      final document = JsonDocument.parse(deep, maxDepth: 400);
+      final document = JsonDocument.fromValue(deep, maxDepth: 400);
       final deepest = document.nodes.lastWhere(
         (node) => !node.isClosingBracket,
       );
@@ -1358,7 +1499,7 @@ void main() {
       for (var i = 0; i < 120; i++) {
         deep = [deep];
       }
-      final document = JsonDocument.parse(deep, maxDepth: 300);
+      final document = JsonDocument.fromValue(deep, maxDepth: 300);
       final root = document.root!;
       final inner = document.nodes.firstWhere(
         (n) => n.isArray && n.depth == 60,
@@ -1431,7 +1572,7 @@ void main() {
     });
 
     test('sub-edits share one monotonic id counter', () {
-      final document = JsonDocument.parse({'items': <Object?>[]});
+      final document = JsonDocument.fromValue({'items': <Object?>[]});
       final items = idAt(document, r"$['items']");
       final result = document.applyEdits([
         JsonInsertEdit(parentId: items, value: 1),
@@ -1512,7 +1653,7 @@ void main() {
     });
 
     test('batch validation runs against evolving documents', () {
-      final document = JsonDocument.parse({'a': 1});
+      final document = JsonDocument.fromValue({'a': 1});
       final root = document.root!;
       final validation = document.validateEdit(
         JsonBatchEdit([
@@ -1552,7 +1693,7 @@ void main() {
 
   group('document conversions', () {
     test('toJson and encode for empty documents', () {
-      final empty = JsonDocument(const []);
+      final empty = JsonDocument.empty();
       expect(empty.toJson(), isNull);
       expect(empty.encode(), '');
       expect(
@@ -1574,7 +1715,7 @@ void main() {
     test('toJson uses the circular-reference sentinel', () {
       final map = <String, Object?>{};
       map['self'] = map;
-      final document = JsonDocument.parse(map);
+      final document = JsonDocument.fromValue(map);
       expect(document.toJson(), {'self': '[Circular Reference]'});
       expect(document.encode(), '{"self":"[Circular Reference]"}');
     });
@@ -1598,10 +1739,10 @@ void main() {
     });
 
     test('arbitrary documents with non-identity ids build a lookup map', () {
-      final parsed = JsonDocument.parse({'a': 1});
+      final parsed = JsonDocument.fromValue({'a': 1});
       final root = parsed.root!;
       final child = parsed.nodes[1];
-      final rebuilt = JsonDocument([
+      final rebuilt = JsonDocument.fromNodes([
         root.copyWith(id: const JsonNodeId(5)),
         child.copyWith(id: const JsonNodeId(9)),
         parsed.nodes.last.copyWith(id: const JsonNodeId(7)),

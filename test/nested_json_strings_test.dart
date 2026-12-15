@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   group('parseNestedJsonStrings', () {
     test('expands JSON object strings into children', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'cfg': '{"a": 1, "b": [2, 3]}',
       }, parseNestedJsonStrings: true);
       final cfg = document.nodeAtPath(['cfg'])!;
@@ -20,7 +20,7 @@ void main() {
     });
 
     test('expands JSON array strings and roots', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'arr': '[3, 1]',
       }, parseNestedJsonStrings: true);
       expect(document.nodeAtPath(['arr', 0])?.value, 3);
@@ -35,7 +35,7 @@ void main() {
     });
 
     test('disabled by default', () {
-      final document = JsonDocument.parse({'cfg': '{"a": 1}'});
+      final document = JsonDocument.fromValue({'cfg': '{"a": 1}'});
       final cfg = document.nodeAtPath(['cfg'])!;
       expect(cfg.hasNestedJson, isFalse);
       expect(cfg.isCollection, isFalse);
@@ -43,7 +43,7 @@ void main() {
     });
 
     test('invalid JSON and scalars stay plain', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'bad': '{"a":}',
         'scalar': '42',
         'quoted': '"hi"',
@@ -55,7 +55,7 @@ void main() {
     });
 
     test('respects the length cap', () {
-      final document = JsonDocument.parse(
+      final document = JsonDocument.fromValue(
         {'cfg': '{"a": 1}'},
         parseNestedJsonStrings: true,
         nestedJsonStringMaxLength: 4,
@@ -64,7 +64,7 @@ void main() {
     });
 
     test('nested strings inside nested strings expand recursively', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         's': '{"x": "[1, 2]"}',
       }, parseNestedJsonStrings: true);
       expect(document.nodeAtPath(['s', 'x'])!.hasNestedJson, isTrue);
@@ -74,7 +74,7 @@ void main() {
 
     test('nested expansion shares depth and node budgets', () {
       expect(
-        () => JsonDocument.parse(
+        () => JsonDocument.fromValue(
           {'s': '{"a": {"b": 1}}'},
           maxDepth: 2,
           parseNestedJsonStrings: true,
@@ -82,7 +82,7 @@ void main() {
         throwsFormatException,
       );
       expect(
-        () => JsonDocument.parse(
+        () => JsonDocument.fromValue(
           {'s': '[1,2,3,4,5]'},
           maxNodes: 4,
           parseNestedJsonStrings: true,
@@ -92,7 +92,7 @@ void main() {
     });
 
     test('toJson returns the string, not the decoded value', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'cfg': '{"a": 1}',
       }, parseNestedJsonStrings: true);
       expect(document.toJson(), {'cfg': '{"a":1}'});
@@ -101,7 +101,7 @@ void main() {
 
   group('editing inside nested JSON', () {
     test('setValue inside a nested string re-encodes the string', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'cfg': '{"a": 1}',
       }, parseNestedJsonStrings: true);
       final a = document.nodeAtPath(['cfg', 'a'])!;
@@ -112,7 +112,7 @@ void main() {
     });
 
     test('rename and insert use the nested origin kind', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'cfg': '{"a": 1}',
       }, parseNestedJsonStrings: true);
       final cfg = document.nodeAtPath(['cfg'])!;
@@ -128,7 +128,7 @@ void main() {
       expect(inserted.document.encode(), '{"cfg":"{\\"a\\":1,\\"z\\":5}"}');
 
       // Array-origin nested strings insert positionally.
-      final arrayDoc = JsonDocument.parse({
+      final arrayDoc = JsonDocument.fromValue({
         'arr': '[1, 2]',
       }, parseNestedJsonStrings: true);
       final arr = arrayDoc.nodeAtPath(['arr'])!;
@@ -139,7 +139,7 @@ void main() {
     });
 
     test('inserted JSON strings expand when the option is on', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'cfg': '{"a": 1}',
       }, parseNestedJsonStrings: true);
       final cfg = document.nodeAtPath(['cfg'])!;
@@ -150,7 +150,7 @@ void main() {
 
     test('controller undo restores the nested string', () {
       final document = JsonDocumentController()
-        ..load({'cfg': '{"a": 1}'}, parseNestedJsonStrings: true);
+        ..loadValue({'cfg': '{"a": 1}'}, parseNestedJsonStrings: true);
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();
@@ -193,7 +193,7 @@ void main() {
       int? chunkSize,
     }) {
       final controller = JsonDocumentController()
-        ..load(json, parseNestedJsonStrings: nested);
+        ..loadValue(json, parseNestedJsonStrings: nested);
       final session = JsonTreeSession(
         document: controller,
         chunkSize: chunkSize,
@@ -277,7 +277,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final document = JsonDocumentController()
-      ..load({'cfg': '{"a": 1}'}, parseNestedJsonStrings: true);
+      ..loadValue({'cfg': '{"a": 1}'}, parseNestedJsonStrings: true);
     final controller = JsonTreeSession(document: document);
     addTearDown(() {
       controller.dispose();

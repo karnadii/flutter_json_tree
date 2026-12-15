@@ -30,7 +30,7 @@ void main() {
     ) async {
       final cyclic = <String, Object?>{'a': 1};
       cyclic['self'] = cyclic;
-      final document = JsonDocumentController()..load(cyclic);
+      final document = JsonDocumentController()..loadValue(cyclic);
       final controller = JsonTreeSession(document: document);
       controller.expandAll();
       addTearDown(() {
@@ -132,7 +132,7 @@ void main() {
     testWidgets('search highlighting applies to replacement text', (
       tester,
     ) async {
-      final document = JsonDocumentController()..load({'n': 42});
+      final document = JsonDocumentController()..loadValue({'n': 42});
       final controller = JsonTreeSession(document: document);
       addTearDown(() {
         controller.dispose();

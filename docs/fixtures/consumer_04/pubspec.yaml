@@ -1,0 +1,17 @@
+name: consumer_04
+description: Pinned flutter_json_tree 0.4.0 consumer used to verify MIGRATION.md.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_json_tree: 0.4.0
+  material_ui: ^1.11.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

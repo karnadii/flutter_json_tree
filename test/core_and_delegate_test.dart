@@ -130,11 +130,6 @@ void main() {
       expect(a == JsonTreeFormat.defaults, isFalse);
       expect(a.copyWith(rootLabel: () => null).rootLabel, isNull);
       expect(a.copyWith(quoteKeys: false).rootLabel, 'root');
-      expect(JsonTreeFormat.lerp(a, JsonTreeFormat.defaults, 0.2), a);
-      expect(
-        JsonTreeFormat.lerp(a, JsonTreeFormat.defaults, 0.8),
-        JsonTreeFormat.defaults,
-      );
     });
 
     test('search options value semantics', () {
@@ -177,7 +172,7 @@ void main() {
 
   group('core edge cases', () {
     test('empty document and node invariants', () {
-      final empty = JsonDocument(const []);
+      final empty = JsonDocument.empty();
       expect(empty.isEmpty, isTrue);
       expect(empty.isNotEmpty, isFalse);
       expect(empty.root, isNull);
@@ -196,29 +191,29 @@ void main() {
     });
 
     test('node kind and bracket accessors', () {
-      final node = JsonDocument.parse({'a': 1}).nodes[1];
+      final node = JsonDocument.fromValue({'a': 1}).nodes[1];
       expect(node.key, 'a');
       expect(node.isObject, isFalse);
       expect(node.isArray, isFalse);
       expect(node.isCircularReference, isFalse);
       expect(node.openBracket, '');
-      final arr = JsonDocument.parse([1]).nodes.first;
+      final arr = JsonDocument.fromValue([1]).nodes.first;
       expect(arr.isArray, isTrue);
       expect(arr.openBracket, '[');
       expect(arr.closeBracket, ']');
-      final closing = JsonDocument.parse([1]).nodes.last;
+      final closing = JsonDocument.fromValue([1]).nodes.last;
       expect(closing.closesObject, isFalse);
       expect(closing.closeBracket, ']');
-      final objClose = JsonDocument.parse({'a': 1}).nodes.last;
+      final objClose = JsonDocument.fromValue({'a': 1}).nodes.last;
       expect(objClose.closesObject, isTrue);
     });
 
     test('parser rejects unsupported input and decodes strings', () {
-      expect(() => JsonDocument.parse(DateTime.now()), throwsArgumentError);
+      expect(() => JsonDocument.fromValue(DateTime.now()), throwsArgumentError);
       expect(JsonDocument.parse('{"a":1}').root!.isObject, isTrue);
       expect(
-        () => JsonDocument.parse({'a': 1}, maxDepth: -1),
-        throwsFormatException,
+        () => JsonDocument.fromValue({'a': 1}, maxDepth: -1),
+        throwsArgumentError,
       );
     });
 
@@ -230,7 +225,7 @@ void main() {
         path: r'$',
         value: DateTime(2020),
       );
-      expect(JsonDocument([node]).encodeNode(node), isA<String>());
+      expect(JsonDocument.fromNodes([node]).encodeNode(node), isA<String>());
     });
   });
 

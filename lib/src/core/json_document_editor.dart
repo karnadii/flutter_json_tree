@@ -469,7 +469,7 @@ class JsonDocumentEditor {
           if (_hasChildKey(parent, key)) return _duplicateKey;
         }
         if (index != null && (index < 0 || index > parent.childCount)) {
-          return _invalidArrayIndex;
+          return _indexOutOfRange;
         }
         return _prepareFragment(
           value,
@@ -513,7 +513,7 @@ class JsonDocumentEditor {
             return _duplicateKey;
           }
         } else if (index != null && (index < 0 || index > parent.childCount)) {
-          return _invalidArrayIndex;
+          return _indexOutOfRange;
         }
         return _valid;
 
@@ -577,6 +577,21 @@ class JsonDocumentEditor {
         }
         return _valid;
 
+      case JsonExtractSubtreeEdit(:final targetId):
+        final target = _node(targetId);
+        if (target == null) return _nodeNotFound;
+        if (target.isClosingBracket) return _invalidTarget;
+        if (target.parentId == null) return _cannotExtractRoot;
+        final root = _document.root;
+        if (root == null) return _nodeNotFound;
+        return _prepareFragment(
+          _document.subtreeJsonValue(target),
+          rootId: root.id,
+          rootKey: root.key,
+          baseDepth: root.depth,
+          replacing: _subtreeSize(root),
+        );
+
       case JsonBatchEdit():
         // Batches are expanded by [run] and [validate] before they reach a
         // single-edit validation.
@@ -616,10 +631,10 @@ class JsonDocumentEditor {
         code: JsonEditErrorCode.duplicateKey,
         source: JsonEditValidationSource.builtIn,
       );
-  static const JsonEditValidationResult _invalidArrayIndex =
+  static const JsonEditValidationResult _indexOutOfRange =
       JsonEditValidationResult.invalid(
-        'The array index is out of range.',
-        code: JsonEditErrorCode.invalidArrayIndex,
+        'The child index is out of range.',
+        code: JsonEditErrorCode.indexOutOfRange,
         source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _invalidKind =
@@ -650,6 +665,12 @@ class JsonDocumentEditor {
       JsonEditValidationResult.invalid(
         'The root node cannot be removed.',
         code: JsonEditErrorCode.cannotRemoveRoot,
+        source: JsonEditValidationSource.builtIn,
+      );
+  static const JsonEditValidationResult _cannotExtractRoot =
+      JsonEditValidationResult.invalid(
+        'The root node cannot be extracted as a new document.',
+        code: JsonEditErrorCode.cannotExtractRoot,
         source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _cannotMoveRoot =
@@ -738,7 +759,7 @@ class JsonDocumentEditor {
     try {
       // Wrapping in a list treats [value] as data even when it is a String
       // (which the parser would otherwise decode as JSON text).
-      parsed = JsonDocument.parse(
+      parsed = JsonDocument.fromValue(
         <Object?>[value],
         maxDepth: availableDepth + 1,
         maxNodes: budget + 2,
@@ -893,6 +914,9 @@ class JsonDocumentEditor {
 
       case JsonSortEdit(:final targetId, :final mode, :final descending):
         return _applySort(targetId, mode, descending: descending);
+
+      case JsonExtractSubtreeEdit():
+        return _applyValue(_document.root!);
 
       case JsonBatchEdit():
         // Batches are expanded by [run] before they reach a single-edit

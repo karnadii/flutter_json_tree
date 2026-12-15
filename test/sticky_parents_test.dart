@@ -57,7 +57,7 @@ Future<_Harness> _pump(
   tester.view.physicalSize = const Size(500, 400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final document = JsonDocumentController()..load(data ?? _nested());
+  final document = JsonDocumentController()..loadValue(data ?? _nested());
   final controller = JsonTreeSession(document: document);
   final vertical = ScrollController();
   addTearDown(() {

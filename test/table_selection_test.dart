@@ -18,7 +18,7 @@ Widget _wrap(WidgetTester tester, Widget child) {
 }
 
 JsonDocumentController _controller(Object? data) =>
-    JsonDocumentController()..load(data);
+    JsonDocumentController()..loadValue(data);
 
 Finder _rowCheckbox(int rowIndex) =>
     find.byKey(ValueKey('jsonTableRowCheckbox-$rowIndex'));
@@ -64,7 +64,7 @@ void main() {
         {'name': 'Cid'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -110,7 +110,7 @@ void main() {
         {'name': 'd'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -148,7 +148,7 @@ void main() {
         {'name': 'd'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -187,7 +187,7 @@ void main() {
         {'name': 'b'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -227,7 +227,7 @@ void main() {
         {'name': 'a'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -256,7 +256,7 @@ void main() {
         {'name': 'Bob'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -300,7 +300,7 @@ void main() {
         ],
       });
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -435,11 +435,9 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: false,
-            options: JsonTableOptions(
-              enableRowSelection: true,
-              canEdit: (node, action) =>
-                  !(action == JsonEditAction.remove && node.arrayIndex == 1),
-            ),
+            canEdit: (node, action) =>
+                !(action == JsonEditAction.remove && node.arrayIndex == 1),
+            options: const JsonTableOptions(enableRowSelection: true),
           ),
         ),
       );
@@ -629,7 +627,7 @@ void main() {
         {'name': 'c'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -675,7 +673,7 @@ void main() {
         {'name': 'b'},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -694,7 +692,7 @@ void main() {
       expect(session.selectedRowCount, 2);
       // A fresh load is a new document identity: no row selection (or
       // anchor) may carry across it, even for coincidentally equal ids.
-      controller.load([
+      controller.loadValue([
         {'name': 'a'},
         {'name': 'b'},
       ]);
@@ -847,7 +845,7 @@ void main() {
         {'name': 'keep-c', 'v': 3},
       ]);
       addTearDown(controller.dispose);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(session.dispose);
       await tester.pumpWidget(
         _wrap(
@@ -868,8 +866,8 @@ void main() {
       // displayed order is keep-a, keep-b, keep-c.
       await tester.tap(find.text('name'));
       await tester.pump();
-      session.setSearchQuery('keep');
-      session.setFilterMatchingRows(true);
+      session.search('keep');
+      session.setFilterToMatches(true);
       await tester.pump();
       expect(find.text('skip'), findsNothing);
 
@@ -910,7 +908,7 @@ void main() {
           {'name': 'Bob', 'v': 2},
         ]);
         addTearDown(controller.dispose);
-        final session = JsonTableSession();
+        final session = JsonTableSession(document: controller);
         addTearDown(session.dispose);
         await tester.pumpWidget(
           _wrap(
@@ -949,8 +947,8 @@ void main() {
         expect(jsonDecode(writes.single), {'name': 'Bob', 'v': 2});
 
         // Filtering the active row out disables Copy again.
-        session.setSearchQuery('Ada');
-        session.setFilterMatchingRows(true);
+        session.search('Ada');
+        session.setFilterToMatches(true);
         await tester.pump();
         expect(find.text('Bob'), findsNothing);
         expect(
@@ -993,7 +991,9 @@ void main() {
 
   group('selection snapshots', () {
     test('selectedRowIds is one immutable snapshot per mutation', () {
-      final session = JsonTableSession();
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+      final session = JsonTableSession(document: document);
       addTearDown(session.dispose);
       const a = JsonNodeId(1);
       const b = JsonNodeId(2);
@@ -1021,7 +1021,9 @@ void main() {
     });
 
     test('silent intersection and target reset invalidate the snapshot', () {
-      final session = JsonTableSession();
+      final document = JsonDocumentController();
+      addTearDown(document.dispose);
+      final session = JsonTableSession(document: document);
       addTearDown(session.dispose);
       const a = JsonNodeId(1);
       const b = JsonNodeId(2);
@@ -1032,9 +1034,67 @@ void main() {
       expect(session.selectedRowIds, {b});
 
       final intersected = session.selectedRowIds;
-      session.selectTarget(id: null, path: null, loadGeneration: 1);
+      session.resetForNewLoadSilently();
       expect(intersected, {b});
       expect(session.selectedRowIds, isEmpty);
+    });
+  });
+
+  group('G6 Table copy and encoding contract', () {
+    testWidgets('VIEW-04 compact, zero-indent and spaced encoding bytes', (
+      tester,
+    ) async {
+      final controller = _controller([
+        {'name': 'b', 'v': 2},
+        {'name': 'a', 'v': 1},
+      ]);
+      addTearDown(controller.dispose);
+      final session = JsonTableSession(document: controller);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          JsonTable.controlled(
+            document: controller,
+            session: session,
+            readOnly: true,
+            showToolbar: false,
+            showSearchBar: false,
+            showStatusBar: false,
+            showSelectionBar: false,
+            options: const JsonTableOptions(
+              enableRowSelection: true,
+              copyIndent: '  ',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(session.copyTargetText(), isNull);
+      final first = controller.document.nodeAtPath([0])!;
+      session
+        ..selectAllDisplayedRows()
+        ..setActiveRow(first.id);
+      expect(
+        session.encodeSelectedRows(),
+        '[{"name":"b","v":2},{"name":"a","v":1}]',
+      );
+      expect(
+        session.encodeSelectedRows(indent: ''),
+        '[\n{\n"name": "b",\n"v": 2\n},\n{\n"name": "a",\n"v": 1\n}\n]',
+      );
+      expect(
+        session.encodeSelectedRows(indent: '  '),
+        '[\n  {\n    "name": "b",\n    "v": 2\n  },\n  {\n    "name": "a",\n    "v": 1\n  }\n]',
+      );
+      expect(
+        session.copyTargetText(),
+        session.encodeSelectedRows(indent: '  '),
+      );
+      session.clearRowSelection();
+      expect(session.encodeActiveRow(), '{"name":"b","v":2}');
+      expect(session.encodeActiveRow(indent: ''), '{\n"name": "b",\n"v": 2\n}');
+      expect(session.copyTargetText(), session.encodeActiveRow(indent: '  '));
     });
   });
 }

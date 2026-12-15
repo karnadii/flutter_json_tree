@@ -25,7 +25,7 @@ enum JsonEditorGuideLayout {
 
 /// Appearance of indentation guide lines.
 @immutable
-class JsonEditorGuideStyle {
+final class JsonEditorGuideStyle {
   /// Creates a guide style.
   const JsonEditorGuideStyle({
     this.visible = true,

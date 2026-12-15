@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:meta/meta.dart';
+
 import 'json_document.dart';
 import 'json_node.dart';
 
@@ -42,23 +44,34 @@ const int kDefaultNestedJsonStringMaxLength = 32 * 1024;
 /// array become expandable string nodes (`JsonNode.hasNestedJson`) whose
 /// children are the decoded value, parsed within the same depth and node
 /// budgets. Invalid JSON and scalar results stay plain strings.
+@internal
 JsonDocument parseJson(
   Object? input, {
   int maxDepth = kMaxJsonDepth,
   int maxNodes = kMaxJsonNodes,
   bool parseNestedJsonStrings = false,
   int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  bool decodeStringInput = true,
 }) {
+  RangeError.checkNotNegative(maxDepth, 'maxDepth');
+  if (maxNodes < 1) {
+    throw RangeError.range(maxNodes, 1, null, 'maxNodes');
+  }
+  RangeError.checkNotNegative(
+    nestedJsonStringMaxLength,
+    'nestedJsonStringMaxLength',
+  );
   final nodeLimit = maxNodes;
-  final fromString = input is String;
+  final fromString = decodeStringInput && input is String;
   Object? data = input;
-  if (data is String) {
-    data = jsonDecode(data);
+  if (fromString) {
+    data = jsonDecode(data as String);
   } else if (data != null &&
       data is! Map &&
       data is! List &&
       data is! num &&
-      data is! bool) {
+      data is! bool &&
+      data is! String) {
     throw ArgumentError(
       'Unsupported JSON type: ${data.runtimeType}. '
       'Provide a Map, List, JSON scalar, or JSON String.',

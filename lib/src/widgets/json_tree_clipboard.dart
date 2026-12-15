@@ -201,7 +201,7 @@ Future<JsonTreeClipboardPayload?> readJsonTreeClipboard({
   final decoded = jsonDecode(request.text);
   try {
     return (
-      value: JsonDocument.parse(
+      value: JsonDocument.fromValue(
         decoded,
         maxDepth: request.maxDepth,
         maxNodes: request.maxNodes,

@@ -19,7 +19,7 @@ import 'json_tree_slot_builders.dart';
 ///
 /// [scope] is the selected replace scope and the returned result drives the
 /// status announcement.
-typedef JsonTreeReplaceAction = JsonTreeReplaceResult Function(
+typedef JsonTreeReplaceAction = JsonTreeEditResult Function(
   String replacement,
   JsonTreeReplaceScope scope,
 );
@@ -351,19 +351,28 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     );
   }
 
-  String? _replaceStatusMessage(JsonTreeReplaceResult result) {
-    if (result.replacedCount == 0 && result.skippedCount == 0) return null;
+  String? _replaceStatusMessage(JsonTreeEditResult result) {
+    if (result.failure == JsonTreeEditFailure.permissionRestricted) {
+      return _resolvedStrings.edit.permissionRestricted;
+    }
+    final replace = result.replaceResult;
+    if (replace == null) return null;
+    if (replace.replacedCount == 0 &&
+        replace.skippedCount == 0 &&
+        replace.deniedCount == 0) {
+      return null;
+    }
     final edit = _resolvedStrings.edit;
-    if (result.skippedCount > 0) {
+    if (replace.skippedCount > 0) {
       return edit.replacedWithSkippedAnnouncement(
-        replaced: result.replacedCount,
-        skipped: result.skippedCount,
+        replaced: replace.replacedCount,
+        skipped: replace.skippedCount,
       );
     }
-    return edit.replacedAnnouncement(result.replacedCount);
+    return edit.replacedAnnouncement(replace.replacedCount);
   }
 
-  void _showReplaceStatus(JsonTreeReplaceResult result) {
+  void _showReplaceStatus(JsonTreeEditResult result) {
     final message = _replaceStatusMessage(result);
     _replaceStatusTimer?.cancel();
     _replaceStatusTimer = null;

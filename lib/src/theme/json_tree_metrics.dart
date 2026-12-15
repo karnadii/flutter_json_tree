@@ -31,7 +31,7 @@ enum JsonEditorSize {
 /// `JsonEditorGuideStyle`, icon customization in `JsonEditorIcons`, and colors in
 /// `JsonEditorPalette`.
 @immutable
-class JsonEditorMetrics {
+final class JsonEditorMetrics {
   /// Creates sizing and spacing measurements.
   const JsonEditorMetrics({
     this.fontSize = 14,

@@ -46,7 +46,7 @@ ScrollPosition _horizontalTablePosition(WidgetTester tester) {
 void main() {
   group('Core performance regressions', () {
     test('move edit preserves sibling order and node ids', () {
-      final doc = JsonDocument.parse({
+      final doc = JsonDocument.fromValue({
         'list': [
           {'id': 0},
           {'id': 1},
@@ -98,7 +98,7 @@ void main() {
     });
 
     test('batch renameKey edits rename multiple siblings accurately', () {
-      final doc = JsonDocument.parse({
+      final doc = JsonDocument.fromValue({
         'first': 1,
         'second': {'nested': 2},
         'third': [3, 4],
@@ -129,7 +129,7 @@ void main() {
       for (var i = 0; i < 10; i++) {
         payload = {'layer_$i': jsonEncode(payload)};
       }
-      final doc = JsonDocument.parse(
+      final doc = JsonDocument.fromValue(
         payload,
         parseNestedJsonStrings: true,
         nestedJsonStringMaxLength: 100000,
@@ -145,7 +145,7 @@ void main() {
       expect(edited.document.nodeAtPath(path)!.value, 'updated');
 
       final encoded = edited.document.encodeNode(edited.document.root!);
-      final reparsed = JsonDocument.parse(
+      final reparsed = JsonDocument.fromValue(
         encoded,
         parseNestedJsonStrings: true,
         nestedJsonStringMaxLength: 100000,
@@ -157,7 +157,7 @@ void main() {
       for (var i = 0; i < 300; i++) {
         deepObj = {'n': deepObj};
       }
-      final deepDoc = JsonDocument.parse(deepObj);
+      final deepDoc = JsonDocument.fromValue(deepObj);
       final deepEncoded = deepDoc.encodeNode(deepDoc.root!);
       final deepReparsed = JsonDocument.parse(deepEncoded);
       expect(deepReparsed.depth, deepDoc.depth);
@@ -165,7 +165,7 @@ void main() {
 
     test('extractSubtree handles child extraction and rejects root', () {
       final controller = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'keep': {
             'items': [10, 20],
           },
@@ -189,7 +189,7 @@ void main() {
   group('Tree performance regressions', () {
     test('chunked expandAll expands synthetic chunks across large array', () {
       final controller = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'items': [
             for (var i = 0; i < 350; i++) {'id': i},
           ],
@@ -213,7 +213,7 @@ void main() {
       'collapsing and expanding outer node preserves inner collapsed children',
       () {
         final controller = JsonDocumentController()
-          ..load({
+          ..loadValue({
             'outer': {
               'inner': {'secret': 1, 'more': 2},
               'sibling': 'visible',
@@ -246,7 +246,7 @@ void main() {
 
     test('selectRangeTo spans collections and respects collapsed subtrees', () {
       final controller = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'a': {'x': 1, 'y': 2},
           'b': [10, 20],
           'c': 'end',
@@ -324,8 +324,9 @@ void main() {
       addTearDown(tester.view.reset);
 
       final longValue = List.filled(400, 'segment_').join();
-      final controller = JsonDocumentController()..load({'text': longValue});
-      final session = JsonCodeSession();
+      final controller = JsonDocumentController()
+        ..loadValue({'text': longValue});
+      final session = JsonCodeSession(document: controller);
       addTearDown(() {
         session.dispose();
         controller.dispose();
@@ -376,8 +377,8 @@ void main() {
         addTearDown(tester.view.reset);
 
         final controller = JsonDocumentController()
-          ..load({'greeting': 'hello', 'other': 'world'});
-        final session = JsonCodeSession();
+          ..loadValue({'greeting': 'hello', 'other': 'world'});
+        final session = JsonCodeSession(document: controller);
         addTearDown(() {
           session.dispose();
           controller.dispose();
@@ -457,8 +458,8 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
 
-        final controller = JsonDocumentController()..load({'a': '2'});
-        final session = JsonCodeSession();
+        final controller = JsonDocumentController()..loadValue({'a': '2'});
+        final session = JsonCodeSession(document: controller);
         final editor = JsonEditorController(document: controller);
         addTearDown(() {
           editor.dispose();
@@ -542,8 +543,8 @@ void main() {
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.reset);
 
-          final controller = JsonDocumentController()..load(wideRows());
-          final session = JsonTableSession();
+          final controller = JsonDocumentController()..loadValue(wideRows());
+          final session = JsonTableSession(document: controller);
           addTearDown(() {
             session.dispose();
             controller.dispose();
@@ -590,8 +591,8 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
 
-        final controller = JsonDocumentController()..load(wideRows());
-        final session = JsonTableSession();
+        final controller = JsonDocumentController()..loadValue(wideRows());
+        final session = JsonTableSession(document: controller);
         addTearDown(() {
           session.dispose();
           controller.dispose();
@@ -653,12 +654,12 @@ void main() {
       }
 
       final controller = JsonDocumentController()
-        ..load([
+        ..loadValue([
           {'id': 'id_1', 'payload': deep(30)},
           {'id': 'id_2', 'payload': deep(10)},
           {'id': 'id_3', 'payload': deep(20)},
         ]);
-      final session = JsonTableSession();
+      final session = JsonTableSession(document: controller);
       addTearDown(() {
         session.dispose();
         controller.dispose();
@@ -702,11 +703,11 @@ void main() {
       'encodeSelectedRows formats compact and indented JSON arrays consistently',
       (tester) async {
         final controller = JsonDocumentController()
-          ..load([
+          ..loadValue([
             {'id': 1, 'name': 'alpha'},
             {'id': 2, 'name': 'beta'},
           ]);
-        final session = JsonTableSession();
+        final session = JsonTableSession(document: controller);
         addTearDown(() {
           session.dispose();
           controller.dispose();
@@ -729,7 +730,7 @@ void main() {
 
         expect(
           session.encodeSelectedRows(indent: ''),
-          '[{"id":1,"name":"alpha"}]',
+          '[\n{\n"id": 1,\n"name": "alpha"\n}\n]',
         );
         expect(
           session.encodeSelectedRows(indent: '  '),
@@ -742,7 +743,7 @@ void main() {
   group('Review audit regressions', () {
     test('P1: switching searchOptions to case-insensitive does not crash', () {
       final controller = JsonDocumentController()
-        ..load({
+        ..loadValue({
           'Hello': 'WORLD',
           'nested': {'Key': 'hello'},
         });
@@ -759,14 +760,14 @@ void main() {
       );
       expect(session.visibleMatchCount, 1);
 
-      session.searchOptions = const JsonSearchOptions(caseSensitive: false);
+      session.setSearchOptions(const JsonSearchOptions(caseSensitive: false));
       expect(session.visibleMatchCount, 2);
 
-      session.searchOptions = const JsonSearchOptions(caseSensitive: true);
+      session.setSearchOptions(const JsonSearchOptions(caseSensitive: true));
       expect(session.visibleMatchCount, 1);
 
       session.clearSearch();
-      session.searchOptions = const JsonSearchOptions(caseSensitive: false);
+      session.setSearchOptions(const JsonSearchOptions(caseSensitive: false));
       session.search('world');
       expect(session.visibleMatchCount, 1);
     });
@@ -774,7 +775,7 @@ void main() {
     test(
       'P1: scalar replacement clears hasNestedJson and keeps encoding valid',
       () {
-        final doc = JsonDocument.parse({
+        final doc = JsonDocument.fromValue({
           'obj': '{"a":1}',
           'arr': '[10,20]',
           'emptyObj': '{}',
@@ -853,7 +854,7 @@ void main() {
         'mixedAscii': '\uD800a\uDC00',
         'key_\uD800': 'val_\uDC00',
       };
-      final doc = JsonDocument.parse(payload);
+      final doc = JsonDocument.fromValue(payload);
 
       final compact = doc.encode();
       expect(compact, jsonEncode(payload));
@@ -955,11 +956,11 @@ void main() {
 
         // Table search on repetitive cells uses the same linear matcher.
         final controller = JsonDocumentController()
-          ..load([
+          ..loadValue([
             {'id': 'miss', 'text': 'a' * 50000},
             {'id': 'hit', 'text': '${'a' * 50000}B'},
           ]);
-        final session = JsonTableSession();
+        final session = JsonTableSession(document: controller);
         addTearDown(() {
           session.dispose();
           controller.dispose();
@@ -970,7 +971,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        session.setSearchQuery('${'a' * 5000}b');
+        session.search('${'a' * 5000}b');
         await tester.pump();
 
         expect(session.searchMatchCount, 1);

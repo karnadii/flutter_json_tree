@@ -10,6 +10,9 @@ class JsonCodePerfCounters {
   /// Full JSON decodes for draft syntax (validity / status / pristine).
   static int syntaxDecodes = 0;
 
+  /// Full document encodes for Code baseline text.
+  static int documentEncodes = 0;
+
   /// Visible-line list builds (one per text or fold revision).
   static int visibleLineBuilds = 0;
 
@@ -84,6 +87,7 @@ class JsonCodePerfCounters {
   /// Resets every counter.
   static void reset() {
     syntaxDecodes = 0;
+    documentEncodes = 0;
     visibleLineBuilds = 0;
     longestLineScans = 0;
     incrementalIndexUpdates = 0;
