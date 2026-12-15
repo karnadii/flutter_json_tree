@@ -1,6 +1,6 @@
 # Public API stabilization specification and exit gates
 
-**Status** · Implemented for 0.7.0 in `7dd27a9` (on top of `74b4d64`). G1-G7 contracts have passing evidence below. G8 is deferred to 0.8.0 by the release table. Release sign-off is on **HOLD** until REL-02 (five measured performance runs against the baseline) is recorded. The Dart excerpts define the intended consumer experience and are executable fixtures.
+**Status** · Implemented for 0.7.0 in `7dd27a9` (on top of `74b4d64`). G1-G7 contracts have passing evidence below. G8 is deferred to 0.8.0 by the release table. Release sign-off is on **HOLD** until REL-02 (five measured performance runs against the baseline, run with `docs/tool/rel02.sh` on an idle machine) is recorded. It was postponed, not waived. The Dart excerpts define the intended consumer experience and are executable fixtures.
 
 ## Release policy
 
@@ -50,7 +50,7 @@ Use the [published registry](https://pub.dev/api/packages/flutter_json_tree) to 
 | UI-05 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | 0.4 consumer fixture | `test/migration_from_04_test.dart` against `docs/fixtures/consumer_04` | migrated with `MIGRATION.md` and public imports only; no shim | PASS |
 | UX-01 … UX-03 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | — | not started | deferred to 0.8.0 | OPEN |
 | REL-01 | `bb0c4ea` · Flutter 3.50.2 / Dart 3.14.2 | — | every command in §9 on the committed candidate | all 13 commands exit 0: 1066 + 7 tests, 3 benchmark tests, 0 analyzer issues, 0 doc warnings, publish dry-run 0 warnings, web WASM build, macOS profile drive 9 passed. Archive list and API diff retained. See [evidence/rel-01-bb0c4ea.md](evidence/rel-01-bb0c4ea.md) | PASS |
-| REL-02 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | — | `flutter drive --profile -d macos … scroll_perf_test.dart` | one run passed (9 tests); five measured runs against the baseline are required | OPEN |
+| REL-02 | — | — | `docs/tool/rel02.sh` (baseline `74b4d64` vs candidate, alternating macOS profile runs, one discarded warm-up, five measured) | postponed: the machine was not quiet enough for timing runs. One earlier macOS scroll drive passed (9 tests), which is correctness evidence only, not a comparison | OPEN |
 | REL-03 | `7dd27a9` · Flutter 3.50.2 / Dart 3.14.2 | — | `dart pub publish --dry-run`; packaged-archive consumer outside the repository | dry-run: 0 warnings, 1 version hint. The 292 files pub lists were copied to an empty directory (counts match; no `docs/`, `.github/` or `AGENTS.md`, `MIGRATION.md` included). A separate app depending on that copy analyzed clean, passed the migrated-consumer widget test, and ran the core barrel under plain Dart. `--to-archive` does not exist in this Dart version | PASS |
 
 **Invariants** · Keep one document owner, one history, one schema computation per content change, independent pane state and lazy renderer creation. Keep the core runnable under plain Dart. Maintain iterative traversal, stable IDs, unmodifiable views and bounded rendering. No whole-draft text field or eager creation of inactive sessions.
