@@ -6,14 +6,13 @@ import '../../l10n/json_tree_strings.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/json_tree_style.dart';
 import '../../theme/json_tree_theme.dart';
-import 'json_chrome_button.dart';
+import 'json_editor_button.dart';
 
 /// One action in a [JsonEditorDialog]'s right-aligned action row.
 ///
-/// Rendered with [JsonEditorChromeButton]: [JsonEditorChromeButtonVariant.secondary]
-/// for Cancel/Close, [JsonEditorChromeButtonVariant.primary] for the
-/// confirm action, and [JsonEditorChromeButtonVariant.destructive] for a
-/// destructive confirm.
+/// Rendered with `JsonEditorButton`: the outline variant for Cancel/Close,
+/// primary for the confirm action, and destructive for a destructive
+/// confirm.
 @internal
 @immutable
 class JsonEditorDialogAction {
@@ -21,7 +20,7 @@ class JsonEditorDialogAction {
   const JsonEditorDialogAction({
     required this.label,
     required this.onPressed,
-    this.variant = JsonEditorChromeButtonVariant.secondary,
+    this.variant = JsonEditorButtonVariant.outline,
     this.icon,
     this.key,
     this.autofocus = false,
@@ -37,7 +36,7 @@ class JsonEditorDialogAction {
   final VoidCallback? onPressed;
 
   /// Visual variant (secondary cancel, primary/destructive confirm).
-  final JsonEditorChromeButtonVariant variant;
+  final JsonEditorButtonVariant variant;
 
   /// Leading icon, or `null` for a text-only button.
   final IconData? icon;
@@ -48,8 +47,7 @@ class JsonEditorDialogAction {
   /// Whether the button takes focus when the dialog opens.
   final bool autofocus;
 
-  /// Whether the copied-feedback state is showing (see
-  /// [JsonEditorChromeButton.copied]).
+  /// Whether the copied-feedback state is showing.
   final bool copied;
 
   /// Label shown while [copied]; defaults to [label].
@@ -151,7 +149,7 @@ class JsonEditorDialog extends StatelessWidget {
     VoidCallback? escape() {
       if (onEscape != null) return onEscape;
       for (final action in actions.reversed) {
-        if (action.variant == JsonEditorChromeButtonVariant.secondary &&
+        if (action.variant == JsonEditorButtonVariant.outline &&
             action.onPressed != null) {
           return action.onPressed;
         }
@@ -192,10 +190,9 @@ class JsonEditorDialog extends StatelessWidget {
                     ),
                   ),
                   if (onClose != null)
-                    JsonEditorChromeButton(
+                    JsonEditorIconButton(
                       icon: style.icons.closeSearch,
                       tooltip: strings.close,
-                      iconOnly: true,
                       onPressed: onClose,
                       style: style,
                     ),
@@ -252,15 +249,20 @@ class JsonEditorDialog extends StatelessWidget {
   }
 
   Widget _actionButton(JsonEditorDialogAction action, JsonEditorStyle style) {
-    return JsonEditorChromeButton(
+    return JsonEditorButton(
       key: action.key,
-      icon: action.icon,
-      label: action.label,
+      icon: action.copied ? (action.copiedIcon ?? action.icon) : action.icon,
+      label: action.copied
+          ? (action.copiedLabel ?? action.label)
+          : action.label,
+      tooltip: action.label,
       variant: action.variant,
+      labelMode: JsonEditorButtonLabelMode.always,
+      reserveLabels: [
+        action.label,
+        if (action.copiedLabel != null) action.copiedLabel!,
+      ],
       autofocus: action.autofocus,
-      copied: action.copied,
-      copiedLabel: action.copiedLabel,
-      copiedIcon: action.copiedIcon,
       onPressed: action.onPressed,
       style: style,
     );

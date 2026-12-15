@@ -66,6 +66,7 @@ export 'src/widgets/json_editor_options.dart'
 export 'src/widgets/json_editor_toolbar.dart'
     show
         JsonEditorCommand,
+        JsonEditorSaveCallback,
         JsonEditorToolbar,
         JsonEditorToolbarBuilder,
         JsonEditorToolbarDetails;

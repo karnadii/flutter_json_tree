@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'json_tree_slot_builders.dart';
 
@@ -138,7 +138,7 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
         JsonEditorDialogAction(
           label: widget.strings.copyValue,
           icon: widget.style.icons.copyValue,
-          variant: JsonEditorChromeButtonVariant.primary,
+          variant: JsonEditorButtonVariant.primary,
           autofocus: true,
           copied: _copied,
           copiedLabel: widget.strings.copied,

@@ -43,8 +43,9 @@ import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
 import 'json_editor_value_display.dart';
 import 'row_actions.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
+import 'chrome/json_editor_menu_button.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
 import 'json_tree_action_sheet.dart';
@@ -126,6 +127,7 @@ class JsonTable extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.selectionBarBuilder,
     this.showStatusBar = true,
@@ -171,6 +173,7 @@ class JsonTable extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.selectionBarBuilder,
     this.showStatusBar = true,
@@ -218,6 +221,7 @@ class JsonTable extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.selectionBarBuilder,
     this.showStatusBar = true,
@@ -287,6 +291,16 @@ class JsonTable extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Persists the document when the user presses the toolbar Save button.
+  ///
+  /// When set, the default toolbar shows a Save button while the document has
+  /// unsaved edits (and is not read-only). The callback receives the document
+  /// snapshot; once it completes normally with no edits made meanwhile, the
+  /// document is marked clean. Leave `null` to omit the button and manage
+  /// persistence yourself with `JsonDocumentController.isDirty` and
+  /// `markClean`.
+  final JsonEditorSaveCallback? onSave;
 
   /// Whether the built-in row-selection bar is shown while rows are
   /// selected. Requires `JsonTableOptions.enableRowSelection`.
@@ -2020,9 +2034,9 @@ class _JsonTableState extends State<JsonTable> {
             (scaledFont * 1.6 + 16).ceilToDouble(),
           );
           final indexWidth = math.max(
-            _kTableIndexWidth,
+            widget.options.showRowActions ? 56.0 : _kTableIndexWidth,
             rows.length.toString().length * scaledFont +
-                (widget.options.showRowActions ? 26 : 12) +
+                (widget.options.showRowActions ? 32 : 12) +
                 (widget.options.enableRowSelection ? 36 : 0),
           );
           final columnWidth = resolveJsonTableColumnWidth(
@@ -2445,6 +2459,10 @@ class _JsonTableState extends State<JsonTable> {
           return LayoutBuilder(
             builder: (context, constraints) {
               final barHeight = math.max(48.0, rowHeight);
+              final barSize = JsonEditorButtonSize.forBar(
+                context,
+                style: style,
+              );
               final available = constraints.maxHeight - barHeight;
               final shortEditor = _expandedEditor && available < rowHeight * 4;
               return Focus(
@@ -2464,9 +2482,8 @@ class _JsonTableState extends State<JsonTable> {
                             ),
                           ),
                         ),
-                        padding: const EdgeInsetsDirectional.only(
-                          start: 12,
-                          end: 6,
+                        padding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: 12,
                         ),
                         child: LayoutBuilder(
                           builder: (context, constraints) {
@@ -2477,67 +2494,74 @@ class _JsonTableState extends State<JsonTable> {
                                     14;
                             return Row(
                               children: [
-                                Flexible(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 340,
-                                    ),
-                                    child: Tooltip(
-                                      message: path,
-                                      child: Text(
-                                        path,
-                                        textDirection: TextDirection.ltr,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: cellTextStyle.copyWith(
-                                          fontWeight: FontWeight.w500,
+                                Expanded(
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 340,
+                                          ),
+                                          child: Tooltip(
+                                            message: path,
+                                            child: Text(
+                                              path,
+                                              textDirection: TextDirection.ltr,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: cellTextStyle.copyWith(
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                      if (wide && activeNode != null)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          ),
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: foreground.withValues(
+                                                alpha: 0.07,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                              child: Text(
+                                                strings.edit.typeName(
+                                                  activeNode.kind,
+                                                ),
+                                                style: cellTextStyle.copyWith(
+                                                  fontSize:
+                                                      JsonEditorChromeMetrics.from(
+                                                        style.metrics,
+                                                      ).secondaryFontSize,
+                                                  color: muted,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
-                                if (wide && activeNode != null)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: foreground.withValues(
-                                          alpha: 0.07,
-                                        ),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        child: Text(
-                                          strings.edit.typeName(
-                                            activeNode.kind,
-                                          ),
-                                          style: cellTextStyle.copyWith(
-                                            fontSize:
-                                                JsonEditorChromeMetrics.from(
-                                                  style.metrics,
-                                                ).secondaryFontSize,
-                                            color: muted,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                const Spacer(),
                                 if (!isBoolean) ...[
-                                  JsonEditorChromeButton(
+                                  JsonEditorIconButton(
                                     icon: _expandedEditor
                                         ? Icons.close_fullscreen_rounded
                                         : Icons.open_in_full_rounded,
                                     tooltip: _expandedEditor
                                         ? strings.collapseEditor
                                         : strings.expandEditor,
-                                    iconOnly: true,
+                                    size: barSize,
                                     onPressed: () {
                                       setState(
                                         () =>
@@ -2550,22 +2574,27 @@ class _JsonTableState extends State<JsonTable> {
                                   ),
                                   const SizedBox(width: 4),
                                 ],
-                                JsonEditorChromeButton(
+                                JsonEditorButton(
                                   icon: Icons.close_rounded,
                                   label: strings.edit.cancel,
                                   tooltip: strings.edit.cancel,
-                                  iconOnly: !wide,
+                                  size: barSize,
+                                  labelMode: wide
+                                      ? JsonEditorButtonLabelMode.always
+                                      : JsonEditorButtonLabelMode.never,
                                   onPressed: _cancelEdit,
                                   style: style,
                                 ),
                                 const SizedBox(width: 4),
-                                JsonEditorChromeButton(
+                                JsonEditorButton(
                                   icon: Icons.check_rounded,
                                   label: strings.edit.apply,
                                   tooltip: strings.edit.apply,
-                                  iconOnly: !wide,
-                                  variant:
-                                      JsonEditorChromeButtonVariant.primary,
+                                  size: barSize,
+                                  labelMode: wide
+                                      ? JsonEditorButtonLabelMode.always
+                                      : JsonEditorButtonLabelMode.never,
+                                  variant: JsonEditorButtonVariant.primary,
                                   onPressed: _commitEdit,
                                   style: style,
                                 ),
@@ -2630,8 +2659,16 @@ class _JsonTableState extends State<JsonTable> {
                                 !widget.readOnly &&
                                 _session.searchMatchCount > 0,
                             hintText: strings.tableSearchHint,
-                            scope: JsonEditorMenuAnchor(
-                              alignment: AlignmentDirectional.topStart,
+                            scope: JsonEditorMenuButton(
+                              label: _searchScopeLabel(columns, strings),
+                              tooltip: _searchScopeLabel(columns, strings),
+                              variant: JsonEditorButtonVariant.outline,
+                              size: JsonEditorButtonSize.forBar(
+                                context,
+                                style: style,
+                              ),
+                              labelMode: JsonEditorButtonLabelMode.always,
+                              ellipsize: true,
                               style: style,
                               itemsBuilder: (context) => [
                                 JsonEditorMenuItem(
@@ -2662,24 +2699,6 @@ class _JsonTableState extends State<JsonTable> {
                                     },
                                   ),
                               ],
-                              childBuilder: (context, controller) {
-                                var scopeLabel = strings.tableSearchAllColumns;
-                                for (final column in columns) {
-                                  if (column.id == _session.searchColumnId) {
-                                    scopeLabel = column.label;
-                                    break;
-                                  }
-                                }
-                                return JsonEditorChromeButton(
-                                  label: scopeLabel,
-                                  trailingIcon: Icons.arrow_drop_down,
-                                  tooltip: scopeLabel,
-                                  onPressed: () => controller.isOpen
-                                      ? controller.close()
-                                      : controller.open(),
-                                  style: style,
-                                );
-                              },
                             ),
                             filterToMatches: _session.filterToMatches,
                             onFilterToMatchesChanged: (value) =>
@@ -2793,9 +2812,15 @@ class _JsonTableState extends State<JsonTable> {
                                 style: TextStyle(color: muted),
                               ),
                               const SizedBox(height: 8),
-                              JsonEditorChromeButton(
+                              JsonEditorButton(
                                 icon: style.icons.clearSearch,
                                 label: strings.clearSearch,
+                                variant: JsonEditorButtonVariant.outline,
+                                size: JsonEditorButtonSize.forBar(
+                                  context,
+                                  style: style,
+                                ),
+                                labelMode: JsonEditorButtonLabelMode.always,
                                 onPressed: () {
                                   _session.setFilterToMatches(false);
                                   _session.clearSearch();
@@ -3702,17 +3727,18 @@ class _JsonTableState extends State<JsonTable> {
                 bool copied = false,
                 bool isCopy = false,
               }) {
-                return JsonEditorChromeButton(
-                  icon: icon,
-                  label: label,
+                return JsonEditorButton(
+                  icon: copied ? style.icons.copied : icon,
+                  label: copied && isCopy ? strings.copied : label,
                   tooltip: label,
-                  iconOnly: compact,
+                  size: JsonEditorButtonSize.forBar(context, style: style),
+                  labelMode: compact
+                      ? JsonEditorButtonLabelMode.never
+                      : JsonEditorButtonLabelMode.always,
+                  reserveLabels: isCopy ? [label, strings.copied] : const [],
                   variant: destructive
-                      ? JsonEditorChromeButtonVariant.destructive
-                      : JsonEditorChromeButtonVariant.secondary,
-                  copied: copied,
-                  copiedLabel: isCopy ? strings.copied : null,
-                  copiedIcon: isCopy ? style.icons.copied : null,
+                      ? JsonEditorButtonVariant.destructiveGhost
+                      : JsonEditorButtonVariant.ghost,
                   onPressed: onPressed,
                   style: style,
                 );
@@ -3759,7 +3785,7 @@ class _JsonTableState extends State<JsonTable> {
                         label: strings.selectAll,
                         onPressed: () => _session.selectAllDisplayedRows(),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: 4),
                       action(
                         icon: style.icons.copySelected,
                         label: strings.copySelected,
@@ -3769,13 +3795,13 @@ class _JsonTableState extends State<JsonTable> {
                             unawaited(_copySelectionWithFeedback()),
                       ),
                       if (editable) ...[
-                        const SizedBox(width: 2),
+                        const SizedBox(width: 4),
                         action(
                           icon: style.icons.duplicate,
                           label: strings.edit.duplicate,
                           onPressed: _session.duplicateSelectedRows,
                         ),
-                        const SizedBox(width: 2),
+                        const SizedBox(width: 4),
                         action(
                           icon: style.icons.remove,
                           label: strings.edit.remove,
@@ -3784,10 +3810,13 @@ class _JsonTableState extends State<JsonTable> {
                         ),
                       ],
                       const SizedBox(width: 2),
-                      JsonEditorChromeButton(
+                      JsonEditorIconButton(
                         icon: style.icons.clearSelection,
                         tooltip: strings.clearSelection,
-                        iconOnly: true,
+                        size: JsonEditorButtonSize.forBar(
+                          context,
+                          style: style,
+                        ),
                         style: style,
                         onPressed: () => _clearNoticeAndMutate(
                           () => _session.clearRowSelection(),
@@ -3904,19 +3933,19 @@ class _JsonTableState extends State<JsonTable> {
           child: Row(
             children: [
               Flexible(
-                child: JsonEditorStatusBarText(targetPath, style: style),
+                child: JsonEditorStatusBarText(
+                  targetPath,
+                  style: style,
+                  emphasized: true,
+                ),
               ),
-              const SizedBox(width: 8),
-              JsonEditorStatusBarText('·', style: style),
-              const SizedBox(width: 8),
+              JsonEditorStatusBarSeparator(style: style),
               JsonEditorStatusBarText(
                 '${target.childCount} ${strings.childrenLabel(isObject: false, count: target.childCount)}',
                 style: style,
               ),
               if (filtered) ...[
-                const SizedBox(width: 8),
-                JsonEditorStatusBarText('·', style: style),
-                const SizedBox(width: 8),
+                JsonEditorStatusBarSeparator(style: style),
                 JsonEditorStatusBarText(
                   strings.tableShownCount(displayedRows.length),
                   style: style,
@@ -3927,12 +3956,9 @@ class _JsonTableState extends State<JsonTable> {
         ),
       ],
       trailing: [
-        JsonEditorChromeButton(
-          icon: style.icons.copyPath,
+        JsonEditorStatusBarButton(
+          icon: _statusCopied ? style.icons.copied : style.icons.copyPath,
           tooltip: _statusCopied ? strings.copied : strings.copyPath,
-          iconOnly: true,
-          copied: _statusCopied,
-          copiedIcon: style.icons.copied,
           onPressed: copyPath,
           style: style,
         ),
@@ -3956,6 +3982,17 @@ class _JsonTableState extends State<JsonTable> {
     );
   }
 
+  /// Label of the column the Table search is scoped to.
+  String _searchScopeLabel(
+    List<_TableColumn> columns,
+    JsonEditorStrings strings,
+  ) {
+    for (final column in columns) {
+      if (column.id == _session.searchColumnId) return column.label;
+    }
+    return strings.tableSearchAllColumns;
+  }
+
   /// Table target picker on the shared menu: a chrome-button trigger
   /// (current target label, ellipsized to the picker width) opening a
   /// [JsonEditorMenuAnchor] with one selected item per candidate array.
@@ -3966,15 +4003,20 @@ class _JsonTableState extends State<JsonTable> {
     JsonEditorStyle style,
     JsonEditorStrings strings,
   ) {
-    final chrome = JsonEditorChromeMetrics.from(style.metrics);
     String labelFor(JsonNode node) =>
         '${document.formatPath(node)}  \u00b7  ${node.childCount} ${strings.childrenLabel(isObject: false, count: node.childCount)}';
     final label = labelFor(target);
     return ConstrainedBox(
       key: const ValueKey('jsonTableTargetPicker'),
       constraints: const BoxConstraints(maxWidth: 280),
-      child: JsonEditorMenuAnchor(
-        alignment: AlignmentDirectional.topStart,
+      child: JsonEditorMenuButton(
+        label: label,
+        tooltip: label,
+        variant: JsonEditorButtonVariant.outline,
+        size: JsonEditorButtonSize.forBar(context, style: style),
+        labelMode: JsonEditorButtonLabelMode.always,
+        ellipsize: true,
+        enabled: targets.length >= 2,
         style: style,
         itemsBuilder: (context) => [
           for (final node in targets)
@@ -3985,31 +4027,6 @@ class _JsonTableState extends State<JsonTable> {
               onInvoke: () => _selectTarget(document, node.id),
             ),
         ],
-        childBuilder: (context, controller) => JsonEditorChromeButton(
-          tooltip: label,
-          onPressed: targets.length < 2
-              ? null
-              : () =>
-                    controller.isOpen ? controller.close() : controller.open(),
-          style: style,
-          child: Row(
-            children: [
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: chrome.fontSize),
-                ),
-              ),
-              Icon(
-                Icons.arrow_drop_down,
-                size: chrome.iconSize,
-                color: style.palette.foreground ?? style.palette.bracket,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -4099,6 +4116,7 @@ class _JsonTableState extends State<JsonTable> {
       canRedo: _canRedoFromSession(),
       isDirty: doc.isDirty,
       markClean: doc.markClean,
+      onSave: jsonEditorSaveHandler(doc, widget.onSave),
       statusMessage: status,
       commands: commands,
       style: style,
@@ -5139,12 +5157,24 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                 style: rowTheme.indexTextStyle,
               ),
             ),
-            if (widget.showRowActions && (_hovered || _focused))
-              Icon(
-                Icons.arrow_drop_down_rounded,
-                size: 16,
-                color: rowTheme.muted,
-                semanticLabel: widget.strings.edit.moreActions,
+            if (widget.showRowActions &&
+                widget.actionsEnabled &&
+                (_hovered || _focused))
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 2),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: (rowTheme.indexTextStyle.color ?? rowTheme.muted)
+                        .withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Icon(
+                    Icons.expand_more_rounded,
+                    size: 20,
+                    color: rowTheme.indexTextStyle.color ?? rowTheme.muted,
+                    semanticLabel: widget.strings.edit.moreActions,
+                  ),
+                ),
               ),
           ],
         ),

@@ -33,7 +33,7 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
@@ -77,6 +77,7 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showStatusBar = true,
     this.statusBarBuilder,
     this.searchBarBuilder,
@@ -120,6 +121,7 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showStatusBar = true,
     this.statusBarBuilder,
     this.searchBarBuilder,
@@ -166,6 +168,7 @@ class JsonCode extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showStatusBar = true,
     this.statusBarBuilder,
     this.searchBarBuilder,
@@ -235,6 +238,16 @@ class JsonCode extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Persists the document when the user presses the toolbar Save button.
+  ///
+  /// When set, the default toolbar shows a Save button while the document has
+  /// unsaved edits (and is not read-only). The callback receives the document
+  /// snapshot; once it completes normally with no edits made meanwhile, the
+  /// document is marked clean. Leave `null` to omit the button and manage
+  /// persistence yourself with `JsonDocumentController.isDirty` and
+  /// `markClean`.
+  final JsonEditorSaveCallback? onSave;
 
   /// Whether the shared status bar (caret, validity, line count) is
   /// shown.
@@ -2175,7 +2188,7 @@ class _JsonCodeState extends State<JsonCode> {
           ),
           JsonEditorDialogAction(
             label: strings.edit.apply,
-            variant: JsonEditorChromeButtonVariant.primary,
+            variant: JsonEditorButtonVariant.primary,
             onPressed: () => Navigator.of(dialogContext).pop(true),
           ),
         ],
@@ -3149,6 +3162,11 @@ class _JsonCodeState extends State<JsonCode> {
       canRedo: _effectiveCanRedo,
       isDirty: doc.isDirty,
       markClean: doc.markClean,
+      // Saving while a draft is pending would persist a document that
+      // differs from the text on screen: Apply or Revert comes first.
+      onSave: _editing && (_session.isDiverged || stale)
+          ? null
+          : jsonEditorSaveHandler(doc, widget.onSave),
       statusMessage: null,
       commands: commands,
       style: style,
@@ -3286,7 +3304,7 @@ class _JsonCodeState extends State<JsonCode> {
                   style: style,
                 ),
               ),
-              const SizedBox(width: 12),
+              JsonEditorStatusBarSeparator(style: style),
             ],
             Flexible(
               child: !valid && errorOffset != null
@@ -3305,7 +3323,7 @@ class _JsonCodeState extends State<JsonCode> {
                     )
                   : validityIndicator,
             ),
-            const SizedBox(width: 12),
+            JsonEditorStatusBarSeparator(style: style),
             Flexible(
               child: JsonEditorStatusBarText(
                 strings.codeLineCount(lineCount),
@@ -3313,7 +3331,7 @@ class _JsonCodeState extends State<JsonCode> {
               ),
             ),
             if (editing && _session.isDiverged) ...[
-              const SizedBox(width: 12),
+              JsonEditorStatusBarSeparator(style: style),
               Flexible(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -3549,11 +3567,16 @@ class _JsonCodeState extends State<JsonCode> {
                           : () => setState(() => _error = null),
                       actions: [
                         if (showOverwrite)
-                          JsonEditorChromeButton(
+                          JsonEditorButton(
                             icon: Icons.warning_amber_rounded,
                             label: strings.replaceWithDraft,
                             tooltip: strings.replaceWithDraft,
-                            variant: JsonEditorChromeButtonVariant.destructive,
+                            size: JsonEditorButtonSize.forBar(
+                              context,
+                              style: style,
+                            ).stepDown(1),
+                            labelMode: JsonEditorButtonLabelMode.always,
+                            variant: JsonEditorButtonVariant.destructive,
                             onPressed: _confirmOverwrite,
                             style: style,
                           ),

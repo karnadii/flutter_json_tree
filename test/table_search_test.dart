@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_json_tree/flutter_json_tree.dart';
+
+import 'support/button_finders.dart';
+
 import 'package:flutter_json_tree/src/widgets/json_table.dart'
     show resolveJsonTableColumnWidth;
 
@@ -286,7 +289,7 @@ void main() {
       );
       await tester.pump();
       final before = changes;
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
       expect(changes, before + 1); // exactly one change notification batch
       expect(controller.toJson(), [
@@ -327,7 +330,7 @@ void main() {
         r'<$9>',
       );
       await tester.pump();
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
       expect(controller.toJson(), [
         {'name': r'a<$9>'},
@@ -369,7 +372,7 @@ void main() {
         'y',
       );
       await tester.pump();
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
       // Nothing changed; the offending cell (row 2) is reported.
       expect(controller.toJson(), [
@@ -403,7 +406,7 @@ void main() {
         'x',
       );
       await tester.pump();
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
       expect(controller.toJson(), [
         {'count': 10},
@@ -426,7 +429,7 @@ void main() {
       await _openFind(tester);
       await _search(tester, 'cat');
       expect(find.byTooltip('Toggle replace'), findsNothing);
-      expect(find.text('Replace all'), findsNothing);
+      expect(buttonLabeled('Replace all'), findsNothing);
     });
 
     testWidgets('Ctrl+F toggles table find', (tester) async {
@@ -502,7 +505,7 @@ void main() {
       );
       await tester.pump();
       expect(changes, 0);
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
       // The whole batch is one document change, reported once through the
       // owned widget's onChanged callback (not just listenable ticks).

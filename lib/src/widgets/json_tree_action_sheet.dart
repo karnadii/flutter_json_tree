@@ -6,7 +6,7 @@ import 'package:meta/meta.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 
 /// One tappable action rendered by a [JsonTreeActionSheet].
 @internal
@@ -161,10 +161,9 @@ class JsonTreeActionSheet extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  JsonEditorChromeButton(
+                  JsonEditorIconButton(
                     icon: style.icons.closeSearch,
                     tooltip: strings.close,
-                    iconOnly: true,
                     onPressed: () => Navigator.of(context).maybePop(),
                     style: style,
                   ),

@@ -11,7 +11,7 @@ import '../theme/json_tree_style.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 
@@ -447,10 +447,9 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
                   ),
                 ),
               ),
-              JsonEditorChromeButton(
+              JsonEditorIconButton(
                 icon: style.icons.closeSearch,
                 tooltip: strings.close,
-                iconOnly: true,
                 onPressed: widget.details.cancel,
                 style: style,
               ),
@@ -544,16 +543,19 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              JsonEditorChromeButton(
+              JsonEditorButton(
                 key: const ValueKey('jsonTreeNodeEditorCancel'),
                 label: edit.cancel,
+                variant: JsonEditorButtonVariant.outline,
+                labelMode: JsonEditorButtonLabelMode.always,
                 onPressed: widget.details.cancel,
                 style: style,
               ),
-              JsonEditorChromeButton(
+              JsonEditorButton(
                 key: const ValueKey('jsonTreeNodeEditorSave'),
                 label: edit.save,
-                variant: JsonEditorChromeButtonVariant.primary,
+                labelMode: JsonEditorButtonLabelMode.always,
+                variant: JsonEditorButtonVariant.primary,
                 onPressed: _save,
                 style: style,
               ),

@@ -1347,7 +1347,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.link_rounded).last);
       await tester.pumpAndSettle();
-      // The footer flashes a checkmark immediately, before the 900 ms reset.
+      // The footer flashes a checkmark immediately, before the reset.
       expect(
         find.descendant(
           of: find.byType(JsonTreeStatusBar),
@@ -1355,7 +1355,7 @@ void main() {
         ),
         findsWidgets,
       );
-      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pump(const Duration(milliseconds: 1600));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -1830,7 +1830,10 @@ void main() {
       );
       // The copy-path action is now the shared chrome button, which uses
       // the full foreground (the breadcrumb text keeps its 0.8 alpha).
-      expect(icon.color, foreground);
+      expect(
+        IconTheme.of(tester.element(find.byWidget(icon))).color,
+        foreground,
+      );
     });
   });
 

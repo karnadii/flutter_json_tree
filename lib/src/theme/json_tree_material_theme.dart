@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'chrome_metrics.dart';
 import 'color_contrast.dart';
+import '../widgets/chrome/json_editor_button.dart';
 import 'json_tree_style.dart';
 
 final Expando<({JsonEditorStyle style, ThemeData theme})> _materialThemeCache =
@@ -49,22 +50,63 @@ ThemeData jsonEditorMaterialTheme(BuildContext context, JsonEditorStyle style) {
     surfaceTint: Colors.transparent,
     error: palette.error ?? base.colorScheme.error,
   );
+  // Material buttons placed in editor slots (custom toolbar actions, dialogs)
+  // match the editor's own buttons: same height, padding, radius, and type
+  // for the resolved size.
+  final buttonMetrics = JsonEditorButtonSize.fromMetrics(style.metrics).metrics;
+  final buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(buttonMetrics.radius),
+  );
+  final onForeground = contrastRatio(surface, foreground) >= 4.5
+      ? surface
+      : onAccent;
+  ButtonStyle buttonBase({required Color foreground, Color? fill}) =>
+      ButtonStyle(
+        elevation: const WidgetStatePropertyAll(0),
+        shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        minimumSize: WidgetStatePropertyAll(Size(0, buttonMetrics.height)),
+        maximumSize: const WidgetStatePropertyAll(Size.infinite),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.standard,
+        padding: WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: buttonMetrics.horizontalPadding),
+        ),
+        iconSize: WidgetStatePropertyAll(buttonMetrics.iconSize),
+        textStyle: WidgetStatePropertyAll(buttonMetrics.textStyle),
+        shape: WidgetStatePropertyAll(buttonShape),
+        foregroundColor: WidgetStatePropertyAll(foreground),
+        backgroundColor: fill == null ? null : WidgetStatePropertyAll(fill),
+        overlayColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return foreground.withValues(alpha: 0.12);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return foreground.withValues(alpha: 0.08);
+          }
+          return null;
+        }),
+      );
+  final ghostStyle = buttonBase(foreground: foreground);
+  final outlineStyle = buttonBase(foreground: foreground).copyWith(
+    side: WidgetStatePropertyAll(
+      BorderSide(color: foreground.withValues(alpha: 0.18)),
+    ),
+  );
+  final filledStyle = buttonBase(foreground: onForeground, fill: foreground);
+  final iconStyle = buttonBase(foreground: foreground).copyWith(
+    minimumSize: WidgetStatePropertyAll(Size.square(buttonMetrics.height)),
+    padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+  );
+
   final resolved = base.copyWith(
     colorScheme: scheme,
     canvasColor: surface,
     scaffoldBackgroundColor: surface,
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: foreground),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: accent,
-        foregroundColor: onAccent,
-      ),
-    ),
-    iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(foregroundColor: foreground),
-    ),
+    textButtonTheme: TextButtonThemeData(style: ghostStyle),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: outlineStyle),
+    filledButtonTheme: FilledButtonThemeData(style: filledStyle),
+    iconButtonTheme: IconButtonThemeData(style: iconStyle),
     popupMenuTheme: PopupMenuThemeData(
       color: surface,
       surfaceTintColor: Colors.transparent,

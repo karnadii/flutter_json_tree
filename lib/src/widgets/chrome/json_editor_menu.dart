@@ -212,6 +212,7 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     BuildContext context,
     JsonEditorStyle style, {
     required bool measureViewport,
+    bool submenu = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final baseSurface = style.palette.background ?? scheme.surface;
@@ -227,7 +228,8 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     return MenuStyle(
       backgroundColor: WidgetStatePropertyAll(menuSurface),
       surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-      elevation: const WidgetStatePropertyAll(4),
+      elevation: const WidgetStatePropertyAll(3),
+      shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.28)),
       padding: const WidgetStatePropertyAll(
         EdgeInsets.symmetric(vertical: 4, horizontal: 4),
       ),
@@ -235,11 +237,15 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
       maximumSize: WidgetStatePropertyAll(Size(360, maxHeight)),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(style.metrics.borderRadius),
-          side: BorderSide(color: foreground.withValues(alpha: 0.15)),
+          borderRadius: BorderRadius.circular(
+            style.metrics.borderRadius.clamp(0.0, 8.0),
+          ),
+          side: BorderSide(color: foreground.withValues(alpha: 0.14)),
         ),
       ),
-      alignment: widget.alignment,
+      // A submenu opens beside its parent item, never on top of it, whatever
+      // alignment the root menu uses.
+      alignment: submenu ? AlignmentDirectional.topEnd : widget.alignment,
     );
   }
 
@@ -293,7 +299,9 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
       ),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(chrome.buttonRadius),
+          borderRadius: BorderRadius.circular(
+            (chrome.buttonRadius - 1).clamp(3.0, 6.0),
+          ),
         ),
       ),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -338,7 +346,12 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     );
     if (item.children.isNotEmpty) {
       return SubmenuButton(
-        menuStyle: _menuStyle(context, style, measureViewport: _isOpen),
+        menuStyle: _menuStyle(
+          context,
+          style,
+          measureViewport: _isOpen,
+          submenu: true,
+        ),
         alignmentOffset: const Offset(2, 0),
         style: buttonStyle,
         leadingIcon: leading,

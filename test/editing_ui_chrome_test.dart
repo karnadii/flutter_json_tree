@@ -4,6 +4,7 @@ import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/json_tree_row.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_json_tree/src/widgets/chrome/json_editor_button.dart';
 
 Widget _wrap(
   Widget child, {
@@ -156,11 +157,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(JsonEditorToolbar), findsOneWidget);
-      IconButton undoButton() => tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.undo_rounded),
+      JsonEditorButton undoButton() => tester.widget<JsonEditorButton>(
+        find.ancestor(
+          of: find.byIcon(Icons.undo_rounded),
+          matching: find.byType(JsonEditorButton),
+        ),
       );
-      IconButton redoButton() => tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.redo_rounded),
+      JsonEditorButton redoButton() => tester.widget<JsonEditorButton>(
+        find.ancestor(
+          of: find.byIcon(Icons.redo_rounded),
+          matching: find.byType(JsonEditorButton),
+        ),
       );
       expect(undoButton().onPressed, isNull);
       expect(redoButton().onPressed, isNull);
@@ -172,14 +179,14 @@ void main() {
       expect(find.text('Unsaved changes'), findsOneWidget);
       expect(find.text('Undone'), findsNothing);
 
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.undo_rounded));
+      await tester.tap(find.byIcon(Icons.undo_rounded));
       await tester.pumpAndSettle();
       expect(controller.document.nodeById(a.id)!.value, 1);
       expect(redoButton().onPressed, isNotNull);
       expect(find.text('Unsaved changes'), findsNothing);
       expect(find.text('Undone'), findsOneWidget);
 
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.redo_rounded));
+      await tester.tap(find.byIcon(Icons.redo_rounded));
       await tester.pumpAndSettle();
       expect(controller.document.nodeById(a.id)!.value, 2);
       expect(find.text('Redone'), findsOneWidget);

@@ -10,8 +10,9 @@ import '../core/json_tree_replace.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
+import 'chrome/json_editor_menu_button.dart';
 import 'json_find_bar.dart';
 import 'json_tree_slot_builders.dart';
 
@@ -423,8 +424,12 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     final currentLabel = options
         .firstWhere((option) => option.$1 == _replaceScope)
         .$2;
-    return JsonEditorMenuAnchor(
-      alignment: AlignmentDirectional.topStart,
+    return JsonEditorMenuButton(
+      label: currentLabel,
+      tooltip: currentLabel,
+      variant: JsonEditorButtonVariant.outline,
+      size: JsonEditorButtonSize.forBar(context, style: style),
+      labelMode: JsonEditorButtonLabelMode.always,
       style: style,
       items: [
         for (final (scope, label) in options)
@@ -437,14 +442,6 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
             },
           ),
       ],
-      childBuilder: (context, controller) => JsonEditorChromeButton(
-        label: currentLabel,
-        trailingIcon: Icons.arrow_drop_down,
-        tooltip: currentLabel,
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
-        style: style,
-      ),
     );
   }
 

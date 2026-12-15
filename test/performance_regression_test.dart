@@ -8,6 +8,9 @@ import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/core/text_search.dart'
     show AsciiCaseInsensitivePattern, findTextMatches;
 import 'package:flutter_json_tree/src/widgets/code_perf_counters.dart';
+
+import 'support/button_finders.dart';
+
 import 'package:flutter_json_tree/src/widgets/json_code.dart'
     show debugCodeDisplayRange;
 
@@ -360,7 +363,7 @@ void main() {
         nextText,
       );
       await tester.pump();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
 
       expect(
@@ -486,7 +489,7 @@ void main() {
           dupText,
         );
         await tester.pump();
-        await tester.tap(find.text('Apply'));
+        await tester.tap(buttonLabeled('Apply'));
         await tester.pumpAndSettle();
 
         final modifiedFirstDup = dupText.replaceFirst('"1"', '"9"');

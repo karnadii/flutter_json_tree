@@ -1,16 +1,43 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_document_controller.dart';
+import '../core/json_document.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
-import 'chrome/json_chrome_button.dart';
 import 'chrome/json_chrome_measure.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
+import 'chrome/json_editor_menu_button.dart';
+
+/// Persists the document when the user presses the built-in Save button.
+///
+/// Receives the immutable document snapshot being saved. When the returned
+/// future (if any) completes normally and the document has not changed in
+/// the meantime, the editor marks the document clean, so the Save button and
+/// the unsaved-changes indicator disappear. If the callback throws, the
+/// document stays dirty and the error is reported to the current zone.
+typedef JsonEditorSaveCallback = FutureOr<void> Function(JsonDocument document);
+
+/// Wraps [onSave] into the toolbar Save handler for [document], or returns
+/// `null` when saving is not configured.
+@internal
+VoidCallback? jsonEditorSaveHandler(
+  JsonDocumentController document,
+  JsonEditorSaveCallback? onSave,
+) {
+  if (onSave == null) return null;
+  return () => unawaited(() async {
+    final snapshot = document.document;
+    await onSave(snapshot);
+    if (identical(document.document, snapshot)) document.markClean();
+  }());
+}
 
 /// A single toolbar action: label, icon, availability, and invocation.
 ///
@@ -101,6 +128,7 @@ final class JsonEditorToolbarDetails {
     required this.strings,
     this.modeActions = const [],
     this.trailing = const [],
+    this.onSave,
     this.undoTooltip,
     this.redoTooltip,
     this.narrowLayoutBreakpoint = 520,
@@ -149,6 +177,12 @@ final class JsonEditorToolbarDetails {
 
   /// Extra widgets appended after the built-in actions.
   final List<Widget> trailing;
+
+  /// Runs the configured save, or `null` when the pane has no `onSave`.
+  ///
+  /// The default toolbar shows its Save button only while this is set and
+  /// the document is dirty.
+  final VoidCallback? onSave;
 
   /// Tooltip override for undo (for example "Undo typing").
   final String? undoTooltip;
@@ -204,6 +238,7 @@ class JsonEditorToolbar extends StatelessWidget {
     this.style,
     this.strings,
     this.trailing = const [],
+    this.onSave,
     this.modeActions = const [],
     this.narrowLayoutBreakpoint = 520,
     this.padding,
@@ -226,6 +261,7 @@ class JsonEditorToolbar extends StatelessWidget {
       style = details.style,
       strings = details.strings,
       trailing = details.trailing,
+      onSave = details.onSave,
       modeActions = details.modeActions,
       narrowLayoutBreakpoint = details.narrowLayoutBreakpoint,
       padding = details.padding;
@@ -277,6 +313,12 @@ class JsonEditorToolbar extends StatelessWidget {
 
   /// Extra widgets appended after the built-in actions.
   final List<Widget> trailing;
+
+  /// Runs the save action, or `null` to omit the Save button.
+  ///
+  /// The button appears only while the document is dirty and the toolbar is
+  /// not read-only.
+  final VoidCallback? onSave;
 
   /// Mode action widgets (for example the table target picker) shown after
   /// the commands and before the flexible space.
@@ -352,23 +394,22 @@ class JsonEditorToolbar extends StatelessWidget {
     final resolvedPadding = (padding ?? chrome.barPadding).resolve(
       Directionality.of(context),
     );
+    final buttonSize = JsonEditorButtonSize.forBar(context, style: style);
+    final buttonMetrics = buttonSize.metrics;
     final barHeight = math.max(
       32.0,
-      chrome.buttonExtent + resolvedPadding.vertical,
+      buttonMetrics.height + resolvedPadding.vertical,
     );
-    final textDirection = Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
 
-    double measureLabel(String text, {double? fontSize}) =>
-        measureChromeTextWidth(
-          text,
-          TextStyle(
-            fontSize: fontSize ?? chrome.fontSize,
-            fontWeight: FontWeight.w500,
-          ),
-          textDirection,
-          textScaler,
-        );
+    double measureLabel(String text, {double? fontSize}) => fontSize == null
+        ? buttonMetrics.measureLabel(context, text)
+        : measureChromeTextWidth(
+            text,
+            TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500),
+            Directionality.of(context),
+            textScaler,
+          );
 
     double labeledWidth(JsonEditorCommand command) {
       var labelWidth = measureLabel(command.label);
@@ -378,11 +419,15 @@ class JsonEditorToolbar extends StatelessWidget {
         final copiedWidth = measureLabel(strings.copied);
         if (copiedWidth > labelWidth) labelWidth = copiedWidth;
       }
-      return chrome.buttonHorizontalPadding * 2 +
-          chrome.iconSize +
-          6 +
-          labelWidth;
+      return JsonEditorButton.estimateWidth(
+        metrics: buttonMetrics,
+        iconOnly: false,
+        labelWidth: labelWidth,
+        hasIcon: true,
+      );
     }
+
+    final buttonExtent = buttonMetrics.height;
 
     return Material(
       color: surface,
@@ -405,10 +450,10 @@ class JsonEditorToolbar extends StatelessWidget {
                     )
                   : narrowLayoutBreakpoint;
               final scale = textScaler.scale(14) / 14;
-              const gap = 2.0;
+              const gap = 4.0;
               final historyShown = !readOnly;
               final historyWidth = historyShown
-                  ? chrome.buttonExtent * 2 + gap + 11
+                  ? buttonExtent * 2 + gap + 11
                   : 0.0;
               final primaryIndex = commands.indexWhere((c) => c.primary);
               final pinned = <JsonEditorCommand>{
@@ -426,7 +471,23 @@ class JsonEditorToolbar extends StatelessWidget {
                   if (pinned.contains(command)) command,
               ];
               final modeWidth = _estimateWidgets(modeActions);
-              final trailingWidth = _estimateWidgets(trailing);
+              final showSave = onSave != null && resolvedDirty && !readOnly;
+              final saveLabeledWidth = showSave
+                  ? JsonEditorButton.estimateWidth(
+                      metrics: buttonMetrics,
+                      iconOnly: false,
+                      labelWidth: measureLabel(strings.edit.save),
+                      hasIcon: true,
+                    )
+                  : 0.0;
+              final otherTrailingWidth = _estimateWidgets(trailing);
+              final hasTrailing = showSave || trailing.isNotEmpty;
+              double trailingWidthWith(double saveWidth) =>
+                  otherTrailingWidth +
+                  (showSave ? saveWidth : 0) +
+                  (showSave && trailing.isNotEmpty ? gap : 0);
+              final trailingLabeledWidth = trailingWidthWith(saveLabeledWidth);
+              final trailingIconWidth = trailingWidthWith(buttonExtent);
               final bool labeledStage;
               if (available < narrowLayoutBreakpoint * scale) {
                 labeledStage = false;
@@ -443,7 +504,7 @@ class JsonEditorToolbar extends StatelessWidget {
                 var labeledTotal =
                     historyWidth +
                     modeWidth +
-                    trailingWidth +
+                    trailingLabeledWidth +
                     dirtyLabeledWidth;
                 for (var i = 0; i < commands.length; i++) {
                   if (i > 0) labeledTotal += gap;
@@ -452,7 +513,7 @@ class JsonEditorToolbar extends StatelessWidget {
                 if (modeActions.isNotEmpty && commands.isNotEmpty) {
                   labeledTotal += 11;
                 }
-                if (trailing.isNotEmpty &&
+                if (hasTrailing &&
                     (commands.isNotEmpty || modeActions.isNotEmpty)) {
                   labeledTotal += gap;
                 }
@@ -468,16 +529,16 @@ class JsonEditorToolbar extends StatelessWidget {
               if (!labeledStage) {
                 double iconTotal() {
                   final widths = <double>[
-                    if (showUndo) chrome.buttonExtent,
-                    if (showRedo) chrome.buttonExtent,
-                    for (final _ in visibleUnpinned) chrome.buttonExtent,
+                    if (showUndo) buttonExtent,
+                    if (showRedo) buttonExtent,
+                    for (final _ in visibleUnpinned) buttonExtent,
                     if (modeActions.isNotEmpty) modeWidth,
                     if (overflowed.isNotEmpty ||
                         overflowedUndo ||
                         overflowedRedo)
-                      chrome.buttonExtent,
-                    for (final _ in pinnedCommands) chrome.buttonExtent,
-                    if (trailing.isNotEmpty) trailingWidth,
+                      buttonExtent,
+                    for (final _ in pinnedCommands) buttonExtent,
+                    if (hasTrailing) trailingIconWidth,
                   ];
                   var total =
                       widths.fold<double>(0, (sum, w) => sum + w) +
@@ -518,24 +579,29 @@ class JsonEditorToolbar extends StatelessWidget {
 
               Widget commandButton(JsonEditorCommand command) {
                 final callback = command.enabled ? command.onInvoke : null;
-                final variant = command.primary
-                    ? JsonEditorChromeButtonVariant.primary
-                    : command.destructive
-                    ? JsonEditorChromeButtonVariant.destructive
-                    : command.toggle
-                    ? JsonEditorChromeButtonVariant.toggle
-                    : JsonEditorChromeButtonVariant.secondary;
                 final isCopy = command.copied || command.id == 'copy';
-                return JsonEditorChromeButton(
-                  icon: command.icon,
-                  label: command.label,
+                final variant = command.primary
+                    ? JsonEditorButtonVariant.primary
+                    : command.destructive
+                    ? JsonEditorButtonVariant.destructiveGhost
+                    : !command.toggle && pinned.contains(command)
+                    ? JsonEditorButtonVariant.outline
+                    : JsonEditorButtonVariant.ghost;
+                return JsonEditorButton(
+                  icon: command.copied && isCopy
+                      ? style.icons.copied
+                      : command.icon,
+                  label: command.copied && isCopy
+                      ? strings.copied
+                      : command.label,
                   tooltip: command.resolvedTooltip,
                   variant: variant,
-                  selected: command.selected,
-                  iconOnly: iconOnly,
-                  copied: command.copied,
-                  copiedLabel: isCopy ? strings.copied : null,
-                  copiedIcon: isCopy ? style.icons.copied : null,
+                  selected: command.toggle ? command.selected : null,
+                  size: buttonSize,
+                  labelMode: iconOnly
+                      ? JsonEditorButtonLabelMode.never
+                      : JsonEditorButtonLabelMode.always,
+                  reserveLabels: isCopy ? [command.label, strings.copied] : [],
                   onPressed: callback,
                   style: style,
                 );
@@ -547,11 +613,10 @@ class JsonEditorToolbar extends StatelessWidget {
                 required bool enabled,
                 required VoidCallback? callback,
               }) {
-                return JsonEditorChromeButton(
+                return JsonEditorIconButton(
                   icon: icon,
                   tooltip: tooltip,
-                  iconOnly: true,
-                  variant: JsonEditorChromeButtonVariant.secondary,
+                  size: buttonSize,
                   onPressed: enabled ? callback : null,
                   style: style,
                 );
@@ -573,7 +638,7 @@ class JsonEditorToolbar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 child: SizedBox(
                   width: 1,
-                  height: (chrome.buttonExtent * 0.54).clamp(14.0, 18.0),
+                  height: (buttonExtent * 0.54).clamp(14.0, 18.0),
                   child: ColoredBox(color: foreground.withValues(alpha: 0.14)),
                 ),
               );
@@ -652,20 +717,14 @@ class JsonEditorToolbar extends StatelessWidget {
                       ),
                 ];
                 children.add(
-                  JsonEditorMenuAnchor(
+                  JsonEditorMenuButton(
+                    icon: style.icons.more,
+                    tooltip: strings.more,
                     items: menuItems,
+                    size: buttonSize,
+                    labelMode: JsonEditorButtonLabelMode.never,
                     alignment: AlignmentDirectional.topEnd,
                     style: style,
-                    childBuilder: (context, controller) =>
-                        JsonEditorChromeButton(
-                          icon: style.icons.more,
-                          tooltip: strings.more,
-                          iconOnly: true,
-                          onPressed: () => controller.isOpen
-                              ? controller.close()
-                              : controller.open(),
-                          style: style,
-                        ),
                   ),
                 );
               }
@@ -746,6 +805,23 @@ class JsonEditorToolbar extends StatelessWidget {
               for (final command in pinnedCommands) {
                 addGap();
                 children.add(commandButton(command));
+              }
+              if (showSave) {
+                addGap();
+                children.add(
+                  JsonEditorButton(
+                    icon: Icons.check_rounded,
+                    label: strings.edit.save,
+                    tooltip: strings.edit.save,
+                    variant: JsonEditorButtonVariant.primary,
+                    size: buttonSize,
+                    labelMode: labeledStage
+                        ? JsonEditorButtonLabelMode.always
+                        : JsonEditorButtonLabelMode.never,
+                    onPressed: onSave,
+                    style: style,
+                  ),
+                );
               }
               for (final widget in trailing) {
                 addGap();

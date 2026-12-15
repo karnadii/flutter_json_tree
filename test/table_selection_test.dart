@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_json_tree/flutter_json_tree.dart';
+import 'package:flutter_json_tree/src/widgets/chrome/json_editor_button.dart';
 
 Widget _wrap(WidgetTester tester, Widget child) {
   tester.view.physicalSize = const Size(1200, 900);
@@ -927,7 +928,9 @@ void main() {
         expect(find.text('Copy row'), findsOneWidget);
         expect(
           tester
-              .widget<TextButton>(find.widgetWithText(TextButton, 'Copy row'))
+              .widget<JsonEditorButton>(
+                find.widgetWithText(JsonEditorButton, 'Copy row'),
+              )
               .onPressed,
           isNull,
         );
@@ -953,7 +956,9 @@ void main() {
         expect(find.text('Bob'), findsNothing);
         expect(
           tester
-              .widget<TextButton>(find.widgetWithText(TextButton, 'Copy row'))
+              .widget<JsonEditorButton>(
+                find.widgetWithText(JsonEditorButton, 'Copy row'),
+              )
               .onPressed,
           isNull,
         );

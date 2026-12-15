@@ -589,38 +589,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                       ? null
                       : (context, details, defaultSearchBar) =>
                             _buildCustomSearchBar(details),
-                  toolbarBuilder: (context, details, defaultToolbar) =>
-                      JsonEditorToolbar(
-                        document: details.document,
-                        readOnly: details.readOnly,
-                        commands: details.commands,
-                        canUndo: details.canUndo,
-                        canRedo: details.canRedo,
-                        onUndo: details.undo,
-                        onRedo: details.redo,
-                        isDirty: details.isDirty,
-                        statusMessage: details.statusMessage,
-                        style: details.style,
-                        strings: details.strings,
-                        trailing: [
-                          if (details.isDirty)
-                            TextButton.icon(
-                              onPressed: () {
-                                details.markClean();
-                                _showSnack('Changes saved');
-                              },
-                              icon: const Icon(Icons.check_rounded, size: 16),
-                              label: const Text('Save'),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                minimumSize: const Size(0, 28),
-                              ),
-                            ),
-                        ],
-                      ),
+                  onSave: (document) => _showSnack('Changes saved'),
                   onSearchVisibilityChanged: (visible) {
                     if (!visible) _customSearchController.clear();
                     setState(() => _showSearchBar = visible);

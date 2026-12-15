@@ -56,7 +56,7 @@ final class JsonEditorMetrics {
     return JsonEditorMetrics(
       fontSize: narrow ? 13 : 14,
       verticalPadding: touch ? 6 : 2,
-      actionExtent: touch ? 36 : 24,
+      actionExtent: touch ? 36 : (narrow ? 22 : 24),
       menuItemHeight: touch ? 48 : 40,
       indentWidth: narrow ? 12 : 16,
     );

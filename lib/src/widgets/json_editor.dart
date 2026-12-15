@@ -63,6 +63,7 @@ class JsonEditor extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.treeSelectionBarBuilder,
     this.tableSelectionBarBuilder,
@@ -116,6 +117,7 @@ class JsonEditor extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.treeSelectionBarBuilder,
     this.tableSelectionBarBuilder,
@@ -170,6 +172,7 @@ class JsonEditor extends StatefulWidget {
     this.scrollbarThumbVisibility,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.treeSelectionBarBuilder,
     this.tableSelectionBarBuilder,
@@ -262,6 +265,16 @@ class JsonEditor extends StatefulWidget {
 
   /// Builds custom toolbar content for the active pane.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Persists the document when the user presses the toolbar Save button.
+  ///
+  /// When set, the default toolbar shows a Save button while the document has
+  /// unsaved edits (and is not read-only). The callback receives the document
+  /// snapshot; once it completes normally with no edits made meanwhile, the
+  /// document is marked clean. Leave `null` to omit the button and manage
+  /// persistence yourself with `JsonDocumentController.isDirty` and
+  /// `markClean`.
+  final JsonEditorSaveCallback? onSave;
 
   /// Whether the Tree/Table selection bar is shown while rows are
   /// selected (Code has no selection bar).
@@ -482,6 +495,7 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        onSave: widget.onSave,
         showSelectionBar: widget.showSelectionBar,
         selectionBarBuilder: widget.treeSelectionBarBuilder,
         showStatusBar: widget.showStatusBar,
@@ -511,6 +525,7 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        onSave: widget.onSave,
         showStatusBar: widget.showStatusBar,
         statusBarBuilder: widget.codeStatusBarBuilder,
         searchBarBuilder: widget.codeSearchBarBuilder,
@@ -535,6 +550,7 @@ class _JsonEditorState extends State<JsonEditor> {
         scrollbarThumbVisibility: widget.scrollbarThumbVisibility,
         showToolbar: widget.showToolbar,
         toolbarBuilder: widget.toolbarBuilder,
+        onSave: widget.onSave,
         showSelectionBar: widget.showSelectionBar,
         selectionBarBuilder: widget.tableSelectionBarBuilder,
         showStatusBar: widget.showStatusBar,

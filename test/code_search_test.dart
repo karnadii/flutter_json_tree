@@ -6,6 +6,8 @@ import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/core/text_search.dart';
 import 'package:flutter_json_tree/src/widgets/code_perf_counters.dart';
 
+import 'support/button_finders.dart';
+
 // Wide surface: the toolbar now measures its labeled buttons (the test
 // font is much wider than production fonts), so the labeled layout needs
 // more room than the default 800px surface provides.
@@ -365,7 +367,7 @@ void main() {
         'dog',
       );
       await tester.pump();
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
       expect(_fieldText(tester), '{\n  "a": "dog dog dog"\n}');
       // Document unchanged until Apply.
@@ -376,7 +378,7 @@ void main() {
       await tester.pump();
       expect(_fieldText(tester), '{\n  "a": "cat cat cat"\n}');
       // Replace current replaces a single occurrence.
-      await tester.tap(find.widgetWithText(TextButton, 'Replace'));
+      await tester.tap(buttonLabeled('Replace'));
       await tester.pump();
       expect(_fieldText(tester), '{\n  "a": "dog cat cat"\n}');
       expect(controller.toJson(), {'a': 'cat cat'});
@@ -418,7 +420,7 @@ void main() {
         offset: field.controller!.text.length,
       );
       await tester.pump();
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
 
       expect(_fieldText(tester), '{"a": "yy yy yy"}');
@@ -487,7 +489,7 @@ void main() {
         r'<$9>',
       );
       await tester.pump();
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pump();
       expect(_fieldText(tester), contains(r'"a": "x<$9> y<$9>"'));
     });
@@ -682,13 +684,13 @@ void main() {
           'dog',
         );
         await tester.pump();
-        await tester.tap(find.text('Replace all'));
+        await tester.tap(buttonLabeled('Replace all'));
         await tester.pump();
         expect(_fieldText(tester), '{\n  "a": "dog dog dog"\n}');
         // Replace All changed the draft only: no document history yet.
         expect(controller.toJson(), {'a': 'cat cat'});
         expect(controller.undoCount, 0);
-        await tester.tap(find.text('Apply'));
+        await tester.tap(buttonLabeled('Apply'));
         await tester.pump();
         expect(controller.toJson(), {'a': 'dog dog dog'});
         // The whole Replace-All + Apply is one document undo step.

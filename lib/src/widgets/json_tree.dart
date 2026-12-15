@@ -88,6 +88,7 @@ class JsonTree extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.selectionBarBuilder,
     this.showStatusBar = true,
@@ -133,6 +134,7 @@ class JsonTree extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.selectionBarBuilder,
     this.showStatusBar = true,
@@ -181,6 +183,7 @@ class JsonTree extends StatefulWidget {
     this.narrowLayoutBreakpoint = 520,
     this.showToolbar = true,
     this.toolbarBuilder,
+    this.onSave,
     this.showSelectionBar = true,
     this.selectionBarBuilder,
     this.showStatusBar = true,
@@ -292,6 +295,16 @@ class JsonTree extends StatefulWidget {
 
   /// Builds custom content for the toolbar slot.
   final JsonEditorToolbarBuilder? toolbarBuilder;
+
+  /// Persists the document when the user presses the toolbar Save button.
+  ///
+  /// When set, the default toolbar shows a Save button while the document has
+  /// unsaved edits (and is not read-only). The callback receives the document
+  /// snapshot; once it completes normally with no edits made meanwhile, the
+  /// document is marked clean. Leave `null` to omit the button and manage
+  /// persistence yourself with `JsonDocumentController.isDirty` and
+  /// `markClean`.
+  final JsonEditorSaveCallback? onSave;
 
   /// Whether the selection bar slot is shown while rows are selected.
   ///
@@ -5106,6 +5119,7 @@ class _JsonTreeState extends State<JsonTree> {
             canRedo: _canRedoFromSession(),
             isDirty: _documentController.isDirty,
             markClean: _markClean,
+            onSave: jsonEditorSaveHandler(_documentController, widget.onSave),
             statusMessage: _editStatusMessage,
             commands: commands,
             style: _style,

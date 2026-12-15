@@ -6,7 +6,7 @@ import '../../theme/chrome_metrics.dart';
 import '../../theme/color_contrast.dart';
 import '../../theme/json_tree_style.dart';
 import '../../theme/json_tree_theme.dart';
-import 'json_chrome_button.dart';
+import 'json_editor_button.dart';
 
 /// Severity of a [JsonEditorNotice].
 enum JsonEditorNoticeSeverity {
@@ -134,11 +134,13 @@ class JsonEditorNotice extends StatelessWidget {
               ],
               if (onDismiss != null) ...[
                 const SizedBox(width: 6),
-                JsonEditorChromeButton(
+                JsonEditorIconButton(
                   icon: style.icons.closeSearch,
                   tooltip: strings.close,
-                  iconOnly: true,
-                  variant: JsonEditorChromeButtonVariant.secondary,
+                  size: JsonEditorButtonSize.forBar(
+                    context,
+                    style: style,
+                  ).stepDown(1),
                   onPressed: onDismiss,
                   style: style,
                 ),

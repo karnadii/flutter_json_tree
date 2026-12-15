@@ -4,9 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_editor_controller.dart';
 import '../l10n/json_tree_strings.dart';
-import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_editor_button.dart';
 
 /// Which presentation a `JsonEditor` shows for its document.
 ///
@@ -181,7 +181,10 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
     final style = JsonEditorTheme.resolve(context, style: widget.style);
-    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final barMetrics = JsonEditorButtonSize.forBar(
+      context,
+      style: style,
+    ).metrics;
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final accent = style.palette.focusRing;
     final labels = [resolved.treeMode, resolved.codeMode, resolved.tableMode];
@@ -199,13 +202,11 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
           style: ButtonStyle(
             visualDensity: VisualDensity.compact,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            minimumSize: WidgetStatePropertyAll(Size(0, chrome.buttonExtent)),
+            minimumSize: WidgetStatePropertyAll(Size(0, barMetrics.height)),
             padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: chrome.buttonHorizontalPadding),
+              EdgeInsets.symmetric(horizontal: barMetrics.horizontalPadding),
             ),
-            textStyle: WidgetStatePropertyAll(
-              TextStyle(fontSize: chrome.fontSize, fontWeight: FontWeight.w500),
-            ),
+            textStyle: WidgetStatePropertyAll(barMetrics.textStyle),
             foregroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) return accent;
               return foreground.withValues(alpha: 0.78);
@@ -230,7 +231,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
             ),
             shape: WidgetStatePropertyAll(
               RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(chrome.buttonRadius),
+                borderRadius: BorderRadius.circular(barMetrics.radius),
               ),
             ),
           ),
@@ -242,7 +243,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
                     ? Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          Icon(icons[value.index], size: chrome.iconSize),
+                          Icon(icons[value.index], size: barMetrics.iconSize),
                           PositionedDirectional(
                             top: -2,
                             end: -3,
@@ -264,7 +265,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
                           ),
                         ],
                       )
-                    : Icon(icons[value.index], size: chrome.iconSize),
+                    : Icon(icons[value.index], size: barMetrics.iconSize),
                 tooltip: value == JsonEditorMode.code && showPendingCodeDraft
                     ? resolved.codePendingDraft
                     : labels[value.index],

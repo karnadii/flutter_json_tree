@@ -3,6 +3,9 @@ import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/core/json_tree_replace.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_json_tree/src/widgets/chrome/json_editor_button.dart';
+
+import 'support/button_finders.dart';
 
 Widget _wrap(
   Widget child, {
@@ -795,12 +798,12 @@ void main() {
 
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Replace'));
+      await tester.tap(buttonLabeled('Replace'));
       await tester.pumpAndSettle();
       expect(find.text('Replaced 1'), findsOneWidget);
       expect(document.encode(), contains('"y"'));
 
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pumpAndSettle();
       expect(find.text('Replaced 1'), findsOneWidget);
       expect(document.encode(), '{"a":"y","b":"y"}');
@@ -834,7 +837,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pumpAndSettle();
 
       final child = controller.document
@@ -871,17 +874,9 @@ void main() {
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
 
-      final replace = tester.widget<TextButton>(
-        find.ancestor(
-          of: find.text('Replace'),
-          matching: find.byType(TextButton),
-        ),
-      );
-      final replaceAll = tester.widget<TextButton>(
-        find.ancestor(
-          of: find.text('Replace all'),
-          matching: find.byType(TextButton),
-        ),
+      final replace = tester.widget<JsonEditorButton>(buttonLabeled('Replace'));
+      final replaceAll = tester.widget<JsonEditorButton>(
+        buttonLabeled('Replace all'),
       );
       expect(replace.onPressed, isNull);
       expect(replaceAll.onPressed, isNull);
@@ -1027,7 +1022,7 @@ void main() {
       await _openReplace(tester);
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Replace'));
+      await tester.tap(buttonLabeled('Replace'));
       await tester.pumpAndSettle();
 
       final liveRegions = tester

@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/widgets/chrome/json_editor_status_bar.dart';
 
+import 'support/button_finders.dart';
+
 // Consistency tests for the shared chrome: every pane renders the same
 // bars in the same order with the same widgets and feedback.
 
@@ -125,7 +127,7 @@ void main() {
       );
       await tester.pump();
       // Applying the invalid draft surfaces the error notice.
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pump();
 
       final toolbar = _top(tester, find.byType(JsonEditorToolbar));
@@ -248,7 +250,7 @@ void main() {
         _wrap(
           tester,
           const JsonTree(data: {'a': 1}, readOnly: false),
-          width: 220,
+          width: 150,
         ),
       );
       await tester.pump();
@@ -293,6 +295,73 @@ void main() {
       expect(find.text('Minify'), findsOneWidget);
       expect(find.text('Apply'), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('(e) context submenu opens beside its parent, not over it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonTree(
+            data: {
+              'a': {'b': 1},
+              'c': 2,
+            },
+            readOnly: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.textContaining('a :'));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      final parent = find.widgetWithText(SubmenuButton, 'Insert');
+      expect(parent, findsOneWidget);
+      final parentRect = tester.getRect(parent);
+      await tester.tap(parent);
+      await tester.pumpAndSettle();
+      final child = find.widgetWithText(MenuItemButton, 'Insert before');
+      expect(child, findsOneWidget);
+      final childRect = tester.getRect(child);
+      expect(
+        childRect.left,
+        greaterThanOrEqualTo(parentRect.right - 1),
+        reason: 'the submenu must start at the parent menu right edge',
+      );
+    });
+
+    testWidgets('(e) Table row index menu opens, and hides while editing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          const JsonTable(
+            data: [
+              {'name': 'Ada', 'v': 1},
+            ],
+            readOnly: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      await _hoverRow(tester, find.text('Ada'));
+      final icon = find.byIcon(Icons.expand_more_rounded);
+      expect(icon, findsOneWidget);
+      await tester.tap(icon, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsWidgets);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      // While a cell is being edited the row actions are disabled, so the
+      // affordance must not be offered either.
+      await tester.tap(find.text('Ada'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsWidgets);
+      expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
     });
 
     testWidgets('(e) Tree context menu and Table row menu share one menu', (

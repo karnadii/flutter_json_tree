@@ -10,7 +10,6 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
-import 'chrome/json_chrome_button.dart';
 import 'chrome/json_editor_status_bar.dart';
 
 /// Interactive breadcrumb footer showing the focused node's JSONPath and
@@ -218,7 +217,7 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
                             fontWeight: i == ancestors.length - 1
                                 ? FontWeight.w600
                                 : FontWeight.normal,
-                            fontSize: chrome.fontSize,
+                            fontSize: chrome.secondaryFontSize,
                           ),
                         ),
                       ),
@@ -264,22 +263,20 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
                     ),
                   ),
                   if (widget.onCopySelection != null)
-                    JsonEditorChromeButton(
-                      icon: style.icons.copySelected,
+                    JsonEditorStatusBarButton(
+                      icon: _selectionCopied
+                          ? style.icons.copied
+                          : style.icons.copySelected,
                       tooltip: _selectionCopied
                           ? strings.copied
                           : strings.copySelected,
-                      iconOnly: true,
-                      copied: _selectionCopied,
-                      copiedIcon: style.icons.copied,
                       onPressed: _copySelection,
                       style: style,
                     ),
                   if (widget.onClearSelection != null)
-                    JsonEditorChromeButton(
+                    JsonEditorStatusBarButton(
                       icon: style.icons.clearSelection,
                       tooltip: strings.clearSelection,
-                      iconOnly: true,
                       onPressed: widget.onClearSelection,
                       style: style,
                     ),
@@ -288,12 +285,9 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
             },
           ),
         if (node != null)
-          JsonEditorChromeButton(
-            icon: style.icons.copyPath,
+          JsonEditorStatusBarButton(
+            icon: _copied ? style.icons.copied : style.icons.copyPath,
             tooltip: _copied ? strings.copied : strings.copyPath,
-            iconOnly: true,
-            copied: _copied,
-            copiedIcon: style.icons.copied,
             onPressed: () {
               unawaited(_copyPath());
             },

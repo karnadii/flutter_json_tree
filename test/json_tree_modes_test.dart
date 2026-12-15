@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_json_tree/src/widgets/chrome/json_editor_button.dart';
+
+import 'support/button_finders.dart';
 
 Widget _wrap(Widget child) => MaterialApp(
   home: Scaffold(
@@ -247,7 +250,7 @@ void main() {
       // Apply clears it.
       await tester.tap(find.text('Code'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(document.toJson(), {'a': 7});
       expect(dot, findsNothing);
@@ -258,7 +261,7 @@ void main() {
       );
       await tester.pump();
       expect(dot, findsOneWidget);
-      await tester.tap(find.text('Revert'));
+      await tester.tap(buttonLabeled('Revert'));
       await tester.pumpAndSettle();
       expect(document.toJson(), {'a': 7});
       expect(dot, findsNothing);
@@ -304,7 +307,7 @@ void main() {
       expect(dot, findsOneWidget);
       await tester.tap(find.text('Code'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(document.toJson(), {'a': 3});
       expect(dot, findsNothing);
@@ -393,7 +396,7 @@ void main() {
         '{"a": 9}',
       );
       await tester.pump();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(rejected, hasLength(1));
       expect(rejected.single.applied, isFalse);
@@ -458,7 +461,7 @@ void main() {
       expect(document.undoCount, 0);
       expect(editor.requestMode(JsonEditorMode.code), isTrue);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(document.document.nodeAtPath(['a'])!.value, 2);
       expect(document.undoCount, 1);
@@ -473,7 +476,7 @@ void main() {
       await tester.pumpWidget(_wrap(JsonCode(data: {'a': 1})));
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Apply'), findsNothing);
+      expect(buttonLabeled('Apply'), findsNothing);
 
       await tester.pumpWidget(
         _wrap(
@@ -570,7 +573,7 @@ void main() {
       // A permission gate keeps whole-document code mode locked with a
       // localized, announced reason.
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Apply'), findsNothing);
+      expect(buttonLabeled('Apply'), findsNothing);
       expect(
         find.byKey(const ValueKey('jsonCodePermissionRestricted')),
         findsOneWidget,
@@ -665,7 +668,7 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       '[{"a":42}]',
     );
-    await tester.tap(find.text('Revert'));
+    await tester.tap(buttonLabeled('Revert'));
     await tester.pumpAndSettle();
     // Revert restores the draft and stays in the editor.
     expect(
@@ -746,7 +749,7 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       'Grace',
     );
-    await tester.tap(find.text('Apply'));
+    await tester.tap(buttonLabeled('Apply'));
     await tester.pumpAndSettle();
     expect(document.document.nodeAtPath([0, 'name'])!.value, 'Grace');
   });
@@ -871,7 +874,7 @@ void main() {
     );
     await tester.tap(find.text(JsonEditorStrings.defaults.replaceWithDraft));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Apply').last);
+    await tester.tap(buttonLabeled('Apply').last);
     await tester.pumpAndSettle();
     expect(document.document.nodeAtPath(['a'])!.value, 2);
     expect(document.undo(), isTrue);
@@ -953,7 +956,7 @@ void main() {
     await tester.pumpAndSettle();
     host.value = (documentB, sessionB);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Apply').last);
+    await tester.tap(buttonLabeled('Apply').last);
     await tester.pumpAndSettle();
 
     // The dialog must not overwrite B just because the pane now shows it.
@@ -1098,7 +1101,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(draftSpans(tester).toPlainText(), isNot(contains('hidden')));
         expect(draftSpans(tester).toPlainText().length, editor.text.length);
-        await tester.tap(find.text('Apply'));
+        await tester.tap(buttonLabeled('Apply'));
         await tester.pumpAndSettle();
         expect(
           controller.document.nodeAtPath(['group', 'items', 1])!.value,
@@ -1119,7 +1122,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('jsonCodeFold-0')));
       await tester.pumpAndSettle();
       expect(draftSpans(tester).toPlainText(), isNot(contains('oops')));
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(draftSpans(tester).toPlainText(), contains('oops'));
       expect(find.text('Invalid JSON (2:3)'), findsOneWidget);
@@ -1166,7 +1169,7 @@ void main() {
         text: moved.text.replaceFirst('"record 1199"', '"edited"'),
       );
       await tester.pump();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(controller.document.nodeAtPath([1199])!.value, 'edited');
       expect(controller.document.nodeAtPath([0])!.value, 'record 0');
@@ -1210,7 +1213,7 @@ void main() {
         text: window.text.replaceFirst('"record 1199"', '"edited"'),
       );
       await tester.pump();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(controller.document.nodeAtPath([1199])!.value, 'edited');
       expect(controller.document.nodeAtPath([0])!.value, 'record 0');
@@ -1236,7 +1239,7 @@ void main() {
       expect(tester.widget<TextField>(field).controller!.text, isEmpty);
       await tester.enterText(field, '[]');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(controller.document.root!.childCount, 0);
       expect(tester.takeException(), isNull);
@@ -1250,7 +1253,7 @@ void main() {
         find.byKey(const ValueKey('jsonCodeField')),
         '{"name": "Bob", "age": 37}',
       );
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
 
       expect(controller.document.nodeAtPath(['name'])!.value, 'Bob');
@@ -1270,7 +1273,7 @@ void main() {
         find.byKey(const ValueKey('jsonCodeField')),
         '{oops',
       );
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('jsonCodeError')), findsOneWidget);
@@ -1337,7 +1340,7 @@ void main() {
         await tester.pumpAndSettle();
         final field = find.byType(TextField);
         await tester.enterText(field, '{\n  bad}');
-        await tester.tap(find.text('Apply'));
+        await tester.tap(buttonLabeled('Apply'));
         await tester.pumpAndSettle();
         expect(find.text('Invalid JSON (2:3)'), findsOneWidget);
         expect(
@@ -1358,7 +1361,7 @@ void main() {
           tester.widget<TextField>(field).controller!.text,
           '{\n    "a": 3\n}',
         );
-        await tester.tap(find.text('Apply'));
+        await tester.tap(buttonLabeled('Apply'));
         await tester.pumpAndSettle();
         expect(controller.document.nodeAtPath(['a'])!.value, 3);
       },
@@ -1373,7 +1376,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Apply'), findsNothing);
+      expect(buttonLabeled('Apply'), findsNothing);
       await tester.pumpWidget(
         _wrap(JsonCode.controlled(document: controller, readOnly: false)),
       );
@@ -1389,7 +1392,7 @@ void main() {
     testWidgets('read-only code view hides editing', (tester) async {
       await pumpCode(tester, {'a': 1}, readOnly: true);
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Apply'), findsNothing);
+      expect(buttonLabeled('Apply'), findsNothing);
       expect(find.text('Copy JSON'), findsOneWidget);
       expect(find.byKey(const ValueKey('jsonCodeList')), findsOneWidget);
     });
@@ -1406,9 +1409,9 @@ void main() {
       expect(find.text('Format'), findsOneWidget);
       expect(find.text('Minify'), findsOneWidget);
       expect(find.text('Copy JSON'), findsOneWidget);
-      expect(find.text('Revert'), findsOneWidget);
+      expect(buttonLabeled('Revert'), findsOneWidget);
       expect(find.text('Cancel'), findsNothing);
-      expect(find.text('Apply'), findsOneWidget);
+      expect(buttonLabeled('Apply'), findsOneWidget);
       expect(find.byKey(const ValueKey('jsonCodeList')), findsNothing);
     });
 
@@ -1417,7 +1420,7 @@ void main() {
     ) async {
       final controller = await pumpCode(tester, {'a': 1});
       await tester.enterText(find.byType(TextField), '{"a": 9}');
-      await tester.tap(find.text('Revert'));
+      await tester.tap(buttonLabeled('Revert'));
       await tester.pumpAndSettle();
       expect(controller.document.nodeAtPath(['a'])!.value, 1);
       expect(controller.undoCount, 0);
@@ -1425,7 +1428,7 @@ void main() {
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '{\n    "a": 1\n}',
       );
-      expect(find.text('Apply'), findsOneWidget);
+      expect(buttonLabeled('Apply'), findsOneWidget);
     });
 
     testWidgets('hidden toolbar shows a commit strip for diverged drafts', (
@@ -1448,8 +1451,8 @@ void main() {
       final strip = find.byKey(const ValueKey('jsonCodeCommitStrip'));
       // No diverged draft yet: no strip and no toolbar commands at all.
       expect(strip, findsNothing);
-      expect(find.text('Apply'), findsNothing);
-      expect(find.text('Revert'), findsNothing);
+      expect(buttonLabeled('Apply'), findsNothing);
+      expect(buttonLabeled('Revert'), findsNothing);
 
       await tester.enterText(
         find.byKey(const ValueKey('jsonCodeField')),
@@ -1458,8 +1461,8 @@ void main() {
       await tester.pumpAndSettle();
       // The strip carries only commit/discard: no Format/Copy/Find.
       expect(strip, findsOneWidget);
-      expect(find.text('Revert'), findsOneWidget);
-      expect(find.text('Apply'), findsOneWidget);
+      expect(buttonLabeled('Revert'), findsOneWidget);
+      expect(buttonLabeled('Apply'), findsOneWidget);
       expect(find.text('Format'), findsNothing);
       expect(find.text('Copy JSON'), findsNothing);
       expect(find.text('Find'), findsNothing);
@@ -1474,13 +1477,11 @@ void main() {
         find.text(JsonEditorStrings.defaults.replaceWithDraft),
         findsOneWidget,
       );
-      final apply = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Apply'),
-      );
+      final apply = tester.widget<JsonEditorButton>(buttonLabeled('Apply'));
       expect(apply.onPressed, isNull);
 
       // Revert discards back to the current document and hides the strip.
-      await tester.tap(find.text('Revert'));
+      await tester.tap(buttonLabeled('Revert'));
       await tester.pumpAndSettle();
       expect(document.document.nodeAtPath(['a'])!.value, 3);
       expect(strip, findsNothing);
@@ -1499,7 +1500,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(strip, findsOneWidget);
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(document.document.nodeAtPath(['a'])!.value, 4);
       expect(strip, findsNothing);
@@ -1587,7 +1588,7 @@ void main() {
     testWidgets('apply keeps editing the applied document', (tester) async {
       final controller = await pumpCode(tester, {'a': 1});
       await tester.enterText(find.byType(TextField), '{"a": 2}');
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(controller.document.nodeAtPath(['a'])!.value, 2);
       expect(controller.undoCount, 1);
@@ -1597,7 +1598,7 @@ void main() {
         '{"a": 2}',
       );
       await tester.enterText(find.byType(TextField), '{"a": 3}');
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(controller.document.nodeAtPath(['a'])!.value, 3);
       expect(controller.undoCount, 2);
@@ -1692,7 +1693,7 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField), '{"a": 2}');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(controller.document.nodeAtPath(['a'])!.value, 2);
     });
@@ -2170,7 +2171,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Grace');
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(document.nodeAtPath([0, 'name'])!.value, 'Grace');
 
@@ -2308,7 +2309,7 @@ void main() {
       expect(tester.widget<TextField>(field).controller!.text, 'first');
       expect(tester.widget<TextField>(field).maxLines, greaterThan(1));
       await tester.enterText(field, 'first\nsecond');
-      await tester.tap(find.text('Apply'));
+      await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(
         controller.document.nodeAtPath([0, 'name'])!.value,

@@ -8,7 +8,7 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 
 /// Where `JsonTree` places the built-in [JsonTreeSelectionBar].
 enum JsonEditorSelectionBarPlacement {
@@ -148,9 +148,15 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
 
       return LayoutBuilder(
         builder: (context, constraints) {
-          final effectiveBreakpoint = hasBulkEdit
-              ? math.max(widget.narrowLayoutBreakpoint, 860.0)
-              : widget.narrowLayoutBreakpoint;
+          final barSize = JsonEditorButtonSize.forBar(context, style: style);
+          // Larger buttons carry wider labels, so the labeled layout needs
+          // proportionally more room before it collapses to icons.
+          final sizeScale = math.max(1.0, barSize.metrics.height / 28);
+          final effectiveBreakpoint =
+              (hasBulkEdit
+                  ? math.max(widget.narrowLayoutBreakpoint, 860.0)
+                  : widget.narrowLayoutBreakpoint) *
+              sizeScale;
           final isNarrow =
               isFloating || constraints.maxWidth < effectiveBreakpoint;
           final edit = strings.edit;
@@ -197,75 +203,81 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
             ],
           );
 
+          final labelMode = isNarrow
+              ? JsonEditorButtonLabelMode.never
+              : JsonEditorButtonLabelMode.always;
           final actions = <Widget>[
             if (widget.onSelectAll != null) ...[
-              JsonEditorChromeButton(
+              JsonEditorButton(
                 icon: style.icons.selectAll,
                 label: strings.selectAll,
                 tooltip: strings.selectAll,
-                iconOnly: isNarrow,
+                size: barSize,
+                labelMode: labelMode,
                 onPressed: widget.onSelectAll!,
                 style: style,
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
             ],
-            JsonEditorChromeButton(
-              icon: style.icons.copySelected,
-              label: strings.copySelected,
+            JsonEditorButton(
+              icon: _copied ? style.icons.copied : style.icons.copySelected,
+              label: _copied ? strings.copied : strings.copySelected,
               tooltip: strings.copySelected,
-              iconOnly: isNarrow,
-              copied: _copied,
-              copiedLabel: strings.copied,
-              copiedIcon: style.icons.copied,
+              size: barSize,
+              labelMode: labelMode,
+              reserveLabels: [strings.copySelected, strings.copied],
               onPressed: _handleCopy,
               style: style,
             ),
             if (widget.onDuplicateSelection != null) ...[
-              const SizedBox(width: 2),
-              JsonEditorChromeButton(
+              const SizedBox(width: 4),
+              JsonEditorButton(
                 icon: style.icons.duplicate,
                 label: edit.duplicate,
                 tooltip: edit.duplicate,
-                iconOnly: isNarrow,
+                size: barSize,
+                labelMode: labelMode,
                 onPressed: widget.onDuplicateSelection!,
                 style: style,
               ),
             ],
             if (widget.onCutSelection != null) ...[
-              const SizedBox(width: 2),
-              JsonEditorChromeButton(
+              const SizedBox(width: 4),
+              JsonEditorButton(
                 icon: style.icons.cut,
                 label: edit.cut,
                 tooltip: edit.cut,
-                iconOnly: isNarrow,
+                size: barSize,
+                labelMode: labelMode,
                 onPressed: widget.onCutSelection!,
                 style: style,
               ),
             ],
             if (widget.onRemoveSelection != null) ...[
               actionDivider(),
-              JsonEditorChromeButton(
+              JsonEditorButton(
                 icon: style.icons.remove,
                 label: edit.remove,
                 tooltip: edit.remove,
-                iconOnly: isNarrow,
-                variant: JsonEditorChromeButtonVariant.destructive,
+                size: barSize,
+                labelMode: labelMode,
+                variant: JsonEditorButtonVariant.destructiveGhost,
                 onPressed: widget.onRemoveSelection!,
                 style: style,
               ),
             ],
             if (widget.onClearSelection != null) ...[
               actionDivider(),
-              JsonEditorChromeButton(
+              JsonEditorIconButton(
                 icon: style.icons.clearSelection,
                 tooltip: strings.clearSelection,
-                iconOnly: true,
+                size: barSize,
                 onPressed: widget.onClearSelection,
                 style: style,
               ),
             ],
             if (widget.trailing.isNotEmpty) ...[
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               ...widget.trailing,
             ],
           ];
@@ -327,10 +339,22 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
               ),
               child: Padding(
                 padding: widget.padding ?? chrome.barPadding,
+                // Actions scroll instead of overflowing when larger buttons
+                // (touch sizes) cannot fit beside the count.
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(child: countIndicator),
-                    ...actions,
+                    Flexible(child: countIndicator),
+                    Flexible(
+                      flex: 3,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: actions,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),

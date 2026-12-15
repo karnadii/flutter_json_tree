@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'chrome/json_chrome_button.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 
 /// A parsed `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` hex color string.
@@ -318,7 +318,7 @@ class _JsonTreeColorPickerDialogState
         ),
         JsonEditorDialogAction(
           label: edit.apply,
-          variant: JsonEditorChromeButtonVariant.primary,
+          variant: JsonEditorButtonVariant.primary,
           key: const ValueKey('jsonTreeColorPickerApply'),
           onPressed: () => Navigator.of(context).pop(_color),
         ),
