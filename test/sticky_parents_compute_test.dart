@@ -5,20 +5,24 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('a header hidden under the sticky region is pinned too', () {
     // Visible rows: 0 `{`, 1 `a: {`, 2 `x: 1`, 3 `b: {`, 4.. b's children.
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'a': {
           'x': 1,
           'b': {for (var i = 0; i < 20; i++) 'k$i': i},
         },
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     const rowHeight = 20.0;
 
     // Row 2 is first visible. Pinning only its ancestors (root, a) would
     // cover rows 2-3 and hide b's header while b's children show below.
     final entries = computeStickyParents(
-      controller: controller,
+      controller: controller.engine,
       scrollOffset: 2 * rowHeight,
       rowHeight: rowHeight,
       maxParents: 5,
@@ -29,14 +33,18 @@ void main() {
   });
 
   test('scrolled to the top pins nothing', () {
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'a': {'x': 1},
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     expect(
       computeStickyParents(
-        controller: controller,
+        controller: controller.engine,
         scrollOffset: 0,
         rowHeight: 20,
         maxParents: 5,
@@ -46,19 +54,23 @@ void main() {
   });
 
   test('topPadding shifts the effective scroll offset', () {
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'a': {
           'b': {for (var i = 0; i < 10; i++) 'k$i': i},
         },
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     const rowHeight = 20.0;
     const topPadding = 40.0;
 
     List<String?> keysAt(double offset, {double padding = 0}) =>
         computeStickyParents(
-          controller: controller,
+          controller: controller.engine,
           scrollOffset: offset,
           rowHeight: rowHeight,
           maxParents: 5,
@@ -80,18 +92,22 @@ void main() {
   test('an inner collection exits once fully pushed behind outer rows', () {
     // Rows: 0 `{`, 1 `outer: {`, 2 `inner: [`, 3 `[0]: 1`, 4 `[1]: 2`,
     // 5 `]`, 6 `tail: true`, 7 `}`, 8 `}`.
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'outer': {
           'inner': [1, 2],
           'tail': true,
         },
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     const rowHeight = 20.0;
 
     List<JsonTreeStickyParent> entriesAt(double rows) => computeStickyParents(
-      controller: controller,
+      controller: controller.engine,
       scrollOffset: rows * rowHeight,
       rowHeight: rowHeight,
       maxParents: 5,

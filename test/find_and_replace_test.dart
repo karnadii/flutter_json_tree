@@ -3,6 +3,9 @@ import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:flutter_json_tree/src/core/json_tree_replace.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_json_tree/src/widgets/chrome/json_editor_button.dart';
+
+import 'support/button_finders.dart';
 
 Widget _wrap(
   Widget child, {
@@ -22,8 +25,29 @@ Widget _wrap(
   ),
 );
 
-Finder get _searchField => find.byKey(const ValueKey('jsonTreeSearchField'));
-Finder get _replaceField => find.byKey(const ValueKey('jsonTreeReplaceField'));
+Future<void> _mountTreeSession(
+  WidgetTester tester,
+  JsonDocumentController document,
+  JsonTreeSession session,
+) async {
+  await tester.pumpWidget(
+    _wrap(
+      JsonTree.controlled(
+        document: document,
+        session: session,
+        readOnly: false,
+        showToolbar: false,
+        showSearchBar: false,
+        showSelectionBar: false,
+        showStatusBar: false,
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+Finder get _searchField => find.byKey(const ValueKey('jsonFindField'));
+Finder get _replaceField => find.byKey(const ValueKey('jsonFindReplaceField'));
 
 Future<void> _openReplace(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Toggle replace'));
@@ -67,7 +91,7 @@ void main() {
 
   group('core matching', () {
     test('literal replacement is case-insensitive by default', () {
-      final document = JsonDocument.parse({'greeting': 'Hello hello'});
+      final document = JsonDocument.fromValue({'greeting': 'Hello hello'});
       final plan = planFor(
         document,
         query: 'hello',
@@ -81,12 +105,12 @@ void main() {
     });
 
     test('case-sensitive matching distinguishes case', () {
-      final document = JsonDocument.parse({'greeting': 'Hello hello'});
+      final document = JsonDocument.fromValue({'greeting': 'Hello hello'});
       final plan = planFor(
         document,
         query: 'hello',
         replacement: 'hi',
-        options: const JsonTreeSearchOptions(caseSensitive: true),
+        options: const JsonSearchOptions(caseSensitive: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(plan.replacedCount, 1);
@@ -94,7 +118,7 @@ void main() {
     });
 
     test('whole-word matching uses Unicode-aware boundaries', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'v': 'cat concatenate cat',
         'u': 'über übers',
         'j': '日本 日本語',
@@ -103,7 +127,7 @@ void main() {
         document,
         query: 'cat',
         replacement: 'dog',
-        options: const JsonTreeSearchOptions(wholeWord: true),
+        options: const JsonSearchOptions(wholeWord: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(plan.replacedCount, 2);
@@ -113,7 +137,7 @@ void main() {
         document,
         query: 'über',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(wholeWord: true),
+        options: const JsonSearchOptions(wholeWord: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(umlaut.replacedCount, 1);
@@ -123,7 +147,7 @@ void main() {
         document,
         query: '日本',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(wholeWord: true),
+        options: const JsonSearchOptions(wholeWord: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(cjk.replacedCount, 1);
@@ -131,7 +155,7 @@ void main() {
     });
 
     test('regex replacement expands capture references', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'email': 'john@example.com',
         'digits': 'a1b22',
       });
@@ -139,7 +163,7 @@ void main() {
         document,
         query: r'(\w+)@(\w+)',
         replacement: r'$2 at $1',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(_singleValueEdit(named).value, 'example at john.com');
@@ -148,7 +172,7 @@ void main() {
         document,
         query: r'\d+',
         replacement: r'[$&]',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(_singleValueEdit(whole).value, 'a[1]b[22]');
@@ -157,14 +181,14 @@ void main() {
         document,
         query: r'\d+',
         replacement: r'$$',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.valuesOnly,
       );
       expect(_singleValueEdit(dollar).value, r'a$b$');
     });
 
     test('literal mode treats replacement text literally', () {
-      final document = JsonDocument.parse({'v': 'x'});
+      final document = JsonDocument.fromValue({'v': 'x'});
       final plan = planFor(
         document,
         query: 'x',
@@ -175,7 +199,7 @@ void main() {
     });
 
     test('scopes select keys, values, or both', () {
-      final document = JsonDocument.parse({'foo': 'foo'});
+      final document = JsonDocument.fromValue({'foo': 'foo'});
       final keys = planFor(
         document,
         query: 'foo',
@@ -206,7 +230,7 @@ void main() {
     });
 
     test('non-string primitives coerce only to the same JSON kind', () {
-      final document = JsonDocument.parse({'n': 100, 'b': true, 'z': null});
+      final document = JsonDocument.fromValue({'n': 100, 'b': true, 'z': null});
       final number = planFor(
         document,
         query: '1',
@@ -233,7 +257,7 @@ void main() {
       expect(nullNoOp.skippedCount, 0);
 
       final invalidNumber = planFor(
-        JsonDocument.parse({'n': 123}),
+        JsonDocument.fromValue({'n': 123}),
         query: '1',
         replacement: 'abc',
         scope: JsonTreeReplaceScope.valuesOnly,
@@ -242,7 +266,7 @@ void main() {
       expect(invalidNumber.skippedCount, 1);
 
       final invalidBoolean = planFor(
-        JsonDocument.parse({'b': true}),
+        JsonDocument.fromValue({'b': true}),
         query: 'true',
         replacement: 'yes',
         scope: JsonTreeReplaceScope.valuesOnly,
@@ -253,7 +277,7 @@ void main() {
 
     test('never rewrites collections, array indices, brackets, or circular '
         'references', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'list': [1, 2],
       });
       expect(
@@ -278,7 +302,7 @@ void main() {
 
       final cyclic = <Object?>[];
       cyclic.add(cyclic);
-      final circular = JsonDocument.parse(cyclic);
+      final circular = JsonDocument.fromValue(cyclic);
       expect(
         planFor(
           circular,
@@ -291,32 +315,32 @@ void main() {
     });
 
     test('empty or invalid patterns produce no edits', () {
-      final document = JsonDocument.parse({'a': 1});
+      final document = JsonDocument.fromValue({'a': 1});
       expect(planFor(document, query: '', replacement: 'x').edits, isEmpty);
       final invalid = planFor(
         document,
         query: '[',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
       );
       expect(invalid.edits, isEmpty);
     });
 
     test('maximum regex pattern length is enforced', () {
-      final document = JsonDocument.parse({'a': 'abc'});
+      final document = JsonDocument.fromValue({'a': 'abc'});
       final plan = planFor(
         document,
         query: 'a' * 20,
         replacement: 'x',
-        options: const JsonTreeSearchOptions(regex: true, maxPatternLength: 10),
+        options: const JsonSearchOptions(regex: true, maxPatternLength: 10),
       );
       expect(plan.edits, isEmpty);
     });
   });
 
   group('core key conflicts', () {
-    test('a rename colliding with an existing sibling is skipped', () {
-      final document = JsonDocument.parse({'ab': 1, 'a': 2});
+    test('CMD-04 a rename colliding with an existing sibling is skipped', () {
+      final document = JsonDocument.fromValue({'ab': 1, 'a': 2});
       final plan = planFor(
         document,
         query: 'b',
@@ -328,12 +352,12 @@ void main() {
     });
 
     test('two renames producing the same key keep the first only', () {
-      final document = JsonDocument.parse({'a1': 1, 'a2': 2});
+      final document = JsonDocument.fromValue({'a1': 1, 'a2': 2});
       final plan = planFor(
         document,
         query: r'a\d',
         replacement: 'x',
-        options: const JsonTreeSearchOptions(regex: true),
+        options: const JsonSearchOptions(regex: true),
         scope: JsonTreeReplaceScope.keys,
       );
       expect(plan.edits, hasLength(1));
@@ -343,7 +367,7 @@ void main() {
     });
 
     test('empty resulting keys are rejected', () {
-      final document = JsonDocument.parse({'a': 1});
+      final document = JsonDocument.fromValue({'a': 1});
       final plan = planFor(
         document,
         query: 'a',
@@ -354,80 +378,113 @@ void main() {
       expect(plan.skippedCount, 1);
     });
 
-    test('canReplace vetoes candidates and counts them as skipped', () {
-      final document = JsonDocument.parse({'a': 'a'});
+    test('canReplace vetoes candidates and reports permission denials', () {
+      final document = JsonDocument.fromValue({'a': 'a'});
       final plan = buildReplacementEdits(
         document: document,
         query: 'a',
         replacement: 'b',
-        options: JsonTreeSearchOptions.defaults,
+        options: JsonSearchOptions.defaults,
         canReplace: (node, isKey) => !isKey,
       );
       expect(plan.edits, hasLength(1));
       expect(plan.edits.single, isA<JsonSetValueEdit>());
-      expect(plan.skippedCount, 1);
+      expect(plan.deniedCount, 1);
+      expect(plan.skippedCount, 0);
     });
   });
 
   group('controller replace', () {
-    test('replaceAll is one undo step and preserves the query', () {
-      final controller = JsonTreeController()..load({'a': 'foo', 'b': 'foo'});
-      addTearDown(controller.dispose);
+    testWidgets('CMD-04 replaceAll is one undo step and preserves the query', (
+      tester,
+    ) async {
+      final document = JsonDocumentController()
+        ..loadValue({'a': 'foo', 'b': 'foo'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      await _mountTreeSession(tester, document, controller);
       controller.search('foo');
 
       final result = controller.replaceAll('bar');
-      expect(result.replacedCount, 2);
-      expect(result.affectedNodeCount, 2);
-      expect(result.skippedCount, 0);
+      expect(result.succeeded, isTrue);
+      expect(result.failure, isNull);
+      expect(result.count, 2);
+      expect(result.replaceResult?.replacedCount, 2);
+      expect(result.replaceResult?.affectedNodeCount, 2);
+      expect(result.replaceResult?.skippedCount, 0);
       expect(result.editResult?.applied, isTrue);
-      expect(controller.encode(), '{"a":"bar","b":"bar"}');
+      expect(document.encode(), '{"a":"bar","b":"bar"}');
       expect(controller.searchQuery, 'foo');
       expect(controller.visibleMatchCount, 0);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
 
-      expect(controller.undo(), isTrue);
-      expect(controller.encode(), '{"a":"foo","b":"foo"}');
+      expect(document.undo(), isTrue);
+      expect(document.encode(), '{"a":"foo","b":"foo"}');
       expect(controller.searchQuery, 'foo');
       expect(controller.visibleMatchCount, 2);
 
-      expect(controller.redo(), isTrue);
-      expect(controller.encode(), '{"a":"bar","b":"bar"}');
+      expect(document.redo(), isTrue);
+      expect(document.encode(), '{"a":"bar","b":"bar"}');
     });
 
-    test('replaceCurrent advances to the next remaining match', () {
-      final controller = JsonTreeController()..load(['aaa', 'aaa', 'aaa']);
-      addTearDown(controller.dispose);
+    testWidgets('replaceCurrent advances to the next remaining match', (
+      tester,
+    ) async {
+      final document = JsonDocumentController()
+        ..loadValue(['aaa', 'aaa', 'aaa']);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      await _mountTreeSession(tester, document, controller);
       controller.search('aaa');
       expect(controller.visibleMatchCount, 3);
       expect(controller.currentMatchIndex, 0);
 
       final first = controller.replaceCurrent('bbb');
-      expect(first.replacedCount, 1);
+      expect(first.succeeded, isTrue);
+      expect(first.count, 1);
       expect(controller.visibleMatchCount, 2);
       expect(controller.currentMatchIndex, 0);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
 
-      controller.replaceCurrent('bbb');
-      controller.replaceCurrent('bbb');
+      expect(controller.replaceCurrent('bbb').count, 1);
+      expect(controller.replaceCurrent('bbb').count, 1);
       expect(controller.visibleMatchCount, 0);
-      expect(controller.encode(), '["bbb","bbb","bbb"]');
+      expect(document.encode(), '["bbb","bbb","bbb"]');
     });
 
-    test('replaceCurrent batches a matching key and value on one node', () {
-      final controller = JsonTreeController()..load({'foo': 'foo'});
-      addTearDown(controller.dispose);
+    testWidgets('replaceCurrent batches a matching key and value on one node', (
+      tester,
+    ) async {
+      final document = JsonDocumentController()..loadValue({'foo': 'foo'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      await _mountTreeSession(tester, document, controller);
       controller.search('foo');
 
       final result = controller.replaceCurrent('bar');
-      expect(result.replacedCount, 2);
-      expect(result.affectedNodeCount, 1);
-      expect(controller.encode(), '{"bar":"bar"}');
-      expect(controller.undoCount, 1);
+      expect(result.succeeded, isTrue);
+      expect(result.count, 2);
+      expect(result.replaceResult?.affectedNodeCount, 1);
+      expect(document.encode(), '{"bar":"bar"}');
+      expect(document.undoCount, 1);
     });
 
     test('canReplaceCurrent and hasReplaceableMatches track the query', () {
-      final controller = JsonTreeController()..load({'x': 'y'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'x': 'y'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(controller.hasReplaceableMatches(), isFalse);
 
       controller.search('x');
@@ -441,48 +498,111 @@ void main() {
       expect(controller.hasReplaceableMatches(), isFalse);
     });
 
-    test('validator rejection applies nothing and reports skips', () {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+    testWidgets('validator rejection applies nothing and preserves edit', (
+      tester,
+    ) async {
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      await _mountTreeSession(tester, document, controller);
       controller.search('x');
 
-      final result = controller.replaceAll(
+      final rejected = controller.replaceAll(
         'y',
         validator: (document, edit) =>
             const JsonEditValidationResult.invalid('Blocked'),
       );
-      expect(result.replacedCount, 0);
-      expect(result.skippedCount, 1);
-      expect(result.editResult, isNull);
-      expect(controller.encode(), '{"a":"x"}');
-      expect(controller.undoCount, 0);
+      expect(rejected.succeeded, isFalse);
+      expect(rejected.failure, JsonTreeEditFailure.rejected);
+      expect(rejected.count, 0);
+      expect(rejected.editResult?.applied, isFalse);
+      expect(rejected.editResult?.validation.message, 'Blocked');
+      expect(rejected.replaceResult?.replacedCount, 0);
+      expect(rejected.replaceResult?.skippedCount, 1);
+      expect(document.encode(), '{"a":"x"}');
+      expect(document.undoCount, 0);
     });
 
-    test('canReplace callback gates replacements', () {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+    testWidgets('canReplace veto rejects the batch atomically', (tester) async {
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      await _mountTreeSession(tester, document, controller);
       controller.search('x');
 
       final result = controller.replaceAll(
         'y',
         canReplace: (node, isKey) => false,
       );
-      expect(result.replacedCount, 0);
-      expect(result.skippedCount, 1);
-      expect(controller.encode(), '{"a":"x"}');
+      expect(result.succeeded, isFalse);
+      expect(result.failure, JsonTreeEditFailure.permissionRestricted);
+      expect(result.replaceResult?.deniedCount, 1);
+      expect(document.encode(), '{"a":"x"}');
+      expect(document.undoCount, 0);
+    });
+
+    testWidgets('replace commands fail notMounted and readOnly', (
+      tester,
+    ) async {
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final unmounted = JsonTreeSession(document: document);
+      addTearDown(() {
+        unmounted.dispose();
+        document.dispose();
+      });
+      unmounted.search('x');
+      expect(
+        unmounted.replaceCurrent('y').failure,
+        JsonTreeEditFailure.notMounted,
+      );
+      expect(unmounted.replaceAll('y').failure, JsonTreeEditFailure.notMounted);
+      expect(document.encode(), '{"a":"x"}');
+
+      final readOnly = JsonTreeSession(document: document);
+      addTearDown(readOnly.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: document,
+            session: readOnly,
+            readOnly: true,
+            showToolbar: false,
+            showSearchBar: false,
+            showSelectionBar: false,
+            showStatusBar: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      readOnly.search('x');
+      expect(readOnly.replaceAll('y').failure, JsonTreeEditFailure.readOnly);
+      expect(document.encode(), '{"a":"x"}');
+      expect(tester.takeException(), isNull);
     });
   });
 
   group('search bar widget', () {
     testWidgets('chevron reveals and hides the replace row', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
           ),
         ),
       );
@@ -502,10 +622,21 @@ void main() {
     testWidgets('readOnly hides replace controls and ignores the shortcut', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, showSearchBar: true)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            showSearchBar: true,
+            initiallySearchVisible: true,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -519,11 +650,19 @@ void main() {
     testWidgets('Ctrl+H opens replace expanded and focuses the field', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, readOnly: false),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
           platform: TargetPlatform.linux,
         ),
       );
@@ -549,14 +688,20 @@ void main() {
 
     testWidgets('Ctrl+H from the search field opens replace without clearing '
         'the query', (tester) async {
-      final controller = JsonTreeController()..load({'needle': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'needle': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
           ),
           platform: TargetPlatform.linux,
         ),
@@ -574,11 +719,19 @@ void main() {
     testWidgets('Cmd+Option+F opens replace expanded on Apple platforms', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, readOnly: false),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
           platform: TargetPlatform.macOS,
         ),
       );
@@ -593,12 +746,17 @@ void main() {
     testWidgets('the shortcut is ignored when enableSearchShortcut is false', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             enableSearchShortcut: false,
           ),
@@ -616,14 +774,21 @@ void main() {
     testWidgets('Replace and Replace All apply edits and announce counts', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x', 'b': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()
+        ..loadValue({'a': 'x', 'b': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
           ),
         ),
       );
@@ -633,26 +798,32 @@ void main() {
 
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Replace'));
+      await tester.tap(buttonLabeled('Replace'));
       await tester.pumpAndSettle();
-      expect(find.text('Replaced 1'), findsOneWidget);
-      expect(controller.encode(), contains('"y"'));
+      expect(find.text('Replaced 1'), findsNothing);
+      expect(document.encode(), contains('"y"'));
 
-      await tester.tap(find.byTooltip('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pumpAndSettle();
-      expect(find.text('Replaced 1'), findsOneWidget);
-      expect(controller.encode(), '{"a":"y","b":"y"}');
+      expect(find.text('Replaced 1'), findsNothing);
+      expect(document.encode(), '{"a":"y","b":"y"}');
     });
 
     testWidgets('scope toggle limits Replace All to keys', (tester) async {
-      final controller = JsonTreeController()..load({'x': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'x': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
           ),
         ),
       );
@@ -660,11 +831,13 @@ void main() {
       await _search(tester, 'x');
       await _openReplace(tester);
 
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Keys'));
       await tester.pumpAndSettle();
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Replace all'));
+      await tester.tap(buttonLabeled('Replace all'));
       await tester.pumpAndSettle();
 
       final child = controller.document
@@ -675,17 +848,23 @@ void main() {
     });
 
     testWidgets('canEdit disables the replace actions', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
             canEdit: (node, action) =>
-                action != JsonTreeEditAction.editKey &&
-                action != JsonTreeEditAction.editValue,
+                action != JsonEditAction.editKey &&
+                action != JsonEditAction.editValue,
           ),
         ),
       );
@@ -695,31 +874,32 @@ void main() {
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
 
-      final replace = tester.widget<IconButton>(
-        find.ancestor(
-          of: find.byTooltip('Replace'),
-          matching: find.byType(IconButton),
-        ),
+      final replace = tester.widget<JsonEditorIconButton>(
+        buttonLabeled('Replace'),
       );
-      final replaceAll = tester.widget<IconButton>(
-        find.ancestor(
-          of: find.byTooltip('Replace all'),
-          matching: find.byType(IconButton),
-        ),
+      final replaceAll = tester.widget<JsonEditorIconButton>(
+        buttonLabeled('Replace all'),
       );
       expect(replace.onPressed, isNull);
       expect(replaceAll.onPressed, isNull);
     });
 
     testWidgets('Enter replaces only the current match', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x', 'b': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()
+        ..loadValue({'a': 'x', 'b': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
           ),
         ),
       );
@@ -736,20 +916,26 @@ void main() {
           .map((node) => node.value)
           .toList();
       expect(values, ['y', 'x']);
-      expect(controller.undoCount, 1);
+      expect(document.undoCount, 1);
     });
 
     testWidgets('Enter replaces and Escape clears then collapses', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
           ),
         ),
       );
@@ -761,7 +947,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(controller.encode(), '{"a":"y"}');
+      expect(document.encode(), '{"a":"y"}');
 
       await tester.enterText(_replaceField, 'z');
       await tester.pumpAndSettle();
@@ -778,21 +964,27 @@ void main() {
     testWidgets('renders without overflow on wide, narrow, and RTL layouts', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': 'x',
           'b': [1, 2],
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       for (final direction in TextDirection.values) {
         for (final width in [320.0, 500.0, 900.0]) {
           await tester.pumpWidget(
             _wrap(
               JsonTree.controlled(
                 key: ValueKey('tree-$direction-$width'),
-                controller: controller,
+                document: controller.documentController,
+                session: controller,
                 readOnly: false,
                 showSearchBar: true,
+                initiallySearchVisible: true,
               ),
               direction: direction,
               width: width,
@@ -809,15 +1001,21 @@ void main() {
     });
 
     testWidgets('replace status is exposed as a live region', (tester) async {
-      final controller = JsonTreeController()..load({'a': 'x'});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 'x'});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       final semantics = tester.ensureSemantics();
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
+            document: controller.documentController,
+            session: controller,
             readOnly: false,
             showSearchBar: true,
+            initiallySearchVisible: true,
           ),
         ),
       );
@@ -826,7 +1024,7 @@ void main() {
       await _openReplace(tester);
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Replace'));
+      await tester.tap(buttonLabeled('Replace'));
       await tester.pumpAndSettle();
 
       final liveRegions = tester
@@ -834,7 +1032,7 @@ void main() {
           .where((widget) => widget.properties.liveRegion == true)
           .toList();
       expect(liveRegions, isNotEmpty);
-      expect(find.text('Replaced 1'), findsOneWidget);
+      expect(find.text('Replaced 1'), findsNothing);
       semantics.dispose();
     });
   });
@@ -845,7 +1043,7 @@ JsonTreeReplacementPlan planFor(
   JsonDocument document, {
   required String query,
   required String replacement,
-  JsonTreeSearchOptions options = JsonTreeSearchOptions.defaults,
+  JsonSearchOptions options = JsonSearchOptions.defaults,
   JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
   bool Function(JsonNode node, bool isKey)? canReplace,
 }) => buildReplacementEdits(

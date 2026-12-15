@@ -66,6 +66,12 @@ final List<ExampleDataset> exampleDatasets = <ExampleDataset>[
     localBuilder: buildOrderDataset,
   ),
   ExampleDataset(
+    id: 'people',
+    label: 'People (nested, missing cells)',
+    subtitle: 'Repeated cities, nested addresses, gaps',
+    localBuilder: buildPeopleDataset,
+  ),
+  ExampleDataset(
     id: 'large',
     label: 'Large (2,500 items)',
     subtitle: '~22,500 nodes',
@@ -188,6 +194,47 @@ Object buildOrderDataset() => {
   ],
   'trackingUrl': 'https://example.com/track/ORD-2026-90412',
   'notes': null,
+};
+
+/// Builds a people dataset with nested objects, repeated values, and
+/// missing cells — shaped to exercise Table search, filtering, scope,
+/// and row selection across all three modes.
+Object buildPeopleDataset() => <String, Object?>{
+  'people': <Object?>[
+    <String, Object?>{
+      'id': 1,
+      'name': 'Ada Lovelace',
+      'city': 'London',
+      'address': {'city': 'London', 'zip': 'SW1A'},
+      'tags': ['math', 'poetry'],
+      'active': true,
+    },
+    <String, Object?>{
+      'id': 2,
+      'name': 'Alan Turing',
+      'city': 'London',
+      'address': {'city': 'London'},
+      'tags': ['crypto'],
+      // 'active' intentionally missing.
+    },
+    <String, Object?>{
+      'id': 3,
+      'name': 'Grace Hopper',
+      // 'city' intentionally missing.
+      'address': {'city': 'New York', 'zip': '10001'},
+      'tags': <Object?>[],
+      'active': true,
+      'nickname': 'Amazing Grace',
+    },
+    <String, Object?>{
+      'id': 4,
+      'name': 'Edsger Dijkstra',
+      'city': 'Amsterdam',
+      // 'address' intentionally missing.
+      'tags': ['math'],
+      'active': false,
+    },
+  ],
 };
 
 /// Generates a synthetic array of [count] objects for performance testing.

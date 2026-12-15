@@ -28,3 +28,9 @@ doc/
 example/.dart_tool/
 example/build/
 example/pubspec.lock
+
+# Tooling caches
+.ruff_cache/
+.claude/
+.agents/
+graphify-out/

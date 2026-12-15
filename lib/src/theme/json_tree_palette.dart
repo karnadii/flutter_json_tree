@@ -7,9 +7,9 @@ import 'color_contrast.dart';
 /// Defaults are contrast-checked for both light and dark surfaces and are
 /// deliberately independent of raw Material primary swatches.
 @immutable
-class JsonTreePalette {
+final class JsonEditorPalette {
   /// Creates a palette with explicit colors.
-  const JsonTreePalette({
+  const JsonEditorPalette({
     this.background,
     this.foreground,
     required this.key,
@@ -34,7 +34,7 @@ class JsonTreePalette {
   });
 
   /// Builds a palette from a Material [ColorScheme], honoring overrides.
-  factory JsonTreePalette.fromColorScheme(
+  factory JsonEditorPalette.fromColorScheme(
     ColorScheme scheme, {
     Color? background,
     Color? foreground,
@@ -59,7 +59,7 @@ class JsonTreePalette {
     Color? circularReference,
   }) {
     final isDark = scheme.brightness == Brightness.dark;
-    return JsonTreePalette(
+    return JsonEditorPalette(
       background: background ?? scheme.surface,
       foreground: foreground ?? scheme.onSurface,
       key: key ?? scheme.primary,
@@ -94,7 +94,7 @@ class JsonTreePalette {
   /// against [background]; when none does, white or black is picked by
   /// measured contrast. Selection fill, active-match contrast, hover fill, and
   /// error tones adapt to whether the highlight background is light or dark.
-  factory JsonTreePalette.fromHighlightTheme(
+  factory JsonEditorPalette.fromHighlightTheme(
     Map<String, TextStyle> theme, {
     Color? background,
     Color? foreground,
@@ -148,7 +148,7 @@ class JsonTreePalette {
             : defaults.matchText);
     final resolvedActiveMatch = currentMatchFill ?? resolvedRing;
 
-    return JsonTreePalette(
+    return JsonEditorPalette(
       background: surface,
       foreground:
           foreground ??
@@ -269,7 +269,7 @@ class JsonTreePalette {
   final Color? circularReference;
 
   /// Accessible standalone defaults.
-  static const JsonTreePalette defaults = JsonTreePalette(
+  static const JsonEditorPalette defaults = JsonEditorPalette(
     foreground: Color(0xFF424242),
     key: Color(0xFF8E24AA),
     string: Color(0xFF00796B),
@@ -284,83 +284,70 @@ class JsonTreePalette {
 
   /// Returns a copy with the given colors replaced.
   ///
-  /// Nullable colors can be reset to `null` by setting the matching
-  /// `clear…` flag; without a flag, passing `null` leaves the color unchanged.
-  JsonTreePalette copyWith({
-    Color? background,
-    Color? foreground,
+  /// For nullable colors, omit the parameter to keep the current value,
+  /// pass `() => null` to clear it, or pass `() => color` to set it.
+  JsonEditorPalette copyWith({
+    ValueGetter<Color?>? background,
+    ValueGetter<Color?>? foreground,
     Color? key,
     Color? string,
     Color? number,
     Color? boolean,
     Color? nullValue,
     Color? bracket,
-    Color? actionIcon,
-    Color? matchFill,
-    Color? matchText,
-    Color? currentMatchFill,
-    Color? currentMatchText,
+    ValueGetter<Color?>? actionIcon,
+    ValueGetter<Color?>? matchFill,
+    ValueGetter<Color?>? matchText,
+    ValueGetter<Color?>? currentMatchFill,
+    ValueGetter<Color?>? currentMatchText,
     Color? focusRing,
     Color? selectionFill,
-    Color? selectionBorder,
-    Color? hoverFill,
-    Color? actionBackground,
-    Color? link,
-    Color? error,
-    Color? circularReference,
-    bool clearBackground = false,
-    bool clearForeground = false,
-    bool clearActionIcon = false,
-    bool clearMatchFill = false,
-    bool clearMatchText = false,
-    bool clearCurrentMatchFill = false,
-    bool clearCurrentMatchText = false,
-    bool clearSelectionBorder = false,
-    bool clearHoverFill = false,
-    bool clearActionBackground = false,
-    bool clearLink = false,
-    bool clearError = false,
-    bool clearCircularReference = false,
+    ValueGetter<Color?>? selectionBorder,
+    ValueGetter<Color?>? hoverFill,
+    ValueGetter<Color?>? actionBackground,
+    ValueGetter<Color?>? link,
+    ValueGetter<Color?>? error,
+    ValueGetter<Color?>? circularReference,
   }) {
-    return JsonTreePalette(
-      background: clearBackground ? null : background ?? this.background,
-      foreground: clearForeground ? null : foreground ?? this.foreground,
+    return JsonEditorPalette(
+      background: background == null ? this.background : background(),
+      foreground: foreground == null ? this.foreground : foreground(),
       key: key ?? this.key,
       string: string ?? this.string,
       number: number ?? this.number,
       boolean: boolean ?? this.boolean,
       nullValue: nullValue ?? this.nullValue,
       bracket: bracket ?? this.bracket,
-      actionIcon: clearActionIcon ? null : actionIcon ?? this.actionIcon,
-      matchFill: clearMatchFill ? null : matchFill ?? this.matchFill,
-      matchText: clearMatchText ? null : matchText ?? this.matchText,
-      currentMatchFill: clearCurrentMatchFill
-          ? null
-          : currentMatchFill ?? this.currentMatchFill,
-      currentMatchText: clearCurrentMatchText
-          ? null
-          : currentMatchText ?? this.currentMatchText,
+      actionIcon: actionIcon == null ? this.actionIcon : actionIcon(),
+      matchFill: matchFill == null ? this.matchFill : matchFill(),
+      matchText: matchText == null ? this.matchText : matchText(),
+      currentMatchFill: currentMatchFill == null
+          ? this.currentMatchFill
+          : currentMatchFill(),
+      currentMatchText: currentMatchText == null
+          ? this.currentMatchText
+          : currentMatchText(),
       focusRing: focusRing ?? this.focusRing,
       selectionFill: selectionFill ?? this.selectionFill,
-      selectionBorder: clearSelectionBorder
-          ? null
-          : selectionBorder ?? this.selectionBorder,
-      hoverFill: clearHoverFill ? null : hoverFill ?? this.hoverFill,
-      actionBackground: clearActionBackground
-          ? null
-          : actionBackground ?? this.actionBackground,
-      link: clearLink ? null : link ?? this.link,
-      error: clearError ? null : error ?? this.error,
-      circularReference: clearCircularReference
-          ? null
-          : circularReference ?? this.circularReference,
+      selectionBorder: selectionBorder == null
+          ? this.selectionBorder
+          : selectionBorder(),
+      hoverFill: hoverFill == null ? this.hoverFill : hoverFill(),
+      actionBackground: actionBackground == null
+          ? this.actionBackground
+          : actionBackground(),
+      link: link == null ? this.link : link(),
+      error: error == null ? this.error : error(),
+      circularReference: circularReference == null
+          ? this.circularReference
+          : circularReference(),
     );
   }
 
   /// Linearly interpolates between two palettes.
-  static JsonTreePalette? lerp(
-    JsonTreePalette? a,
-    JsonTreePalette? b,
+  static JsonEditorPalette? lerp(
+    JsonEditorPalette? a,
+    JsonEditorPalette? b,
     double t,
   ) {
     if (a == null) return b;
@@ -368,7 +355,7 @@ class JsonTreePalette {
     if (t <= 0) return a;
     if (t >= 1) return b;
     Color? mix(Color? x, Color? y) => Color.lerp(x, y, t);
-    return JsonTreePalette(
+    return JsonEditorPalette(
       background: mix(a.background, b.background),
       foreground: mix(a.foreground, b.foreground),
       key: Color.lerp(a.key, b.key, t)!,
@@ -457,7 +444,7 @@ class JsonTreePalette {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreePalette &&
+      other is JsonEditorPalette &&
           background == other.background &&
           foreground == other.foreground &&
           key == other.key &&

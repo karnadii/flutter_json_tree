@@ -8,7 +8,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 
 /// Controls when a row's overlay action bar is shown.
-enum JsonTreeRowActionsVisibility {
+enum JsonEditorRowActionsVisibility {
   /// Actions appear while the row is hovered or has keyboard focus.
   ///
   /// This is the default and matches pointer and keyboard use, but leaves the
@@ -55,10 +55,10 @@ class JsonTreeRowActions extends StatelessWidget {
   final JsonNode node;
 
   /// Resolved style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Localized labels.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Ambient tree background color kept for caller context.
   final Color backgroundColor;
@@ -104,10 +104,10 @@ class JsonTreeRowActions extends StatelessWidget {
     final iconColor =
         style.palette.actionIcon ??
         style.palette.bracket.withValues(alpha: 0.8);
-    final extent = JsonTreeChromeMetrics.selectionExtentFor(style.metrics);
+    final extent = JsonEditorChromeMetrics.selectionExtentFor(style.metrics);
     final buttonHeight = math.min(extent, height);
     final iconSize = math.min(
-      JsonTreeChromeMetrics.rowActionIconSizeFor(extent),
+      JsonEditorChromeMetrics.rowActionIconSizeFor(extent),
       buttonHeight * 0.78,
     );
     final gap = style.metrics.verticalPadding <= 0 ? 1.0 : 2.0;
@@ -116,13 +116,27 @@ class JsonTreeRowActions extends StatelessWidget {
         .toDouble();
     final actions = <Widget>[];
 
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final buttonStyle = ButtonStyle(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            chrome.buttonRadius.clamp(0.0, buttonHeight / 2),
+          ),
+        ),
+      ),
+    );
+    final accent = style.palette.focusRing;
+
     Widget actionButton({
       required IconData icon,
       required String tooltip,
       required VoidCallback onPressed,
+      Color? color,
     }) => IconButton(
-      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-      icon: Icon(icon, size: iconSize, color: iconColor),
+      style: buttonStyle,
+      icon: Icon(icon, size: iconSize, color: color ?? iconColor),
       tooltip: tooltip,
       padding: EdgeInsets.zero,
       constraints: BoxConstraints.tightFor(width: extent, height: buttonHeight),
@@ -188,41 +202,21 @@ class JsonTreeRowActions extends StatelessWidget {
         }
       } else {
         actions.addAll([
-          IconButton(
-            style: const ButtonStyle(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            icon: Icon(
-              copiedKind == 'value'
-                  ? style.icons.copied
-                  : style.icons.copyValue,
-              size: iconSize,
-              color: iconColor,
-            ),
+          actionButton(
+            icon: copiedKind == 'value'
+                ? style.icons.copied
+                : style.icons.copyValue,
             tooltip: node.isCollection ? strings.copyJson : strings.copyValue,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(
-              width: extent,
-              height: buttonHeight,
-            ),
+            color: copiedKind == 'value' ? accent : iconColor,
             onPressed: onCopyValue,
           ),
           SizedBox(width: gap),
-          IconButton(
-            style: const ButtonStyle(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            icon: Icon(
-              copiedKind == 'path' ? style.icons.copied : style.icons.copyPath,
-              size: iconSize,
-              color: iconColor,
-            ),
+          actionButton(
+            icon: copiedKind == 'path'
+                ? style.icons.copied
+                : style.icons.copyPath,
             tooltip: strings.copyPath,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(
-              width: extent,
-              height: buttonHeight,
-            ),
+            color: copiedKind == 'path' ? accent : iconColor,
             onPressed: onCopyPath,
           ),
         ]);

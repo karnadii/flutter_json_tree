@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   test('palette factories, overrides, lerp and equality', () {
     const scheme = ColorScheme.light();
-    final fromScheme = JsonTreePalette.fromColorScheme(
+    final fromScheme = JsonEditorPalette.fromColorScheme(
       scheme,
       key: const Color(0xFF123456),
     );
@@ -14,7 +14,7 @@ void main() {
     expect(fromScheme.focusRing, scheme.primary);
     expect(fromScheme.selectionFill, isNotNull);
 
-    final fromTheme = JsonTreePalette.fromHighlightTheme({
+    final fromTheme = JsonEditorPalette.fromHighlightTheme({
       'string': const TextStyle(color: Color(0xFF00FF00)),
       'root': const TextStyle(backgroundColor: Color(0xFF111111)),
       'comment': const TextStyle(color: Color(0xFF888888)),
@@ -32,56 +32,59 @@ void main() {
     expect(copy.string, const Color(0xFF222222));
     expect(copy == fromScheme, isFalse);
     expect(copy.hashCode, isNot(fromScheme.hashCode));
-    expect(JsonTreePalette.lerp(null, fromScheme, 0.5), same(fromScheme));
-    expect(JsonTreePalette.lerp(fromScheme, null, 0.5), same(fromScheme));
-    expect(JsonTreePalette.lerp(fromScheme, fromTheme, 0), fromScheme);
-    expect(JsonTreePalette.lerp(fromScheme, fromTheme, 1), fromTheme);
-    final mixed = JsonTreePalette.lerp(fromScheme, fromTheme, 0.5)!;
+    expect(JsonEditorPalette.lerp(null, fromScheme, 0.5), same(fromScheme));
+    expect(JsonEditorPalette.lerp(fromScheme, null, 0.5), same(fromScheme));
+    expect(JsonEditorPalette.lerp(fromScheme, fromTheme, 0), fromScheme);
+    expect(JsonEditorPalette.lerp(fromScheme, fromTheme, 1), fromTheme);
+    final mixed = JsonEditorPalette.lerp(fromScheme, fromTheme, 0.5)!;
     expect(mixed.background, isNotNull);
     expect(mixed == mixed.copyWith(), isTrue);
   });
 
   test('metrics presets, adaptive, copyWith, lerp and equality', () {
-    expect(JsonTreeMetrics.sm.actionExtent, 22);
-    expect(JsonTreeMetrics.lg.menuItemHeight, 48);
-    expect(JsonTreeMetrics.lg.verticalPadding, 8);
-    expect(JsonTreeMetrics.defaults, JsonTreeMetrics.md);
+    expect(JsonEditorMetrics.sm.actionExtent, 22);
+    expect(JsonEditorMetrics.lg.menuItemHeight, 48);
+    expect(JsonEditorMetrics.lg.verticalPadding, 8);
+    expect(JsonEditorMetrics.defaults, JsonEditorMetrics.md);
 
-    final copy = JsonTreeMetrics.sm.copyWith(fontSize: 20);
+    final copy = JsonEditorMetrics.sm.copyWith(fontSize: 20);
     expect(copy.fontSize, 20);
-    expect(copy == JsonTreeMetrics.sm, isFalse);
-    expect(copy.hashCode, isNot(JsonTreeMetrics.sm.hashCode));
-    expect(JsonTreeMetrics.lerp(null, copy, 0.5), same(copy));
-    expect(JsonTreeMetrics.lerp(copy, null, 0.5), same(copy));
-    expect(JsonTreeMetrics.lerp(copy, JsonTreeMetrics.lg, 0), copy);
+    expect(copy == JsonEditorMetrics.sm, isFalse);
+    expect(copy.hashCode, isNot(JsonEditorMetrics.sm.hashCode));
+    expect(JsonEditorMetrics.lerp(null, copy, 0.5), same(copy));
+    expect(JsonEditorMetrics.lerp(copy, null, 0.5), same(copy));
+    expect(JsonEditorMetrics.lerp(copy, JsonEditorMetrics.lg, 0), copy);
     expect(
-      JsonTreeMetrics.lerp(copy, JsonTreeMetrics.lg, 1),
-      JsonTreeMetrics.lg,
+      JsonEditorMetrics.lerp(copy, JsonEditorMetrics.lg, 1),
+      JsonEditorMetrics.lg,
     );
-    expect(JsonTreeMetrics.lerp(copy, JsonTreeMetrics.lg, 0.7), isNot(copy));
+    expect(
+      JsonEditorMetrics.lerp(copy, JsonEditorMetrics.lg, 0.7),
+      isNot(copy),
+    );
   });
 
   test('guide style value semantics', () {
-    const a = JsonTreeGuideStyle(
+    const a = JsonEditorGuideStyle(
       visible: true,
-      pattern: JsonTreeGuidePattern.solid,
+      pattern: JsonEditorGuidePattern.solid,
     );
-    const b = JsonTreeGuideStyle(visible: false, width: 2);
+    const b = JsonEditorGuideStyle(visible: false, width: 2);
     expect(a.copyWith(width: 3).width, 3);
     expect(a == b, isFalse);
     expect(a.hashCode, isNot(b.hashCode));
-    expect(JsonTreeGuideStyle.lerp(null, a, 0.5), same(a));
-    expect(JsonTreeGuideStyle.lerp(a, null, 0.5), same(a));
-    expect(JsonTreeGuideStyle.lerp(a, b, 0), a);
-    expect(JsonTreeGuideStyle.lerp(a, b, 1), b);
-    expect(JsonTreeGuideStyle.lerp(a, b, 0.5)!.visible, isFalse);
+    expect(JsonEditorGuideStyle.lerp(null, a, 0.5), same(a));
+    expect(JsonEditorGuideStyle.lerp(a, null, 0.5), same(a));
+    expect(JsonEditorGuideStyle.lerp(a, b, 0), a);
+    expect(JsonEditorGuideStyle.lerp(a, b, 1), b);
+    expect(JsonEditorGuideStyle.lerp(a, b, 0.5)!.visible, isFalse);
   });
 
   test('style composition, factories, getters, lerp and equality', () {
     const scheme = ColorScheme.dark();
-    final style = JsonTreeStyle.fromColorScheme(
+    final style = JsonEditorStyle.fromColorScheme(
       scheme,
-      metrics: const JsonTreeMetrics(fontSize: 16),
+      metrics: const JsonEditorMetrics(fontSize: 16),
     );
     expect(style.metrics.fontSize, 16);
     expect(style.keyTextStyle, style.keyTextStyle);
@@ -93,22 +96,25 @@ void main() {
     expect(style.palette.focusRing, scheme.primary);
     expect(style.palette.selectionFill, isNotNull);
     expect(style.guides.visible, isTrue);
-    expect(style.guides.pattern, JsonTreeGuidePattern.dashed);
-    expect(style.format.showBrackets, isTrue);
+    expect(style.guides.pattern, JsonEditorGuidePattern.dashed);
+    expect(JsonTreeFormat.defaults.showBrackets, isTrue);
     expect(style.icons.expanded, Icons.expand_more);
     expect(style.icons.collapsed, Icons.chevron_right);
     expect(style.expandAnimationDuration, const Duration(milliseconds: 150));
 
-    final themed = JsonTreeStyle.fromHighlightTheme({
+    final themed = JsonEditorStyle.fromHighlightTheme({
       'attr': const TextStyle(color: Color(0xFF123456)),
     });
     expect(themed.palette.key, const Color(0xFF123456));
 
     final copy = style.copyWith(
-      palette: JsonTreePalette.defaults,
-      metrics: JsonTreeMetrics.lg,
-      guides: const JsonTreeGuideStyle(visible: false),
-      icons: const JsonTreeIcons(expanded: Icons.add, collapsed: Icons.remove),
+      palette: JsonEditorPalette.defaults,
+      metrics: JsonEditorMetrics.lg,
+      guides: const JsonEditorGuideStyle(visible: false),
+      icons: const JsonEditorIcons(
+        expanded: Icons.add,
+        collapsed: Icons.remove,
+      ),
       expandAnimationDuration: const Duration(milliseconds: 10),
     );
     expect(copy.guides.visible, isFalse);
@@ -118,41 +124,41 @@ void main() {
     expect(copy == style, isFalse);
     expect(copy.hashCode, isNot(style.hashCode));
 
-    expect(JsonTreeStyle.lerp(null, style, 0.5), same(style));
-    expect(JsonTreeStyle.lerp(style, null, 0.5), same(style));
-    final mixed = JsonTreeStyle.lerp(style, copy, 0.5)!;
+    expect(JsonEditorStyle.lerp(null, style, 0.5), same(style));
+    expect(JsonEditorStyle.lerp(style, null, 0.5), same(style));
+    final mixed = JsonEditorStyle.lerp(style, copy, 0.5)!;
     expect(mixed.icons.expanded, Icons.add);
     expect(mixed.expandAnimationDuration, isNotNull);
-    expect(JsonTreeStyle.lerp(style, JsonTreeStyle.defaults, 0), style);
+    expect(JsonEditorStyle.lerp(style, JsonEditorStyle.defaults, 0), style);
     expect(
-      JsonTreeStyle.lerp(style, JsonTreeStyle.defaults, 1),
-      JsonTreeStyle.defaults,
+      JsonEditorStyle.lerp(style, JsonEditorStyle.defaults, 1),
+      JsonEditorStyle.defaults,
     );
   });
 
   test('theme extension resolves styles', () {
     const scheme = ColorScheme.light();
-    final theme = JsonTreeTheme.fromColorScheme(scheme);
+    final theme = JsonEditorTheme.fromColorScheme(scheme);
     expect(theme.style.palette.key, scheme.primary);
     expect(
-      theme.copyWith(style: JsonTreeStyle.defaults).style,
-      JsonTreeStyle.defaults,
+      theme.copyWith(style: JsonEditorStyle.defaults).style,
+      JsonEditorStyle.defaults,
     );
     expect(theme.lerp(theme, 0.5).style, isNotNull);
   });
 
-  testWidgets('JsonTreeTheme.of and styleOf return null when absent', (
+  testWidgets('JsonEditorTheme.of and styleOf return null when absent', (
     tester,
   ) async {
-    JsonTreeTheme? resolvedTheme;
-    JsonTreeStyle? resolvedStyle;
+    JsonEditorTheme? resolvedTheme;
+    JsonEditorStyle? resolvedStyle;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) {
-            resolvedTheme = JsonTreeTheme.of(context);
-            resolvedStyle = JsonTreeTheme.styleOf(context);
+            resolvedTheme = JsonEditorTheme.of(context);
+            resolvedStyle = JsonEditorTheme.styleOf(context);
             return const SizedBox.shrink();
           },
         ),
@@ -163,13 +169,13 @@ void main() {
   });
 
   test('metrics expose spacing measurements', () {
-    const metrics = JsonTreeMetrics();
+    const metrics = JsonEditorMetrics();
     expect(metrics.indentWidth, 16);
     expect(metrics.copyWith(indentWidth: 24).indentWidth, 24);
     expect(
-      JsonTreeMetrics.lerp(
+      JsonEditorMetrics.lerp(
         metrics,
-        const JsonTreeMetrics(indentWidth: 24),
+        const JsonEditorMetrics(indentWidth: 24),
         1,
       )!.indentWidth,
       24,
@@ -178,7 +184,7 @@ void main() {
 
   test('palette foreground and clear flags restore nullable colors', () {
     for (final scheme in const [ColorScheme.light(), ColorScheme.dark()]) {
-      final palette = JsonTreePalette.fromColorScheme(scheme);
+      final palette = JsonEditorPalette.fromColorScheme(scheme);
       expect(palette.foreground, scheme.onSurface);
       expect(palette.background, scheme.surface);
       expect(
@@ -187,18 +193,18 @@ void main() {
       );
     }
 
-    final full = JsonTreePalette.fromColorScheme(const ColorScheme.light());
+    final full = JsonEditorPalette.fromColorScheme(const ColorScheme.light());
     expect(full.matchFill, isNotNull);
     expect(full.currentMatchFill, isNotNull);
     expect(full.copyWith(matchFill: null).matchFill, full.matchFill);
     final cleared = full.copyWith(
-      clearBackground: true,
-      clearForeground: true,
-      clearActionIcon: true,
-      clearMatchFill: true,
-      clearMatchText: true,
-      clearCurrentMatchFill: true,
-      clearCurrentMatchText: true,
+      background: () => null,
+      foreground: () => null,
+      actionIcon: () => null,
+      matchFill: () => null,
+      matchText: () => null,
+      currentMatchFill: () => null,
+      currentMatchText: () => null,
     );
     expect(cleared.background, isNull);
     expect(cleared.foreground, isNull);
@@ -213,7 +219,7 @@ void main() {
   test(
     'highlight themes choose a contrast-checked focus ring and foreground',
     () {
-      final dark = JsonTreePalette.fromHighlightTheme({
+      final dark = JsonEditorPalette.fromHighlightTheme({
         'root': const TextStyle(backgroundColor: Color(0xFF101014)),
         'keyword': const TextStyle(color: Color(0xFFBB86FC)),
       });
@@ -221,7 +227,7 @@ void main() {
       expect(contrastRatio(dark.focusRing, dark.background!) >= 3, isTrue);
       expect(contrastRatio(dark.foreground!, dark.background!) >= 4.5, isTrue);
 
-      final plain = JsonTreePalette.fromHighlightTheme({
+      final plain = JsonEditorPalette.fromHighlightTheme({
         'root': const TextStyle(
           backgroundColor: Color(0xFFFAFAFA),
           color: Color(0xFF222222),
@@ -231,24 +237,24 @@ void main() {
       expect(plain.foreground, const Color(0xFF222222));
       expect(contrastRatio(plain.focusRing, plain.background!) >= 3, isTrue);
 
-      final fallback = JsonTreePalette.fromHighlightTheme({
+      final fallback = JsonEditorPalette.fromHighlightTheme({
         'plain': const TextStyle(color: Color(0xFF123456)),
       });
       // Without a surface there is no contrast to check, so the neutral
       // default is retained.
-      expect(fallback.foreground, JsonTreePalette.defaults.foreground);
+      expect(fallback.foreground, JsonEditorPalette.defaults.foreground);
       expect(fallback.focusRing, isNotNull);
     },
   );
 
   test('chrome foreground is contrast-aware against the highlight surface', () {
-    final dark = JsonTreePalette.fromHighlightTheme({
+    final dark = JsonEditorPalette.fromHighlightTheme({
       'root': const TextStyle(backgroundColor: Color(0xFF101014)),
     });
     expect(dark.background, const Color(0xFF101014));
     expect(contrastRatio(dark.foreground!, dark.background!) >= 4.5, isTrue);
 
-    final darkBadToken = JsonTreePalette.fromHighlightTheme({
+    final darkBadToken = JsonEditorPalette.fromHighlightTheme({
       'root': const TextStyle(
         backgroundColor: Color(0xFF101014),
         color: Color(0xFF202024),
@@ -259,7 +265,7 @@ void main() {
       isTrue,
     );
 
-    final lightBadToken = JsonTreePalette.fromHighlightTheme({
+    final lightBadToken = JsonEditorPalette.fromHighlightTheme({
       'root': const TextStyle(
         backgroundColor: Color(0xFFFAFAFA),
         color: Color(0xFFEEEEEE),
@@ -273,68 +279,76 @@ void main() {
 
     // Explicit overrides and the no-surface default are unchanged.
     expect(
-      JsonTreePalette.fromHighlightTheme({
+      JsonEditorPalette.fromHighlightTheme({
         'root': const TextStyle(backgroundColor: Color(0xFF101014)),
       }, foreground: const Color(0xFF123456)).foreground,
       const Color(0xFF123456),
     );
     expect(
-      JsonTreePalette.fromHighlightTheme({}).foreground,
-      JsonTreePalette.defaults.foreground,
+      JsonEditorPalette.fromHighlightTheme({}).foreground,
+      JsonEditorPalette.defaults.foreground,
     );
   });
 
   test('foreground participates in palette copyWith, lerp and equality', () {
-    final a = JsonTreePalette.fromColorScheme(const ColorScheme.light());
-    final b = a.copyWith(foreground: const Color(0xFF111111));
+    final a = JsonEditorPalette.fromColorScheme(const ColorScheme.light());
+    final b = a.copyWith(foreground: () => const Color(0xFF111111));
     expect(b.foreground, const Color(0xFF111111));
     expect(b == a, isFalse);
     expect(b.hashCode, isNot(a.hashCode));
-    expect(b.copyWith(clearForeground: true).foreground, isNull);
-    expect(JsonTreePalette.lerp(a, b, 0)!.foreground, a.foreground);
-    expect(JsonTreePalette.lerp(a, b, 1)!.foreground, b.foreground);
-    expect(JsonTreePalette.lerp(a, b, 0.5)!.foreground, isNot(a.foreground));
+    expect(b.copyWith(foreground: () => null).foreground, isNull);
+    expect(JsonEditorPalette.lerp(a, b, 0)!.foreground, a.foreground);
+    expect(JsonEditorPalette.lerp(a, b, 1)!.foreground, b.foreground);
+    expect(JsonEditorPalette.lerp(a, b, 0.5)!.foreground, isNot(a.foreground));
     expect(a.copyWith().foreground, a.foreground);
   });
 
   test('style exposes chrome colors and theme equality is value-based', () {
     const scheme = ColorScheme.light();
-    final style = JsonTreeStyle.fromColorScheme(scheme);
+    final style = JsonEditorStyle.fromColorScheme(scheme);
     expect(style.palette.background, scheme.surface);
     expect(style.palette.foreground, scheme.onSurface);
 
-    final a = JsonTreeTheme.fromColorScheme(scheme);
-    final b = JsonTreeTheme.fromColorScheme(scheme);
+    final a = JsonEditorTheme.fromColorScheme(scheme);
+    final b = JsonEditorTheme.fromColorScheme(scheme);
     expect(a, b);
     expect(a.hashCode, b.hashCode);
-    expect(a.copyWith(style: JsonTreeStyle.defaults) == a, isFalse);
+    expect(a.copyWith(style: JsonEditorStyle.defaults) == a, isFalse);
   });
 
   test('strings equality and helpers', () {
-    const a = JsonTreeStrings();
-    const b = JsonTreeStrings();
+    const a = JsonEditorStrings();
+    const b = JsonEditorStrings();
     expect(a, b);
     expect(a.hashCode, b.hashCode);
     expect(a.childrenLabel(isObject: true, count: 1), 'property');
     expect(a.childrenLabel(isObject: false, count: 2), 'items');
     expect(a.matchCount(current: 1, total: 2), '1 of 2');
     expect(a.selectedCount(3), '3 selected');
-    expect(const JsonTreeStrings(copied: 'Copied!') == a, isFalse);
+    expect(const JsonEditorStrings(copied: 'Copied!') == a, isFalse);
+    expect(a.revert, 'Revert');
+    expect(a.copyRow, 'Copy row');
+    expect(const JsonEditorStrings(revert: 'Back') == a, isFalse);
+    expect(const JsonEditorStrings(copyRow: 'Copy') == a, isFalse);
 
     final custom = a.copyWith(
       matchCountTemplate: '{current}/{total}',
       selectedCountTemplate: '{count} items',
       clearSelection: 'Clear',
       selectAll: 'All',
+      revert: 'Discard draft',
+      copyRow: 'Copy this row',
     );
     expect(custom.matchCount(current: 2, total: 5), '2/5');
     expect(custom.selectedCount(4), '4 items');
     expect(custom.clearSelection, 'Clear');
     expect(custom.selectAll, 'All');
+    expect(custom.revert, 'Discard draft');
+    expect(custom.copyRow, 'Copy this row');
   });
 
   test('icons defaults, copyWith, equality and hashCode', () {
-    const a = JsonTreeIcons.defaults;
+    const a = JsonEditorIcons.defaults;
     final b = a.copyWith(
       expanded: Icons.add,
       collapsed: Icons.remove,
@@ -355,7 +369,7 @@ void main() {
   test(
     'palette extended colors, clear flags, lerp and dark highlight theme',
     () {
-      final schemePalette = JsonTreePalette.fromColorScheme(
+      final schemePalette = JsonEditorPalette.fromColorScheme(
         const ColorScheme.dark(),
       );
       expect(schemePalette.hoverFill, isNotNull);
@@ -364,10 +378,10 @@ void main() {
       expect(schemePalette.circularReference, isNotNull);
 
       final cleared = schemePalette.copyWith(
-        clearHoverFill: true,
-        clearLink: true,
-        clearError: true,
-        clearCircularReference: true,
+        hoverFill: () => null,
+        link: () => null,
+        error: () => null,
+        circularReference: () => null,
       );
       expect(cleared.hoverFill, isNull);
       expect(cleared.link, isNull);
@@ -375,7 +389,7 @@ void main() {
       expect(cleared.circularReference, isNull);
       expect(cleared == schemePalette, isFalse);
 
-      final darkHighlight = JsonTreePalette.fromHighlightTheme({
+      final darkHighlight = JsonEditorPalette.fromHighlightTheme({
         'root': const TextStyle(
           backgroundColor: Color(0xFF181825),
           color: Color(0xFFCDD6F4),
@@ -394,38 +408,38 @@ void main() {
       expect(darkHighlight.hoverFill, isNotNull);
       expect(darkHighlight.error, isNotNull);
 
-      final mixed = JsonTreePalette.lerp(schemePalette, darkHighlight, 0.5)!;
+      final mixed = JsonEditorPalette.lerp(schemePalette, darkHighlight, 0.5)!;
       expect(mixed.hoverFill, isNotNull);
       expect(mixed.error, isNotNull);
     },
   );
 
-  test('guide style color, clearColor, lerp and equality', () {
-    const a = JsonTreeGuideStyle(color: Color(0xFF123456));
-    const b = JsonTreeGuideStyle(color: Color(0xFF654321));
-    expect(a.copyWith(clearColor: true).color, isNull);
+  test('guide style color clearing, lerp and equality', () {
+    const a = JsonEditorGuideStyle(color: Color(0xFF123456));
+    const b = JsonEditorGuideStyle(color: Color(0xFF654321));
+    expect(a.copyWith(color: () => null).color, isNull);
     expect(a == b, isFalse);
     expect(a.hashCode, isNot(b.hashCode));
-    expect(JsonTreeGuideStyle.lerp(a, b, 0.5)!.color, isNotNull);
+    expect(JsonEditorGuideStyle.lerp(a, b, 0.5)!.color, isNotNull);
   });
 
-  test('metrics spacing, format fields, and clearFontFamily', () {
-    const base = JsonTreeMetrics();
+  test('metrics spacing, format fields, and fontFamily clearing', () {
+    const base = JsonEditorMetrics();
     expect(base.fontFamily, isNull);
     expect(base.fontFamilyFallback, isNotEmpty);
     expect(base.horizontalPadding, 4);
     expect(base.borderRadius, 12);
 
     final custom = base.copyWith(
-      fontFamily: 'JetBrains Mono',
+      fontFamily: () => 'JetBrains Mono',
       horizontalPadding: 8,
       borderRadius: 6,
     );
     expect(custom.fontFamily, 'JetBrains Mono');
-    expect(custom.copyWith(clearFontFamily: true).fontFamily, isNull);
+    expect(custom.copyWith(fontFamily: () => null).fontFamily, isNull);
     expect(custom == base, isFalse);
     expect(custom.hashCode, isNot(base.hashCode));
-    expect(JsonTreeMetrics.lerp(base, custom, 0.5)!.horizontalPadding, 6);
+    expect(JsonEditorMetrics.lerp(base, custom, 0.5)!.horizontalPadding, 6);
 
     const baseFormat = JsonTreeFormat();
     expect(baseFormat.showBrackets, isTrue);
@@ -438,16 +452,18 @@ void main() {
       quoteKeys: true,
       keyValueSeparator: ': ',
     );
-    expect(JsonTreeFormat.lerp(baseFormat, customFormat, 0.7)!.quoteKeys, true);
+    expect(customFormat.quoteKeys, isTrue);
+    expect(customFormat.showBrackets, isFalse);
+    expect(customFormat == baseFormat, isFalse);
   });
 
   testWidgets('adaptive metrics and style adjust to platform and viewport', (
     tester,
   ) async {
-    late JsonTreeMetrics mobileNarrow;
-    late JsonTreeMetrics tabletWide;
-    late JsonTreeMetrics desktopWide;
-    late JsonTreeStyle resolvedDefault;
+    late JsonEditorMetrics mobileNarrow;
+    late JsonEditorMetrics tabletWide;
+    late JsonEditorMetrics desktopWide;
+    late JsonEditorStyle resolvedDefault;
 
     Widget probe(
       TargetPlatform platform,
@@ -471,8 +487,8 @@ void main() {
 
     await tester.pumpWidget(
       probe(TargetPlatform.android, const Size(375, 812), (context) {
-        mobileNarrow = JsonTreeMetrics.adaptive(context);
-        resolvedDefault = JsonTreeTheme.resolve(context);
+        mobileNarrow = JsonEditorMetrics.adaptive(context);
+        resolvedDefault = JsonEditorTheme.resolve(context);
       }),
     );
     expect(mobileNarrow.fontSize, 13);
@@ -483,7 +499,7 @@ void main() {
 
     await tester.pumpWidget(
       probe(TargetPlatform.iOS, const Size(800, 1024), (context) {
-        tabletWide = JsonTreeMetrics.adaptive(context);
+        tabletWide = JsonEditorMetrics.adaptive(context);
       }),
     );
     expect(tabletWide.fontSize, 14);
@@ -492,7 +508,7 @@ void main() {
 
     await tester.pumpWidget(
       probe(TargetPlatform.macOS, const Size(1280, 800), (context) {
-        desktopWide = JsonTreeMetrics.adaptive(context);
+        desktopWide = JsonEditorMetrics.adaptive(context);
       }),
     );
     expect(desktopWide.fontSize, 14);
@@ -502,7 +518,7 @@ void main() {
   });
 
   test('palette selectionBorder/actionBackground, selectionIndicator, guide layout, and format rootLabel support copyWith, clear flags, lerp, and equality', () {
-    final fromScheme = JsonTreePalette.fromColorScheme(
+    final fromScheme = JsonEditorPalette.fromColorScheme(
       const ColorScheme.dark(),
       selectionBorder: const Color(0xFF11AAFF),
       actionBackground: const Color(0xFF222233),
@@ -510,7 +526,7 @@ void main() {
     expect(fromScheme.selectionBorder, const Color(0xFF11AAFF));
     expect(fromScheme.actionBackground, const Color(0xFF222233));
 
-    final fromHighlight = JsonTreePalette.fromHighlightTheme({
+    final fromHighlight = JsonEditorPalette.fromHighlightTheme({
       'root': const TextStyle(backgroundColor: Color(0xFF181825)),
       'keyword': const TextStyle(color: Color(0xFF89B4FA)),
     });
@@ -518,63 +534,67 @@ void main() {
     expect(fromHighlight.actionBackground, isNull);
 
     final cleared = fromScheme.copyWith(
-      clearSelectionBorder: true,
-      clearActionBackground: true,
+      selectionBorder: () => null,
+      actionBackground: () => null,
     );
     expect(cleared.selectionBorder, isNull);
     expect(cleared.actionBackground, isNull);
     expect(cleared == fromScheme, isFalse);
     expect(cleared.hashCode, isNot(fromScheme.hashCode));
 
-    final mixedPalette = JsonTreePalette.lerp(
+    final mixedPalette = JsonEditorPalette.lerp(
       fromScheme,
-      fromHighlight.copyWith(actionBackground: const Color(0xFF444466)),
+      fromHighlight.copyWith(actionBackground: () => const Color(0xFF444466)),
       0.5,
     )!;
     expect(mixedPalette.selectionBorder, isNotNull);
     expect(mixedPalette.actionBackground, isNotNull);
 
-    const defaultStyle = JsonTreeStyle();
+    const defaultStyle = JsonEditorStyle();
     expect(
       defaultStyle.selectionIndicator,
-      JsonTreeSelectionIndicator.highlight,
+      JsonEditorSelectionIndicator.highlight,
     );
     final checkboxStyle = defaultStyle.copyWith(
       palette: fromScheme,
-      selectionIndicator: JsonTreeSelectionIndicator.checkbox,
+      selectionIndicator: JsonEditorSelectionIndicator.checkbox,
     );
     expect(
       checkboxStyle.selectionIndicator,
-      JsonTreeSelectionIndicator.checkbox,
+      JsonEditorSelectionIndicator.checkbox,
     );
     expect(checkboxStyle == defaultStyle, isFalse);
     expect(checkboxStyle.hashCode, isNot(defaultStyle.hashCode));
     expect(
-      JsonTreeStyle.lerp(defaultStyle, checkboxStyle, 0.75)!.selectionIndicator,
-      JsonTreeSelectionIndicator.checkbox,
+      JsonEditorStyle.lerp(
+        defaultStyle,
+        checkboxStyle,
+        0.75,
+      )!.selectionIndicator,
+      JsonEditorSelectionIndicator.checkbox,
     );
     expect(checkboxStyle.palette.selectionBorder, const Color(0xFF11AAFF));
     expect(checkboxStyle.palette.actionBackground, const Color(0xFF222233));
 
-    const codeGuides = JsonTreeGuideStyle(layout: JsonTreeGuideLayout.code);
-    const treeGuides = JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree);
-    expect(codeGuides.layout, JsonTreeGuideLayout.code);
+    const codeGuides = JsonEditorGuideStyle(layout: JsonEditorGuideLayout.code);
+    const treeGuides = JsonEditorGuideStyle(layout: JsonEditorGuideLayout.tree);
+    expect(codeGuides.layout, JsonEditorGuideLayout.code);
     expect(treeGuides == codeGuides, isFalse);
     expect(treeGuides.hashCode, isNot(codeGuides.hashCode));
     expect(
-      codeGuides.copyWith(layout: JsonTreeGuideLayout.tree).layout,
-      JsonTreeGuideLayout.tree,
+      codeGuides.copyWith(layout: JsonEditorGuideLayout.tree).layout,
+      JsonEditorGuideLayout.tree,
     );
     expect(
-      JsonTreeGuideStyle.lerp(codeGuides, treeGuides, 0.75)!.layout,
-      JsonTreeGuideLayout.tree,
+      JsonEditorGuideStyle.lerp(codeGuides, treeGuides, 0.75)!.layout,
+      JsonEditorGuideLayout.tree,
     );
     expect(
-      const JsonTreeStyle(guides: treeGuides).guides.layout,
-      JsonTreeGuideLayout.tree,
+      const JsonEditorStyle(guides: treeGuides).guides.layout,
+      JsonEditorGuideLayout.tree,
     );
 
-    const icons = JsonTreeIcons.defaults;
+    const icons = JsonEditorIcons.defaults;
     final customIcons = icons.copyWith(
       selectAll: Icons.done_all,
       filter: Icons.filter_list,
@@ -584,7 +604,7 @@ void main() {
     expect(customIcons == icons, isFalse);
     expect(customIcons.hashCode, isNot(icons.hashCode));
 
-    const strings = JsonTreeStrings.defaults;
+    const strings = JsonEditorStrings.defaults;
     final customStrings = strings.copyWith(
       closeSearch: 'Dismiss',
       circularReference: '[Cycle]',
@@ -596,44 +616,43 @@ void main() {
 
     const defaultFormat = JsonTreeFormat();
     expect(defaultFormat.rootLabel, isNull);
-    final rootFormat = defaultFormat.copyWith(rootLabel: 'root');
+    final rootFormat = defaultFormat.copyWith(rootLabel: () => 'root');
     expect(rootFormat.rootLabel, 'root');
-    expect(rootFormat.copyWith(clearRootLabel: true).rootLabel, isNull);
+    expect(rootFormat.copyWith(rootLabel: () => null).rootLabel, isNull);
     expect(rootFormat == defaultFormat, isFalse);
     expect(rootFormat.hashCode, isNot(defaultFormat.hashCode));
-    expect(
-      JsonTreeFormat.lerp(defaultFormat, rootFormat, 0.75)!.rootLabel,
-      'root',
-    );
-    expect(JsonTreeStyle(format: rootFormat).format.rootLabel, 'root');
+    expect(rootFormat.rootLabel, 'root');
   });
 
   test('xs preset, checkbox indicator, and legacy metric aliases', () {
-    expect(JsonTreeMetrics.xs.fontSize, 12);
-    expect(JsonTreeMetrics.xs.verticalPadding, 0);
-    expect(JsonTreeMetrics.xs.actionExtent, 18);
-    expect(JsonTreeMetrics.xs.menuItemHeight, 32);
-    expect(JsonTreeMetrics.xs.indentWidth, 12);
-    expect(JsonTreeMetrics.xs.borderRadius, 6);
+    expect(JsonEditorMetrics.xs.fontSize, 12);
+    expect(JsonEditorMetrics.xs.verticalPadding, 0);
+    expect(JsonEditorMetrics.xs.actionExtent, 18);
+    expect(JsonEditorMetrics.xs.menuItemHeight, 32);
+    expect(JsonEditorMetrics.xs.indentWidth, 12);
+    expect(JsonEditorMetrics.xs.borderRadius, 6);
 
-    const inlineStyle = JsonTreeStyle(
-      selectionIndicator: JsonTreeSelectionIndicator.checkbox,
+    const inlineStyle = JsonEditorStyle(
+      selectionIndicator: JsonEditorSelectionIndicator.checkbox,
     );
-    expect(inlineStyle.selectionIndicator, JsonTreeSelectionIndicator.checkbox);
     expect(
-      JsonTreeStyle.lerp(
-        JsonTreeStyle.defaults,
+      inlineStyle.selectionIndicator,
+      JsonEditorSelectionIndicator.checkbox,
+    );
+    expect(
+      JsonEditorStyle.lerp(
+        JsonEditorStyle.defaults,
         inlineStyle,
         0.75,
       )!.selectionIndicator,
-      JsonTreeSelectionIndicator.checkbox,
+      JsonEditorSelectionIndicator.checkbox,
     );
   });
 
-  testWidgets('JsonTreeMetrics.fromSize resolves every JsonTreeSize', (
+  testWidgets('JsonEditorMetrics.fromSize resolves every JsonEditorSize', (
     tester,
   ) async {
-    late Map<JsonTreeSize, JsonTreeMetrics> resolved;
+    late Map<JsonEditorSize, JsonEditorMetrics> resolved;
     await tester.pumpWidget(
       MaterialApp(
         home: MediaQuery(
@@ -641,8 +660,8 @@ void main() {
           child: Builder(
             builder: (context) {
               resolved = {
-                for (final size in JsonTreeSize.values)
-                  size: JsonTreeMetrics.fromSize(context, size),
+                for (final size in JsonEditorSize.values)
+                  size: JsonEditorMetrics.fromSize(context, size),
               };
               return const SizedBox.shrink();
             },
@@ -651,16 +670,16 @@ void main() {
       ),
     );
 
-    expect(resolved[JsonTreeSize.xs], JsonTreeMetrics.xs);
-    expect(resolved[JsonTreeSize.sm], JsonTreeMetrics.sm);
-    expect(resolved[JsonTreeSize.md], JsonTreeMetrics.md);
-    expect(resolved[JsonTreeSize.lg], JsonTreeMetrics.lg);
-    expect(resolved[JsonTreeSize.adaptive], isNotNull);
+    expect(resolved[JsonEditorSize.xs], JsonEditorMetrics.xs);
+    expect(resolved[JsonEditorSize.sm], JsonEditorMetrics.sm);
+    expect(resolved[JsonEditorSize.md], JsonEditorMetrics.md);
+    expect(resolved[JsonEditorSize.lg], JsonEditorMetrics.lg);
+    expect(resolved[JsonEditorSize.adaptive], isNotNull);
   });
 
   test('edit strings defaults, helpers, copyWith and equality', () {
-    const defaults = JsonTreeEditStrings.defaults;
-    const another = JsonTreeEditStrings();
+    const defaults = JsonEditorEditStrings.defaults;
+    const another = JsonEditorEditStrings();
     expect(defaults, another);
     expect(defaults.hashCode, another.hashCode);
 
@@ -709,17 +728,17 @@ void main() {
     expect(custom.hashCode, isNot(defaults.hashCode));
     expect(custom.copyWith(), custom);
 
-    expect(JsonTreeStrings.defaults.edit, defaults);
-    expect(JsonTreeStrings.defaults.copyWith(edit: custom).edit, custom);
+    expect(JsonEditorStrings.defaults.edit, defaults);
+    expect(JsonEditorStrings.defaults.copyWith(edit: custom).edit, custom);
     expect(
-      JsonTreeStrings.defaults ==
-          JsonTreeStrings.defaults.copyWith(edit: custom),
+      JsonEditorStrings.defaults ==
+          JsonEditorStrings.defaults.copyWith(edit: custom),
       isFalse,
     );
   });
 
   test('editing icons have defaults, copyWith, and value equality', () {
-    const icons = JsonTreeIcons.defaults;
+    const icons = JsonEditorIcons.defaults;
     expect(icons.edit, Icons.edit_outlined);
     expect(icons.insert, Icons.add_rounded);
     expect(icons.insertBefore, Icons.vertical_align_top_rounded);
@@ -728,7 +747,7 @@ void main() {
     expect(icons.changeType, Icons.swap_horiz_rounded);
     expect(icons.cut, Icons.content_cut_rounded);
     expect(icons.paste, Icons.content_paste_rounded);
-    expect(icons.duplicate, Icons.copy_all_rounded);
+    expect(icons.duplicate, Icons.control_point_duplicate_rounded);
     expect(icons.remove, Icons.delete_outline_rounded);
     expect(icons.undo, Icons.undo_rounded);
     expect(icons.redo, Icons.redo_rounded);

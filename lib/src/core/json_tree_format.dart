@@ -5,7 +5,7 @@ import 'package:meta/meta.dart';
 /// Controls how keys, brackets, array indices, separators, and the root label
 /// are displayed and matched during search.
 @immutable
-class JsonTreeFormat {
+final class JsonTreeFormat {
   /// Creates display formatting options.
   const JsonTreeFormat({
     this.showBrackets = true,
@@ -41,39 +41,31 @@ class JsonTreeFormat {
 
   /// Returns a copy with selected fields replaced.
   ///
-  /// Pass `clearRootLabel: true` to reset [rootLabel] back to `null`.
+  /// For the nullable [rootLabel], omit the parameter to keep the current
+  /// value, pass `() => null` to clear it, or pass `() => label` to set it.
+  /// (The parameter type is a `ValueGetter`-shaped function type so this
+  /// pure-Dart core file needs no Flutter import.)
   JsonTreeFormat copyWith({
     bool? showBrackets,
     bool? showArrayIndices,
     bool? quoteKeys,
     String? keyValueSeparator,
-    String? rootLabel,
-    bool clearRootLabel = false,
+    String? Function()? rootLabel,
   }) {
     return JsonTreeFormat(
       showBrackets: showBrackets ?? this.showBrackets,
       showArrayIndices: showArrayIndices ?? this.showArrayIndices,
       quoteKeys: quoteKeys ?? this.quoteKeys,
       keyValueSeparator: keyValueSeparator ?? this.keyValueSeparator,
-      rootLabel: clearRootLabel ? null : rootLabel ?? this.rootLabel,
+      rootLabel: rootLabel == null ? this.rootLabel : rootLabel(),
     );
   }
 
-  /// Linearly interpolates discrete formatting options between [a] and [b].
-  static JsonTreeFormat? lerp(JsonTreeFormat? a, JsonTreeFormat? b, double t) {
-    if (a == null) return b;
-    if (b == null) return a;
-    if (t <= 0) return a;
-    if (t >= 1) return b;
-    T discrete<T>(T x, T y) => t < 0.5 ? x : y;
-    return JsonTreeFormat(
-      showBrackets: discrete(a.showBrackets, b.showBrackets),
-      showArrayIndices: discrete(a.showArrayIndices, b.showArrayIndices),
-      quoteKeys: discrete(a.quoteKeys, b.quoteKeys),
-      keyValueSeparator: discrete(a.keyValueSeparator, b.keyValueSeparator),
-      rootLabel: discrete(a.rootLabel, b.rootLabel),
-    );
-  }
+  @override
+  String toString() =>
+      'JsonTreeFormat(showBrackets: $showBrackets, '
+      'showArrayIndices: $showArrayIndices, quoteKeys: $quoteKeys, '
+      'keyValueSeparator: $keyValueSeparator, rootLabel: $rootLabel)';
 
   @override
   bool operator ==(Object other) =>

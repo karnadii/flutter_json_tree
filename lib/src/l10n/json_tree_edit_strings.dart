@@ -7,11 +7,11 @@ import '../core/json_node.dart';
 ///
 /// Pure Dart so the editing core can expose it from
 /// `flutter_json_tree_core.dart` without pulling in Flutter. Nested on
-/// `JsonTreeStrings` as its `edit` field.
+/// `JsonEditorStrings` as its `edit` field.
 @immutable
-class JsonTreeEditStrings {
+class JsonEditorEditStrings {
   /// Creates editing labels with English defaults.
-  const JsonTreeEditStrings({
+  const JsonEditorEditStrings({
     this.edit = 'Edit',
     this.editKey = 'Edit key',
     this.editValue = 'Edit value',
@@ -20,6 +20,8 @@ class JsonTreeEditStrings {
     this.insertBefore = 'Insert before',
     this.insertAfter = 'Insert after',
     this.insertInside = 'Insert inside',
+    this.insertProperty = 'Insert property',
+    this.insertItem = 'Insert item',
     this.duplicate = 'Duplicate',
     this.remove = 'Remove',
     this.cut = 'Cut',
@@ -73,6 +75,7 @@ class JsonTreeEditStrings {
     this.errorMaxNodesExceeded =
         'The edit would exceed the maximum node count.',
     this.errorRejectedByValidator = 'The edit was rejected.',
+    this.permissionRestricted = 'Editing is restricted by permissions.',
     this.replaceHint = 'Replace',
     this.replace = 'Replace',
     this.replaceAll = 'Replace all',
@@ -84,6 +87,16 @@ class JsonTreeEditStrings {
     this.replacedWithSkippedAnnouncementTemplate =
         'Replaced {replaced}, skipped {skipped}',
     this.pickColor = 'Pick color',
+    this.pickDateTime = 'Pick date or time',
+    this.dateLabel = 'Date',
+    this.timeLabel = 'Time',
+    this.hourLabel = 'Hour',
+    this.minuteLabel = 'Minute',
+    this.increaseHour = 'Increase hour',
+    this.decreaseHour = 'Decrease hour',
+    this.increaseMinute = 'Increase minute',
+    this.decreaseMinute = 'Decrease minute',
+    this.invalidTime = 'Enter a time from 00:00 to 23:59',
     this.apply = 'Apply',
     this.colorHexLabel = 'Hex',
     this.invalidHexColor = 'Enter a hex color like #RRGGBB',
@@ -121,6 +134,12 @@ class JsonTreeEditStrings {
 
   /// Menu label for inserting a child into a collection.
   final String insertInside;
+
+  /// Menu label for inserting a property into an object.
+  final String insertProperty;
+
+  /// Menu label for inserting an item into an array.
+  final String insertItem;
 
   /// Menu label for duplicating a node.
   final String duplicate;
@@ -254,7 +273,7 @@ class JsonTreeEditStrings {
   /// Message for [JsonEditErrorCode.duplicateKey].
   final String errorDuplicateKey;
 
-  /// Message for [JsonEditErrorCode.invalidArrayIndex].
+  /// Message for [JsonEditErrorCode.indexOutOfRange].
   final String errorInvalidArrayIndex;
 
   /// Message for [JsonEditErrorCode.invalidKind].
@@ -271,6 +290,9 @@ class JsonTreeEditStrings {
 
   /// Message for [JsonEditErrorCode.rejectedByValidator].
   final String errorRejectedByValidator;
+
+  /// Reason shown when a permission gate restricts whole-document editing.
+  final String permissionRestricted;
 
   /// Hint text of the replace input.
   final String replaceHint;
@@ -303,7 +325,37 @@ class JsonTreeEditStrings {
   /// Tooltip and title of the hex color picker.
   final String pickColor;
 
-  /// Label of the button that confirms a color pick.
+  /// Tooltip and title of the date and time picker.
+  final String pickDateTime;
+
+  /// Caption of the calendar section in the date and time picker.
+  final String dateLabel;
+
+  /// Caption of the clock section in the date and time picker.
+  final String timeLabel;
+
+  /// Label of the hour field in the date and time picker.
+  final String hourLabel;
+
+  /// Label of the minute field in the date and time picker.
+  final String minuteLabel;
+
+  /// Accessible label for the increase hour button.
+  final String increaseHour;
+
+  /// Accessible label for the decrease hour button.
+  final String decreaseHour;
+
+  /// Accessible label for the increase minute button.
+  final String increaseMinute;
+
+  /// Accessible label for the decrease minute button.
+  final String decreaseMinute;
+
+  /// Error shown when the hour or minute field holds an invalid value.
+  final String invalidTime;
+
+  /// Label of the button that confirms a picker value.
   final String apply;
 
   /// Label of the hex input in the color picker.
@@ -340,7 +392,7 @@ class JsonTreeEditStrings {
   final String allowedValues;
 
   /// The default English editing labels.
-  static const JsonTreeEditStrings defaults = JsonTreeEditStrings();
+  static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
   /// Label for removing [count] selected nodes.
   String removeMultiple(int count) =>
@@ -395,7 +447,7 @@ class JsonTreeEditStrings {
     JsonEditErrorCode.invalidTarget => errorInvalidTarget,
     JsonEditErrorCode.missingKey => errorMissingKey,
     JsonEditErrorCode.duplicateKey => errorDuplicateKey,
-    JsonEditErrorCode.invalidArrayIndex => errorInvalidArrayIndex,
+    JsonEditErrorCode.indexOutOfRange => errorInvalidArrayIndex,
     JsonEditErrorCode.invalidKind => errorInvalidKind,
     JsonEditErrorCode.invalidValue => errorInvalidValue,
     JsonEditErrorCode.maxDepthExceeded => errorMaxDepthExceeded,
@@ -411,7 +463,7 @@ class JsonTreeEditStrings {
   String editKeyOf(String key) => editKeyOfTemplate.replaceAll('{key}', key);
 
   /// Creates a copy with selected fields replaced.
-  JsonTreeEditStrings copyWith({
+  JsonEditorEditStrings copyWith({
     String? edit,
     String? editKey,
     String? editValue,
@@ -420,6 +472,8 @@ class JsonTreeEditStrings {
     String? insertBefore,
     String? insertAfter,
     String? insertInside,
+    String? insertProperty,
+    String? insertItem,
     String? duplicate,
     String? remove,
     String? cut,
@@ -470,6 +524,7 @@ class JsonTreeEditStrings {
     String? errorMaxDepthExceeded,
     String? errorMaxNodesExceeded,
     String? errorRejectedByValidator,
+    String? permissionRestricted,
     String? replaceHint,
     String? replace,
     String? replaceAll,
@@ -480,6 +535,16 @@ class JsonTreeEditStrings {
     String? replacedAnnouncementTemplate,
     String? replacedWithSkippedAnnouncementTemplate,
     String? pickColor,
+    String? pickDateTime,
+    String? dateLabel,
+    String? timeLabel,
+    String? hourLabel,
+    String? minuteLabel,
+    String? increaseHour,
+    String? decreaseHour,
+    String? increaseMinute,
+    String? decreaseMinute,
+    String? invalidTime,
     String? apply,
     String? colorHexLabel,
     String? invalidHexColor,
@@ -493,7 +558,7 @@ class JsonTreeEditStrings {
     String? errorCannotExtractRoot,
     String? allowedValues,
   }) {
-    return JsonTreeEditStrings(
+    return JsonEditorEditStrings(
       edit: edit ?? this.edit,
       editKey: editKey ?? this.editKey,
       editValue: editValue ?? this.editValue,
@@ -502,6 +567,8 @@ class JsonTreeEditStrings {
       insertBefore: insertBefore ?? this.insertBefore,
       insertAfter: insertAfter ?? this.insertAfter,
       insertInside: insertInside ?? this.insertInside,
+      insertProperty: insertProperty ?? this.insertProperty,
+      insertItem: insertItem ?? this.insertItem,
       duplicate: duplicate ?? this.duplicate,
       remove: remove ?? this.remove,
       cut: cut ?? this.cut,
@@ -561,6 +628,7 @@ class JsonTreeEditStrings {
           errorMaxNodesExceeded ?? this.errorMaxNodesExceeded,
       errorRejectedByValidator:
           errorRejectedByValidator ?? this.errorRejectedByValidator,
+      permissionRestricted: permissionRestricted ?? this.permissionRestricted,
       replaceHint: replaceHint ?? this.replaceHint,
       replace: replace ?? this.replace,
       replaceAll: replaceAll ?? this.replaceAll,
@@ -574,6 +642,16 @@ class JsonTreeEditStrings {
           replacedWithSkippedAnnouncementTemplate ??
           this.replacedWithSkippedAnnouncementTemplate,
       pickColor: pickColor ?? this.pickColor,
+      pickDateTime: pickDateTime ?? this.pickDateTime,
+      dateLabel: dateLabel ?? this.dateLabel,
+      timeLabel: timeLabel ?? this.timeLabel,
+      hourLabel: hourLabel ?? this.hourLabel,
+      minuteLabel: minuteLabel ?? this.minuteLabel,
+      increaseHour: increaseHour ?? this.increaseHour,
+      decreaseHour: decreaseHour ?? this.decreaseHour,
+      increaseMinute: increaseMinute ?? this.increaseMinute,
+      decreaseMinute: decreaseMinute ?? this.decreaseMinute,
+      invalidTime: invalidTime ?? this.invalidTime,
       apply: apply ?? this.apply,
       colorHexLabel: colorHexLabel ?? this.colorHexLabel,
       invalidHexColor: invalidHexColor ?? this.invalidHexColor,
@@ -594,7 +672,7 @@ class JsonTreeEditStrings {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeEditStrings &&
+      other is JsonEditorEditStrings &&
           edit == other.edit &&
           editKey == other.editKey &&
           editValue == other.editValue &&
@@ -603,6 +681,8 @@ class JsonTreeEditStrings {
           insertBefore == other.insertBefore &&
           insertAfter == other.insertAfter &&
           insertInside == other.insertInside &&
+          insertProperty == other.insertProperty &&
+          insertItem == other.insertItem &&
           duplicate == other.duplicate &&
           remove == other.remove &&
           cut == other.cut &&
@@ -653,6 +733,7 @@ class JsonTreeEditStrings {
           errorMaxDepthExceeded == other.errorMaxDepthExceeded &&
           errorMaxNodesExceeded == other.errorMaxNodesExceeded &&
           errorRejectedByValidator == other.errorRejectedByValidator &&
+          permissionRestricted == other.permissionRestricted &&
           replaceHint == other.replaceHint &&
           replace == other.replace &&
           replaceAll == other.replaceAll &&
@@ -664,6 +745,16 @@ class JsonTreeEditStrings {
           replacedWithSkippedAnnouncementTemplate ==
               other.replacedWithSkippedAnnouncementTemplate &&
           pickColor == other.pickColor &&
+          pickDateTime == other.pickDateTime &&
+          dateLabel == other.dateLabel &&
+          timeLabel == other.timeLabel &&
+          hourLabel == other.hourLabel &&
+          minuteLabel == other.minuteLabel &&
+          increaseHour == other.increaseHour &&
+          decreaseHour == other.decreaseHour &&
+          increaseMinute == other.increaseMinute &&
+          decreaseMinute == other.decreaseMinute &&
+          invalidTime == other.invalidTime &&
           apply == other.apply &&
           colorHexLabel == other.colorHexLabel &&
           invalidHexColor == other.invalidHexColor &&
@@ -687,6 +778,8 @@ class JsonTreeEditStrings {
     insertBefore,
     insertAfter,
     insertInside,
+    insertProperty,
+    insertItem,
     duplicate,
     remove,
     cut,
@@ -737,6 +830,7 @@ class JsonTreeEditStrings {
     errorMaxDepthExceeded,
     errorMaxNodesExceeded,
     errorRejectedByValidator,
+    permissionRestricted,
     replaceHint,
     replace,
     replaceAll,
@@ -747,6 +841,16 @@ class JsonTreeEditStrings {
     replacedAnnouncementTemplate,
     replacedWithSkippedAnnouncementTemplate,
     pickColor,
+    pickDateTime,
+    dateLabel,
+    timeLabel,
+    hourLabel,
+    minuteLabel,
+    increaseHour,
+    decreaseHour,
+    increaseMinute,
+    decreaseMinute,
+    invalidTime,
     apply,
     colorHexLabel,
     invalidHexColor,

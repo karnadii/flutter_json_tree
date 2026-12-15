@@ -1,0 +1,83 @@
+# Migrating from flutter_json_tree 0.4 to 0.7
+
+`0.7.0` is a pre-1.0 breaking release: superseded APIs were removed rather than deprecated. Migrate in one pass using this checklist.
+
+## Document input and controllers
+
+- Use `JsonDocument.parse(source)` only for encoded JSON text; use `JsonDocument.fromValue(value)` for already-decoded Dart values (including literal strings). `JsonDocument.empty()` creates a document with no root, distinct from a JSON `null` root.
+- Use `JsonDocumentController.load(source)` / `loadAsync(source)` for JSON source and `loadValue(value)` / `loadValueAsync(value)` for decoded values. A failed load leaves the previous document intact.
+- Owned widgets treat `data:` as decoded values. Use `JsonTree.source(source: ...)`, `JsonCode.source(source: ...)`, `JsonTable.source(source: ...)` or `JsonEditor.source(source: ...)` to parse JSON text.
+- `JsonTreeController` is gone. Use `JsonDocumentController` for document/history/edits and `JsonTreeSession(document: ...)` for pane state. `JsonCodeSession` and `JsonTableSession` require `document:` at construction and are bound to it for life. Create a fresh session when changing controllers; dispose sessions/editor before their document controller.
+- `JsonTree.controlled` / `JsonCode.controlled` / `JsonTable.controlled` require a non-nullable `document:`; `JsonEditor.controlled` requires a non-nullable `controller:`. Unused controlled `loadingBuilder` / `errorBuilder` arguments were removed (`emptyBuilder` remains).
+- Public construction of render details is internal. Capture the details passed to a slot builder and rebuild the default widget from them, or wrap the supplied default widget.
+
+## Renamed types
+
+The `JsonTree*` configuration family became shared `JsonEditor*` types because every pane uses it. Behavior and constructor fields are unchanged unless a later section says otherwise.
+
+| 0.4 | 0.7 |
+|---|---|
+| `JsonTreeStyle`, `JsonTreeTheme`, `JsonTreePalette`, `JsonTreeMetrics`, `JsonTreeIcons`, `JsonTreeTokenStyles` | `JsonEditorStyle`, `JsonEditorTheme`, `JsonEditorPalette`, `JsonEditorMetrics`, `JsonEditorIcons`, `JsonEditorTokenStyles` |
+| `JsonTreeGuideStyle`, `JsonTreeGuidePattern`, `JsonTreeGuideLayout` | `JsonEditorGuideStyle`, `JsonEditorGuidePattern`, `JsonEditorGuideLayout` |
+| `JsonTreeSelectionIndicator`, `JsonTreeSize` | `JsonEditorSelectionIndicator`, `JsonEditorSize` |
+| `JsonTreeStrings`, `JsonTreeEditStrings`, `JsonTreeStringsDelegate`, `JsonTreeStringsBuilder` | `JsonEditorStrings`, `JsonEditorEditStrings`, `JsonEditorStringsDelegate`, `JsonEditorStringsBuilder` |
+| `JsonTreeValueDisplay`, `JsonTreeValueDetails`, `JsonTreeValueBuilder` | `JsonEditorValueDisplay`, `JsonEditorValueDetails`, `JsonEditorValueBuilder` |
+| `JsonTreeValueTyping` | `JsonValueTyping` |
+| `JsonTreeEditAction`, `JsonTreeCanEdit` | `JsonEditAction`, `JsonEditorCanEdit` |
+| `JsonTreeErrorBuilder` | `JsonEditorErrorBuilder` |
+| `JsonTreeSearchOptions`, `JsonTreePathFormat` | `JsonSearchOptions`, `JsonPathFormat` |
+| `JsonTreeRowActionsVisibility`, `JsonTreeSelectionBarPlacement` | `JsonEditorRowActionsVisibility`, `JsonEditorSelectionBarPlacement` |
+| `JsonTreeEditBar`, `JsonTreeEditBarDetails`, `JsonTreeEditBarBuilder` | `JsonEditorToolbar`, `JsonEditorToolbarDetails`, `JsonEditorToolbarBuilder` |
+
+## `JsonTree` parameters
+
+- `showEditBar` / `editBarBuilder` are `showToolbar` / `toolbarBuilder`. `showFooter` / `footerBuilder` are `showStatusBar` / `statusBarBuilder` (see the footer rename below).
+- Presentation and interaction settings moved into `options: JsonTreeOptions(...)` and are shared by `JsonTree(...)`, `.source`, and `.controlled`: `initialExpandDepth`, `enableSelection`, `selectionBarPlacement`, `selectOnRowTap`, `expandOnRowTap`, `enableContextMenu`, `contextMenuBuilder`, `rowBuilder`, `valueBuilder`, `rowActionsBuilder`, `showDefaultRowActions`, `rowActionsVisibility`, `onNodeTap`, `onLinkTap`, `noMatchesBuilder`, `showSearchMarkers`, `enableTextSelection`, `scrollController`, `horizontalScrollController`, `scrollPhysics`, `padding`, `valueOverflow`, `maxRowWidth`, `copyIndent`, `copyPathFormats`, `fullValueBuilder`, `showStickyParents`, `maxStickyParents`, `enableEditShortcuts`, `valueTyping`, `editorPresentation`, and `valueEditorBuilder`.
+- Still direct on the widget: `readOnly`, `canEdit`, `style`, `strings`, `onJsonCopied`, `onPathCopied`, `showSearchBar`, `searchBarBuilder`, `onSearchVisibilityChanged`, `showSelectionBar`, `selectionBarBuilder`, `emptyBuilder`, parse limits, `onEditRejected`, `onChanged`, and `validator`.
+
+## `JsonTreeController` method map
+
+| 0.4 `JsonTreeController` | 0.7 |
+|---|---|
+| `load(data, initialExpandDepth:)` | `JsonDocumentController.load(source)` or `loadValue(value)`; set `JsonTreeOptions(initialExpandDepth: n)` on the pane |
+| `document`, `nodeById`, `encodeNode`, `queryJsonPath`, `queryFirstJsonPath` | The same members on `JsonDocumentController`; `JsonTreeSession` forwards them |
+| `search`, `nextMatch`, `previousMatch`, `clearSearch`, `searchQuery`, `visibleMatchCount`, `currentMatchIndex` | The same names on `JsonTreeSession`; `search` takes `JsonSearchOptions` |
+| `filterToMatches` (setter) | `JsonTreeSession.filterToMatches` or `setFilterToMatches(bool)` |
+| `expandAll`, `collapseAll`, `revealJsonPath`, selection state | The same names on `JsonTreeSession` |
+| `undo()` / `redo()` returning `bool`, `canUndo` / `canRedo` | `JsonDocumentController.undo()` / `redo()` still return `bool`; `JsonTreeSession.undo()` / `redo()` return `JsonTreeEditResult` and respect the pane's permissions |
+| `JsonTree.controlled(controller: c)` | `JsonTree.controlled(document: document, session: session)`; `session` is optional |
+
+## Other signature changes
+
+- `JsonDocument.formatPath(node, format: JsonPathFormat.jsonPath)` takes `JsonPathFormat` (was `JsonTreePathFormat`).
+- `JsonTreeFormat.copyWith(rootLabel:)` takes `String? Function()?`, so `copyWith(rootLabel: () => null)` clears the label. `clearRootLabel` was removed.
+- `JsonTreeSearchBar` and `JsonTreeSelectionBar` take `session: JsonTreeSession` instead of `controller:`. Their replace callbacks (`JsonTreeReplaceAction`, `onReplace`, `onReplaceAll`) return `JsonTreeEditResult` instead of `JsonTreeReplaceResult`; read the replace counts from its `replaceResult`.
+- `JsonTreeContextMenuBuilder` receives a fourth argument, the default menu items, so a builder can extend or filter them. Add the parameter to existing builders.
+- `JsonTreeEditDraft.copyWith` takes `String? Function()? key` and `Object? Function()? value`, so `copyWith(key: () => null)` clears them. `clearKey` and `clearValue` were removed.
+- `JsonDocument(Iterable<JsonNode>)` is internal; build documents with `parse`, `fromValue`, or `empty`.
+- `JsonEditValidationResult.invalid` requires non-null `code` and `source` (defaults are unchanged).
+- `JsonTreeReplaceResult` gained `deniedCount`; `JsonBatchEdit` accepts any `Iterable<JsonEdit>` and has `.empty()`.
+- `JsonEditErrorCode` gained `cannotExtractRoot` and lost `invalidArrayIndex` (use `indexOutOfRange`).
+
+## Editing and permissions
+
+- `JsonSetValueEdit`, `JsonInsertEdit`, and `JsonChangeTypeEdit` deep-copy collection payloads at construction (they are no longer `const`). `JsonEditErrorCode.invalidArrayIndex` is `indexOutOfRange`; `JsonDocument.extractSubtree` now commits one validated, undoable `JsonExtractSubtreeEdit`; `JsonTreeFormat.lerp` was removed.
+- `canEdit` lives directly on `JsonTree`, `JsonTable`, `JsonCode`, and `JsonEditor`; option-level gates were removed. Compose multiple predicates with logical AND. Any host gate locks whole-document Code writes with `JsonCodeDraftFailure.permissionRestricted` and an announced localized reason.
+- Typed outcomes replace ad-hoc counts/booleans: `JsonTreeEditResult` / `JsonTreeEditFailure` (including `replaceResult`, `count`, rejected `editResult`, `permissionRestricted`), `JsonCodeDraftResult` (`count`, failures, rejected `editResult`), `JsonTableEditResult` / `JsonTableEditFailure`. No match replaces successfully with `count: 0`; denied batches are atomic and return `permissionRestricted`.
+- Tree and Table sessions expose `undo()` / `redo()` / `canUndo` / `canRedo`; Code exposes `undo` / `redo` / `undoTyping` / `redoTyping` / `canUndo` / `canRedo`. Code undo consumes draft typing history first and only falls back to document history while the draft is pristine and current.
+
+## Search, Table and copy
+
+- Common search methods on every session: `search`, `setSearchOptions`, `clearSearch`; navigation: `nextMatch`, `previousMatch` (return `bool`); visibility: `searchVisible`, `setSearchVisible`, `isMounted`. Tree keeps `searchDebounced` as an explicit convenience.
+- `JsonTableSession.selectTarget(List<Object> path)` resolves a root-relative typed path (empty path = root) and returns `JsonTableTargetResult` (`notMounted`, `notFound`, `notTabular`, `fixedByOptions`, `blockedByEdit`). On success `columns` is an unmodifiable `List<JsonTableColumn>` published synchronously; each column has typed `segments`, `label`, and a target-scoped `JsonTableColumnId`.
+- `setSort(JsonTableColumnId? columnId, {bool ascending = true})` and `setSearchColumn(JsonTableColumnId? columnId)` return `JsonTableColumnResult`; foreign, hidden, or stale IDs return `JsonTableColumnFailure.invalidColumn` without changing state. Pass `null` to clear sort or search all columns.
+- `JsonTableSearchMatch.columnId` replaces the encoded string identity. Old `sortIdentity` / `searchColumnIdentity` / `filterMatchingRows` are `sortColumnId` / `searchColumnId` / `filterToMatches`; `setFilterMatchingRows` is `setFilterToMatches`; `setSearchQuery` / `nextSearchMatch` / `previousSearchMatch` are `search` / `nextMatch` / `previousMatch`.
+- Common Copy is `copyTargetText()` on Tree, Code, and Table. Keep explicit `encodeNode` / `encodeSelection` / `encodeFocusedNode` / `encodeSelectedRows` / `encodeActiveRow` for formatting: omitted/null indent is compact JSON, an empty string is multiline zero-indent JSON, and spaces indent. Code copy is always the exact draft and is never reformatted.
+- `JsonTreeOptions.targetPath` still fixes the Table target; headless `selectTarget` then returns `fixedByOptions`.
+
+## Chrome and search visibility
+
+- `JsonTreeFooter`, `JsonTreeFooterDetails`, and `JsonTreeFooterBuilder` are `JsonTreeStatusBar`, `JsonTreeStatusBarDetails`, and `JsonTreeStatusBarBuilder`.
+- `showToolbar` / `showSearchBar` / `showSelectionBar` / `showStatusBar` default to `true`. `showSearchBar` controls whether the built-in search slot exists; visibility is separate and starts collapsed (`initiallySearchVisible: false`). Use `initiallySearchVisible: true` to start open, or `showSearchBar: false` with external chrome; shortcuts still update `searchVisible` and `onSearchVisibilityChanged` when the slot is suppressed.
+- `JsonEditorToolbar` nullable `canUndo` / `canRedo` / `isDirty` have no `false` default: omitted falls back to the document (and listens to it), while explicit `false` wins. `JsonEditorToolbarDetails` now carries the full action set, `modeActions`, `trailing`, undo/redo tooltips, enabled states, style, strings, and layout settings; rebuild with `JsonEditorToolbar.fromDetails(details)`.
+- `JsonModeToggle` resolves the same `JsonEditorStyle` as its host (`style:` optional override).

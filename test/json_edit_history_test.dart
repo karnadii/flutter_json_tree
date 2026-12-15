@@ -2,7 +2,7 @@
 import 'package:flutter_json_tree/flutter_json_tree_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-JsonDocument documentWith(Object? value) => JsonDocument.parse(value);
+JsonDocument documentWith(Object? value) => JsonDocument.fromValue(value);
 
 JsonEdit editFor(int value) =>
     JsonSetValueEdit(targetId: const JsonNodeId(0), value: value);
@@ -158,7 +158,7 @@ void main() {
       expect(history.isDirty, isFalse);
     });
 
-    test('maxEntries zero keeps no undo steps', () {
+    test('CORE-05 maxEntries zero keeps no undo steps', () {
       final history = JsonEditHistory(maxEntries: 0);
       history.record(previous: documentWith(0), edit: editFor(1));
       expect(history.undoCount, 0);
@@ -166,8 +166,8 @@ void main() {
       expect(history.isDirty, isTrue);
     });
 
-    test('negative maxEntries is rejected', () {
-      expect(() => JsonEditHistory(maxEntries: -1), throwsAssertionError);
+    test('CORE-05 negative maxEntries is rejected', () {
+      expect(() => JsonEditHistory(maxEntries: -1), throwsRangeError);
     });
   });
 

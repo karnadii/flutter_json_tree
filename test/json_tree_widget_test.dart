@@ -56,17 +56,32 @@ void main() {
   testWidgets('controlled constructor uses external data immediately', (
     tester,
   ) async {
-    final controller = JsonTreeController()..load({'ready': 42});
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(_wrap(JsonTree.controlled(controller: controller)));
+    final document = JsonDocumentController()..loadValue({'ready': 42});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
+    await tester.pumpWidget(
+      _wrap(
+        JsonTree.controlled(
+          document: controller.documentController,
+          session: controller,
+        ),
+      ),
+    );
     await tester.pump();
     expect(find.textContaining('ready'), findsOneWidget);
     expect(find.textContaining('42'), findsOneWidget);
   });
 
   testWidgets('external listener is not notified during build', (tester) async {
-    final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-    addTearDown(controller.dispose);
+    final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       _wrap(
         Column(
@@ -76,7 +91,12 @@ void main() {
               builder: (context, _) =>
                   Text('nodes:${controller.visibleNodes.length}'),
             ),
-            Expanded(child: JsonTree.controlled(controller: controller)),
+            Expanded(
+              child: JsonTree.controlled(
+                document: controller.documentController,
+                session: controller,
+              ),
+            ),
           ],
         ),
       ),
@@ -92,6 +112,7 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         JsonTree(
+          key: const ValueKey('custom-loading'),
           data: {'a': 1},
           parseInIsolate: true,
           loadingBuilder: (_) => const Text('CUSTOM-LOADING'),
@@ -105,12 +126,13 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         JsonTree(
+          key: const ValueKey('custom-empty'),
           data: null,
           emptyBuilder: (_) => const Text('CUSTOM-EMPTY'),
           showSearchBar: true,
+          initiallySearchVisible: true,
           searchBarBuilder: (_, _, _) => const Text('CUSTOM-SEARCH'),
-          showFooter: true,
-          footerBuilder: (_, _, _) => const Text('CUSTOM-FOOTER'),
+          statusBarBuilder: (_, _, _) => const Text('CUSTOM-FOOTER'),
         ),
       ),
     );
@@ -121,8 +143,9 @@ void main() {
 
     await tester.pumpWidget(
       _wrap(
-        JsonTree(
-          data: 'not json',
+        JsonTree.source(
+          key: const ValueKey('custom-error'),
+          source: 'not json',
           errorBuilder: (_, _, _) => const Text('CUSTOM-ERROR'),
         ),
       ),
@@ -134,14 +157,24 @@ void main() {
   testWidgets('built-in search bar filters with a live result count', (
     tester,
   ) async {
-    final controller = JsonTreeController()..load({'needle': 1, 'haystack': 2});
-    addTearDown(controller.dispose);
+    final document = JsonDocumentController()
+      ..loadValue({'needle': 1, 'haystack': 2});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       _wrap(
         Column(
           children: [
-            JsonTreeSearchBar(controller: controller),
-            Expanded(child: JsonTree.controlled(controller: controller)),
+            JsonTreeSearchBar(session: controller),
+            Expanded(
+              child: JsonTree.controlled(
+                document: controller.documentController,
+                session: controller,
+              ),
+            ),
           ],
         ),
       ),
@@ -166,6 +199,7 @@ void main() {
         JsonTree(
           data: {'a': 1},
           showSearchBar: true,
+          initiallySearchVisible: true,
           searchBarBuilder: (_, _, _) => const Text('SEARCH'),
         ),
       ),
@@ -176,16 +210,21 @@ void main() {
   });
 
   testWidgets('selection checkbox toggles selection', (tester) async {
-    final controller = JsonTreeController()..load({'a': 1});
-    addTearDown(controller.dispose);
+    final document = JsonDocumentController()..loadValue({'a': 1});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       _wrap(
         JsonTree.controlled(
-          controller: controller,
-          enableSelection: true,
-          style: const JsonTreeStyle(
-            selectionIndicator: JsonTreeSelectionIndicator.checkbox,
+          document: controller.documentController,
+          session: controller,
+          style: const JsonEditorStyle(
+            selectionIndicator: JsonEditorSelectionIndicator.checkbox,
           ),
+          options: JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -199,13 +238,24 @@ void main() {
   testWidgets('arrow keys expand and navigate, PageUp/Down do not throw', (
     tester,
   ) async {
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'a': {'x': 1},
         'b': 2,
       });
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(_wrap(JsonTree.controlled(controller: controller)));
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
+    await tester.pumpWidget(
+      _wrap(
+        JsonTree.controlled(
+          document: controller.documentController,
+          session: controller,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('a :'));
     await tester.pumpAndSettle();
@@ -232,15 +282,20 @@ void main() {
     final values = <String>[];
     final paths = <String>[];
     _mockClipboard(writes);
-    final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-    addTearDown(controller.dispose);
+    final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       _wrap(
         JsonTree.controlled(
-          controller: controller,
-          enableSelection: true,
+          document: controller.documentController,
+          session: controller,
           onJsonCopied: values.add,
           onPathCopied: paths.add,
+          options: JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -278,11 +333,21 @@ void main() {
   });
 
   testWidgets('F3 navigates matches, Escape clears search', (tester) async {
-    final controller = JsonTreeController()
-      ..load({'needle': 1, 'other': 'needle'});
-    addTearDown(controller.dispose);
+    final document = JsonDocumentController()
+      ..loadValue({'needle': 1, 'other': 'needle'});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
-      _wrap(JsonTree.controlled(controller: controller, showSearchBar: true)),
+      _wrap(
+        JsonTree.controlled(
+          document: controller.documentController,
+          session: controller,
+          showSearchBar: true,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     controller.search('needle');
@@ -310,7 +375,7 @@ void main() {
   testWidgets('semantics expose expanded state and custom actions', (
     tester,
   ) async {
-    const strings = JsonTreeStrings(
+    const strings = JsonEditorStrings(
       depth: 'profundidad',
       object: 'objeto',
       expanded: 'expandido',
@@ -324,17 +389,22 @@ void main() {
       deselect: 'deseleccionar',
       openMenu: 'abrir menú',
     );
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'a': {'b': 1},
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       _wrap(
         JsonTree.controlled(
-          controller: controller,
+          document: controller.documentController,
+          session: controller,
           strings: strings,
-          enableSelection: true,
+          options: JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -384,13 +454,22 @@ void main() {
   });
 
   testWidgets('footer renders breadcrumbs for focused row', (tester) async {
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'a': {'b': 1},
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
-      _wrap(JsonTree.controlled(controller: controller, showFooter: true)),
+      _wrap(
+        JsonTree.controlled(
+          document: controller.documentController,
+          session: controller,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('b :'));
@@ -439,26 +518,44 @@ void main() {
     testWidgets('swapping controlled controllers disposes neither', (
       tester,
     ) async {
-      final first = JsonTreeController()..load({'a': 1});
-      final second = JsonTreeController()..load({'b': 2});
+      final firstDocument = JsonDocumentController()..loadValue({'a': 1});
+      final first = JsonTreeSession(document: firstDocument);
+      final secondDocument = JsonDocumentController()..loadValue({'b': 2});
+      final second = JsonTreeSession(document: secondDocument);
       addTearDown(() {
         first.dispose();
+        firstDocument.dispose();
         second.dispose();
+        secondDocument.dispose();
       });
 
-      await tester.pumpWidget(_wrap(JsonTree.controlled(controller: first)));
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: first.documentController,
+            session: first,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining('a :'), findsOneWidget);
 
-      await tester.pumpWidget(_wrap(JsonTree.controlled(controller: second)));
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: second.documentController,
+            session: second,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining('a :'), findsNothing);
       expect(find.textContaining('b :'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      first.load({'c': 3});
-      second.load({'d': 4});
+      firstDocument.loadValue({'c': 3});
+      secondDocument.loadValue({'d': 4});
       expect(first.allNodes, isNotEmpty);
       expect(second.allNodes, isNotEmpty);
     });
@@ -466,13 +563,25 @@ void main() {
     testWidgets('owned <-> controlled swaps use the right controller', (
       tester,
     ) async {
-      final external = JsonTreeController()..load({'external': 1});
-      addTearDown(external.dispose);
+      final externalDocument = JsonDocumentController()
+        ..loadValue({'external': 1});
+      final external = JsonTreeSession(document: externalDocument);
+      addTearDown(() {
+        external.dispose();
+        externalDocument.dispose();
+      });
       await tester.pumpWidget(_wrap(JsonTree(data: {'owned': 1})));
       await tester.pumpAndSettle();
       expect(find.textContaining('owned :'), findsOneWidget);
 
-      await tester.pumpWidget(_wrap(JsonTree.controlled(controller: external)));
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: external.documentController,
+            session: external,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining('external :'), findsOneWidget);
 
@@ -509,10 +618,19 @@ void main() {
     testWidgets('Ctrl+F toggles search bar visibility and focuses input', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.byType(JsonTreeSearchBar), findsNothing);
@@ -561,20 +679,27 @@ void main() {
     testWidgets('repeated reveal on an already expanded tree moves focus', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'items': [
             for (var i = 0; i < 150; i++) {'name': 'item$i'},
           ],
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: SizedBox(
               width: 300,
               height: 300,
-              child: JsonTree.controlled(controller: controller),
+              child: JsonTree.controlled(
+                document: controller.documentController,
+                session: controller,
+              ),
             ),
           ),
         ),
@@ -608,14 +733,23 @@ void main() {
     testWidgets('collapsing the active row keeps a focusable row', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'b': 1},
           'c': 2,
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('b :'));
@@ -648,15 +782,22 @@ void main() {
       for (var i = 0; i < 30; i++) {
         deep = {'level$i': deep};
       }
-      final controller = JsonTreeController()..load(deep);
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue(deep);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: SizedBox(
               width: 300,
               height: 300,
-              child: JsonTree.controlled(controller: controller),
+              child: JsonTree.controlled(
+                document: controller.documentController,
+                session: controller,
+              ),
             ),
           ),
         ),
@@ -764,9 +905,13 @@ void main() {
     testWidgets(
       'dragging the scrollbar thumb scrolls by a track-scaled amount',
       (tester) async {
-        final controller = JsonTreeController()
-          ..load({for (var i = 0; i < 200; i++) 'key$i': i});
-        addTearDown(controller.dispose);
+        final document = JsonDocumentController()
+          ..loadValue({for (var i = 0; i < 200; i++) 'key$i': i});
+        final controller = JsonTreeSession(document: document);
+        addTearDown(() {
+          controller.dispose();
+          document.dispose();
+        });
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(
@@ -779,7 +924,13 @@ void main() {
               body: SizedBox(
                 width: 300,
                 height: 300,
-                child: JsonTree.controlled(controller: controller),
+                child: JsonTree.controlled(
+                  document: controller.documentController,
+                  session: controller,
+                  // Keep the original full-height track geometry this
+                  // scrollbar-scaling test measures.
+                  showToolbar: false,
+                ),
               ),
             ),
           ),
@@ -844,13 +995,25 @@ void main() {
     testWidgets('owned parse error is cleared when swapping to controlled', (
       tester,
     ) async {
-      await tester.pumpWidget(_wrap(JsonTree(data: '{bad json')));
+      await tester.pumpWidget(_wrap(JsonTree.source(source: '{bad json')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Unable to display JSON'), findsOneWidget);
 
-      final external = JsonTreeController()..load({'ready': 7});
-      addTearDown(external.dispose);
-      await tester.pumpWidget(_wrap(JsonTree.controlled(controller: external)));
+      final externalDocument = JsonDocumentController()
+        ..loadValue({'ready': 7});
+      final external = JsonTreeSession(document: externalDocument);
+      addTearDown(() {
+        external.dispose();
+        externalDocument.dispose();
+      });
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: external.documentController,
+            session: external,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining('Unable to display JSON'), findsNothing);
       expect(find.textContaining('ready :'), findsOneWidget);
@@ -868,9 +1031,20 @@ void main() {
       );
       await tester.pump();
 
-      final external = JsonTreeController()..load({'kept': 1});
-      addTearDown(external.dispose);
-      await tester.pumpWidget(_wrap(JsonTree.controlled(controller: external)));
+      final externalDocument = JsonDocumentController()..loadValue({'kept': 1});
+      final external = JsonTreeSession(document: externalDocument);
+      addTearDown(() {
+        external.dispose();
+        externalDocument.dispose();
+      });
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: external.documentController,
+            session: external,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -895,13 +1069,26 @@ void main() {
     testWidgets('unrelated notifications after a swap do not drop focus', (
       tester,
     ) async {
-      final first = JsonTreeController()..load({'a': 1, 'b': 2});
-      final second = JsonTreeController()..load({'x': 1, 'y': 2});
+      final firstDocument = JsonDocumentController()
+        ..loadValue({'a': 1, 'b': 2});
+      final first = JsonTreeSession(document: firstDocument);
+      final secondDocument = JsonDocumentController()
+        ..loadValue({'x': 1, 'y': 2});
+      final second = JsonTreeSession(document: secondDocument);
       addTearDown(() {
         first.dispose();
+        firstDocument.dispose();
         second.dispose();
+        secondDocument.dispose();
       });
-      await tester.pumpWidget(_wrap(JsonTree.controlled(controller: first)));
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: first.documentController,
+            session: first,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('b :'));
       await tester.pumpAndSettle();
@@ -910,7 +1097,14 @@ void main() {
         contains('JsonTreeRow'),
       );
 
-      await tester.pumpWidget(_wrap(JsonTree.controlled(controller: second)));
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: second.documentController,
+            session: second,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('y :'));
       await tester.pumpAndSettle();
@@ -923,28 +1117,44 @@ void main() {
     });
 
     testWidgets('localized strings follow a controller swap', (tester) async {
-      const spanish = JsonTreeStrings(
+      const spanish = JsonEditorStrings(
         property: 'propiedad',
         properties: 'propiedades',
       );
-      final first = JsonTreeController()
-        ..load({
+      final firstDocument = JsonDocumentController()
+        ..loadValue({
           'a': {'x': 1, 'y': 2},
         });
-      final second = JsonTreeController()
-        ..load({
+      final first = JsonTreeSession(document: firstDocument);
+      final secondDocument = JsonDocumentController()
+        ..loadValue({
           'a': {'x': 1, 'y': 2},
         });
+      final second = JsonTreeSession(document: secondDocument);
       addTearDown(() {
         first.dispose();
+        firstDocument.dispose();
         second.dispose();
+        secondDocument.dispose();
       });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: first, strings: spanish)),
+        _wrap(
+          JsonTree.controlled(
+            document: first.documentController,
+            session: first,
+            strings: spanish,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: second, strings: spanish)),
+        _wrap(
+          JsonTree.controlled(
+            document: second.documentController,
+            session: second,
+            strings: spanish,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -957,42 +1167,49 @@ void main() {
     testWidgets('deferred strings sync avoids build-phase notifications', (
       tester,
     ) async {
-      final first = JsonTreeController()
-        ..load({
+      final firstDocument = JsonDocumentController()
+        ..loadValue({
           'a': {'x': 1, 'y': 2},
-        })
-        ..search('x');
-      final second = JsonTreeController()
-        ..load({
+        });
+      final first = JsonTreeSession(document: firstDocument);
+      first.search('x');
+      final secondDocument = JsonDocumentController()
+        ..loadValue({
           'b': {'x': 1, 'y': 2},
-        })
-        ..search('x');
+        });
+      final second = JsonTreeSession(document: secondDocument);
+      second.search('x');
       addTearDown(() {
         first.dispose();
+        firstDocument.dispose();
         second.dispose();
+        secondDocument.dispose();
       });
 
-      Widget build(JsonTreeController controller, JsonTreeStrings strings) =>
+      Widget build(JsonTreeSession controller, JsonEditorStrings strings) =>
           _wrap(
             AnimatedBuilder(
               animation: controller,
-              builder: (context, _) =>
-                  JsonTree.controlled(controller: controller, strings: strings),
+              builder: (context, _) => JsonTree.controlled(
+                document: controller.documentController,
+                session: controller,
+                strings: strings,
+              ),
             ),
           );
 
-      await tester.pumpWidget(build(first, const JsonTreeStrings()));
+      await tester.pumpWidget(build(first, const JsonEditorStrings()));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
       // Swap to a different controller that is already filtered.
-      await tester.pumpWidget(build(second, const JsonTreeStrings()));
+      await tester.pumpWidget(build(second, const JsonEditorStrings()));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
       // Strings-only change while the same controller is filtered.
       await tester.pumpWidget(
-        build(second, const JsonTreeStrings(properties: 'propiedades')),
+        build(second, const JsonEditorStrings(properties: 'propiedades')),
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -1001,20 +1218,27 @@ void main() {
     testWidgets('strings-only change while searching keeps localized matches', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'x': 1, 'y': 2},
         });
-      addTearDown(controller.dispose);
-      Widget build(JsonTreeStrings strings) => _wrap(
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
+      Widget build(JsonEditorStrings strings) => _wrap(
         AnimatedBuilder(
           animation: controller,
-          builder: (context, _) =>
-              JsonTree.controlled(controller: controller, strings: strings),
+          builder: (context, _) => JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            strings: strings,
+          ),
         ),
       );
 
-      await tester.pumpWidget(build(const JsonTreeStrings()));
+      await tester.pumpWidget(build(const JsonEditorStrings()));
       await tester.pumpAndSettle();
       controller.collapseAll();
       controller.search('properties');
@@ -1023,7 +1247,7 @@ void main() {
 
       await tester.pumpWidget(
         build(
-          const JsonTreeStrings(
+          const JsonEditorStrings(
             property: 'propiedad',
             properties: 'propiedades',
           ),
@@ -1059,7 +1283,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('a :'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Copy JSON Path'));
+      await tester.tap(find.byTooltip('Copy JSON Path').first);
       await tester.pumpAndSettle();
 
       expect(writes, [r'$.a']);
@@ -1099,16 +1323,20 @@ void main() {
       final values = <String>[];
       final paths = <String>[];
       _mockClipboard(writes);
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'b': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            showFooter: true,
+            document: controller.documentController,
+            session: controller,
             onJsonCopied: values.add,
             onPathCopied: paths.add,
           ),
@@ -1119,19 +1347,19 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.link_rounded).last);
       await tester.pumpAndSettle();
-      // The footer flashes a checkmark immediately, before the 900 ms reset.
+      // The footer flashes a checkmark immediately, before the reset.
       expect(
         find.descendant(
-          of: find.byType(JsonTreeFooter),
+          of: find.byType(JsonTreeStatusBar),
           matching: find.byIcon(Icons.check_rounded),
         ),
         findsWidgets,
       );
-      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pump(const Duration(milliseconds: 1600));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
-          of: find.byType(JsonTreeFooter),
+          of: find.byType(JsonTreeStatusBar),
           matching: find.byIcon(Icons.check_rounded),
         ),
         findsNothing,
@@ -1147,13 +1375,22 @@ void main() {
     testWidgets('closing-bracket footer breadcrumb has no trailing dollar', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'b': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller, showFooter: true)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('}').first);
@@ -1168,10 +1405,19 @@ void main() {
       _mockClipboard(writes);
       final map = <String, Object?>{};
       map['self'] = map;
-      final controller = JsonTreeController()..load(map);
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue(map);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('[Circular Reference]'));
@@ -1185,23 +1431,36 @@ void main() {
 
     testWidgets('closing-bracket menu has no Copy Value and nested menus '
         'offer Expand path', (tester) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'b': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.text('}').first);
       await tester.pumpAndSettle();
-      expect(find.text('Copy Value'), findsNothing);
-      expect(find.text('Copy JSON'), findsNothing);
-      expect(find.text('Copy JSON Path'), findsWidgets);
+      Finder menuText(String text) => find.descendant(
+        of: find.byType(MenuAnchor),
+        matching: find.text(text),
+      );
+      expect(menuText('Copy Value'), findsNothing);
+      expect(menuText('Copy JSON'), findsNothing);
+      expect(menuText('Copy JSON Path'), findsWidgets);
 
-      await tester.tap(find.text('Copy JSON Path').first);
+      await tester.tap(menuText('Copy JSON Path').first);
       await tester.pumpAndSettle();
 
       await tester.longPress(find.textContaining('b :'));
@@ -1212,11 +1471,19 @@ void main() {
 
   group('selection modifiers', () {
     testWidgets('Shift+ArrowDown extends the selection range', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, enableSelection: true),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(enableSelection: true),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1238,14 +1505,22 @@ void main() {
     testWidgets('Ctrl+click selects without collapsing a collection', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'x': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, enableSelection: true),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(enableSelection: true),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1262,11 +1537,20 @@ void main() {
     });
 
     testWidgets('Shift+click selects a range', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2, 'c': 3});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()
+        ..loadValue({'a': 1, 'b': 2, 'c': 3});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, enableSelection: true),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(enableSelection: true),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1291,11 +1575,19 @@ void main() {
     testWidgets('Shift+End selects the last data row, not the closing row', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, enableSelection: true),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(enableSelection: true),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1317,11 +1609,19 @@ void main() {
     testWidgets('Shift+PageDown/PageUp clamp overshooting page targets', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, enableSelection: true),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(enableSelection: true),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1355,15 +1655,23 @@ void main() {
     testWidgets('Shift+arrows skip closing brackets in nested collections', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'x': 1},
           'b': 2,
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
-          JsonTree.controlled(controller: controller, enableSelection: true),
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            options: JsonTreeOptions(enableSelection: true),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1407,15 +1715,20 @@ void main() {
       final values = <String>[];
       final paths = <String>[];
       _mockClipboard(writes);
-      final controller = JsonTreeController()..load({'a': 1, 'b': 2});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1, 'b': 2});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            enableSelection: true,
+            document: controller.documentController,
+            session: controller,
             onJsonCopied: values.add,
             onPathCopied: paths.add,
+            options: JsonTreeOptions(enableSelection: true),
           ),
         ),
       );
@@ -1445,13 +1758,22 @@ void main() {
     testWidgets('closing rows omit the Copy value semantics action', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'b': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -1472,19 +1794,23 @@ void main() {
       tester,
     ) async {
       const foreground = Color(0xFF123456);
-      final style = JsonTreeStyle(
-        palette: JsonTreePalette.defaults.copyWith(
-          foreground: foreground,
+      final style = JsonEditorStyle(
+        palette: JsonEditorPalette.defaults.copyWith(
+          foreground: () => foreground,
           bracket: const Color(0xFFFF0000),
         ),
       );
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            showFooter: true,
+            document: controller.documentController,
+            session: controller,
             style: style,
           ),
         ),
@@ -1494,7 +1820,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final expected = foreground.withValues(alpha: 0.8);
-      final footer = find.byType(JsonTreeFooter);
+      final footer = find.byType(JsonTreeStatusBar);
       final crumb = tester.widget<Text>(
         find.descendant(of: footer, matching: find.text(r'$')),
       );
@@ -1502,7 +1828,12 @@ void main() {
       final icon = tester.widget<Icon>(
         find.descendant(of: footer, matching: find.byIcon(Icons.link_rounded)),
       );
-      expect(icon.color, expected);
+      // The copy-path action is now the shared chrome button, which uses
+      // the full foreground (the breadcrumb text keeps its 0.8 alpha).
+      expect(
+        IconTheme.of(tester.element(find.byWidget(icon))).color,
+        foreground,
+      );
     });
   });
 
@@ -1510,19 +1841,24 @@ void main() {
     testWidgets('selection uses a fixed 4px guide leadingOffset', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'x': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            enableSelection: true,
-            style: const JsonTreeStyle(
-              selectionIndicator: JsonTreeSelectionIndicator.checkbox,
+            document: controller.documentController,
+            session: controller,
+            style: const JsonEditorStyle(
+              selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
+            options: JsonTreeOptions(enableSelection: true),
           ),
         ),
       );
@@ -1546,18 +1882,25 @@ void main() {
     testWidgets('bracketless tree guides use the node sibling flag', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': [1, 2],
           'b': 3,
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            style: const JsonTreeStyle(
-              guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree),
+            document: controller.documentController,
+            session: controller,
+            style: const JsonEditorStyle(
+              guides: JsonEditorGuideStyle(layout: JsonEditorGuideLayout.tree),
+            ),
+            options: JsonTreeOptions(
               format: JsonTreeFormat(showBrackets: false),
             ),
           ),
@@ -1583,7 +1926,7 @@ void main() {
       final a = painterFor(find.textContaining('a :').first);
       expect(a.guideContinues[0], isTrue);
       final lastChild = painterFor(find.textContaining('[1] :').first);
-      expect(lastChild.layout, JsonTreeGuideLayout.tree);
+      expect(lastChild.layout, JsonEditorGuideLayout.tree);
       expect(lastChild.guideContinues.length, 2);
       expect(lastChild.guideContinues[1], isFalse);
     });
@@ -1591,20 +1934,29 @@ void main() {
     testWidgets(
       'bracketless code guides keep ancestor scope guides continuous',
       (tester) async {
-        final controller = JsonTreeController()
-          ..load({
+        final document = JsonDocumentController()
+          ..loadValue({
             'a': [1, 2],
             'nested': {
               'deep': {'leaf': 1},
             },
           });
-        addTearDown(controller.dispose);
+        final controller = JsonTreeSession(document: document);
+        addTearDown(() {
+          controller.dispose();
+          document.dispose();
+        });
         await tester.pumpWidget(
           _wrap(
             JsonTree.controlled(
-              controller: controller,
-              style: const JsonTreeStyle(
-                guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.code),
+              document: controller.documentController,
+              session: controller,
+              style: const JsonEditorStyle(
+                guides: JsonEditorGuideStyle(
+                  layout: JsonEditorGuideLayout.code,
+                ),
+              ),
+              options: JsonTreeOptions(
                 format: JsonTreeFormat(showBrackets: false),
               ),
             ),
@@ -1628,7 +1980,7 @@ void main() {
                 as IndentGuidePainter;
 
         final lastArrayItem = painterFor(find.textContaining('[1] :').first);
-        expect(lastArrayItem.layout, JsonTreeGuideLayout.code);
+        expect(lastArrayItem.layout, JsonEditorGuideLayout.code);
         expect(lastArrayItem.guideContinues, [true, true]);
 
         final deepLeaf = painterFor(find.textContaining('leaf :').first);
@@ -1646,7 +1998,7 @@ void main() {
           iconSize: 18,
           guideContinues: const [true],
           isClosingBracket: true,
-          pattern: JsonTreeGuidePattern.solid,
+          pattern: JsonEditorGuidePattern.solid,
           color: const Color(0xFF000000),
           textDirection: TextDirection.ltr,
         );
@@ -1670,14 +2022,23 @@ void main() {
     testWidgets('real closing rows bend at their collection chevron column', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': [1, 2],
           'b': 3,
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -1703,7 +2064,7 @@ void main() {
         iconSize: source.iconSize,
         guideContinues: source.guideContinues,
         isClosingBracket: source.isClosingBracket,
-        pattern: JsonTreeGuidePattern.solid,
+        pattern: JsonEditorGuidePattern.solid,
         color: const Color(0xFF000000),
         textDirection: TextDirection.ltr,
       );
@@ -1751,8 +2112,8 @@ void main() {
     testWidgets(
       'opened last-child collections keep all ancestor indent guides continuous',
       (tester) async {
-        final controller = JsonTreeController()
-          ..load({
+        final document = JsonDocumentController()
+          ..loadValue({
             'nested': {
               'deep': {
                 'evenDeeper': {
@@ -1762,9 +2123,18 @@ void main() {
             },
             'after': 1,
           });
-        addTearDown(controller.dispose);
+        final controller = JsonTreeSession(document: document);
+        addTearDown(() {
+          controller.dispose();
+          document.dispose();
+        });
         await tester.pumpWidget(
-          _wrap(JsonTree.controlled(controller: controller)),
+          _wrap(
+            JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -1793,9 +2163,14 @@ void main() {
         await tester.pumpWidget(
           _wrap(
             JsonTree.controlled(
-              controller: controller,
-              style: const JsonTreeStyle(
-                guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.code),
+              document: controller.documentController,
+              session: controller,
+              style: const JsonEditorStyle(
+                guides: JsonEditorGuideStyle(
+                  layout: JsonEditorGuideLayout.code,
+                ),
+              ),
+              options: JsonTreeOptions(
                 format: JsonTreeFormat(showBrackets: false),
               ),
             ),
@@ -1811,9 +2186,14 @@ void main() {
         await tester.pumpWidget(
           _wrap(
             JsonTree.controlled(
-              controller: controller,
-              style: const JsonTreeStyle(
-                guides: JsonTreeGuideStyle(layout: JsonTreeGuideLayout.tree),
+              document: controller.documentController,
+              session: controller,
+              style: const JsonEditorStyle(
+                guides: JsonEditorGuideStyle(
+                  layout: JsonEditorGuideLayout.tree,
+                ),
+              ),
+              options: JsonTreeOptions(
                 format: JsonTreeFormat(showBrackets: false),
               ),
             ),
@@ -1837,10 +2217,19 @@ void main() {
   testWidgets(
     'row actions render with a borderless surface-matched fade gradient',
     (tester) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('a :'));
@@ -1872,10 +2261,11 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            style: JsonTreeStyle(
-              palette: JsonTreePalette.defaults.copyWith(
-                actionBackground: const Color(0xFF123456),
+            document: controller.documentController,
+            session: controller,
+            style: JsonEditorStyle(
+              palette: JsonEditorPalette.defaults.copyWith(
+                actionBackground: () => const Color(0xFF123456),
               ),
             ),
           ),
@@ -1895,21 +2285,26 @@ void main() {
   );
 
   testWidgets('semantics actions use localized labels', (tester) async {
-    const strings = JsonTreeStrings(
+    const strings = JsonEditorStrings(
       copyValue: 'Copiar valor',
       copyJson: 'Copiar JSON',
       copyPath: 'Copiar ruta',
       select: 'Seleccionar',
       openMenu: 'Abrir menú',
     );
-    final controller = JsonTreeController()..load({'a': 1});
-    addTearDown(controller.dispose);
+    final document = JsonDocumentController()..loadValue({'a': 1});
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       _wrap(
         JsonTree.controlled(
-          controller: controller,
+          document: controller.documentController,
+          session: controller,
           strings: strings,
-          enableSelection: true,
+          options: JsonTreeOptions(enableSelection: true),
         ),
       ),
     );
@@ -1931,16 +2326,25 @@ void main() {
   testWidgets('RTL chevron turns down and reduced motion disables duration', (
     tester,
   ) async {
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'a': {'x': 1},
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       MaterialApp(
         home: Directionality(
           textDirection: TextDirection.rtl,
-          child: Scaffold(body: JsonTree.controlled(controller: controller)),
+          child: Scaffold(
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         ),
       ),
     );
@@ -1954,7 +2358,12 @@ void main() {
       MaterialApp(
         home: MediaQuery(
           data: const MediaQueryData(disableAnimations: true),
-          child: Scaffold(body: JsonTree.controlled(controller: controller)),
+          child: Scaffold(
+            body: JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         ),
       ),
     );
@@ -1993,10 +2402,20 @@ void main() {
     testWidgets('queries spanning key and value highlight visibly', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 'hello', 'b': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()
+        ..loadValue({'a': 'hello', 'b': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       controller.search('a : "hello"');
@@ -2015,13 +2434,22 @@ void main() {
       'matches past the highlight cap render but stay unhighlighted',
       (tester) async {
         final text = '${'x' * 100}EARLY${'x' * (kMaxHighlightChars + 100)}LATE';
-        final controller = JsonTreeController()..load({'long': text});
-        addTearDown(controller.dispose);
+        final document = JsonDocumentController()..loadValue({'long': text});
+        final controller = JsonTreeSession(document: document);
+        addTearDown(() {
+          controller.dispose();
+          document.dispose();
+        });
         await tester.pumpWidget(
-          _wrap(JsonTree.controlled(controller: controller)),
+          _wrap(
+            JsonTree.controlled(
+              document: controller.documentController,
+              session: controller,
+            ),
+          ),
         );
         await tester.pumpAndSettle();
-        controller.searchOptions = const JsonTreeSearchOptions(regex: true);
+        controller.setSearchOptions(const JsonSearchOptions(regex: true));
         controller.search('EARLY|LATE');
         await tester.pumpAndSettle();
 

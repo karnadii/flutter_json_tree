@@ -53,6 +53,9 @@ class JsonDocumentEditor {
   /// Fragment produced while validating an edit, reused when applying it.
   List<JsonNode>? _prepared;
 
+  /// Fast-path plain scalar replacement computed without parsing a wrapper list.
+  ({JsonNodeKind kind, Object? value})? _preparedScalar;
+
   /// Property name chosen while validating a duplicate edit.
   String? _preparedKey;
 
@@ -175,69 +178,121 @@ class JsonDocumentEditor {
     );
   }
 
-  /// Fast path for the two batch shapes bulk operations generate —
-  /// same-size primitive value swaps and disjoint subtree removals —
-  /// applied against one working copy instead of one document rebuild per
-  /// sub-edit. Returns `null` whenever the shape is not provably equivalent
-  /// to sequential application (custom validators included), so the caller
-  /// falls back to the sequential runner.
   JsonEditResult? _tryRunBatchFast(
     JsonBatchEdit batch,
     JsonEditValidator? validator,
   ) {
     if (validator != null || batch.edits.isEmpty) return null;
-    if (batch.edits.every((edit) => edit is JsonSetValueEdit)) {
-      return _runBatchSetValues(batch, [
-        for (final edit in batch.edits) edit as JsonSetValueEdit,
-      ]);
-    }
     if (batch.edits.every((edit) => edit is JsonRemoveEdit)) {
       return _runBatchRemoves(batch, [
         for (final edit in batch.edits) edit as JsonRemoveEdit,
       ]);
     }
+    if (batch.edits.every(
+      (edit) => edit is JsonSetValueEdit || edit is JsonRenameKeyEdit,
+    )) {
+      return _runBatchLeafUpdates(batch);
+    }
     return null;
   }
 
-  /// Applies primitive-to-primitive value swaps in one pass. Positions,
-  /// ids, and metadata are unchanged, so no rebuild is needed.
-  JsonEditResult? _runBatchSetValues(
-    JsonBatchEdit batch,
-    List<JsonSetValueEdit> edits,
-  ) {
-    for (final edit in edits) {
-      final target = _node(edit.targetId);
-      if (target == null || target.isClosingBracket || target.isCollection) {
-        return null;
-      }
-      final value = edit.value;
-      final isScalar =
-          value == null ||
-          value is bool ||
-          (value is num && value.isFinite) ||
-          value is String;
-      if (!isScalar) return null;
-      if (value is String && _document.parseNestedJsonStrings) {
-        final trimmed = value.trimLeft();
-        if (trimmed.startsWith('{') || trimmed.startsWith('[')) return null;
+  /// Checks whether [value] is a scalar that never changes tree structure.
+  bool _isPlainScalarValue(Object? value) {
+    if (value == null || value is bool) return true;
+    if (value is num) return value.isFinite;
+    if (value is! String) return false;
+    if (_document.parseNestedJsonStrings &&
+        value.length <= _document.nestedJsonStringMaxLength) {
+      final trimmed = value.trimLeft();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) return false;
+    }
+    return true;
+  }
+
+  /// Applies same-size primitive value swaps and/or in-place object key renames
+  /// in one pass, avoiding `O(K * N)` full-document rebuilds while matching
+  /// sequential validation and duplicate-key rules.
+  JsonEditResult? _runBatchLeafUpdates(JsonBatchEdit batch) {
+    var hasRenames = false;
+    final currentKeys = <JsonNodeId, String>{};
+    final siblingKeys = <JsonNodeId, Map<String, JsonNodeId>>{};
+
+    for (final edit in batch.edits) {
+      if (edit is JsonSetValueEdit) {
+        final target = _node(edit.targetId);
+        if (target == null || target.isClosingBracket || target.isCollection) {
+          return null;
+        }
+        if (!_isPlainScalarValue(edit.value)) return null;
+      } else if (edit is JsonRenameKeyEdit) {
+        hasRenames = true;
+        final target = _node(edit.targetId);
+        if (target == null || target.isClosingBracket) return null;
+        final parent = _parentOf(target);
+        if (parent == null || !_isObjectLike(parent)) return null;
+        final siblings = siblingKeys.putIfAbsent(parent.id, () {
+          final map = <String, JsonNodeId>{};
+          for (final child in _document.childrenOf(parent)) {
+            if (child.key != null) map[child.key!] = child.id;
+          }
+          return map;
+        });
+        final curKey = currentKeys[target.id] ?? target.key!;
+        if (edit.newKey == curKey) continue;
+        final existing = siblings[edit.newKey];
+        if (existing != null && existing != target.id) {
+          // Delegate to sequential execution to return the exact rollback error.
+          return null;
+        }
+        siblings.remove(curKey);
+        siblings[edit.newKey] = target.id;
+        currentKeys[target.id] = edit.newKey;
       }
     }
+
     _beginMutation();
-    for (final edit in edits) {
-      final index = _node(edit.targetId)!.flatIndex;
-      _nodes[index] = _nodes[index].copyWith(
-        kind: _kindOfValue(edit.value),
-        value: edit.value,
-        subtreeEndIndex: -1,
-        childCount: 0,
-        closesObject: false,
-      );
+    final renamedIndices = hasRenames ? <int>[] : null;
+    for (final edit in batch.edits) {
+      if (edit is JsonSetValueEdit) {
+        final index = _node(edit.targetId)!.flatIndex;
+        _nodes[index] = _nodes[index].copyWith(
+          kind: _kindOfValue(edit.value),
+          value: edit.value,
+          hasNestedJson: false,
+          subtreeEndIndex: -1,
+          childCount: 0,
+          closesObject: false,
+        );
+      } else if (edit is JsonRenameKeyEdit) {
+        final index = _node(edit.targetId)!.flatIndex;
+        final current = _nodes[index];
+        if (edit.newKey != current.key) {
+          _nodes[index] = _reshape(current, key: edit.newKey);
+          renamedIndices!.add(index);
+        }
+      }
     }
+
+    if (renamedIndices != null && renamedIndices.isNotEmpty) {
+      renamedIndices.sort();
+      var coveredUntil = -1;
+      for (final start in renamedIndices) {
+        if (start <= coveredUntil) continue;
+        _repairPathsFrom(start);
+        final end = _subtreeEnd(_nodes[start]);
+        if (end > coveredUntil) coveredUntil = end;
+      }
+    }
+
     return JsonEditResult(
       document: _buildDocument(),
       edit: batch,
       validation: _valid,
-      affectedNodeId: edits.last.targetId,
+      affectedNodeId: switch (batch.edits.last) {
+        JsonSetValueEdit(:final targetId) => targetId,
+        JsonRenameKeyEdit(:final targetId) => targetId,
+        _ => null,
+      },
     );
   }
 
@@ -270,10 +325,10 @@ class JsonDocumentEditor {
     for (var i = 1; i < ranges.length; i++) {
       if (ranges[i].start < ranges[i - 1].stop) return null;
     }
-    _beginMutation();
+    final sourceNodes = _document.nodes;
     final kept = <JsonNode>[];
     var nextRange = 0;
-    for (var i = 0; i < _nodes.length; i++) {
+    for (var i = 0; i < sourceNodes.length; i++) {
       if (nextRange < ranges.length && i >= ranges[nextRange].stop) {
         nextRange++;
       }
@@ -282,7 +337,7 @@ class JsonDocumentEditor {
           i < ranges[nextRange].stop) {
         continue;
       }
-      kept.add(_nodes[i]);
+      kept.add(sourceNodes[i]);
     }
     _working = kept;
     _rebuild();
@@ -414,7 +469,7 @@ class JsonDocumentEditor {
           if (_hasChildKey(parent, key)) return _duplicateKey;
         }
         if (index != null && (index < 0 || index > parent.childCount)) {
-          return _invalidArrayIndex;
+          return _indexOutOfRange;
         }
         return _prepareFragment(
           value,
@@ -458,7 +513,7 @@ class JsonDocumentEditor {
             return _duplicateKey;
           }
         } else if (index != null && (index < 0 || index > parent.childCount)) {
-          return _invalidArrayIndex;
+          return _indexOutOfRange;
         }
         return _valid;
 
@@ -522,6 +577,21 @@ class JsonDocumentEditor {
         }
         return _valid;
 
+      case JsonExtractSubtreeEdit(:final targetId):
+        final target = _node(targetId);
+        if (target == null) return _nodeNotFound;
+        if (target.isClosingBracket) return _invalidTarget;
+        if (target.parentId == null) return _cannotExtractRoot;
+        final root = _document.root;
+        if (root == null) return _nodeNotFound;
+        return _prepareFragment(
+          _document.subtreeJsonValue(target),
+          rootId: root.id,
+          rootKey: root.key,
+          baseDepth: root.depth,
+          replacing: _subtreeSize(root),
+        );
+
       case JsonBatchEdit():
         // Batches are expanded by [run] and [validate] before they reach a
         // single-edit validation.
@@ -561,10 +631,10 @@ class JsonDocumentEditor {
         code: JsonEditErrorCode.duplicateKey,
         source: JsonEditValidationSource.builtIn,
       );
-  static const JsonEditValidationResult _invalidArrayIndex =
+  static const JsonEditValidationResult _indexOutOfRange =
       JsonEditValidationResult.invalid(
-        'The array index is out of range.',
-        code: JsonEditErrorCode.invalidArrayIndex,
+        'The child index is out of range.',
+        code: JsonEditErrorCode.indexOutOfRange,
         source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _invalidKind =
@@ -595,6 +665,12 @@ class JsonDocumentEditor {
       JsonEditValidationResult.invalid(
         'The root node cannot be removed.',
         code: JsonEditErrorCode.cannotRemoveRoot,
+        source: JsonEditValidationSource.builtIn,
+      );
+  static const JsonEditValidationResult _cannotExtractRoot =
+      JsonEditValidationResult.invalid(
+        'The root node cannot be extracted as a new document.',
+        code: JsonEditErrorCode.cannotExtractRoot,
         source: JsonEditValidationSource.builtIn,
       );
   static const JsonEditValidationResult _cannotMoveRoot =
@@ -663,6 +739,8 @@ class JsonDocumentEditor {
     required int baseDepth,
     required int replacing,
   }) {
+    _prepared = null;
+    _preparedScalar = null;
     final payload = _validatePayload(value);
     if (payload != null) return payload;
 
@@ -672,11 +750,16 @@ class JsonDocumentEditor {
     final budget = _maxNodes - (_nodes.length - replacing);
     if (budget <= 0) return _maxNodesExceeded;
 
+    if (value is! Map && value is! List && _isPlainScalarValue(value)) {
+      _preparedScalar = (kind: _kindOfValue(value), value: value);
+      return _valid;
+    }
+
     final JsonDocument parsed;
     try {
       // Wrapping in a list treats [value] as data even when it is a String
       // (which the parser would otherwise decode as JSON text).
-      parsed = JsonDocument.parse(
+      parsed = JsonDocument.fromValue(
         <Object?>[value],
         maxDepth: availableDepth + 1,
         maxNodes: budget + 2,
@@ -774,9 +857,24 @@ class JsonDocumentEditor {
         _repairPathsFrom(target.flatIndex);
         return target.id;
 
-      case JsonInsertEdit(:final parentId, :final index):
+      case JsonInsertEdit(:final parentId, :final key, :final index):
         final parent = _node(parentId)!;
         final position = _insertPosition(parent, index);
+        if (_preparedScalar != null) {
+          final scalar = _preparedScalar!;
+          final newNode = JsonNode(
+            id: JsonNodeId(_nextId - 1),
+            key: _isObjectLike(parent) ? key : null,
+            kind: scalar.kind,
+            value: scalar.value,
+            depth: parent.depth + 1,
+            path: parent.path,
+            parentId: parent.id,
+          );
+          _nodes.insert(position, newNode);
+          _rebuild();
+          return newNode.id;
+        }
         final fragment = _prepared!;
         _nodes.insertAll(position, fragment);
         _rebuild();
@@ -817,6 +915,9 @@ class JsonDocumentEditor {
       case JsonSortEdit(:final targetId, :final mode, :final descending):
         return _applySort(targetId, mode, descending: descending);
 
+      case JsonExtractSubtreeEdit():
+        return _applyValue(_document.root!);
+
       case JsonBatchEdit():
         // Batches are expanded by [run] before they reach a single-edit
         // application.
@@ -828,10 +929,36 @@ class JsonDocumentEditor {
 
   /// Replaces a node's subtree with the prepared fragment, preserving its id.
   JsonNodeId _applyValue(JsonNode target) {
-    final fragment = _prepared!;
     final start = target.flatIndex;
     final stop = _clampEnd(_subtreeEnd(target));
 
+    if (_preparedScalar != null) {
+      final scalar = _preparedScalar!;
+      if (stop == start + 1) {
+        _nodes[start] = target.copyWith(
+          kind: scalar.kind,
+          value: scalar.value,
+          hasNestedJson: false,
+          subtreeEndIndex: -1,
+          childCount: 0,
+          closesObject: false,
+        );
+        return target.id;
+      }
+      final replacement = target.copyWith(
+        kind: scalar.kind,
+        value: scalar.value,
+        hasNestedJson: false,
+        subtreeEndIndex: -1,
+        childCount: 0,
+        closesObject: false,
+      );
+      _nodes.replaceRange(start, stop, [replacement]);
+      _rebuild();
+      return target.id;
+    }
+
+    final fragment = _prepared!;
     if (stop == start + 1 &&
         fragment.length == 1 &&
         !fragment.first.isCollection) {
@@ -840,6 +967,7 @@ class JsonDocumentEditor {
       _nodes[start] = target.copyWith(
         kind: fragment.first.kind,
         value: fragment.first.value,
+        hasNestedJson: false,
         subtreeEndIndex: -1,
         childCount: 0,
         closesObject: false,
@@ -859,31 +987,43 @@ class JsonDocumentEditor {
     String? newKey,
   ) {
     final target = _node(targetId)!;
+    final parent = _node(newParentId)!;
     final start = target.flatIndex;
     final stop = _clampEnd(_subtreeEnd(target));
-    final moved = _nodes.sublist(start, stop);
-    _nodes.removeRange(start, stop);
-    // Refresh positions before locating the destination.
-    _rebuild();
+    final removedLen = stop - start;
 
-    final parentIndex = _index![newParentId]!;
-    final parent = _nodes[parentIndex];
-    var destination = index;
-    if (_isArrayLike(parent)) {
-      if (destination != null && destination > parent.childCount) {
-        destination = parent.childCount;
-      }
+    final arrayParent = _isArrayLike(parent);
+    final effectiveCount = target.parentId == parent.id
+        ? parent.childCount - 1
+        : parent.childCount;
+    var destination = arrayParent ? index : null;
+    if (destination != null && destination > effectiveCount) {
+      destination = effectiveCount;
     }
-    final position = _insertPosition(
-      parent,
-      _isArrayLike(parent) ? destination : null,
-    );
+    final parentEnd = parent.subtreeEndIndex >= parent.flatIndex
+        ? parent.subtreeEndIndex
+        : parent.flatIndex + 1;
+    final targetChildOffset = destination ?? effectiveCount;
+    var pos = parent.flatIndex + 1;
+    var seen = 0;
+    while (seen < targetChildOffset && pos < parentEnd && pos < _nodes.length) {
+      final child = _nodes[pos];
+      final nextPos = child.isCollection && child.subtreeEndIndex >= pos
+          ? child.subtreeEndIndex + 1
+          : pos + 1;
+      if (pos != start) seen++;
+      pos = nextPos;
+    }
+    if (pos > _nodes.length) pos = _nodes.length;
+    final adjustedPos = pos >= stop ? pos - removedLen : pos;
 
+    final moved = _nodes.sublist(start, stop);
     moved[0] = _isObjectLike(parent)
         ? moved[0].copyWith(key: newKey ?? target.key)
         : moved[0].copyWith(key: null);
 
-    _nodes.insertAll(position, moved);
+    _nodes.removeRange(start, stop);
+    _nodes.insertAll(adjustedPos, moved);
     _rebuild();
     return targetId;
   }
@@ -911,15 +1051,19 @@ class JsonDocumentEditor {
       return result != 0 ? result : a.compareTo(b);
     });
 
-    final segment = <JsonNode>[];
-    for (final index in order) {
-      final child = children[index];
-      segment.addAll(_nodes.sublist(child.flatIndex, _subtreeEnd(child) + 1));
-    }
     final start = children.first.flatIndex;
     final stop = _subtreeEnd(children.last) + 1 > _nodes.length
         ? _nodes.length
         : _subtreeEnd(children.last) + 1;
+    final segment = <JsonNode>[];
+    for (final index in order) {
+      final child = children[index];
+      final childStart = child.flatIndex;
+      final childStop = _subtreeEnd(child) + 1;
+      for (var k = childStart; k < childStop && k < _nodes.length; k++) {
+        segment.add(_nodes[k]);
+      }
+    }
     _nodes.replaceRange(start, stop, segment);
     _rebuild();
     return targetId;
@@ -1075,50 +1219,94 @@ class JsonDocumentEditor {
   void _rebuild() {
     _structural = true;
     final nodes = _nodes;
+    final count = nodes.length;
     final index = <JsonNodeId, int>{};
-    final stack = <int>[];
-    final childCounts = List<int>.filled(nodes.length, 0);
+    final openStack = <int>[];
+    final childCountStack = <int>[];
+    var maxDepth = 0;
 
-    for (var i = 0; i < nodes.length; i++) {
+    // Pass 1: assign flatIndex, parentId, depth, subtreeEndIndex, closesObject,
+    // and finalize opener childCount on pop without a second array scan.
+    for (var i = 0; i < count; i++) {
       final node = nodes[i];
       index[node.id] = i;
       if (node.isClosingBracket) {
-        if (stack.isEmpty) {
-          nodes[i] = _reshape(node, flatIndex: i);
+        if (openStack.isEmpty) {
+          nodes[i] = _reshape(node, flatIndex: i, childCount: 0);
           continue;
         }
-        final open = stack.removeLast();
+        final open = openStack.removeLast();
+        final openChildCount = childCountStack.removeLast();
         final openNode = nodes[open];
-        nodes[open] = _reshape(openNode, flatIndex: open, subtreeEndIndex: i);
+        nodes[open] = _reshape(
+          openNode,
+          flatIndex: open,
+          subtreeEndIndex: i,
+          childCount: openChildCount,
+        );
         nodes[i] = _reshape(
           node,
           flatIndex: i,
           parentId: openNode.id,
           depth: openNode.depth,
           closesObject: openNode.isObject,
+          childCount: 0,
         );
         continue;
       }
-      final parent = stack.isEmpty ? -1 : stack.last;
-      nodes[i] = _reshape(
-        node,
-        flatIndex: i,
-        parentId: parent < 0 ? null : nodes[parent].id,
-        depth: parent < 0 ? 0 : nodes[parent].depth + 1,
-      );
-      if (parent >= 0) childCounts[parent]++;
-      if (node.isCollection) stack.add(i);
+      final parent = openStack.isEmpty ? -1 : openStack.last;
+      final depth = parent < 0 ? 0 : nodes[parent].depth + 1;
+      if (depth > maxDepth) maxDepth = depth;
+      if (childCountStack.isNotEmpty) {
+        childCountStack[childCountStack.length - 1]++;
+      }
+      if (node.isCollection) {
+        nodes[i] = _reshape(
+          node,
+          flatIndex: i,
+          parentId: parent < 0 ? null : nodes[parent].id,
+          depth: depth,
+        );
+        openStack.add(i);
+        childCountStack.add(0);
+      } else {
+        nodes[i] = _reshape(
+          node,
+          flatIndex: i,
+          parentId: parent < 0 ? null : nodes[parent].id,
+          depth: depth,
+          childCount: 0,
+        );
+      }
+    }
+    while (openStack.isNotEmpty) {
+      final open = openStack.removeLast();
+      final openChildCount = childCountStack.removeLast();
+      nodes[open] = _reshape(nodes[open], childCount: openChildCount);
     }
 
-    for (var i = 0; i < nodes.length; i++) {
-      nodes[i] = _reshape(nodes[i], childCount: childCounts[i]);
-    }
-
-    final arrayCounters = <int, int>{};
-    var maxDepth = 0;
-    for (var i = 0; i < nodes.length; i++) {
+    // Pass 2: assign path, arrayIndex, hasNextSibling, and ancestorGuideMask
+    // using O(depth) container stacks instead of per-node HashMap lookups.
+    final parentIndices = <int>[];
+    final arrayCounters = <int>[]; // -1 for non-array-like containers.
+    final pathChangedStack = <bool>[];
+    for (var i = 0; i < count; i++) {
       final node = nodes[i];
       if (node.isClosingBracket) {
+        if (parentIndices.isNotEmpty &&
+            nodes[parentIndices.last].subtreeEndIndex == i) {
+          final openNode = nodes[parentIndices.removeLast()];
+          arrayCounters.removeLast();
+          pathChangedStack.removeLast();
+          nodes[i] = _reshape(
+            node,
+            depth: openNode.depth,
+            path: openNode.path,
+            hasNextSibling: openNode.hasNextSibling,
+            ancestorGuideMask: openNode.ancestorGuideMask,
+          );
+          continue;
+        }
         final open = node.parentId == null ? null : index[node.parentId];
         if (open == null) {
           nodes[i] = _reshape(
@@ -1141,24 +1329,40 @@ class JsonDocumentEditor {
         continue;
       }
 
-      final parentIndex = node.parentId == null ? null : index[node.parentId];
-      final parent = parentIndex == null ? null : nodes[parentIndex];
+      final parent = parentIndices.isEmpty ? null : nodes[parentIndices.last];
       final depth = parent == null ? 0 : parent.depth + 1;
-      if (depth > maxDepth) maxDepth = depth;
 
       int? arrayIndex;
-      if (parent != null && _isArrayLike(parent)) {
-        final next = arrayCounters[parentIndex!] ?? 0;
-        arrayIndex = next;
-        arrayCounters[parentIndex] = next + 1;
+      if (parent != null) {
+        final counter = arrayCounters.last;
+        if (counter >= 0) {
+          arrayIndex = counter;
+          arrayCounters[arrayCounters.length - 1] = counter + 1;
+        }
       }
 
-      final path = parent == null
-          ? r'$'
-          : parent.path +
-                (arrayIndex != null
-                    ? '[$arrayIndex]'
-                    : (node.key == null ? '' : "['${_escapeKey(node.key!)}']"));
+      final String path;
+      final bool pathChanged;
+      if (parent == null) {
+        path = r'$';
+        pathChanged = node.path != path;
+      } else if (!(pathChangedStack.isNotEmpty && pathChangedStack.last) &&
+          _matchesExpectedChildPath(
+            node.path,
+            parent.path,
+            arrayIndex,
+            node.key,
+          )) {
+        path = node.path;
+        pathChanged = false;
+      } else {
+        path =
+            parent.path +
+            (arrayIndex != null
+                ? '[$arrayIndex]'
+                : (node.key == null ? '' : "['${_escapeKey(node.key!)}']"));
+        pathChanged = path != node.path;
+      }
 
       final end = node.isCollection && node.subtreeEndIndex >= i
           ? node.subtreeEndIndex
@@ -1170,7 +1374,7 @@ class JsonDocumentEditor {
       final guideMask =
           (parent?.ancestorGuideMask ?? 0) | (hasNextSibling ? guideBit : 0);
 
-      nodes[i] = _reshape(
+      final updated = _reshape(
         node,
         depth: depth,
         path: path,
@@ -1178,6 +1382,12 @@ class JsonDocumentEditor {
         hasNextSibling: hasNextSibling,
         ancestorGuideMask: guideMask,
       );
+      nodes[i] = updated;
+      if (updated.isCollection && updated.subtreeEndIndex > i) {
+        parentIndices.add(i);
+        arrayCounters.add(_isArrayLike(updated) ? 0 : -1);
+        pathChangedStack.add(pathChanged);
+      }
     }
 
     _index = index;
@@ -1278,5 +1488,54 @@ class _LeavePayload {
   final Object value;
 }
 
-String _escapeKey(String key) =>
-    key.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+String _escapeKey(String key) {
+  if (!key.contains(r'\') && !key.contains("'")) return key;
+  return key.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+}
+
+bool _matchesExpectedChildPath(
+  String nodePath,
+  String parentPath,
+  int? arrayIndex,
+  String? key,
+) {
+  final pLen = parentPath.length;
+  if (arrayIndex != null) {
+    final digits = _nonNegativeIntLength(arrayIndex);
+    if (nodePath.length != pLen + 2 + digits) return false;
+    if (!nodePath.startsWith(parentPath)) return false;
+    if (nodePath.codeUnitAt(pLen) != 0x5B ||
+        nodePath.codeUnitAt(nodePath.length - 1) != 0x5D) {
+      return false;
+    }
+    var n = 0;
+    for (var i = pLen + 1; i < nodePath.length - 1; i++) {
+      final d = nodePath.codeUnitAt(i) - 0x30;
+      if (d < 0 || d > 9) return false;
+      n = n * 10 + d;
+    }
+    return n == arrayIndex;
+  }
+  if (key == null) return nodePath == parentPath;
+  if (key.contains("'") || key.contains(r'\')) return false;
+  if (nodePath.length != pLen + 4 + key.length) return false;
+  return nodePath.startsWith(parentPath) &&
+      nodePath.startsWith("['", pLen) &&
+      nodePath.startsWith(key, pLen + 2) &&
+      nodePath.endsWith("']");
+}
+
+int _nonNegativeIntLength(int value) {
+  if (value < 10) return 1;
+  if (value < 100) return 2;
+  if (value < 1000) return 3;
+  if (value < 10000) return 4;
+  if (value < 100000) return 5;
+  var len = 5;
+  var v = value ~/ 100000;
+  while (v > 0) {
+    len++;
+    v ~/= 10;
+  }
+  return len;
+}

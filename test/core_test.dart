@@ -6,7 +6,7 @@ import 'package:flutter_json_tree/src/core/search_matcher.dart';
 void main() {
   group('JsonNode / JsonDocument', () {
     test('node ids are flat indices and lookup is O(1)', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': 1,
         'b': [true, null],
       });
@@ -16,12 +16,10 @@ void main() {
       }
       expect(document.nodeById(JsonNodeId(-1)), isNull);
       expect(document.nodeById(JsonNodeId(999)), isNull);
-      expect(JsonNodeId(2).isValidFor(3), isTrue);
-      expect(JsonNodeId(3).isValidFor(3), isFalse);
     });
 
     test('object keys and array indices are strictly separated', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': [1],
       });
       final array = document.nodes[1];
@@ -34,22 +32,22 @@ void main() {
       expect(element.key, isNull);
       expect(element.path, r"$['a'][0]");
 
-      final literal = JsonDocument.parse({'[0]': 'x'}).nodes[1];
+      final literal = JsonDocument.fromValue({'[0]': 'x'}).nodes[1];
       expect(literal.key, '[0]');
       expect(literal.kind, JsonNodeKind.string);
     });
 
     test('root null and scalars are first-class', () {
-      expect(JsonDocument.parse(null).root!.kind, JsonNodeKind.nullValue);
-      expect(JsonDocument.parse(3).root!.kind, JsonNodeKind.number);
-      expect(JsonDocument.parse(true).root!.kind, JsonNodeKind.boolean);
+      expect(JsonDocument.fromValue(null).root!.kind, JsonNodeKind.nullValue);
+      expect(JsonDocument.fromValue(3).root!.kind, JsonNodeKind.number);
+      expect(JsonDocument.fromValue(true).root!.kind, JsonNodeKind.boolean);
       expect(JsonDocument.parse('"hi"').root!.value, 'hi');
     });
 
     test('circular references use their own kind', () {
       final map = <String, Object?>{};
       map['self'] = map;
-      final document = JsonDocument.parse(map);
+      final document = JsonDocument.fromValue(map);
       final circular = document.nodes.firstWhere(
         (node) => node.kind == JsonNodeKind.circularReference,
       );
@@ -58,7 +56,7 @@ void main() {
     });
 
     test('document helpers walk children and subtrees', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': {'b': 1},
         'c': 2,
       });
@@ -75,7 +73,7 @@ void main() {
     });
 
     test('guide mask tracks sibling continuation per ancestor depth', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': {'x': 1},
         'b': 2,
       });
@@ -91,11 +89,11 @@ void main() {
     test('maxDepth is enforced iteratively', () {
       Object build(int depth) => depth == 0 ? 0 : {'n': build(depth - 1)};
       expect(
-        () => JsonDocument.parse(build(4), maxDepth: 2),
+        () => JsonDocument.fromValue(build(4), maxDepth: 2),
         throwsFormatException,
       );
       expect(
-        JsonDocument.parse(build(600), maxDepth: 700).length,
+        JsonDocument.fromValue(build(600), maxDepth: 700).length,
         greaterThan(600),
       );
     });
@@ -107,13 +105,13 @@ void main() {
         'a': [1, 'two', true, null],
         'b': {'c': 3},
       };
-      final document = JsonDocument.parse(source);
+      final document = JsonDocument.fromValue(source);
       final encoded = document.encodeNode(document.root!);
       expect(encoded, '{"a":[1,"two",true,null],"b":{"c":3}}');
     });
 
     test('rejects closing brackets and encodes circular sentinels', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': [1],
       });
       expect(
@@ -122,7 +120,7 @@ void main() {
       );
       final map = <String, Object?>{};
       map['self'] = map;
-      final circular = JsonDocument.parse(map);
+      final circular = JsonDocument.fromValue(map);
       expect(
         circular.encodeNode(circular.root!),
         '{"self":"[Circular Reference]"}',
@@ -130,7 +128,7 @@ void main() {
     });
 
     test('encodes selections', () {
-      final document = JsonDocument.parse({'a': 1, 'b': 2});
+      final document = JsonDocument.fromValue({'a': 1, 'b': 2});
       final selected = document.nodes
           .where((node) => node.kind == JsonNodeKind.number)
           .toList();
@@ -140,7 +138,7 @@ void main() {
     });
 
     test('pretty-prints nodes, empty collections, and deep trees', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'emptyObj': <String, Object?>{},
         'emptyArr': <Object?>[],
         'nested': [
@@ -182,7 +180,7 @@ void main() {
       for (var i = 0; i < 250; i++) {
         deep = [deep];
       }
-      final deepDoc = JsonDocument.parse(deep, maxDepth: 300);
+      final deepDoc = JsonDocument.fromValue(deep, maxDepth: 300);
       final prettyDeep = deepDoc.encodeNode(deepDoc.root!, indent: '  ');
       expect(prettyDeep, contains('\n'));
       expect(prettyDeep, contains('42'));
@@ -190,7 +188,7 @@ void main() {
   });
 
   group('JSONPath', () {
-    final document = JsonDocument.parse({
+    final document = JsonDocument.fromValue({
       'users': [
         {'id': 1, 'name': 'a'},
         {'id': 2, 'name': 'b'},
@@ -227,19 +225,25 @@ void main() {
 
       // A node never matches itself under `..`.
       expect(
-        JsonDocument.parse({
+        JsonDocument.fromValue({
           'a': {'b': 1},
         }).queryJsonPath(r'$.a..a'),
         isEmpty,
       );
       expect(
-        JsonDocument.parse({'a': 1}).queryJsonPath(r'$..*').map((n) => n.key),
+        JsonDocument.fromValue({'a': 1})
+            .queryJsonPath(r'$..*')
+            .map((n) => n.key),
         ['a'],
       );
     });
 
     test('escaped brackets, quotes and trailing backslashes', () {
-      final escaped = JsonDocument.parse({'foo\\': 1, "a\\'b": 2, 'a"b': 3});
+      final escaped = JsonDocument.fromValue({
+        'foo\\': 1,
+        "a\\'b": 2,
+        'a"b': 3,
+      });
       expect(escaped.queryJsonPath(r"$['foo\\']").single.value, 1);
       expect(escaped.queryJsonPath(r"$['a\\\'b']").single.value, 2);
       expect(escaped.queryJsonPath(r'$["a\"b"]').single.value, 3);
@@ -259,10 +263,10 @@ void main() {
 
   group('SearchMatcher', () {
     const matcher = SearchMatcher(
-      strings: JsonTreeStrings.defaults,
+      strings: JsonEditorStrings.defaults,
       showBrackets: true,
     );
-    final document = JsonDocument.parse({
+    final document = JsonDocument.fromValue({
       'a': [1],
     });
 
@@ -304,14 +308,14 @@ void main() {
 
     test('honors formatting options and value equality', () {
       const a = SearchMatcher(
-        strings: JsonTreeStrings.defaults,
+        strings: JsonEditorStrings.defaults,
         showBrackets: true,
         showArrayIndices: false,
         quoteKeys: true,
         keyValueSeparator: ': ',
       );
       const b = SearchMatcher(
-        strings: JsonTreeStrings.defaults,
+        strings: JsonEditorStrings.defaults,
         showBrackets: true,
         showArrayIndices: false,
         quoteKeys: true,

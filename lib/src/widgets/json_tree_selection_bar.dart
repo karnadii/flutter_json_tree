@@ -3,32 +3,37 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_tree_session.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_editor_button.dart';
 
-/// Where `JsonTree` places the built-in [JsonTreeSelectionBar].
-enum JsonTreeSelectionBarPlacement {
-  /// Docked as a full-width strip above the tree viewport.
+/// Where `JsonTree` and `JsonTable` place the built-in selection bar.
+enum JsonEditorSelectionBarPlacement {
+  /// Replaces the top toolbar while rows are selected, falling back to
+  /// [docked] when `showToolbar` is `false`.
+  toolbar,
+
+  /// Docked as a full-width strip above the status bar.
   docked,
 
-  /// Elevated floating pill centered near the bottom of the tree viewport,
+  /// Elevated floating pill centered near the bottom of the viewport,
   /// avoiding vertical layout shifts when rows are selected.
   floating,
 }
 
 /// Built-in contextual action bar shown when one or more rows are selected.
 ///
-/// Matches the tree's [JsonTreeStyle] automatically, adapts between labeled
+/// Matches the tree's [JsonEditorStyle] automatically, adapts between labeled
 /// buttons on wide layouts and icon buttons on narrow viewports, and collapses
 /// to an empty box when nothing is selected.
 class JsonTreeSelectionBar extends StatefulWidget {
-  /// Creates a selection action bar bound to [controller].
+  /// Creates a selection action bar bound to [session].
   const JsonTreeSelectionBar({
     super.key,
-    required this.controller,
+    required this.session,
     this.style,
     this.strings,
     required this.onCopySelection,
@@ -37,20 +42,20 @@ class JsonTreeSelectionBar extends StatefulWidget {
     this.onDuplicateSelection,
     this.onCutSelection,
     this.onRemoveSelection,
-    this.placement = JsonTreeSelectionBarPlacement.docked,
+    this.placement = JsonEditorSelectionBarPlacement.toolbar,
     this.padding,
     this.trailing = const [],
     this.narrowLayoutBreakpoint = 380,
   });
 
-  /// Controller supplying live selection state.
-  final JsonTreeController controller;
+  /// Session supplying live selection state.
+  final JsonTreeSession session;
 
-  /// Visual style override; resolves via [JsonTreeTheme.resolve] when omitted.
-  final JsonTreeStyle? style;
+  /// Visual style override; resolves via [JsonEditorTheme.resolve] when omitted.
+  final JsonEditorStyle? style;
 
   /// Localized action labels and count template.
-  final JsonTreeStrings? strings;
+  final JsonEditorStrings? strings;
 
   /// Copies the current selection to the clipboard.
   final VoidCallback onCopySelection;
@@ -70,8 +75,9 @@ class JsonTreeSelectionBar extends StatefulWidget {
   /// Optional bulk action to remove the selected nodes.
   final VoidCallback? onRemoveSelection;
 
-  /// Whether the bar renders as a full-width docked strip or a floating pill.
-  final JsonTreeSelectionBarPlacement placement;
+  /// Where the selection bar renders: replacing the top toolbar, docked at
+  /// the bottom, or as a floating pill.
+  final JsonEditorSelectionBarPlacement placement;
 
   /// Padding around the bar contents; defaults from `style.metrics`.
   final EdgeInsetsGeometry? padding;
@@ -105,304 +111,282 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
     _copyTimer?.cancel();
     if (!mounted) return;
     setState(() => _copied = true);
-    _copyTimer = Timer(const Duration(milliseconds: 1200), () {
+    _copyTimer = Timer(const Duration(milliseconds: 1500), () {
       if (mounted) setState(() => _copied = false);
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final style = JsonTreeTheme.resolve(context, style: widget.style);
-    final chrome = JsonTreeChromeMetrics.from(style.metrics);
+    return ListenableBuilder(
+      listenable: widget.session.selectionListenable,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
+    final style = JsonEditorTheme.resolve(context, style: widget.style);
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final strings =
         widget.strings ??
-        Localizations.of<JsonTreeStrings>(context, JsonTreeStrings) ??
-        JsonTreeStrings.defaults;
+        Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
+        JsonEditorStrings.defaults;
 
-    return ListenableBuilder(
-      listenable: widget.controller.selectionListenable,
-      builder: (context, _) {
-        if (!widget.controller.hasSelection) {
-          return const SizedBox.shrink();
-        }
-        final count = widget.controller.selectionCount;
-        final paletteBg = style.palette.background;
-        final surface = paletteBg != null && paletteBg.a > 0
-            ? paletteBg
-            : Theme.of(context).colorScheme.surface;
-        final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
-        final foreground = style.palette.foreground ?? style.palette.bracket;
-        final accent = style.palette.selectionBorder ?? style.palette.focusRing;
-        final errorColor =
-            style.palette.error ?? Theme.of(context).colorScheme.error;
-        final buttonExtent = chrome.buttonExtent;
-        final iconSize = chrome.iconSize;
-        final labelPadding = EdgeInsets.symmetric(
-          horizontal: (style.metrics.horizontalPadding + 4).clamp(5.0, 10.0),
-          vertical: (style.metrics.verticalPadding * 0.5 + 1.5).clamp(1.5, 6.0),
-        );
-        final hasBulkEdit =
-            widget.onDuplicateSelection != null ||
-            widget.onCutSelection != null ||
-            widget.onRemoveSelection != null;
-        final isFloating =
-            widget.placement == JsonTreeSelectionBarPlacement.floating;
+    Widget buildBody(BuildContext context) {
+      if (!widget.session.hasSelection) {
+        return const SizedBox.shrink();
+      }
+      final count = widget.session.selectionCount;
+      final paletteBg = style.palette.background;
+      final surface = paletteBg != null && paletteBg.a > 0
+          ? paletteBg
+          : Theme.of(context).colorScheme.surface;
+      final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
+      final foreground = style.palette.foreground ?? style.palette.bracket;
+      final accent = style.palette.selectionBorder ?? style.palette.focusRing;
+      final hasBulkEdit =
+          widget.onDuplicateSelection != null ||
+          widget.onCutSelection != null ||
+          widget.onRemoveSelection != null;
+      final isFloating =
+          widget.placement == JsonEditorSelectionBarPlacement.floating;
+      final isToolbar =
+          widget.placement == JsonEditorSelectionBarPlacement.toolbar;
+      final resolvedPadding = (widget.padding ?? chrome.barPadding).resolve(
+        Directionality.of(context),
+      );
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final effectiveBreakpoint = hasBulkEdit
-                ? math.max(widget.narrowLayoutBreakpoint, 860.0)
-                : widget.narrowLayoutBreakpoint;
-            final isNarrow =
-                isFloating || constraints.maxWidth < effectiveBreakpoint;
-            final edit = strings.edit;
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final barSize = JsonEditorButtonSize.forBar(context, style: style);
+          final barHeight = math.max(
+            32.0,
+            barSize.metrics.height + resolvedPadding.vertical,
+          );
+          // Larger buttons carry wider labels, so the labeled layout needs
+          // proportionally more room before it collapses to icons.
+          final sizeScale = math.max(1.0, barSize.metrics.height / 28);
+          final effectiveBreakpoint =
+              (hasBulkEdit
+                  ? math.max(widget.narrowLayoutBreakpoint, 860.0)
+                  : widget.narrowLayoutBreakpoint) *
+              sizeScale;
+          final isNarrow =
+              isFloating || constraints.maxWidth < effectiveBreakpoint;
+          final edit = strings.edit;
 
-            final countIndicator = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(1.5),
-                  ),
-                  child: SizedBox(
-                    width: 3,
-                    height: (chrome.fontSize + 1.5).clamp(12.0, 16.0),
-                  ),
+          Widget actionDivider() => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: SizedBox(
+              width: 1,
+              height: (chrome.buttonExtent * 0.54).clamp(14.0, 18.0),
+              child: ColoredBox(color: foreground.withValues(alpha: 0.16)),
+            ),
+          );
+
+          final countIndicator = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(1.5),
                 ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      strings.selectedCount(count),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: chrome.fontSize,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: foreground,
-                      ),
-                    ),
-                  ),
+                child: SizedBox(
+                  width: 3,
+                  height: (chrome.fontSize + 1.5).clamp(12.0, 16.0),
                 ),
-              ],
-            );
-
-            final actions = <Widget>[
-              if (widget.onSelectAll != null)
-                _SelectionActionButton(
-                  icon: style.icons.selectAll,
-                  label: strings.selectAll,
-                  compact: isNarrow,
-                  color: foreground,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
-                  onPressed: widget.onSelectAll!,
-                ),
-              const SizedBox(width: 2),
-              _SelectionActionButton(
-                icon: _copied ? style.icons.copied : style.icons.copySelected,
-                label: strings.copySelected,
-                compact: isNarrow,
-                color: foreground,
-                extent: buttonExtent,
-                iconSize: iconSize,
-                fontSize: chrome.fontSize,
-                padding: labelPadding,
-                onPressed: _handleCopy,
               ),
-              if (widget.onDuplicateSelection != null) ...[
-                const SizedBox(width: 2),
-                _SelectionActionButton(
-                  icon: style.icons.duplicate,
-                  label: edit.duplicate,
-                  compact: isNarrow,
-                  color: foreground,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
-                  onPressed: widget.onDuplicateSelection!,
-                ),
-              ],
-              if (widget.onCutSelection != null) ...[
-                const SizedBox(width: 2),
-                _SelectionActionButton(
-                  icon: style.icons.cut,
-                  label: edit.cut,
-                  compact: isNarrow,
-                  color: foreground,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
-                  onPressed: widget.onCutSelection!,
-                ),
-              ],
-              if (widget.onRemoveSelection != null) ...[
-                const SizedBox(width: 2),
-                _SelectionActionButton(
-                  icon: style.icons.remove,
-                  label: edit.remove,
-                  compact: isNarrow,
-                  color: errorColor,
-                  extent: buttonExtent,
-                  iconSize: iconSize,
-                  fontSize: chrome.fontSize,
-                  padding: labelPadding,
-                  onPressed: widget.onRemoveSelection!,
-                ),
-              ],
-              if (widget.onClearSelection != null) ...[
-                const SizedBox(width: 2),
-                IconButton(
-                  icon: Icon(
-                    style.icons.clearSelection,
-                    size: iconSize,
-                    color: foreground.withValues(alpha: 0.85),
-                  ),
-                  tooltip: strings.clearSelection,
-                  padding: EdgeInsets.zero,
-                  style: const ButtonStyle(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  constraints: BoxConstraints.tightFor(
-                    width: buttonExtent,
-                    height: buttonExtent,
-                  ),
-                  onPressed: widget.onClearSelection,
-                ),
-              ],
-              if (widget.trailing.isNotEmpty) ...[
-                const SizedBox(width: 2),
-                ...widget.trailing,
-              ],
-            ];
-
-            if (isFloating) {
-              return Material(
-                color: barColor,
-                elevation: 6,
-                shadowColor: Colors.black.withValues(alpha: 0.32),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: accent.withValues(alpha: 0.55)),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Padding(
-                  padding:
-                      widget.padding ??
-                      EdgeInsets.symmetric(
-                        horizontal: (style.metrics.horizontalPadding + 8).clamp(
-                          8.0,
-                          14.0,
-                        ),
-                        vertical: (style.metrics.verticalPadding * 0.5 + 3)
-                            .clamp(3.0, 7.0),
-                      ),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        countIndicator,
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: SizedBox(
-                            width: 1,
-                            height: (chrome.fontSize + 4).clamp(14.0, 18.0),
-                            child: ColoredBox(
-                              color: foreground.withValues(alpha: 0.18),
-                            ),
-                          ),
-                        ),
-                        ...actions,
-                      ],
+              const SizedBox(width: 8),
+              Flexible(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    strings.selectedCount(count),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: chrome.fontSize,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: foreground,
                     ),
                   ),
                 ),
-              );
-            }
+              ),
+            ],
+          );
 
+          final labelMode = isNarrow
+              ? JsonEditorButtonLabelMode.never
+              : JsonEditorButtonLabelMode.always;
+          final actions = <Widget>[
+            if (widget.onSelectAll != null) ...[
+              JsonEditorButton(
+                icon: style.icons.selectAll,
+                label: strings.selectAll,
+                tooltip: strings.selectAll,
+                size: barSize,
+                labelMode: labelMode,
+                onPressed: widget.onSelectAll!,
+                style: style,
+              ),
+              const SizedBox(width: 4),
+            ],
+            JsonEditorButton(
+              icon: _copied ? style.icons.copied : style.icons.copySelected,
+              label: _copied ? strings.copied : strings.copySelected,
+              tooltip: strings.copySelected,
+              size: barSize,
+              labelMode: labelMode,
+              reserveLabels: [strings.copySelected, strings.copied],
+              onPressed: _handleCopy,
+              style: style,
+            ),
+            if (widget.onDuplicateSelection != null) ...[
+              const SizedBox(width: 4),
+              JsonEditorButton(
+                icon: style.icons.duplicate,
+                label: edit.duplicate,
+                tooltip: edit.duplicate,
+                size: barSize,
+                labelMode: labelMode,
+                onPressed: widget.onDuplicateSelection!,
+                style: style,
+              ),
+            ],
+            if (widget.onCutSelection != null) ...[
+              const SizedBox(width: 4),
+              JsonEditorButton(
+                icon: style.icons.cut,
+                label: edit.cut,
+                tooltip: edit.cut,
+                size: barSize,
+                labelMode: labelMode,
+                onPressed: widget.onCutSelection!,
+                style: style,
+              ),
+            ],
+            if (widget.onRemoveSelection != null) ...[
+              actionDivider(),
+              JsonEditorButton(
+                icon: style.icons.remove,
+                label: edit.remove,
+                tooltip: edit.remove,
+                size: barSize,
+                labelMode: labelMode,
+                variant: JsonEditorButtonVariant.destructiveGhost,
+                onPressed: widget.onRemoveSelection!,
+                style: style,
+              ),
+            ],
+            if (widget.onClearSelection != null) ...[
+              actionDivider(),
+              JsonEditorIconButton(
+                icon: style.icons.clearSelection,
+                tooltip: strings.clearSelection,
+                size: barSize,
+                onPressed: widget.onClearSelection,
+                style: style,
+              ),
+            ],
+            if (widget.trailing.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              ...widget.trailing,
+            ],
+          ];
+
+          if (isFloating) {
             return Material(
               color: barColor,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: accent.withValues(alpha: 0.45)),
-                  ),
-                ),
-                child: Padding(
-                  padding: widget.padding ?? chrome.barPadding,
+              elevation: 6,
+              shadowColor: Colors.black.withValues(alpha: 0.32),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: accent.withValues(alpha: 0.55)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding:
+                    widget.padding ??
+                    EdgeInsets.symmetric(
+                      horizontal: (style.metrics.horizontalPadding + 8).clamp(
+                        8.0,
+                        14.0,
+                      ),
+                      vertical: (style.metrics.verticalPadding * 0.5 + 3).clamp(
+                        3.0,
+                        7.0,
+                      ),
+                    ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(child: countIndicator),
+                      countIndicator,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: SizedBox(
+                          width: 1,
+                          height: (chrome.fontSize + 4).clamp(14.0, 18.0),
+                          child: ColoredBox(
+                            color: foreground.withValues(alpha: 0.18),
+                          ),
+                        ),
+                      ),
                       ...actions,
                     ],
                   ),
                 ),
               ),
             );
-          },
-        );
-      },
-    );
-  }
-}
+          }
 
-class _SelectionActionButton extends StatelessWidget {
-  const _SelectionActionButton({
-    required this.icon,
-    required this.label,
-    required this.compact,
-    required this.color,
-    required this.extent,
-    required this.iconSize,
-    required this.fontSize,
-    required this.padding,
-    required this.onPressed,
-  });
+          final barContent = Padding(
+            padding: resolvedPadding,
+            // Actions scroll instead of overflowing when larger buttons
+            // (touch sizes) cannot fit beside the count.
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: countIndicator),
+                Flexible(
+                  flex: 3,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: actions,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
 
-  final IconData icon;
-  final String label;
-  final bool compact;
-  final Color color;
-  final double extent;
-  final double iconSize;
-  final double fontSize;
-  final EdgeInsetsGeometry padding;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    if (compact) {
-      return IconButton(
-        icon: Icon(icon, size: iconSize, color: color),
-        tooltip: label,
-        padding: EdgeInsets.zero,
-        style: const ButtonStyle(
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        constraints: BoxConstraints.tightFor(width: extent, height: extent),
-        onPressed: onPressed,
+          return Material(
+            color: barColor,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: isToolbar
+                      ? BorderSide.none
+                      : BorderSide(color: accent.withValues(alpha: 0.45)),
+                  bottom: isToolbar
+                      ? BorderSide(color: accent.withValues(alpha: 0.45))
+                      : BorderSide.none,
+                ),
+              ),
+              child: isToolbar
+                  ? SizedBox(height: barHeight, child: barContent)
+                  : barContent,
+            ),
+          );
+        },
       );
     }
-    return TextButton.icon(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: color,
-        padding: padding,
-        minimumSize: Size(0, extent),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
-        textStyle: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500),
-      ),
-      icon: Icon(icon, size: iconSize),
-      label: Text(label),
-    );
+
+    return buildBody(context);
   }
 }

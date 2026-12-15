@@ -35,21 +35,28 @@ void main() {
       final writes = <String>[];
       final paths = <String>[];
       _mockClipboard(writes);
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'b': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            copyPathFormats: const [
-              JsonTreePathFormat.jsonPath,
-              JsonTreePathFormat.javaScript,
-              JsonTreePathFormat.jq,
-            ],
+            document: controller.documentController,
+            session: controller,
             onPathCopied: paths.add,
+            options: const JsonTreeOptions(
+              copyPathFormats: [
+                JsonPathFormat.jsonPath,
+                JsonPathFormat.javaScript,
+                JsonPathFormat.jq,
+              ],
+            ),
           ),
         ),
       );
@@ -83,10 +90,19 @@ void main() {
     testWidgets('a single format keeps the plain Copy JSON Path item', (
       tester,
     ) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -100,21 +116,24 @@ void main() {
       final writes = <String>[];
       final paths = <String>[];
       _mockClipboard(writes);
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {'b': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            showFooter: true,
-            copyPathFormats: const [
-              JsonTreePathFormat.jq,
-              JsonTreePathFormat.jsonPath,
-            ],
+            document: controller.documentController,
+            session: controller,
             onPathCopied: paths.add,
+            options: const JsonTreeOptions(
+              copyPathFormats: [JsonPathFormat.jq, JsonPathFormat.jsonPath],
+            ),
           ),
         ),
       );
@@ -141,20 +160,23 @@ void main() {
     ) async {
       final writes = <String>[];
       _mockClipboard(writes);
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'مفتاح': {'b': 1},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
         _wrap(
           JsonTree.controlled(
-            controller: controller,
-            showFooter: true,
-            copyPathFormats: const [
-              JsonTreePathFormat.javaScript,
-              JsonTreePathFormat.jq,
-            ],
+            document: controller.documentController,
+            session: controller,
+            options: const JsonTreeOptions(
+              copyPathFormats: [JsonPathFormat.javaScript, JsonPathFormat.jq],
+            ),
           ),
           textDirection: TextDirection.rtl,
         ),
@@ -176,49 +198,71 @@ void main() {
   group('expand and collapse to depth', () {
     testWidgets('expand all and collapse all work and hide when not '
         'applicable', (tester) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {
             'b': {'c': 1},
           },
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.textContaining('a :'));
       await tester.pumpAndSettle();
-      expect(find.text('Expand all'), findsNothing);
-      expect(find.text('Collapse all'), findsOneWidget);
+      Finder menuText(String text) => find.descendant(
+        of: find.byType(MenuAnchor),
+        matching: find.text(text),
+      );
+      expect(menuText('Expand all'), findsNothing);
+      expect(menuText('Collapse all'), findsOneWidget);
 
-      await tester.tap(find.text('Collapse all'));
+      await tester.tap(menuText('Collapse all'));
       await tester.pumpAndSettle();
       expect(controller.areAllCollapsed, isTrue);
 
       // The root collapsed into a summary row, so target that summary.
       await tester.longPress(find.textContaining('1 property').first);
       await tester.pumpAndSettle();
-      expect(find.text('Expand all'), findsOneWidget);
-      expect(find.text('Collapse all'), findsNothing);
+      expect(menuText('Expand all'), findsOneWidget);
+      expect(menuText('Collapse all'), findsNothing);
 
-      await tester.tap(find.text('Expand all'));
+      await tester.tap(menuText('Expand all'));
       await tester.pumpAndSettle();
       expect(controller.areAllExpanded, isTrue);
       expect(find.textContaining('c :'), findsOneWidget);
     });
 
     testWidgets('collapse to this level keeps the row visible', (tester) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {
             'b': {'c': 1},
           },
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -240,32 +284,54 @@ void main() {
     });
 
     testWidgets('closing-bracket rows omit the depth actions', (tester) async {
-      final controller = JsonTreeController()..load({'a': 1});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()..loadValue({'a': 1});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.text('}').first);
       await tester.pumpAndSettle();
-      expect(find.text('Expand all'), findsNothing);
-      expect(find.text('Collapse all'), findsNothing);
-      expect(find.text('Collapse to this level'), findsNothing);
+      Finder menuText(String text) => find.descendant(
+        of: find.byType(MenuAnchor),
+        matching: find.text(text),
+      );
+      expect(menuText('Expand all'), findsNothing);
+      expect(menuText('Collapse all'), findsNothing);
+      expect(menuText('Collapse to this level'), findsNothing);
     });
 
     testWidgets('asterisk expands the focused collection subtree', (
       tester,
     ) async {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'a': {
             'b': {'c': 1},
           },
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       await tester.pumpWidget(
-        _wrap(JsonTree.controlled(controller: controller)),
+        _wrap(
+          JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
 

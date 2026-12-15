@@ -4,7 +4,7 @@ import 'json_document.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_node.dart';
-import 'json_tree_search_options.dart';
+import 'json_search_options.dart';
 import 'search_pattern.dart';
 
 /// Which parts of the JSON a find-and-replace operation edits.
@@ -31,14 +31,18 @@ enum JsonTreeReplaceScope {
 /// duplicate key, an invalid primitive coercion, a permission callback, or a
 /// validator rejection.
 @immutable
-class JsonTreeReplaceResult {
+final class JsonTreeReplaceResult {
   /// Creates a replace result.
   const JsonTreeReplaceResult({
     this.replacedCount = 0,
     this.affectedNodeCount = 0,
     this.skippedCount = 0,
+    this.deniedCount = 0,
     this.editResult,
-  });
+  }) : assert(replacedCount >= 0, 'replacedCount must not be negative'),
+       assert(affectedNodeCount >= 0, 'affectedNodeCount must not be negative'),
+       assert(skippedCount >= 0, 'skippedCount must not be negative'),
+       assert(deniedCount >= 0, 'deniedCount must not be negative');
 
   /// Number of matched text occurrences replaced.
   final int replacedCount;
@@ -46,17 +50,23 @@ class JsonTreeReplaceResult {
   /// Number of nodes modified.
   final int affectedNodeCount;
 
-  /// Number of candidate replacements that were skipped.
+  /// Number of candidate replacements skipped for non-permission reasons
+  /// (duplicate keys, invalid primitive coercion).
   final int skippedCount;
 
-  /// The applied edit result, or `null` when nothing was replaceable.
+  /// Number of candidate replacements vetoed by a permission callback.
+  final int deniedCount;
+
+  /// The applied or rejected edit result, or `null` when nothing was
+  /// replaceable.
   final JsonEditResult? editResult;
 
   /// Whether at least one occurrence was replaced.
   bool get hasReplacements => replacedCount > 0;
 
   /// Whether this result carries no replacements and no skips.
-  bool get isEmpty => replacedCount == 0 && skippedCount == 0;
+  bool get isEmpty =>
+      replacedCount == 0 && skippedCount == 0 && deniedCount == 0;
 
   @override
   bool operator ==(Object other) =>
@@ -75,7 +85,7 @@ class JsonTreeReplaceResult {
   String toString() =>
       'JsonTreeReplaceResult(replacedCount: $replacedCount, '
       'affectedNodeCount: $affectedNodeCount, skippedCount: $skippedCount, '
-      'editResult: $editResult)';
+      'deniedCount: $deniedCount, editResult: $editResult)';
 }
 
 /// Edits collected by [buildReplacementEdits] together with their counts.
@@ -88,6 +98,7 @@ class JsonTreeReplacementPlan {
     this.replacedCount = 0,
     this.affectedNodeCount = 0,
     this.skippedCount = 0,
+    this.deniedCount = 0,
   });
 
   /// Ordered edits to apply as one batch.
@@ -99,8 +110,11 @@ class JsonTreeReplacementPlan {
   /// Number of nodes modified.
   final int affectedNodeCount;
 
-  /// Number of candidate replacements that were skipped.
+  /// Number of candidate replacements skipped for non-permission reasons.
   final int skippedCount;
+
+  /// Number of candidate replacements vetoed by the `canReplace` callback.
+  final int deniedCount;
 
   /// Whether no edit was collected.
   bool get isEmpty => edits.isEmpty;
@@ -108,8 +122,8 @@ class JsonTreeReplacementPlan {
 
 /// Builds the key renames and value updates for a find-and-replace operation.
 ///
-/// This is the pure, iterative core behind `JsonTreeController.replaceCurrent`
-/// and `JsonTreeController.replaceAll`. It matches [query] against raw object
+/// This is the pure, iterative core behind `JsonTreeEngine.replaceCurrent`
+/// and `JsonTreeEngine.replaceAll`. It matches [query] against raw object
 /// keys and primitive values (never collection summaries, brackets, array
 /// indices, circular references, or closing rows) using the same rules as
 /// search ([options]); when [options] has `regex: true`, capture references
@@ -130,7 +144,7 @@ JsonTreeReplacementPlan buildReplacementEdits({
   required JsonDocument document,
   required String query,
   required String replacement,
-  required JsonTreeSearchOptions options,
+  required JsonSearchOptions options,
   JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
   Iterable<JsonNode>? nodes,
   bool Function(JsonNode node, bool isKey)? canReplace,
@@ -145,6 +159,7 @@ JsonTreeReplacementPlan buildReplacementEdits({
   final siblingKeys = <JsonNodeId, Set<String>>{};
   var replacedCount = 0;
   var skippedCount = 0;
+  var deniedCount = 0;
 
   for (final node in nodes ?? document.nodes) {
     if (node.isClosingBracket || node.isCircularReference) continue;
@@ -159,9 +174,10 @@ JsonTreeReplacementPlan buildReplacementEdits({
           regex: options.regex,
         );
         if (substituted.count > 0 && substituted.text != node.key) {
-          if (substituted.text.isEmpty ||
-              (canReplace != null && !canReplace(node, true))) {
+          if (substituted.text.isEmpty) {
             skippedCount++;
+          } else if (canReplace != null && !canReplace(node, true)) {
+            deniedCount++;
           } else {
             final used = siblingKeys[parent.id] ??= <String>{
               for (final child in document.childrenOf(parent))
@@ -218,9 +234,10 @@ JsonTreeReplacementPlan buildReplacementEdits({
             ),
             _ => _invalidPrimitive,
           };
-          if (identical(newValue, _invalidPrimitive) ||
-              (canReplace != null && !canReplace(node, false))) {
+          if (identical(newValue, _invalidPrimitive)) {
             skippedCount++;
+          } else if (canReplace != null && !canReplace(node, false)) {
+            deniedCount++;
           } else {
             edits.add(JsonSetValueEdit(targetId: node.id, value: newValue));
             replacedCount += substituted.count;
@@ -238,6 +255,7 @@ JsonTreeReplacementPlan buildReplacementEdits({
     replacedCount: replacedCount,
     affectedNodeCount: affected.length,
     skippedCount: skippedCount,
+    deniedCount: deniedCount,
   );
 }
 
@@ -278,42 +296,20 @@ Object? _coercePrimitive(JsonNodeKind kind, String text) {
   String replacement, {
   required bool regex,
 }) {
+  final iterator = pattern.allMatches(source).iterator;
+  if (!iterator.moveNext()) return (text: source, count: 0);
   var count = 0;
   var last = 0;
   final buffer = StringBuffer();
-  for (final match in pattern.allMatches(source)) {
+  do {
+    final match = iterator.current;
     buffer.write(source.substring(last, match.start));
-    buffer.write(regex ? _expandReplacement(match, replacement) : replacement);
+    buffer.write(
+      regex ? expandRegexReplacement(match, replacement) : replacement,
+    );
     last = match.end;
     count++;
-  }
-  if (count == 0) return (text: source, count: 0);
+  } while (iterator.moveNext());
   buffer.write(source.substring(last));
   return (text: buffer.toString(), count: count);
-}
-
-/// Expands `$&`, `$0`, `$1`-`$9`, and `$$` in [replacement] for [match].
-String _expandReplacement(Match match, String replacement) {
-  final buffer = StringBuffer();
-  for (var i = 0; i < replacement.length; i++) {
-    final char = replacement[i];
-    if (char != r'$' || i + 1 >= replacement.length) {
-      buffer.write(char);
-      continue;
-    }
-    final next = replacement[i + 1];
-    if (next == r'$') {
-      buffer.write(r'$');
-      i++;
-    } else if (next == '&' || next == '0') {
-      buffer.write(match[0] ?? '');
-      i++;
-    } else if (next.codeUnitAt(0) >= 0x31 && next.codeUnitAt(0) <= 0x39) {
-      buffer.write(match.group(int.parse(next)) ?? '');
-      i++;
-    } else {
-      buffer.write(char);
-    }
-  }
-  return buffer.toString();
 }

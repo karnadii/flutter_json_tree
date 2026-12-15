@@ -1,12 +1,12 @@
-import 'dart:convert';
+import 'package:meta/meta.dart';
 
 import 'json_node.dart';
 
 /// Encodes [node] (and, for collections, its whole subtree) as JSON.
 ///
 /// This walks the flat list iteratively with an explicit frame stack and a
-/// single shared [StringBuffer], so nesting depth does not consume the call
-/// stack and no intermediate strings are allocated per level.
+/// shared [StringBuffer], so nesting depth does not consume the call stack and
+/// minimal intermediate strings are allocated per level.
 ///
 /// When [indent] is non-null (for example `'  '`), non-empty collections are
 /// formatted across multiple lines using [indent] per nesting level; empty
@@ -43,15 +43,29 @@ String encodeJsonSelection(
   if (selected.length == 1) {
     return encodeJsonNode(nodes, selected.single, indent: indent);
   }
+  return encodeJsonArray(nodes, selected, indent: indent);
+}
+
+/// Encodes every node in [items] as elements of a single JSON array.
+///
+/// Even when [items] has a single entry, the result is still wrapped in `[...]`.
+/// Uses the same iterative writer and [indent] rules as [encodeJsonNode].
+@internal
+String encodeJsonArray(
+  List<JsonNode> nodes,
+  List<JsonNode> items, {
+  String? indent,
+}) {
+  if (items.isEmpty) return '[]';
 
   final buffer = StringBuffer('[');
-  for (var i = 0; i < selected.length; i++) {
+  for (var i = 0; i < items.length; i++) {
     if (i > 0) buffer.write(',');
     if (indent != null) {
       buffer.write('\n');
       buffer.write(indent);
     }
-    final node = selected[i];
+    final node = items[i];
     _rejectClosingBracket(node);
     _write(nodes, node, buffer, indent: indent, initialDepth: 1);
   }
@@ -73,8 +87,9 @@ void _rejectClosingBracket(JsonNode node) {
 /// Writes [node] and its subtree into [buffer] without recursion.
 ///
 /// Each open collection gets a [_WriteFrame] holding the index of its next
-/// child. Only one frame is active per nesting level and the stack lives on
-/// the heap, so arbitrarily deep documents use O(1) call stack.
+/// child. Nested-JSON strings push a frame targeting their own scratch buffer
+/// (always compact) and flush as a JSON-escaped string on pop, so arbitrarily
+/// deep nesting — including nested-JSON strings — uses O(1) call stack.
 void _write(
   List<JsonNode> nodes,
   JsonNode node,
@@ -83,48 +98,88 @@ void _write(
   int initialDepth = 0,
 }) {
   final stack = <_WriteFrame>[];
+  final indentPrefixes = indent == null ? null : <String>['\n', '\n$indent'];
 
-  void startNode(JsonNode current, int depth) {
+  void writeNewlineIndent(StringBuffer target, int depth) {
+    final prefixes = indentPrefixes!;
+    while (prefixes.length <= depth) {
+      prefixes.add('${prefixes.last}$indent');
+    }
+    target.write(prefixes[depth]);
+  }
+
+  void startNode(
+    StringBuffer target,
+    JsonNode current,
+    int depth,
+    String? frameIndent,
+  ) {
     _rejectClosingBracket(current);
     switch (current.kind) {
       case JsonNodeKind.circularReference:
-        buffer.write('"[Circular Reference]"');
+        target.write('"[Circular Reference]"');
         return;
       case JsonNodeKind.object:
-        buffer.write('{');
-      case JsonNodeKind.array:
-        buffer.write('[');
-      default:
-        // Nested-JSON strings encode from their children (which edits may
-        // have changed), not from the retained original text: the children
-        // serialize to the string content, which is then quoted.
-        buffer.write(
-          current.hasNestedJson
-              ? jsonEncode(_nestedContent(nodes, current))
-              : _encodePrimitive(current.value),
+        target.write('{');
+        stack.add(
+          _WriteFrame(
+            buffer: target,
+            indent: frameIndent,
+            isObject: true,
+            end: current.subtreeEndIndex,
+            index: current.flatIndex + 1,
+            depth: depth,
+          ),
         );
         return;
+      case JsonNodeKind.array:
+        target.write('[');
+        stack.add(
+          _WriteFrame(
+            buffer: target,
+            indent: frameIndent,
+            isObject: false,
+            end: current.subtreeEndIndex,
+            index: current.flatIndex + 1,
+            depth: depth,
+          ),
+        );
+        return;
+      default:
+        if (current.hasNestedJson) {
+          final isObject = _nestedIsObject(nodes, current);
+          final nestedBuffer = StringBuffer(isObject ? '{' : '[');
+          stack.add(
+            _WriteFrame(
+              buffer: nestedBuffer,
+              parentBuffer: target,
+              indent: null,
+              isObject: isObject,
+              end: current.subtreeEndIndex,
+              index: current.flatIndex + 1,
+              depth: 0,
+            ),
+          );
+          return;
+        }
+        _writePrimitive(target, current.value);
+        return;
     }
-    stack.add(
-      _WriteFrame(
-        isObject: current.kind == JsonNodeKind.object,
-        end: current.subtreeEndIndex,
-        index: current.flatIndex + 1,
-        depth: depth,
-      ),
-    );
   }
 
-  startNode(node, initialDepth);
+  startNode(buffer, node, initialDepth, indent);
   while (stack.isNotEmpty) {
     final frame = stack.last;
+    final target = frame.buffer;
     if (frame.index >= frame.end || frame.index >= nodes.length) {
-      if (!frame.first && indent != null) {
-        buffer.write('\n');
-        buffer.write(indent * frame.depth);
+      if (!frame.first && frame.indent != null) {
+        writeNewlineIndent(target, frame.depth);
       }
-      buffer.write(frame.isObject ? '}' : ']');
+      target.write(frame.isObject ? '}' : ']');
       stack.removeLast();
+      if (frame.parentBuffer != null) {
+        _writeJsonString(frame.parentBuffer!, target.toString());
+      }
       continue;
     }
 
@@ -137,28 +192,33 @@ void _write(
         ? child.subtreeEndIndex + 1
         : index + 1;
 
-    if (!frame.first) buffer.write(',');
+    if (!frame.first) target.write(',');
     frame.first = false;
-    if (indent != null) {
-      buffer.write('\n');
-      buffer.write(indent * (frame.depth + 1));
+    if (frame.indent != null) {
+      writeNewlineIndent(target, frame.depth + 1);
     }
     if (frame.isObject) {
-      buffer.write(jsonEncode(child.key));
-      buffer.write(indent != null ? ': ' : ':');
+      _writeJsonString(target, child.key ?? '');
+      target.write(frame.indent != null ? ': ' : ':');
     }
-    startNode(child, frame.depth + 1);
+    startNode(target, child, frame.depth + 1, frame.indent);
   }
 }
 
 class _WriteFrame {
   _WriteFrame({
+    required this.buffer,
+    this.parentBuffer,
+    required this.indent,
     required this.isObject,
     required this.end,
     required this.index,
     required this.depth,
   });
 
+  final StringBuffer buffer;
+  final StringBuffer? parentBuffer;
+  final String? indent;
   final bool isObject;
   final int end;
   final int depth;
@@ -166,66 +226,100 @@ class _WriteFrame {
   bool first = true;
 }
 
-/// Serializes the string a nested-JSON string node stands for, from its
-/// (possibly edited) children.
-String _nestedContent(List<JsonNode> nodes, JsonNode node) {
-  final children = _immediateChildren(nodes, node);
-  var isObject = nestedStringOriginIsObject(node);
-  if (node.value is! String) {
-    isObject = children.any((child) => child.key != null);
-  }
-  if (isObject) {
-    return jsonEncode(<String, Object?>{
-      for (final child in children) child.key ?? '': _valueOf(nodes, child),
-    });
-  }
-  return jsonEncode(<Object?>[
-    for (final child in children) _valueOf(nodes, child),
-  ]);
-}
-
-/// Builds the JSON value of [node]'s subtree for nested re-serialization.
-Object? _valueOf(List<JsonNode> nodes, JsonNode node) {
-  if (node.isCircularReference) return '[Circular Reference]';
-  if (node.hasNestedJson && node.kind == JsonNodeKind.string) {
-    return _nestedContent(nodes, node);
-  }
-  if (!node.isCollection) {
-    final value = node.value;
-    return (value is num && !value.isFinite) ? null : value;
-  }
-  final children = _immediateChildren(nodes, node);
-  if (node.isObject) {
-    return <String, Object?>{
-      for (final child in children) child.key ?? '': _valueOf(nodes, child),
-    };
-  }
-  return <Object?>[for (final child in children) _valueOf(nodes, child)];
-}
-
-/// Immediate children of a collection (or nested string) in flat order.
-List<JsonNode> _immediateChildren(List<JsonNode> nodes, JsonNode node) {
-  final children = <JsonNode>[];
-  final end = node.isCollection && node.subtreeEndIndex >= node.flatIndex
+bool _nestedIsObject(List<JsonNode> nodes, JsonNode node) {
+  if (node.value is String) return nestedStringOriginIsObject(node);
+  final end = node.subtreeEndIndex >= node.flatIndex
       ? node.subtreeEndIndex
       : node.flatIndex + 1;
   var index = node.flatIndex + 1;
   while (index < end && index < nodes.length) {
     final child = nodes[index];
-    children.add(child);
+    if (child.key != null) return true;
     index = child.isCollection && child.subtreeEndIndex >= index
         ? child.subtreeEndIndex + 1
         : index + 1;
   }
-  return children;
+  return false;
 }
 
-String _encodePrimitive(Object? value) {
-  // JSON has no representation for NaN/Infinity. dart:convert would throw
-  // JsonUnsupportedObjectError, so follow the JS convention and emit null.
-  if (value is num && !value.isFinite) return 'null';
-  if (value == null || value is String || value is num || value is bool) {
-    return jsonEncode(value);
+void _writePrimitive(StringBuffer buffer, Object? value) {
+  if (value == null) {
+    buffer.write('null');
+  } else if (value is bool) {
+    buffer.write(value ? 'true' : 'false');
+  } else if (value is num) {
+    // JSON has no representation for NaN/Infinity; follow JS convention.
+    buffer.write(value.isFinite ? value : 'null');
+  } else if (value is String) {
+    _writeJsonString(buffer, value);
+  } else {
+    _writeJsonString(buffer, value.toString());
   }
-  return jsonEncode(value.toString());
 }
+
+void _writeJsonString(StringBuffer buffer, String value) {
+  buffer.write('"');
+  var chunkStart = 0;
+  final length = value.length;
+  for (var i = 0; i < length; i++) {
+    final code = value.codeUnitAt(i);
+    if (code >= 0x20 &&
+        code != 0x22 &&
+        code != 0x5C &&
+        (code & 0xF800) != 0xD800) {
+      continue;
+    }
+    if ((code & 0xF800) == 0xD800) {
+      // Valid UTF-16 surrogate pair: keep both code units in the current slice.
+      if ((code & 0xFC00) == 0xD800 &&
+          i + 1 < length &&
+          (value.codeUnitAt(i + 1) & 0xFC00) == 0xDC00) {
+        i++;
+        continue;
+      }
+      // Unpaired surrogate: escape as \udXXX to match dart:convert jsonEncode.
+      if (i > chunkStart) {
+        buffer.write(value.substring(chunkStart, i));
+      }
+      buffer.write(r'\ud');
+      buffer.write(_hexDigit((code >> 8) & 0xF));
+      buffer.write(_hexDigit((code >> 4) & 0xF));
+      buffer.write(_hexDigit(code & 0xF));
+      chunkStart = i + 1;
+      continue;
+    }
+    if (i > chunkStart) {
+      buffer.write(value.substring(chunkStart, i));
+    }
+    switch (code) {
+      case 0x08:
+        buffer.write(r'\b');
+      case 0x09:
+        buffer.write(r'\t');
+      case 0x0A:
+        buffer.write(r'\n');
+      case 0x0C:
+        buffer.write(r'\f');
+      case 0x0D:
+        buffer.write(r'\r');
+      case 0x22:
+        buffer.write(r'\"');
+      case 0x5C:
+        buffer.write(r'\\');
+      default:
+        buffer.write(r'\u00');
+        buffer.write(_hexDigit((code >> 4) & 0xF));
+        buffer.write(_hexDigit(code & 0xF));
+    }
+    chunkStart = i + 1;
+  }
+  if (chunkStart == 0) {
+    buffer.write(value);
+  } else if (chunkStart < length) {
+    buffer.write(value.substring(chunkStart, length));
+  }
+  buffer.write('"');
+}
+
+String _hexDigit(int nibble) =>
+    String.fromCharCode(nibble < 10 ? 0x30 + nibble : 0x61 + (nibble - 10));

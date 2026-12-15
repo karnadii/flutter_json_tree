@@ -14,7 +14,7 @@ void main() {
         deep = [deep];
       }
 
-      final document = JsonDocument.parse(deep, maxDepth: 20000);
+      final document = JsonDocument.fromValue(deep, maxDepth: 20000);
       expect(document.depth, 15000);
 
       final encoded = document.encodeNode(document.root!);
@@ -39,7 +39,7 @@ void main() {
       for (var i = 0; i < 200; i++) {
         deep = i.isEven ? [deep] : {'n': deep};
       }
-      final document = JsonDocument.parse(deep, maxDepth: 400);
+      final document = JsonDocument.fromValue(deep, maxDepth: 400);
       final encoded = document.encodeNode(document.root!);
       final decoded = jsonDecode(encoded);
 
@@ -72,7 +72,7 @@ void main() {
         double.infinity,
         double.negativeInfinity,
       ]) {
-        final document = JsonDocument.parse({'x': value});
+        final document = JsonDocument.fromValue({'x': value});
         final encoded = document.encodeNode(document.root!);
         expect(encoded, '{"x":null}', reason: 'value: $value');
         expect(jsonDecode(encoded), {'x': null});
@@ -80,12 +80,42 @@ void main() {
     });
 
     test('finite numbers are still encoded normally', () {
-      final document = JsonDocument.parse({'x': 1.5});
+      final document = JsonDocument.fromValue({'x': 1.5});
       expect(document.encodeNode(document.root!), '{"x":1.5}');
     });
   });
 
   group('node cap', () {
+    test('nested openers and closing rows share the exact node budget', () {
+      final input = {'payload': '{"values":[1]}', 'empty': <int>[]};
+      JsonDocument parse(int limit) => JsonDocument.fromValue(
+        input,
+        parseNestedJsonStrings: true,
+        maxNodes: limit,
+        maxDepth: 3,
+      );
+
+      // Root, payload, values, 1, ], nested closer, empty, ], }.
+      expect(() => parse(8), throwsFormatException);
+      final document = parse(9);
+      expect(document.depth, 3);
+      expect(document.nodes, hasLength(9));
+      expect(document.nodes[5].hasNestedJson, isTrue);
+      for (var i = 0; i < document.length; i++) {
+        final node = document.nodes[i];
+        expect(node.id.index, i);
+        expect(node.flatIndex, i);
+        expect(document.nodeById(node.id), same(node));
+        if (!node.isCollection) continue;
+        final closer = document.nodes[node.subtreeEndIndex];
+        expect(closer.isClosingBracket, isTrue);
+        expect(closer.parentId, node.id);
+        expect(closer.path, node.path);
+      }
+      expect(() => document.nodes.clear(), throwsUnsupportedError);
+      expect(jsonDecode(document.encode()), input);
+    });
+
     test('default cap constant is one million', () {
       expect(kMaxJsonNodes, 1000000);
     });
@@ -96,7 +126,7 @@ void main() {
         shared = {'x': shared, 'y': shared};
       }
       expect(
-        () => JsonDocument.parse(shared, maxNodes: 1000),
+        () => JsonDocument.fromValue(shared, maxNodes: 1000),
         throwsA(
           isA<FormatException>().having(
             (error) => error.message,
@@ -107,12 +137,12 @@ void main() {
       );
       // The default cap (kMaxJsonNodes) must reject the same DAG without an
       // explicit maxNodes argument.
-      expect(() => JsonDocument.parse(shared), throwsFormatException);
+      expect(() => JsonDocument.fromValue(shared), throwsFormatException);
     });
 
     test('finite shared references still parse within the cap', () {
       final shared = {'v': 1};
-      final document = JsonDocument.parse({'a': shared, 'b': shared});
+      final document = JsonDocument.fromValue({'a': shared, 'b': shared});
       // root, a, v, "}", b, v, "}", "}"
       expect(document.length, 8);
       expect(document.encodeNode(document.root!), '{"a":{"v":1},"b":{"v":1}}');
@@ -131,7 +161,7 @@ void main() {
           childCount: 0,
           subtreeEndIndex: -1,
         );
-        final document = JsonDocument([malformed]);
+        final document = JsonDocument.fromNodes([malformed]);
 
         expect(document.childrenOf(malformed).toList(), isEmpty);
         expect(document.subtreeOf(malformed).toList(), [malformed]);
@@ -177,7 +207,12 @@ void main() {
           parentId: JsonNodeId(0),
           closesObject: true,
         );
-        final document = JsonDocument([parent, badChild, tail, closing]);
+        final document = JsonDocument.fromNodes([
+          parent,
+          badChild,
+          tail,
+          closing,
+        ]);
 
         expect(document.childrenOf(parent).map((node) => node.id.index), [
           1,
@@ -190,13 +225,13 @@ void main() {
 
   group('depth', () {
     test('depth is zero for empty documents and roots', () {
-      expect(JsonDocument(const <JsonNode>[]).depth, 0);
-      expect(JsonDocument.parse(null).depth, 0);
-      expect(JsonDocument.parse(1).depth, 0);
+      expect(JsonDocument.empty().depth, 0);
+      expect(JsonDocument.fromValue(null).depth, 0);
+      expect(JsonDocument.fromValue(1).depth, 0);
     });
 
     test('depth matches the deepest node', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': {
           'b': [1],
         },
@@ -227,7 +262,7 @@ void main() {
         return {'n': nested(depth + 1)};
       }
 
-      final document = JsonDocument.parse(nested(0));
+      final document = JsonDocument.fromValue(nested(0));
       final sibling = document.nodes.firstWhere((node) => node.key == 'a');
       expect(sibling.depth, 33);
       expect(sibling.hasNextSibling, isTrue);
@@ -245,7 +280,7 @@ void main() {
     });
 
     test('shallow sibling bits are still tracked', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': {'x': 1},
         'b': 2,
       });
@@ -259,7 +294,7 @@ void main() {
     test('circular references use the sentinel', () {
       final map = <String, Object?>{};
       map['self'] = map;
-      final document = JsonDocument.parse(map);
+      final document = JsonDocument.fromValue(map);
       expect(
         document.encodeNode(document.root!),
         '{"self":"[Circular Reference]"}',
@@ -267,7 +302,7 @@ void main() {
     });
 
     test('closing brackets are rejected', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': [1],
       });
       expect(
@@ -289,12 +324,61 @@ void main() {
     });
 
     test('selections still encode as arrays', () {
-      final document = JsonDocument.parse({'a': 1, 'b': 2});
+      final document = JsonDocument.fromValue({'a': 1, 'b': 2});
       final numbers = document.nodes
           .where((node) => node.kind == JsonNodeKind.number)
           .toList();
       expect(document.encodeSelection(const []), '[]');
       expect(document.encodeSelection(numbers), '[1,2]');
+    });
+  });
+
+  group('parse source vs decoded values', () {
+    test('parse treats its argument as encoded JSON', () {
+      expect(JsonDocument.parse('false').root!.value, false);
+      expect(JsonDocument.parse('"false"').root!.value, 'false');
+      expect(JsonDocument.parse('123').root!.value, 123);
+      expect(JsonDocument.parse('{}').root!.isObject, isTrue);
+      expect(JsonDocument.parse('""').root!.value, '');
+      expect(JsonDocument.parse('null').root!.kind, JsonNodeKind.nullValue);
+      expect(() => JsonDocument.parse('{bad json'), throwsFormatException);
+      expect(() => JsonDocument.parse(''), throwsFormatException);
+    });
+
+    test('CORE-01 fromValue treats strings as data, never as JSON text', () {
+      for (final text in ['false', 'null', '123', '{}', '']) {
+        final document = JsonDocument.fromValue(text);
+        expect(document.root!.kind, JsonNodeKind.string, reason: text);
+        expect(document.root!.value, text);
+        expect(document.encodeNode(document.root!), jsonEncode(text));
+      }
+      expect(JsonDocument.fromValue(null).root!.kind, JsonNodeKind.nullValue);
+      expect(JsonDocument.fromValue(false).root!.value, false);
+    });
+
+    test('CORE-01 an empty document has no root while JSON null has one', () {
+      final empty = JsonDocument.empty();
+      expect(empty.root, isNull);
+      expect(empty.nodes, isEmpty);
+      expect(empty.length, 0);
+      final nullRoot = JsonDocument.fromValue(null);
+      expect(nullRoot.root, isNotNull);
+      expect(nullRoot.nodes, hasLength(1));
+    });
+
+    test('source and value entry points agree on the same JSON', () {
+      const source = '{"a":[1,true,null,"x"]}';
+      final parsed = JsonDocument.parse(source);
+      final wrapped = JsonDocument.fromValue(jsonDecode(source));
+      expect(
+        parsed.encodeNode(parsed.root!),
+        wrapped.encodeNode(wrapped.root!),
+      );
+      expect(parsed.length, wrapped.length);
+      expect(
+        [for (final node in parsed.nodes) node.path],
+        [for (final node in wrapped.nodes) node.path],
+      );
     });
   });
 }

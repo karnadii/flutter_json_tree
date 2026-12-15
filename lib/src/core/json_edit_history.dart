@@ -4,9 +4,9 @@ import 'json_document.dart';
 import 'json_edit.dart';
 import 'json_node.dart';
 
-/// One recorded edit together with the document it was applied to.
+/// One recorded edit together with the document snapshot to restore.
 @immutable
-class JsonEditHistoryEntry {
+final class JsonEditHistoryEntry {
   /// Creates a history entry.
   const JsonEditHistoryEntry({
     required this.document,
@@ -14,7 +14,9 @@ class JsonEditHistoryEntry {
     this.affectedNodeId,
   });
 
-  /// The document *before* [edit] was applied.
+  /// The document snapshot restored when replaying this entry: the document
+  /// *before* [edit] for undo entries, or the document *after* [edit] for
+  /// redo entries.
   final JsonDocument document;
 
   /// The edit that produced the following document.
@@ -40,7 +42,8 @@ class JsonEditHistoryEntry {
       Object.hash(identityHashCode(document), edit, affectedNodeId);
 
   @override
-  String toString() => 'JsonEditHistoryEntry(edit: $edit)';
+  String toString() =>
+      'JsonEditHistoryEntry(edit: $edit, affectedNodeId: $affectedNodeId)';
 }
 
 /// Bounded undo/redo history for [JsonEdit]s.
@@ -55,11 +58,12 @@ class JsonEditHistoryEntry {
 ///
 /// [undo] and [redo] return the entry whose [JsonEditHistoryEntry.document] is
 /// the document to restore; the caller does not need to re-apply the edit.
-class JsonEditHistory {
+final class JsonEditHistory {
   /// Creates an empty history holding at most [maxEntries] undo steps.
+  ///
+  /// Throws [RangeError] if [maxEntries] is negative.
   JsonEditHistory({int maxEntries = 100})
-    : assert(maxEntries >= 0, 'maxEntries must not be negative'),
-      _maxEntries = maxEntries;
+    : _maxEntries = RangeError.checkNotNegative(maxEntries, 'maxEntries');
 
   final int _maxEntries;
   final List<JsonEditHistoryEntry> _undo = <JsonEditHistoryEntry>[];
@@ -85,6 +89,12 @@ class JsonEditHistory {
 
   /// Number of redo steps.
   int get redoCount => _redo.length;
+
+  /// Next entry that [undo] would restore, or `null` when empty.
+  JsonEditHistoryEntry? get peekUndo => _undo.isEmpty ? null : _undo.last;
+
+  /// Next entry that [redo] would restore, or `null` when empty.
+  JsonEditHistoryEntry? get peekRedo => _redo.isEmpty ? null : _redo.last;
 
   /// Whether the current history position differs from the clean baseline.
   ///
@@ -184,4 +194,9 @@ class JsonEditHistory {
       _cleanTop = null;
     }
   }
+
+  @override
+  String toString() =>
+      'JsonEditHistory(undoCount: $undoCount, redoCount: $redoCount, '
+      'maxEntries: $_maxEntries, isDirty: $isDirty)';
 }

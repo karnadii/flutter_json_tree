@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/json_tree_guide_style.dart';
+import '../theme/json_editor_guide_style.dart';
 
 /// Draws indentation guides for one row.
 ///
@@ -25,10 +25,12 @@ class IndentGuidePainter extends CustomPainter {
     required this.pattern,
     required this.color,
     required this.textDirection,
-    this.layout = JsonTreeGuideLayout.code,
+    this.layout = JsonEditorGuideLayout.code,
     this.hasChevron = false,
     this.rowOffset = 0,
     this.width = 1.2,
+    this.activeGuideDepth,
+    this.activeGuideColor,
   });
 
   /// Nesting depth of the row.
@@ -50,10 +52,10 @@ class IndentGuidePainter extends CustomPainter {
   final bool isClosingBracket;
 
   /// Dash pattern.
-  final JsonTreeGuidePattern pattern;
+  final JsonEditorGuidePattern pattern;
 
   /// Structural guide layout (`code` scope lines vs folder `tree` branches).
-  final JsonTreeGuideLayout layout;
+  final JsonEditorGuideLayout layout;
 
   /// Whether this row displays an expansion chevron (`tree` layout only).
   final bool hasChevron;
@@ -69,6 +71,12 @@ class IndentGuidePainter extends CustomPainter {
 
   /// Stroke width.
   final double width;
+
+  /// Guide column depth highlighted for an active hovered/menu collection.
+  final int? activeGuideDepth;
+
+  /// Highlight color used for [activeGuideDepth].
+  final Color? activeGuideColor;
 
   double _xFor(int column, double rowWidth) {
     final fromStart = leadingOffset + column * indentWidth + iconSize / 2;
@@ -86,11 +94,19 @@ class IndentGuidePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = width
       ..style = PaintingStyle.stroke;
-    final dashHeight = pattern == JsonTreeGuidePattern.dotted ? 1.0 : 4.0;
-    final dashSpace = pattern == JsonTreeGuidePattern.dotted ? 2.0 : 3.0;
+    final activePaint = activeGuideDepth != null && activeGuideColor != null
+        ? (Paint()
+            ..color = activeGuideColor!
+            ..strokeWidth = width + 0.5
+            ..style = PaintingStyle.stroke)
+        : null;
+    Paint paintFor(int column) =>
+        activePaint != null && column == activeGuideDepth ? activePaint : paint;
+    final dashHeight = pattern == JsonEditorGuidePattern.dotted ? 1.0 : 4.0;
+    final dashSpace = pattern == JsonEditorGuidePattern.dotted ? 2.0 : 3.0;
 
     final verticalLimit =
-        layout == JsonTreeGuideLayout.tree && !isClosingBracket && depth > 0
+        layout == JsonEditorGuideLayout.tree && !isClosingBracket && depth > 0
         ? depth - 1
         : depth;
     for (var column = 0; column < verticalLimit; column++) {
@@ -98,12 +114,23 @@ class IndentGuidePainter extends CustomPainter {
           column < guideContinues.length && guideContinues[column];
       if (!continues) continue;
       final x = _xFor(column, size.width);
-      _vertical(canvas, x, 0, size.height, paint, dashHeight, dashSpace);
+      _vertical(
+        canvas,
+        x,
+        0,
+        size.height,
+        paintFor(column),
+        dashHeight,
+        dashSpace,
+      );
     }
 
-    if (layout == JsonTreeGuideLayout.tree && !isClosingBracket && depth > 0) {
+    if (layout == JsonEditorGuideLayout.tree &&
+        !isClosingBracket &&
+        depth > 0) {
       final column = depth - 1;
       final x = _xFor(column, size.width);
+      final colPaint = paintFor(column);
       final midY = size.height / 2;
       final tickLen = hasChevron
           ? math.max(2.0, indentWidth - iconSize / 2)
@@ -112,18 +139,18 @@ class IndentGuidePainter extends CustomPainter {
       final continues =
           column < guideContinues.length && guideContinues[column];
       if (continues) {
-        _vertical(canvas, x, 0, size.height, paint, dashHeight, dashSpace);
-        _horizontal(canvas, x, x + tick, midY, paint, dashHeight, dashSpace);
-      } else if (pattern == JsonTreeGuidePattern.solid) {
+        _vertical(canvas, x, 0, size.height, colPaint, dashHeight, dashSpace);
+        _horizontal(canvas, x, x + tick, midY, colPaint, dashHeight, dashSpace);
+      } else if (pattern == JsonEditorGuidePattern.solid) {
         canvas.drawPath(
           Path()
             ..moveTo(x, 0)
             ..lineTo(x, midY)
             ..lineTo(x + tick, midY),
-          paint,
+          colPaint,
         );
       } else {
-        _dashedBend(canvas, x, midY, tick, paint, dashHeight, dashSpace);
+        _dashedBend(canvas, x, midY, tick, colPaint, dashHeight, dashSpace);
       }
     }
 
@@ -132,21 +159,22 @@ class IndentGuidePainter extends CustomPainter {
       // depth, so the bend sits at column `depth` (the opening chevron's
       // column), one past the last ancestor guide.
       final x = _xFor(depth, size.width);
+      final closePaint = paintFor(depth);
       final midY = size.height / 2;
       final closingTickLen = math.max(6.0, iconSize / 2 - 4);
       final tick = textDirection == TextDirection.rtl
           ? -closingTickLen
           : closingTickLen;
-      if (pattern == JsonTreeGuidePattern.solid) {
+      if (pattern == JsonEditorGuidePattern.solid) {
         canvas.drawPath(
           Path()
             ..moveTo(x, 0)
             ..lineTo(x, midY)
             ..lineTo(x + tick, midY),
-          paint,
+          closePaint,
         );
       } else {
-        _dashedBend(canvas, x, midY, tick, paint, dashHeight, dashSpace);
+        _dashedBend(canvas, x, midY, tick, closePaint, dashHeight, dashSpace);
       }
     }
   }
@@ -160,7 +188,7 @@ class IndentGuidePainter extends CustomPainter {
     double dashHeight,
     double dashSpace,
   ) {
-    if (pattern == JsonTreeGuidePattern.solid) {
+    if (pattern == JsonEditorGuidePattern.solid) {
       canvas.drawLine(Offset(x, startY), Offset(x, endY), paint);
       return;
     }
@@ -184,7 +212,7 @@ class IndentGuidePainter extends CustomPainter {
     double dashHeight,
     double dashSpace,
   ) {
-    if (pattern == JsonTreeGuidePattern.solid) {
+    if (pattern == JsonEditorGuidePattern.solid) {
       canvas.drawLine(Offset(startX, y), Offset(endX, y), paint);
       return;
     }
@@ -252,12 +280,15 @@ class IndentGuidePainter extends CustomPainter {
       layout != old.layout ||
       hasChevron != old.hasChevron ||
       width != old.width ||
+      activeGuideDepth != old.activeGuideDepth ||
+      activeGuideColor != old.activeGuideColor ||
       textDirection != old.textDirection ||
-      rowOffset != old.rowOffset ||
+      (pattern != JsonEditorGuidePattern.solid && rowOffset != old.rowOffset) ||
       isClosingBracket != old.isClosingBracket ||
       !_sameFlags(guideContinues, old.guideContinues);
 
   static bool _sameFlags(List<bool> a, List<bool> b) {
+    if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

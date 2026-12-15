@@ -2,51 +2,56 @@ import 'package:material_ui/material_ui.dart';
 
 import 'json_tree_style.dart';
 
-/// A [ThemeExtension] supplying a default [JsonTreeStyle].
+/// A [ThemeExtension] supplying a default [JsonEditorStyle].
 ///
 /// Register it in `ThemeData.extensions` to theme every tree in the app. An
 /// explicit `JsonTree.style` still takes precedence.
 @immutable
-class JsonTreeTheme extends ThemeExtension<JsonTreeTheme> {
+final class JsonEditorTheme extends ThemeExtension<JsonEditorTheme> {
   /// Creates a theme extension wrapping [style].
-  const JsonTreeTheme({required this.style});
+  const JsonEditorTheme({required this.style});
 
   /// Creates a theme extension from a Material [ColorScheme].
-  factory JsonTreeTheme.fromColorScheme(ColorScheme scheme) =>
-      JsonTreeTheme(style: JsonTreeStyle.fromColorScheme(scheme));
+  factory JsonEditorTheme.fromColorScheme(ColorScheme scheme) =>
+      JsonEditorTheme(style: JsonEditorStyle.fromColorScheme(scheme));
 
   /// Creates a theme extension adapted to [context]'s platform, window width,
   /// and Material [ColorScheme].
-  factory JsonTreeTheme.adaptive(BuildContext context) =>
-      JsonTreeTheme(style: JsonTreeStyle.adaptive(context));
+  factory JsonEditorTheme.adaptive(BuildContext context) =>
+      JsonEditorTheme(style: JsonEditorStyle.adaptive(context));
 
   /// The style used when `JsonTree.style` is omitted.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
-  /// Returns the registered [JsonTreeTheme] from [context], if any.
-  static JsonTreeTheme? of(BuildContext context) =>
-      Theme.of(context).extension<JsonTreeTheme>();
+  /// Returns the registered [JsonEditorTheme] from [context], if any.
+  static JsonEditorTheme? of(BuildContext context) =>
+      Theme.of(context).extension<JsonEditorTheme>();
 
-  /// Returns the registered [JsonTreeStyle] from [context], if any.
-  static JsonTreeStyle? styleOf(BuildContext context) => of(context)?.style;
+  /// Returns the registered [JsonEditorStyle] from [context], if any.
+  static JsonEditorStyle? styleOf(BuildContext context) => of(context)?.style;
 
-  /// Resolves explicit [style] → [styleOf] → [JsonTreeStyle.adaptive].
-  static JsonTreeStyle resolve(BuildContext context, {JsonTreeStyle? style}) {
-    return style ?? styleOf(context) ?? JsonTreeStyle.adaptive(context);
+  /// Resolves explicit [style] → [styleOf] → [JsonEditorStyle.adaptive].
+  static JsonEditorStyle resolve(
+    BuildContext context, {
+    JsonEditorStyle? style,
+  }) {
+    return style ?? styleOf(context) ?? JsonEditorStyle.adaptive(context);
   }
 
   @override
-  JsonTreeTheme copyWith({JsonTreeStyle? style}) =>
-      JsonTreeTheme(style: style ?? this.style);
+  JsonEditorTheme copyWith({JsonEditorStyle? style}) =>
+      JsonEditorTheme(style: style ?? this.style);
 
   @override
-  JsonTreeTheme lerp(covariant JsonTreeTheme? other, double t) => JsonTreeTheme(
-    style: JsonTreeStyle.lerp(style, other?.style ?? style, t)!,
-  );
+  JsonEditorTheme lerp(covariant JsonEditorTheme? other, double t) =>
+      JsonEditorTheme(
+        style: JsonEditorStyle.lerp(style, other?.style ?? style, t)!,
+      );
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is JsonTreeTheme && style == other.style;
+      identical(this, other) ||
+      other is JsonEditorTheme && style == other.style;
 
   @override
   int get hashCode => style.hashCode;

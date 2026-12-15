@@ -1,14 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/json_node.dart';
+import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'json_tree_value_display.dart';
+import 'json_editor_value_display.dart';
+import 'json_tree_context_menu.dart';
 import 'row_text_builder.dart';
 
 /// Context passed to `JsonTree.rowBuilder` for a single row.
 @immutable
-class JsonTreeRowData {
+final class JsonTreeRowData {
   /// Creates row metadata for a custom row builder.
   const JsonTreeRowData({
     required this.node,
@@ -24,7 +26,9 @@ class JsonTreeRowData {
     required this.matchTextColor,
     required this.style,
     required this.strings,
+    this.format = JsonTreeFormat.defaults,
     this.valueDisplay,
+    this.contextMenuTarget = JsonTreeContextMenuTarget.row,
   });
 
   /// The node rendered by this row.
@@ -61,16 +65,23 @@ class JsonTreeRowData {
   final Color? matchTextColor;
 
   /// The resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// The resolved strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
+
+  /// Tree label formatting (brackets, indices, quoted keys, root label).
+  final JsonTreeFormat format;
 
   /// The custom value display resolved for this row, if any.
   ///
   /// [buildSpans] honors it automatically; use it directly to render the same
   /// leading or trailing spans around custom content.
-  final JsonTreeValueDisplay? valueDisplay;
+  final JsonEditorValueDisplay? valueDisplay;
+
+  /// Which part of the row triggered the context menu, or
+  /// [JsonTreeContextMenuTarget.row] when building row content.
+  final JsonTreeContextMenuTarget contextMenuTarget;
 
   /// Splits [text] into styled [TextSpan] runs with active search matches
   /// highlighted using [matchColor] and [matchTextColor].
@@ -100,6 +111,7 @@ class JsonTreeRowData {
     return buildRowSpans(
       node: node,
       style: style,
+      format: format,
       strings: strings,
       isExpanded: isExpanded,
       searchRegExp: searchRegExp,

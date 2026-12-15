@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:meta/meta.dart';
+
 import 'json_document.dart';
 import 'json_node.dart';
 
@@ -42,40 +44,53 @@ const int kDefaultNestedJsonStringMaxLength = 32 * 1024;
 /// array become expandable string nodes (`JsonNode.hasNestedJson`) whose
 /// children are the decoded value, parsed within the same depth and node
 /// budgets. Invalid JSON and scalar results stay plain strings.
+@internal
 JsonDocument parseJson(
   Object? input, {
   int maxDepth = kMaxJsonDepth,
   int maxNodes = kMaxJsonNodes,
   bool parseNestedJsonStrings = false,
   int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+  bool decodeStringInput = true,
 }) {
+  RangeError.checkNotNegative(maxDepth, 'maxDepth');
+  if (maxNodes < 1) {
+    throw RangeError.range(maxNodes, 1, null, 'maxNodes');
+  }
+  RangeError.checkNotNegative(
+    nestedJsonStringMaxLength,
+    'nestedJsonStringMaxLength',
+  );
   final nodeLimit = maxNodes;
+  final fromString = decodeStringInput && input is String;
   Object? data = input;
-  if (data is String) {
-    data = jsonDecode(data);
+  if (fromString) {
+    data = jsonDecode(data as String);
   } else if (data != null &&
       data is! Map &&
       data is! List &&
       data is! num &&
-      data is! bool) {
+      data is! bool &&
+      data is! String) {
     throw ArgumentError(
       'Unsupported JSON type: ${data.runtimeType}. '
       'Provide a Map, List, JSON scalar, or JSON String.',
     );
   }
 
-  final specs = <_Spec>[];
-  final visited = Set<Object?>.identity();
+  final nodes = <JsonNode>[];
+  final visited = fromString ? null : Set<Object?>.identity();
   final frames = <_Frame>[];
+  var maxDepthSeen = 0;
 
-  void add(_Spec spec) {
-    if (specs.length >= nodeLimit) {
+  void add(JsonNode node) {
+    if (nodes.length >= nodeLimit) {
       throw FormatException(
         'JSON contains too many nodes (limit $nodeLimit); '
         'the input may contain a deeply shared object graph.',
       );
     }
-    specs.add(spec);
+    nodes.add(node);
   }
 
   void pushValue({
@@ -93,12 +108,14 @@ JsonDocument parseJson(
         'JSON nesting exceeds the maximum depth of $maxDepth.',
       );
     }
+    if (depth > maxDepthSeen) maxDepthSeen = depth;
     final guideMask = parentGuideMask | (hasNextSibling ? _bit(depth - 1) : 0);
 
     if (value is Map || value is List) {
-      if (visited.contains(value)) {
+      if (visited != null && visited.contains(value)) {
         add(
-          _Spec(
+          JsonNode(
+            id: JsonNodeId(nodes.length),
             key: key,
             arrayIndex: arrayIndex,
             kind: JsonNodeKind.circularReference,
@@ -111,15 +128,48 @@ JsonDocument parseJson(
         );
         return;
       }
-      visited.add(value);
       final isObject = value is Map;
       final count = isObject ? value.length : (value as List).length;
-      final startIndex = specs.length;
+      final startIndex = nodes.length;
+      final kind = isObject ? JsonNodeKind.object : JsonNodeKind.array;
+      final id = JsonNodeId(startIndex);
+      if (count == 0) {
+        add(
+          JsonNode(
+            id: id,
+            key: key,
+            arrayIndex: arrayIndex,
+            kind: kind,
+            depth: depth,
+            path: path,
+            parentId: parentId,
+            childCount: 0,
+            subtreeEndIndex: startIndex + 1,
+            hasNextSibling: hasNextSibling,
+            ancestorGuideMask: guideMask,
+          ),
+        );
+        add(
+          JsonNode(
+            id: JsonNodeId(nodes.length),
+            kind: JsonNodeKind.closingBracket,
+            depth: depth,
+            path: path,
+            parentId: id,
+            hasNextSibling: hasNextSibling,
+            ancestorGuideMask: guideMask,
+            closesObject: isObject,
+          ),
+        );
+        return;
+      }
+      visited?.add(value);
       add(
-        _Spec(
+        JsonNode(
+          id: id,
           key: key,
           arrayIndex: arrayIndex,
-          kind: isObject ? JsonNodeKind.object : JsonNodeKind.array,
+          kind: kind,
           depth: depth,
           path: path,
           parentId: parentId,
@@ -134,7 +184,7 @@ JsonDocument parseJson(
           isObject: isObject,
           depth: depth,
           path: path,
-          id: JsonNodeId(startIndex),
+          id: id,
           guideMask: guideMask,
           hasNextSibling: hasNextSibling,
         ),
@@ -148,9 +198,47 @@ JsonDocument parseJson(
         nestedJsonStringMaxLength,
       );
       if (decoded != null) {
-        final startIndex = specs.length;
+        final decodedIsObject = decoded is Map;
+        final decodedCount = decodedIsObject
+            ? decoded.length
+            : (decoded as List).length;
+        final startIndex = nodes.length;
+        final id = JsonNodeId(startIndex);
+        if (decodedCount == 0) {
+          add(
+            JsonNode(
+              id: id,
+              key: key,
+              arrayIndex: arrayIndex,
+              kind: JsonNodeKind.string,
+              value: value,
+              depth: depth,
+              path: path,
+              parentId: parentId,
+              hasNestedJson: true,
+              childCount: 0,
+              subtreeEndIndex: startIndex + 1,
+              hasNextSibling: hasNextSibling,
+              ancestorGuideMask: guideMask,
+            ),
+          );
+          add(
+            JsonNode(
+              id: JsonNodeId(nodes.length),
+              kind: JsonNodeKind.closingBracket,
+              depth: depth,
+              path: path,
+              parentId: id,
+              hasNextSibling: hasNextSibling,
+              ancestorGuideMask: guideMask,
+              hasNestedJson: true,
+            ),
+          );
+          return;
+        }
         add(
-          _Spec(
+          JsonNode(
+            id: id,
             key: key,
             arrayIndex: arrayIndex,
             kind: JsonNodeKind.string,
@@ -159,9 +247,7 @@ JsonDocument parseJson(
             path: path,
             parentId: parentId,
             hasNestedJson: true,
-            childCount: decoded is Map
-                ? decoded.length
-                : (decoded as List).length,
+            childCount: decodedCount,
             hasNextSibling: hasNextSibling,
             ancestorGuideMask: guideMask,
           ),
@@ -169,11 +255,11 @@ JsonDocument parseJson(
         frames.add(
           _Frame(
             source: decoded,
-            isObject: decoded is Map,
+            isObject: decodedIsObject,
             isNestedString: true,
             depth: depth,
             path: path,
-            id: JsonNodeId(startIndex),
+            id: id,
             guideMask: guideMask,
             hasNextSibling: hasNextSibling,
           ),
@@ -190,7 +276,8 @@ JsonDocument parseJson(
       _ => throw ArgumentError('Unsupported JSON value: ${value.runtimeType}.'),
     };
     add(
-      _Spec(
+      JsonNode(
+        id: JsonNodeId(nodes.length),
         key: key,
         arrayIndex: arrayIndex,
         kind: kind,
@@ -217,27 +304,29 @@ JsonDocument parseJson(
 
   while (frames.isNotEmpty) {
     final frame = frames.last;
-    if (frame.hasNext) {
-      final child = frame.next();
+    if (frame.advance()) {
       final childPath = frame.isObject
-          ? "${frame.path}['${_escapeKey(child.key!)}']"
-          : '${frame.path}[${child.arrayIndex}]';
+          ? "${frame.path}['${_escapeKey(frame.currentKey!)}']"
+          : '${frame.path}[${frame.currentArrayIndex}]';
       pushValue(
-        value: child.value,
-        key: frame.isObject ? child.key : null,
-        arrayIndex: frame.isObject ? null : child.arrayIndex,
+        value: frame.currentValue,
+        key: frame.isObject ? frame.currentKey : null,
+        arrayIndex: frame.isObject ? null : frame.currentArrayIndex,
         depth: frame.depth + 1,
         path: childPath,
         parentId: frame.id,
-        hasNextSibling: child.hasNextSibling,
+        hasNextSibling: frame.currentHasNextSibling,
         parentGuideMask: frame.guideMask,
       );
     } else {
       frames.removeLast();
-      visited.remove(frame.source);
-      final endIndex = specs.length;
+      if (visited != null && !frame.isNestedString) {
+        visited.remove(frame.source);
+      }
+      final endIndex = nodes.length;
       add(
-        _Spec(
+        JsonNode(
+          id: JsonNodeId(nodes.length),
           kind: JsonNodeKind.closingBracket,
           depth: frame.depth,
           path: frame.path,
@@ -248,30 +337,20 @@ JsonDocument parseJson(
           closesObject: frame.isObject && !frame.isNestedString,
         ),
       );
-      specs[frame.id.index].subtreeEndIndex = endIndex;
+      // Only openers need a second write. Leaves and closing rows are
+      // already final and never coexist with a parallel metadata list.
+      final index = frame.id.index;
+      nodes[index] = nodes[index].copyWith(subtreeEndIndex: endIndex);
     }
   }
 
-  return JsonDocument(
-    [
-      for (var i = 0; i < specs.length; i++)
-        JsonNode(
-          id: JsonNodeId(i),
-          key: specs[i].key,
-          arrayIndex: specs[i].arrayIndex,
-          kind: specs[i].kind,
-          value: specs[i].value,
-          depth: specs[i].depth,
-          path: specs[i].path,
-          parentId: specs[i].parentId,
-          hasNestedJson: specs[i].hasNestedJson,
-          childCount: specs[i].childCount,
-          subtreeEndIndex: specs[i].subtreeEndIndex,
-          hasNextSibling: specs[i].hasNextSibling,
-          ancestorGuideMask: specs[i].ancestorGuideMask,
-          closesObject: specs[i].closesObject,
-        ),
-    ],
+  // The private list is complete. Its sequential ids need no lookup map.
+  return JsonDocument.edited(
+    nodes,
+    idToIndex: null,
+    nextId: nodes.length,
+    depth: maxDepthSeen,
+    copyList: false,
     parseNestedJsonStrings: parseNestedJsonStrings,
     nestedJsonStringMaxLength: nestedJsonStringMaxLength,
   );
@@ -279,15 +358,48 @@ JsonDocument parseJson(
 
 int _bit(int depth) => depth >= 0 && depth < kMaxGuideMaskBits ? 1 << depth : 0;
 
+bool _isJsonWhitespace(int code) =>
+    code == 0x20 || (code >= 0x09 && code <= 0x0D);
+
 /// Decodes [value] as nested JSON when it (trimmed) looks like an object or
 /// array within [maxLength] characters; `null` for anything else, including
 /// invalid JSON and scalar results.
 Object? _tryDecodeNestedJsonString(String value, int maxLength) {
-  if (value.length > maxLength) return null;
-  final trimmed = value.trim();
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+  if (value.length > maxLength || value.isEmpty) return null;
+  var start = 0;
+  final length = value.length;
+  while (start < length && _isJsonWhitespace(value.codeUnitAt(start))) {
+    start++;
+  }
+  if (start >= length) return null;
+  final first = value.codeUnitAt(start);
+  final String candidate;
+  if (first < 0x80) {
+    if (first != 0x7B && first != 0x5B) return null;
+    var end = length - 1;
+    while (end > start && _isJsonWhitespace(value.codeUnitAt(end))) {
+      end--;
+    }
+    final last = value.codeUnitAt(end);
+    if (last < 0x80) {
+      if ((first == 0x7B && last != 0x7D) || (first == 0x5B && last != 0x5D)) {
+        return null;
+      }
+      candidate = (start == 0 && end == length - 1)
+          ? value
+          : value.substring(start, end + 1);
+    } else {
+      final trimmed = value.trim();
+      if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+      candidate = trimmed;
+    }
+  } else {
+    final trimmed = value.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+    candidate = trimmed;
+  }
   try {
-    final decoded = jsonDecode(trimmed);
+    final decoded = jsonDecode(candidate);
     return (decoded is Map || decoded is List) ? decoded : null;
   } on FormatException {
     return null;
@@ -295,38 +407,9 @@ Object? _tryDecodeNestedJsonString(String value, int maxLength) {
 }
 
 /// Escapes an object key for use inside a single-quoted JSONPath segment.
-String _escapeKey(String key) =>
-    key.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
-
-class _Spec {
-  _Spec({
-    this.key,
-    this.arrayIndex,
-    required this.kind,
-    this.value,
-    required this.depth,
-    required this.path,
-    this.parentId,
-    this.hasNestedJson = false,
-    this.childCount = 0,
-    required this.hasNextSibling,
-    required this.ancestorGuideMask,
-    this.closesObject = false,
-  });
-
-  final String? key;
-  final int? arrayIndex;
-  final JsonNodeKind kind;
-  final Object? value;
-  final int depth;
-  final String path;
-  final JsonNodeId? parentId;
-  final bool hasNestedJson;
-  final int childCount;
-  final bool hasNextSibling;
-  final int ancestorGuideMask;
-  final bool closesObject;
-  int subtreeEndIndex = -1;
+String _escapeKey(String key) {
+  if (!key.contains(r'\') && !key.contains("'")) return key;
+  return key.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
 }
 
 class _Frame {
@@ -365,26 +448,28 @@ class _Frame {
   List? _list;
   int _index = 0;
 
-  bool get hasNext => isObject ? _objectValid : _index < _list!.length;
+  String? currentKey;
+  int? currentArrayIndex;
+  Object? currentValue;
+  bool currentHasNextSibling = false;
 
-  ({String? key, int? arrayIndex, Object? value, bool hasNextSibling}) next() {
+  bool advance() {
     if (isObject) {
+      if (!_objectValid) return false;
       final entry = _objectIterator!.current;
       _objectValid = _objectIterator!.moveNext();
-      return (
-        key: entry.key.toString(),
-        arrayIndex: null,
-        value: entry.value,
-        hasNextSibling: _objectValid,
-      );
+      currentKey = entry.key.toString();
+      currentArrayIndex = null;
+      currentValue = entry.value;
+      currentHasNextSibling = _objectValid;
+      return true;
     }
-    final value = _list![_index];
-    final index = _index++;
-    return (
-      key: null,
-      arrayIndex: index,
-      value: value,
-      hasNextSibling: _index < _list!.length,
-    );
+    final list = _list!;
+    if (_index >= list.length) return false;
+    currentKey = null;
+    currentArrayIndex = _index;
+    currentValue = list[_index++];
+    currentHasNextSibling = _index < list.length;
+    return true;
   }
 }

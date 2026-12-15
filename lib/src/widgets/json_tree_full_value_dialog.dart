@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import 'chrome/json_editor_button.dart';
+import 'chrome/json_editor_dialog.dart';
 import 'json_tree_slot_builders.dart';
 
 /// Shows [node]'s complete value in a themed, dismissible dialog.
@@ -17,8 +18,8 @@ Future<void> showJsonTreeFullValueDialog({
   required BuildContext context,
   required JsonNode node,
   required String valueText,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
   required VoidCallback onCopy,
   JsonTreeFullValueBuilder? builder,
 }) {
@@ -55,10 +56,10 @@ class JsonTreeFullValueDialog extends StatefulWidget {
   final String valueText;
 
   /// Resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Copies the complete value.
   final VoidCallback onCopy;
@@ -77,9 +78,12 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
   bool _copied = false;
   Timer? _copyTimer;
 
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void dispose() {
     _copyTimer?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -96,9 +100,6 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = widget.style.palette;
-    final scheme = Theme.of(context).colorScheme;
-    final background = palette.background ?? scheme.surface;
     final details = JsonTreeFullValueDetails(
       node: widget.node,
       valueText: widget.valueText,
@@ -108,37 +109,47 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
       strings: widget.strings,
     );
     final custom = widget.builder?.call(context, details);
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
-      child: Dialog(
-        backgroundColor: background,
-        elevation: 6,
-        insetPadding: const EdgeInsets.all(24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            widget.style.metrics.borderRadius,
-          ),
-          side: BorderSide(
-            color: (palette.foreground ?? palette.bracket).withValues(
-              alpha: 0.16,
-            ),
-          ),
+    if (custom != null) {
+      return JsonEditorDialog(
+        style: widget.style,
+        strings: widget.strings,
+        semanticLabel: widget.strings.showFullValue,
+        maxWidth: 640,
+        minWidth: 260,
+        maxHeightFactor: 0.7,
+        onEscape: _close,
+        body: Focus(autofocus: true, child: custom),
+      );
+    }
+    return JsonEditorDialog(
+      style: widget.style,
+      strings: widget.strings,
+      semanticLabel: widget.strings.showFullValue,
+      maxWidth: 640,
+      minWidth: 260,
+      maxHeightFactor: 0.7,
+      title: widget.strings.showFullValue,
+      icon: widget.style.icons.showFullValue,
+      onClose: _close,
+      onEscape: _close,
+      body: _buildBody(context),
+      actions: [
+        JsonEditorDialogAction(label: widget.strings.close, onPressed: _close),
+        JsonEditorDialogAction(
+          label: widget.strings.copyValue,
+          icon: widget.style.icons.copyValue,
+          variant: JsonEditorButtonVariant.primary,
+          autofocus: true,
+          copied: _copied,
+          copiedLabel: widget.strings.copied,
+          copiedIcon: widget.style.icons.copied,
+          onPressed: _copy,
         ),
-        child: Semantics(
-          scopesRoute: true,
-          namesRoute: true,
-          explicitChildNodes: true,
-          label: widget.strings.showFullValue,
-          child: Focus(
-            autofocus: custom != null,
-            child: custom ?? _buildContent(context),
-          ),
-        ),
-      ),
+      ],
     );
   }
 
-  Widget _buildContent(BuildContext context) {
+  Widget _buildBody(BuildContext context) {
     final style = widget.style;
     final metrics = style.metrics;
     final palette = style.palette;
@@ -157,92 +168,44 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
       color: foreground,
     );
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: 640,
-        maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-        minWidth: 260,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(style.icons.showFullValue, size: 18, color: foreground),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.strings.showFullValue,
-                    style: TextStyle(
-                      fontFamily: metrics.fontFamily,
-                      fontFamilyFallback: metrics.fontFamilyFallback,
-                      fontSize: metrics.fontSize,
-                      fontWeight: FontWeight.w600,
-                      color: foreground,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: widget.strings.close,
-                  icon: Icon(Icons.close_rounded, size: 18, color: muted),
-                  onPressed: _close,
-                ),
-              ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: foreground.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: foreground.withValues(alpha: 0.12)),
             ),
-            const SizedBox(height: 4),
-            Divider(height: 1, color: muted.withValues(alpha: 0.3)),
-            const SizedBox(height: 8),
-            Flexible(
-              child: Scrollbar(
-                child: SingleChildScrollView(
-                  child: SelectableText(preview, style: valueStyle),
-                ),
+            child: Scrollbar(
+              controller: _scrollController,
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                padding: const EdgeInsets.all(10),
+                child: SelectableText(preview, style: valueStyle),
               ),
             ),
-            if (truncated) ...[
-              const SizedBox(height: 8),
-              Text(
-                widget.strings.fullValueTruncated(
-                  shown: kMaxFullValuePreviewChars,
-                  total: total,
-                ),
-                style: TextStyle(
-                  fontFamily: metrics.fontFamily,
-                  fontFamilyFallback: metrics.fontFamilyFallback,
-                  fontSize: metrics.fontSize - 1,
-                  fontStyle: FontStyle.italic,
-                  color: muted,
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  autofocus: true,
-                  onPressed: _copy,
-                  icon: Icon(
-                    _copied ? style.icons.copied : style.icons.copyValue,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _copied ? widget.strings.copied : widget.strings.copyValue,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                TextButton(
-                  onPressed: _close,
-                  child: Text(widget.strings.close),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
-      ),
+        if (truncated) ...[
+          const SizedBox(height: 8),
+          Text(
+            widget.strings.fullValueTruncated(
+              shown: kMaxFullValuePreviewChars,
+              total: total,
+            ),
+            style: TextStyle(
+              fontFamily: metrics.fontFamily,
+              fontFamilyFallback: metrics.fontFamilyFallback,
+              fontSize: metrics.fontSize - 1,
+              fontStyle: FontStyle.italic,
+              color: muted,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

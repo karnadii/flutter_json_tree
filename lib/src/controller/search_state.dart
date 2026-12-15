@@ -1,35 +1,37 @@
 import '../core/json_document.dart';
 import '../core/json_node.dart';
-import '../core/json_tree_search_options.dart';
+import '../core/json_search_options.dart';
 import '../core/search_matcher.dart';
 import '../core/search_pattern.dart';
 
 /// Owns query, options, caching, and match tracking.
 ///
 /// Presentation-only concerns live in [SearchMatcher]; debouncing is owned by
-/// `JsonTreeController`. This class focuses on the stateful parts of matching.
+/// `JsonTreeEngine`. This class focuses on the stateful parts of matching.
 class SearchState {
   /// Creates search state using [matcher] for searchable text.
   SearchState(SearchMatcher matcher) : _matcher = matcher;
 
-  JsonDocument _document = JsonDocument(const []);
+  JsonDocument _document = JsonDocument.empty();
   SearchMatcher _matcher;
 
   String _query = '';
   String? _lowerQuery;
   RegExp? _regExp;
   String? _error;
-  JsonTreeSearchOptions _options = JsonTreeSearchOptions.defaults;
+  JsonSearchOptions _options = JsonSearchOptions.defaults;
 
   /// Whether filter-to-matches mode is active.
   bool filterToMatches = false;
   List<String?> _textCache = const [];
+  List<bool?>? _matchedFlags;
 
   final List<int> _visibleMatchIndices = <int>[];
   int _visibleMatchCount = 0;
   int _currentMatchIndex = -1;
   final Set<JsonNodeId> _matchPathIds = <JsonNodeId>{};
-  Map<JsonNodeId, bool>? _savedExpandStates;
+  bool _matchPathsBuilt = false;
+  Set<JsonNodeId>? _savedCollapsedIds;
 
   /// Current query string.
   String get query => _query;
@@ -41,7 +43,7 @@ class SearchState {
   String? get error => _error;
 
   /// Current matching options.
-  JsonTreeSearchOptions get options => _options;
+  JsonSearchOptions get options => _options;
 
   /// Whether a filter is active.
   bool get isFiltered => _query.isNotEmpty;
@@ -62,24 +64,47 @@ class SearchState {
   void setDocument(JsonDocument document) {
     _document = document;
     _resetMatches();
-    _savedExpandStates = null;
-    _textCache = List<String?>.filled(document.length, null);
+    _savedCollapsedIds = null;
+    _textCache = const [];
+    _matchedFlags = null;
   }
 
   /// Swaps in an edited [document] while preserving query configuration.
   ///
   /// The query, compiled pattern, error, options, filter mode, and saved
-  /// pre-search expansion are kept; only the text cache is rebuilt and saved
-  /// expansion ids that no longer exist (or are no longer collections) are
-  /// pruned. Match indices are left for `JsonTreeController._recompute` to
+  /// pre-search expansion are kept; only the text cache is reset lazily and
+  /// saved expansion ids that no longer exist (or are no longer collections)
+  /// are pruned. Match indices are left for `JsonTreeEngine._recompute` to
   /// recompute against the new document.
   void updateDocument(JsonDocument document) {
     _document = document;
-    _textCache = List<String?>.filled(document.length, null);
-    _savedExpandStates?.removeWhere((id, _) {
+    _textCache = _query.isEmpty
+        ? const []
+        : List<String?>.filled(document.length, null);
+    _matchedFlags = null;
+    _matchPathsBuilt = false;
+    _savedCollapsedIds?.removeWhere((id) {
       final node = document.nodeById(id);
       return node == null || !node.isCollection;
     });
+  }
+
+  /// Points at a structurally identical [document] after a scalar edit and
+  /// drops the cached searchable text of the changed row.
+  ///
+  /// Only used with no active query (the matching paths are otherwise
+  /// invalidated by a full recompute): the match lists are empty and the
+  /// saved expansion snapshot does not exist.
+  void replaceDocumentForEdit(JsonDocument document, int changedIndex) {
+    _document = document;
+    if (changedIndex >= 0 && changedIndex < _textCache.length) {
+      _textCache[changedIndex] = null;
+    }
+    if (_matchedFlags != null &&
+        changedIndex >= 0 &&
+        changedIndex < _matchedFlags!.length) {
+      _matchedFlags![changedIndex] = null;
+    }
   }
 
   /// Replaces the text matcher (e.g. after strings or formatting changes).
@@ -93,35 +118,57 @@ class SearchState {
   ///
   /// Expanding or collapsing [node] changes the text rendered by that
   /// collection row (and by its closing-bracket row). Passing no node clears
-  /// every collection and closing row, for bulk expansion mutators.
+  /// only collection and closing rows, preserving primitive leaf caches.
   void invalidateCollectionCache([JsonNode? node]) {
-    if (_textCache.isEmpty) return;
+    final flags = _matchedFlags;
+    if (_textCache.isEmpty && flags == null) return;
     if (node == null) {
-      _invalidatePresentationCache();
+      final nodes = _document.nodes;
+      final cacheLen = _textCache.length < nodes.length
+          ? _textCache.length
+          : nodes.length;
+      final flagsLen = flags != null && flags.length < nodes.length
+          ? flags.length
+          : (flags == null ? 0 : nodes.length);
+      for (var i = 0; i < nodes.length; i++) {
+        final n = nodes[i];
+        if (n.isCollection || n.isClosingBracket) {
+          if (i < cacheLen) _textCache[i] = null;
+          if (flags != null && i < flagsLen) flags[i] = null;
+        }
+      }
       return;
     }
     final index = node.flatIndex;
     if (index >= 0 && index < _textCache.length) {
       _textCache[index] = null;
     }
+    if (flags != null && index >= 0 && index < flags.length) {
+      flags[index] = null;
+    }
     final end = node.subtreeEndIndex;
-    if (node.isCollection && end > index && end < _textCache.length) {
-      _textCache[end] = null;
+    if (node.isCollection && end > index) {
+      if (end < _textCache.length) _textCache[end] = null;
+      if (flags != null && end < flags.length) flags[end] = null;
     }
   }
 
   /// Updates matching options and re-applies the current query.
-  set options(JsonTreeSearchOptions value) {
+  set options(JsonSearchOptions value) {
     if (_options == value) return;
     _options = value;
     _clearCache();
+    _matchPathsBuilt = false;
     if (_query.isNotEmpty) {
+      _lowerQuery = _options.caseSensitive ? null : _query.toLowerCase();
       _buildRegExp(_query);
+    } else {
+      _lowerQuery = null;
     }
   }
 
   /// Applies a filter immediately.
-  void filter(String query, {JsonTreeSearchOptions? options}) {
+  void filter(String query, {JsonSearchOptions? options}) {
     if (options != null && options != _options) {
       _options = options;
       _clearCache();
@@ -133,7 +180,9 @@ class SearchState {
 
     if (query != _query) _currentMatchIndex = -1;
     _query = query;
-    _lowerQuery = query.toLowerCase();
+    _lowerQuery = _options.caseSensitive ? null : query.toLowerCase();
+    _matchedFlags = null;
+    _matchPathsBuilt = false;
     _buildRegExp(query);
     if (_textCache.length != _document.length) {
       _textCache = List<String?>.filled(_document.length, null);
@@ -143,7 +192,7 @@ class SearchState {
   /// Clears the filter and returns `true` when saved expansion must be restored.
   ///
   /// The saved expansion snapshot is deliberately left in place so the
-  /// controller can consume it via [restoreExpansion] after this call.
+  /// controller can consume it via [restoreCollapsedIds] after this call.
   bool clearFilter() {
     final hadFilter = _query.isNotEmpty || _regExp != null;
     _query = '';
@@ -152,34 +201,27 @@ class SearchState {
     _error = null;
     _clearCache();
     _resetMatches();
-    return hadFilter && _savedExpandStates != null;
+    return hadFilter && _savedCollapsedIds != null;
   }
 
-  /// Captures expansion state when transitioning from unfiltered to filtered.
+  /// Captures the pre-search collapsed collection ids when transitioning from
+  /// unfiltered to filtered.
   ///
   /// The controller calls this before applying a new query, so an empty
   /// [_query] means no filter is active yet. Once a snapshot exists (or a
   /// filter is already active) it is not overwritten, which makes repeated
   /// `filter()` calls restore the state that predates the first filter.
-  void captureExpansion(
-    JsonDocument document,
-    bool Function(JsonNode) isExpanded,
-  ) {
-    if (_savedExpandStates != null || _query.isNotEmpty) return;
-    _savedExpandStates = {
-      for (final node in document.nodes)
-        if (node.isCollection) node.id: isExpanded(node),
-    };
+  void captureCollapsedIds(Set<JsonNodeId> collapsedIds) {
+    if (_savedCollapsedIds != null || _query.isNotEmpty) return;
+    _savedCollapsedIds = Set<JsonNodeId>.of(collapsedIds);
   }
 
-  /// Restores expansion state captured before filtering.
-  void restoreExpansion(void Function(JsonNodeId, bool) apply) {
-    final saved = _savedExpandStates;
+  /// Restores pre-search collapsed ids captured before filtering.
+  void restoreCollapsedIds(void Function(Set<JsonNodeId> collapsedIds) apply) {
+    final saved = _savedCollapsedIds;
     if (saved == null) return;
-    for (final entry in saved.entries) {
-      apply(entry.key, entry.value);
-    }
-    _savedExpandStates = null;
+    apply(saved);
+    _savedCollapsedIds = null;
   }
 
   /// Recomputes matches and expands ancestors of matching nodes.
@@ -191,28 +233,80 @@ class SearchState {
     required bool Function(JsonNode) setExpanded,
   }) {
     _matchPathIds.clear();
-    if (_error != null) return false;
+    _matchPathsBuilt = false;
+    if (_error != null || _query.isEmpty) {
+      _matchedFlags = null;
+      return false;
+    }
 
+    final len = document.length;
+    final flags = List<bool?>.filled(len, null);
+    final buildPaths = filterToMatches;
     var expansionChanged = false;
-    final matchedSubtree = List<bool>.filled(document.length, false);
-    for (var i = document.length - 1; i >= 0; i--) {
+    final matchedSubtree = List<bool>.filled(len, false);
+    for (var i = len - 1; i >= 0; i--) {
       final node = document.nodes[i];
-      final selfMatch = matches(node, isExpanded: isExpanded(node));
+      var selfMatch = matches(node, isExpanded: isExpanded(node));
       final descendantMatch = matchedSubtree[i];
-      if (!selfMatch && !descendantMatch) continue;
+      if (!selfMatch && !descendantMatch) {
+        flags[i] = false;
+        continue;
+      }
 
-      _matchPathIds.add(node.id);
+      if (buildPaths) _matchPathIds.add(node.id);
       if (node.isCollection) {
         if (descendantMatch && !isExpanded(node)) {
           if (setExpanded(node)) {
             expansionChanged = true;
             // The row now renders its open bracket instead of the collapsed
-            // summary, so its cached searchable text is stale.
+            // summary, so its cached searchable text and self-match are stale.
             invalidateCollectionCache(node);
+            selfMatch = matches(node, isExpanded: true);
           }
         }
+        if (buildPaths) {
+          final end = node.subtreeEndIndex;
+          if (end > i && end < len) {
+            _matchPathIds.add(document.nodes[end].id);
+          }
+        }
+      }
+      flags[i] = selfMatch;
+      final parent = document.parentOf(node);
+      if (parent != null && parent.flatIndex < matchedSubtree.length) {
+        matchedSubtree[parent.flatIndex] = true;
+      }
+    }
+    _matchedFlags = flags;
+    _matchPathsBuilt = buildPaths;
+    return expansionChanged;
+  }
+
+  /// Ensures [_matchPathIds] is populated when toggling [filterToMatches] on
+  /// without re-scanning every node's searchable text if cached match flags
+  /// already exist.
+  void ensureMatchPaths(
+    JsonDocument document, {
+    required bool Function(JsonNode) isExpanded,
+  }) {
+    if (_matchPathsBuilt || _error != null || _query.isEmpty) return;
+    _matchPathIds.clear();
+    final flags = _matchedFlags;
+    final len = document.length;
+    final matchedSubtree = List<bool>.filled(len, false);
+    for (var i = len - 1; i >= 0; i--) {
+      final node = document.nodes[i];
+      final cached = flags != null && i < flags.length ? flags[i] : null;
+      final selfMatch = cached ?? matches(node, isExpanded: isExpanded(node));
+      if (flags != null && i < flags.length && cached == null) {
+        flags[i] = selfMatch;
+      }
+      final descendantMatch = matchedSubtree[i];
+      if (!selfMatch && !descendantMatch) continue;
+      _matchPathIds.add(node.id);
+      if (node.isCollection) {
         final end = node.subtreeEndIndex;
-        if (end > i && end < document.length) {
+        if (end > i && end < len) {
           _matchPathIds.add(document.nodes[end].id);
         }
       }
@@ -221,7 +315,7 @@ class SearchState {
         matchedSubtree[parent.flatIndex] = true;
       }
     }
-    return expansionChanged;
+    _matchPathsBuilt = true;
   }
 
   /// Recomputes which visible rows match, preserving the active match when
@@ -242,13 +336,24 @@ class SearchState {
       _currentMatchIndex = -1;
       return;
     }
+    final flags = _matchedFlags;
+    final flagsLen = flags?.length ?? 0;
     for (var i = 0; i < visibleNodes.length; i++) {
-      if (matches(
-        visibleNodes[i],
-        isExpanded: isExpandedForVisible(visibleNodes[i]),
-      )) {
-        _visibleMatchIndices.add(i);
+      final node = visibleNodes[i];
+      final flat = node.flatIndex;
+      bool matched;
+      if (!node.isRangeChunk && flags != null && flat >= 0 && flat < flagsLen) {
+        final cached = flags[flat];
+        if (cached != null) {
+          matched = cached;
+        } else {
+          matched = matches(node, isExpanded: isExpandedForVisible(node));
+          flags[flat] = matched;
+        }
+      } else {
+        matched = matches(node, isExpanded: isExpandedForVisible(node));
       }
+      if (matched) _visibleMatchIndices.add(i);
     }
     _visibleMatchCount = _visibleMatchIndices.length;
     if (_visibleMatchIndices.isEmpty) {
@@ -276,44 +381,51 @@ class SearchState {
 
   /// Whether [node] matches the current filter.
   bool matches(JsonNode node, {required bool isExpanded}) {
-    final fastPath =
-        !_options.caseSensitive && !_options.regex && !_options.wholeWord;
+    if (_query.isEmpty) return false;
     final index = node.flatIndex;
     final cacheable = index >= 0 && index < _textCache.length;
     final cached = cacheable ? _textCache[index] : null;
-    // Both the cached and the freshly-built branch hold lowercase text on the
-    // fast path (options changes clear the cache), so the matcher must not
-    // lowercase a second time.
-    final textAlreadyLowercased = fastPath;
+    if (!_options.regex && !_options.wholeWord) {
+      if (_options.caseSensitive) {
+        final text =
+            cached ?? _matcher.searchableText(node, isExpanded: isExpanded);
+        if (cacheable && cached == null) _textCache[index] = text;
+        return text.contains(_query);
+      }
+      final text =
+          cached ??
+          _matcher.searchableText(node, isExpanded: isExpanded).toLowerCase();
+      if (cacheable && cached == null) _textCache[index] = text;
+      return text.contains(_lowerQuery!);
+    }
     final text =
-        cached ??
-        (fastPath
-            ? _matcher
-                  .searchableText(node, isExpanded: isExpanded)
-                  .toLowerCase()
-            : _matcher.searchableText(node, isExpanded: isExpanded));
+        cached ?? _matcher.searchableText(node, isExpanded: isExpanded);
     if (cacheable && cached == null) _textCache[index] = text;
     return _matcher.matchesText(
       text,
-      fastPath: fastPath,
+      fastPath: false,
       lowerQuery: _lowerQuery,
       regExp: _regExp,
-      textAlreadyLowercased: textAlreadyLowercased,
+      textAlreadyLowercased: false,
     );
   }
 
-  /// Moves to the next visible match.
-  void nextMatch() {
-    if (_visibleMatchIndices.isEmpty) return;
+  /// Moves to the next visible match, wrapping once. Returns `false` when
+  /// there is no match.
+  bool nextMatch() {
+    if (_visibleMatchIndices.isEmpty) return false;
     _currentMatchIndex = (_currentMatchIndex + 1) % _visibleMatchIndices.length;
+    return true;
   }
 
-  /// Moves to the previous visible match.
-  void previousMatch() {
-    if (_visibleMatchIndices.isEmpty) return;
+  /// Moves to the previous visible match, wrapping once. Returns `false`
+  /// when there is no match.
+  bool previousMatch() {
+    if (_visibleMatchIndices.isEmpty) return false;
     _currentMatchIndex = _currentMatchIndex <= 0
         ? _visibleMatchIndices.length - 1
         : _currentMatchIndex - 1;
+    return true;
   }
 
   /// Makes the visible match at [index] current, clamped to the match range.
@@ -325,13 +437,11 @@ class SearchState {
     _currentMatchIndex = index.clamp(0, _visibleMatchIndices.length - 1);
   }
 
-  /// Invalidates cache entries affected by bracket/string presentation.
-  void _invalidatePresentationCache() => _clearCache();
-
   void _clearCache() {
-    _textCache = _regExp == null
+    _textCache = _query.isEmpty
         ? const []
         : List<String?>.filled(_document.length, null);
+    _matchedFlags = null;
   }
 
   void _resetMatches() {
@@ -339,6 +449,8 @@ class SearchState {
     _visibleMatchCount = 0;
     _currentMatchIndex = -1;
     _matchPathIds.clear();
+    _matchPathsBuilt = false;
+    _matchedFlags = null;
   }
 
   void _buildRegExp(String query) {

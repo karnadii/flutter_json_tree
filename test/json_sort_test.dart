@@ -16,7 +16,7 @@ List<Object?> _childValues(JsonDocument document, JsonNode parent) => [
 void main() {
   group('JsonDocument.sortChildren', () {
     test('sorts object keys ascending and descending, preserving ids', () {
-      final document = JsonDocument.parse({'b': 2, 'a': 1, 'c': 3});
+      final document = JsonDocument.fromValue({'b': 2, 'a': 1, 'c': 3});
       final root = document.root!;
       final idOfB = document.nodeAtPath(['b'])!.id;
 
@@ -39,7 +39,7 @@ void main() {
     });
 
     test('sorts arrays by value with canonical JSON ordering', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'items': [
           3,
           'a',
@@ -88,7 +88,7 @@ void main() {
     });
 
     test('sorts objects by values, stably for equal values', () {
-      final document = JsonDocument.parse({'b': 1, 'a': 1, 'c': 0});
+      final document = JsonDocument.fromValue({'b': 1, 'a': 1, 'c': 0});
       final result = document.sortChildren(
         document.root!.id,
         mode: JsonSortMode.byValues,
@@ -102,7 +102,7 @@ void main() {
     });
 
     test('compares nested arrays and objects element-wise', () {
-      final document = JsonDocument.parse([
+      final document = JsonDocument.fromValue([
         [2],
         [1, 9],
         [1, 2],
@@ -125,7 +125,7 @@ void main() {
     });
 
     test('rejects invalid targets', () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'n': 1,
         'arr': [2, 1],
       });
@@ -145,27 +145,32 @@ void main() {
     });
 
     test('already-sorted and single-child collections still apply', () {
-      final document = JsonDocument.parse({'a': 1, 'b': 2});
+      final document = JsonDocument.fromValue({'a': 1, 'b': 2});
       final result = document.sortChildren(document.root!.id);
       expect(result.applied, isTrue);
       expect(result.document.encode(), '{"a":1,"b":2}');
     });
   });
 
-  group('JsonTreeController.sortChildren', () {
+  group('JsonTreeSession.sortChildren', () {
     test('sort is a single undo step', () {
-      final controller = JsonTreeController()..load({'b': 2, 'a': 1, 'c': 3});
-      addTearDown(controller.dispose);
+      final document = JsonDocumentController()
+        ..loadValue({'b': 2, 'a': 1, 'c': 3});
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
 
-      final result = controller.sortChildren(controller.document.root!.id);
+      final result = document.sortChildren(controller.document.root!.id);
       expect(result.applied, isTrue);
-      expect(controller.undoCount, 1);
-      expect(controller.encode(), '{"a":1,"b":2,"c":3}');
+      expect(document.undoCount, 1);
+      expect(document.encode(), '{"a":1,"b":2,"c":3}');
 
-      expect(controller.undo(), isTrue);
-      expect(controller.encode(), '{"b":2,"a":1,"c":3}');
-      expect(controller.redo(), isTrue);
-      expect(controller.encode(), '{"a":1,"b":2,"c":3}');
+      expect(document.undo(), isTrue);
+      expect(document.encode(), '{"b":2,"a":1,"c":3}');
+      expect(document.redo(), isTrue);
+      expect(document.encode(), '{"a":1,"b":2,"c":3}');
     });
   });
 
@@ -176,15 +181,23 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final controller = JsonTreeController()
-      ..load({
+    final document = JsonDocumentController()
+      ..loadValue({
         'obj': {'b': 2, 'a': 1},
       });
-    addTearDown(controller.dispose);
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      document.dispose();
+    });
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: JsonTree.controlled(controller: controller, readOnly: false),
+          body: JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+            readOnly: false,
+          ),
         ),
       ),
     );
@@ -203,6 +216,6 @@ void main() {
     await tester.tap(find.text('Keys ascending'));
     await tester.pumpAndSettle();
 
-    expect(controller.encode(), '{"obj":{"a":1,"b":2}}');
+    expect(document.encode(), '{"obj":{"a":1,"b":2}}');
   });
 }

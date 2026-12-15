@@ -18,12 +18,12 @@ enum JsonChangeSource {
 
 /// Immutable notification payload describing a document transition.
 ///
-/// Emitted by `JsonTreeController.onChanged` after an edit has been applied,
-/// undone, or redone, once the controller's internal state is fully consistent:
-/// callbacks can safely read `controller.document`, `controller.toJson()`, or
-/// `controller.visibleNodes`.
+/// Emitted by `JsonDocumentController.onChanged` after an edit has been
+/// applied, undone, or redone, once the document controller is fully updated:
+/// callbacks can safely read the controller's `document`, `toJson()`, or any
+/// bound session's view state.
 @immutable
-class JsonDocumentChange {
+final class JsonDocumentChange {
   /// Creates a change notification.
   const JsonDocumentChange({
     required this.previousDocument,
@@ -59,6 +59,25 @@ class JsonDocumentChange {
   /// For [JsonChangeSource.redo] it is the same id the original edit reported,
   /// so the inserted or duplicated node can be focused again.
   final JsonNodeId? affectedNodeId;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JsonDocumentChange &&
+          identical(previousDocument, other.previousDocument) &&
+          identical(document, other.document) &&
+          edit == other.edit &&
+          source == other.source &&
+          affectedNodeId == other.affectedNodeId;
+
+  @override
+  int get hashCode => Object.hash(
+    identityHashCode(previousDocument),
+    identityHashCode(document),
+    edit,
+    source,
+    affectedNodeId,
+  );
 
   @override
   String toString() =>

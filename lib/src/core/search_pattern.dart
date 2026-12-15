@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-import 'json_tree_search_options.dart';
+import 'json_search_options.dart';
 
 /// A compiled search pattern or the reason it could not be compiled.
 @immutable
@@ -26,8 +26,9 @@ class SearchPattern {
 @internal
 SearchPattern compileSearchPattern(
   String query,
-  JsonTreeSearchOptions options,
-) {
+  JsonSearchOptions options, {
+  bool dotAll = false,
+}) {
   if (options.regex && query.length > options.maxPatternLength) {
     return SearchPattern(
       error:
@@ -36,26 +37,36 @@ SearchPattern compileSearchPattern(
     );
   }
   var pattern = options.regex ? query : RegExp.escape(query);
-  // Validate the raw pattern first. Wrapping an invalid pattern such as `[`
-  // in a non-capturing group can turn it into a syntactically valid pattern,
-  // which would hide the user's error.
+  // Validate the raw pattern first when regex + wholeWord might turn an
+  // invalid pattern such as `[` into a valid wrapped group. When !wholeWord,
+  // one compilation covers both syntax validation and the final RegExp.
+  final RegExp rawCompiled;
   try {
-    RegExp(pattern, caseSensitive: options.caseSensitive, unicode: true);
+    rawCompiled = RegExp(
+      pattern,
+      caseSensitive: options.caseSensitive,
+      unicode: true,
+      dotAll: dotAll,
+    );
   } on FormatException catch (error) {
     return SearchPattern(error: error.message);
   }
-  if (options.wholeWord && pattern.isNotEmpty) {
+  final needsWrap = options.wholeWord && pattern.isNotEmpty;
+  if (needsWrap) {
     // Unicode-aware boundaries: letters, digits, and underscore are word
     // characters regardless of script. Applied to every pattern (including
     // regex patterns such as \d+) so "a123b" is not a whole-word match.
     pattern = '(?<![\\p{L}\\p{N}_])(?:$pattern)(?![\\p{L}\\p{N}_])';
   }
-  if (hasNestedQuantifiedGroup(pattern)) {
+  if (options.regex && hasNestedQuantifiedGroup(pattern)) {
     return const SearchPattern(
       error:
           'Regex pattern contains a quantified group with a nested '
           'quantifier and was rejected.',
     );
+  }
+  if (!needsWrap) {
+    return SearchPattern(regExp: rawCompiled);
   }
   try {
     return SearchPattern(
@@ -63,11 +74,51 @@ SearchPattern compileSearchPattern(
         pattern,
         caseSensitive: options.caseSensitive,
         unicode: true,
+        dotAll: dotAll,
       ),
     );
   } on FormatException catch (error) {
     return SearchPattern(error: error.message);
   }
+}
+
+/// Expands `$&`, `$0`, `$1`-`$9`, and `$$` in [replacement] for [match].
+///
+/// Shared by the tree find-and-replace core and the plain-text search used
+/// by Code and Table.
+@internal
+String expandRegexReplacement(Match match, String replacement) {
+  if (!replacement.contains(r'$')) return replacement;
+  final buffer = StringBuffer();
+  final len = replacement.length;
+  for (var i = 0; i < len; i++) {
+    final code = replacement.codeUnitAt(i);
+    if (code != 0x24 || i + 1 >= len) {
+      buffer.writeCharCode(code);
+      continue;
+    }
+    final nextCode = replacement.codeUnitAt(i + 1);
+    if (nextCode == 0x24) {
+      buffer.write(r'$');
+      i++;
+    } else if (nextCode == 0x26 || nextCode == 0x30) {
+      buffer.write(match[0] ?? '');
+      i++;
+    } else if (nextCode >= 0x31 && nextCode <= 0x39) {
+      final group = nextCode - 0x30;
+      if (group <= match.groupCount) {
+        buffer.write(match.group(group) ?? '');
+      } else {
+        // Out-of-range capture references stay literal instead of throwing.
+        buffer.write(r'$');
+        buffer.writeCharCode(nextCode);
+      }
+      i++;
+    } else {
+      buffer.writeCharCode(code);
+    }
+  }
+  return buffer.toString();
 }
 
 /// Conservative guard against shapes like `(a+)+`, `(a*)*`, or `(a+)*`,

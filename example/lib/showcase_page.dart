@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:flutter/services.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:re_highlight/styles/atom-one-dark.dart';
@@ -92,11 +93,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     'VS2015': vs2015Theme,
   };
 
-  static final RegExp _hexColorPattern = RegExp(
-    r'^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$',
-  );
-
-  final _controller = JsonTreeController();
+  final _controllerDocument = JsonDocumentController();
+  late final _editor = JsonEditorController(document: _controllerDocument);
+  late final _controller = _editor.treeSession;
   final _customSearchController = TextEditingController();
   final _jsonPathController = TextEditingController(
     text: r'$.contributors[*].name',
@@ -130,7 +129,8 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    _editor.dispose();
+    _controllerDocument.dispose();
     _customSearchController.dispose();
     _jsonPathController.dispose();
     super.dispose();
@@ -139,12 +139,15 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
   Future<void> _installData(Object? data) async {
     _activeData = data;
     if (_config.parseInIsolate) {
-      await _controller.loadAsync(
+      await _controllerDocument.loadValueAsync(
         data,
         parseNestedJsonStrings: _config.nestedJsonStrings,
       );
     } else {
-      _controller.load(data, parseNestedJsonStrings: _config.nestedJsonStrings);
+      _controllerDocument.loadValue(
+        data,
+        parseNestedJsonStrings: _config.nestedJsonStrings,
+      );
     }
   }
 
@@ -212,7 +215,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
       _controller.chunkSize = next.chunkedRows ? 100 : null;
     }
     if (next.validateSchema != _config.validateSchema) {
-      _controller.schema = next.validateSchema ? _demoSchema : null;
+      _controllerDocument.schema = next.validateSchema ? _demoSchema : null;
     }
     setState(() => _config = next);
     if ((reloadIsolate || reloadNested) && _activeData != null) {
@@ -226,6 +229,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     try {
       final matches = _controller.queryJsonPath(query);
       if (matches.isNotEmpty) {
+        if (_editor.mode != JsonEditorMode.tree) {
+          _editor.requestMode(JsonEditorMode.tree);
+        }
         _controller.revealNode(matches.first);
       }
       setState(() {
@@ -255,21 +261,22 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     await _installData(jsonDecode(result));
   }
 
-  JsonTreeStyle _buildTreeStyle(BuildContext context) {
-    final baseMetrics = JsonTreeMetrics.fromSize(context, _config.size);
+  JsonTreeFormat get _treeFormat => JsonTreeFormat(
+    showBrackets: _config.showBrackets,
+    showArrayIndices: _config.showArrayIndices,
+    quoteKeys: _config.quoteKeys,
+    rootLabel: _config.showRootLabel ? 'root' : null,
+  );
+
+  JsonEditorStyle _buildStyle(BuildContext context) {
+    final baseMetrics = JsonEditorMetrics.fromSize(context, _config.size);
     final metrics = baseMetrics.copyWith(fontSize: _config.fontSize);
-    final format = JsonTreeFormat(
-      showBrackets: _config.showBrackets,
-      showArrayIndices: _config.showArrayIndices,
-      quoteKeys: _config.quoteKeys,
-      rootLabel: _config.showRootLabel ? 'root' : null,
-    );
-    final guides = JsonTreeGuideStyle(
+    final guides = JsonEditorGuideStyle(
       visible: _config.showGuides,
       pattern: _config.guidePattern,
       layout: _config.guideLayout,
     );
-    final tokenStyles = JsonTreeTokenStyles(
+    final tokenStyles = JsonEditorTokenStyles(
       key: _config.boldKeys
           ? const TextStyle(fontWeight: FontWeight.bold)
           : null,
@@ -277,19 +284,17 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
     final highlight = _highlightThemes[_config.themeName];
     if (highlight != null) {
-      return JsonTreeStyle.fromHighlightTheme(
+      return JsonEditorStyle.fromHighlightTheme(
         highlight,
         metrics: metrics,
-        format: format,
         guides: guides,
         tokenStyles: tokenStyles,
         selectionIndicator: _config.selectionIndicator,
       );
     }
-    return JsonTreeStyle.fromColorScheme(
+    return JsonEditorStyle.fromColorScheme(
       Theme.of(context).colorScheme,
       metrics: metrics,
-      format: format,
       guides: guides,
       tokenStyles: tokenStyles,
       selectionIndicator: _config.selectionIndicator,
@@ -325,6 +330,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
               config: _config,
               themeNames: _themeNames,
               controller: _controller,
+              mode: _editor.mode,
               jsonPathController: _jsonPathController,
               jsonPathStatus: _jsonPathStatus,
               remoteLoading: _remoteLoading,
@@ -354,45 +360,17 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     );
   }
 
-  JsonTreeValueDisplay? _buildValueDisplay(
+  JsonEditorValueDisplay? _buildValueDisplay(
     BuildContext context,
-    JsonTreeValueDetails details,
+    JsonEditorValueDetails details,
   ) {
     if (!_config.enableValueDisplay) return null;
     final node = details.node;
     final style = details.style;
-    final borderColor = (style.palette.foreground ?? style.palette.bracket)
-        .withValues(alpha: 0.4);
-
-    if (node.kind == JsonNodeKind.string) {
-      final raw = node.value as String?;
-      if (raw == null || !_hexColorPattern.hasMatch(raw)) return null;
-      final parsed = _parseHexColor(raw);
-      if (parsed == null) return null;
-      final swatchSize = (details.fontSize * 0.85).clamp(
-        10.0,
-        details.rowHeight - 4,
-      );
-      return JsonTreeValueDisplay(
-        leading: WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Container(
-            width: swatchSize,
-            height: swatchSize,
-            margin: const EdgeInsetsDirectional.only(end: 6),
-            decoration: BoxDecoration(
-              color: parsed,
-              borderRadius: BorderRadius.circular(3),
-              border: Border.all(color: borderColor),
-            ),
-          ),
-        ),
-      );
-    }
 
     if (node.kind == JsonNodeKind.boolean) {
       final value = node.value == true;
-      return JsonTreeValueDisplay(
+      return JsonEditorValueDisplay(
         leading: WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Padding(
@@ -412,18 +390,11 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     return null;
   }
 
-  static Color? _parseHexColor(String value) {
-    final hex = value.substring(1);
-    final normalized = hex.length == 6 ? 'FF$hex' : hex;
-    final intValue = int.tryParse(normalized, radix: 16);
-    return intValue == null ? null : Color(intValue);
-  }
-
   Widget _buildCustomSearchBar(JsonTreeSearchBarDetails details) {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
-        final options = JsonTreeSearchOptions(
+        final options = JsonSearchOptions(
           caseSensitive: _customCase,
           regex: _customRegex,
           wholeWord: _customWholeWord,
@@ -529,75 +500,116 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
   @override
   Widget build(BuildContext context) {
-    final style = _buildTreeStyle(context);
+    return ValueListenableBuilder<JsonEditorMode>(
+      valueListenable: _editor.modeListenable,
+      builder: (context, _, _) => _buildShowcase(context),
+    );
+  }
+
+  Widget _buildShowcase(BuildContext context) {
+    final style = _buildStyle(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 840;
-        final treePane = Directionality(
-          textDirection: _config.rtl ? TextDirection.rtl : TextDirection.ltr,
-          child: JsonTree.controlled(
-            controller: _controller,
-            style: style,
-            readOnly: !_config.editable,
-            valueTyping: _config.valueTyping,
-            editorPresentation: _config.editorPresentation,
-            enableSelection: _config.enableSelection,
-            selectionBarPlacement: _config.selectionBarPlacement,
-            enableTextSelection: _config.enableTextSelection,
-            showFooter: _config.showFooter,
-            showSearchMarkers: _config.showMarkers,
-            showSearchBar: _showSearchBar,
-            searchBarBuilder: _config.useBuiltInSearchBar
-                ? null
-                : (context, details, defaultSearchBar) =>
-                      _buildCustomSearchBar(details),
-            editBarBuilder: (context, details, defaultEditBar) =>
-                JsonTreeEditBar(
-                  controller: details.controller,
-                  style: details.style,
-                  strings: details.strings,
-                  onUndo: details.undo,
-                  onRedo: details.redo,
-                  trailing: [
-                    if (details.isDirty)
-                      TextButton.icon(
-                        onPressed: () {
-                          details.markClean();
-                          _showSnack('Changes saved');
-                        },
-                        icon: const Icon(Icons.check_rounded, size: 16),
-                        label: const Text('Save'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          minimumSize: const Size(0, 28),
-                        ),
-                      ),
-                  ],
+        final toggle = JsonModeToggle.controlled(controller: _editor);
+        final treePane = Column(
+          children: [
+            if (!isWide)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+                child: toggle,
+              ),
+            if (_config.customChrome)
+              _CustomChromeBar(
+                editor: _editor,
+                document: _controllerDocument,
+                editable: _config.editable,
+              ),
+            Expanded(
+              child: Directionality(
+                textDirection: _config.rtl
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                child: JsonEditor.controlled(
+                  controller: _editor,
+                  style: style,
+                  readOnly: !_config.editable,
+                  showModeToggle: false,
+                  // Custom chrome hides every built-in bar; the
+                  // showcase's own bar above drives the sessions.
+                  showToolbar: !_config.customChrome,
+                  showSelectionBar: !_config.customChrome,
+                  showSearchBar: _config.customChrome ? false : _showSearchBar,
+                  initiallySearchVisible: _config.customChrome
+                      ? false
+                      : _showSearchBar,
+                  showStatusBar: !_config.customChrome && _config.showStatusBar,
+                  treeSearchBarBuilder: _config.useBuiltInSearchBar
+                      ? null
+                      : (context, details, defaultSearchBar) =>
+                            _buildCustomSearchBar(details),
+                  onSave: (document) => _showSnack('Changes saved'),
+                  onSearchVisibilityChanged: (visible) {
+                    if (!visible) _customSearchController.clear();
+                    setState(() => _showSearchBar = visible);
+                  },
+                  treeOptions: JsonTreeOptions(
+                    format: _treeFormat,
+                    indentWidth: _config.treeIndentWidth == 0
+                        ? null
+                        : _config.treeIndentWidth,
+                    valueTyping: _config.valueTyping,
+                    editorPresentation: _config.editorPresentation,
+                    enableSelection: _config.enableSelection,
+                    selectionBarPlacement: _config.selectionBarPlacement,
+                    enableTextSelection: _config.enableTextSelection,
+                    showSearchMarkers: _config.showMarkers,
+                    rowActionsVisibility: _config.rowActionsVisibility,
+                    selectOnRowTap: _config.selectOnRowTap,
+                    copyIndent: _config.prettyPrintCopy ? '  ' : null,
+                    valueBuilder: _config.enableValueDisplay
+                        ? _buildValueDisplay
+                        : null,
+                    copyPathFormats: _config.copyPathFormats,
+                    showStickyParents: _config.showStickyParents,
+                    valueOverflow: _config.scrollValues
+                        ? JsonTreeValueOverflow.scroll
+                        : JsonTreeValueOverflow.ellipsis,
+                    onLinkTap: (url) => _showSnack('Link tapped: $url'),
+                  ),
+                  codeOptions: JsonCodeOptions(
+                    indentSpaces: _config.codeIndentSpaces,
+                    showIndentGuides: _config.codeShowGuides,
+                    indentGuideStyle: JsonEditorGuideStyle(
+                      pattern: _config.guidePattern,
+                      width: 1.2,
+                    ),
+                    autoIndent: _config.codeAutoIndent,
+                    tabIndents: _config.codeTabIndents,
+                  ),
+                  tableOptions: JsonTableOptions(
+                    flattenNested: _config.flattenNested,
+                    enableRowSelection: _config.enableTableRowSelection,
+                    selectOnRowTap: _config.selectOnRowTap,
+                    copyIndent: _config.prettyPrintCopy ? '  ' : null,
+                    copyPathFormats: _config.copyPathFormats,
+                    selectionBarPlacement: _config.selectionBarPlacement,
+                    valueTyping: _config.valueTyping,
+                    valueBuilder: _config.enableValueDisplay
+                        ? _buildValueDisplay
+                        : null,
+                  ),
                 ),
-            rowActionsVisibility: _config.rowActionsVisibility,
-            selectOnRowTap: _config.selectOnRowTap,
-            onSearchVisibilityChanged: (visible) {
-              if (!visible) _customSearchController.clear();
-              setState(() => _showSearchBar = visible);
-            },
-            copyIndent: _config.prettyPrintCopy ? '  ' : null,
-            valueBuilder: _config.enableValueDisplay
-                ? _buildValueDisplay
-                : null,
-            copyPathFormats: _config.copyPathFormats,
-            showStickyParents: _config.showStickyParents,
-            valueOverflow: _config.scrollValues
-                ? JsonTreeValueOverflow.scroll
-                : JsonTreeValueOverflow.ellipsis,
-            onLinkTap: (url) => _showSnack('Link tapped: $url'),
-          ),
+              ),
+            ),
+          ],
         );
 
         return Scaffold(
           appBar: AppBar(
+            scrolledUnderElevation: 0,
             titleSpacing: 16,
             title: isWide
                 ? Row(
@@ -608,50 +620,22 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Chip(
-                        label: Text(
-                          exampleDatasets[_config.datasetIndex].label,
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                      ),
+                      const SizedBox(width: 20),
+                      Flexible(flex: 3, child: toggle),
                     ],
                   )
                 : const Text('JsonTree', overflow: TextOverflow.ellipsis),
+            bottom: const PreferredSize(
+              preferredSize: Size.fromHeight(1),
+              child: Divider(height: 1, thickness: 1),
+            ),
             actions: [
-              IconButton(
-                icon: Icon(
-                  _showSearchBar ? Icons.search_off_rounded : Icons.search,
-                ),
-                tooltip: _showSearchBar
-                    ? 'Hide Search (Ctrl+F)'
-                    : 'Show Search (Ctrl+F)',
-                onPressed: () {
-                  final next = !_showSearchBar;
-                  if (!next) _customSearchController.clear();
-                  setState(() => _showSearchBar = next);
-                },
-              ),
               IconButton(
                 icon: const Icon(Icons.edit_note_rounded),
                 tooltip: 'Edit Custom JSON',
                 onPressed: _openCustomJsonEditor,
               ),
-              ListenableBuilder(
-                listenable: _controller.expansionListenable,
-                builder: (context, _) {
-                  final expanded = _controller.areAllExpanded;
-                  return IconButton(
-                    icon: Icon(
-                      expanded ? Icons.unfold_less : Icons.unfold_more,
-                    ),
-                    tooltip: expanded ? 'Collapse All' : 'Expand All',
-                    onPressed: _controller.toggleExpandAll,
-                  );
-                },
-              ),
+              // Find and expand/collapse live in the package toolbar.
               IconButton(
                 icon: Icon(
                   isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
@@ -688,6 +672,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                           config: _config,
                           themeNames: _themeNames,
                           controller: _controller,
+                          mode: _editor.mode,
                           jsonPathController: _jsonPathController,
                           jsonPathStatus: _jsonPathStatus,
                           remoteLoading: _remoteLoading,
@@ -703,6 +688,277 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   ],
                 )
               : treePane,
+        );
+      },
+    );
+  }
+}
+
+/// App-made chrome for the "Custom chrome" demo: every built-in bar is
+/// hidden, and this small toolbar/find/status strip drives the active
+/// pane only through the public session and controller API — no
+/// `BuildContext` from the package, just `ListenableBuilder`s over the
+/// sessions (compare `_buildCustomSearchBar`, which only restyles the
+/// built-in bar's slot).
+class _CustomChromeBar extends StatefulWidget {
+  const _CustomChromeBar({
+    required this.editor,
+    required this.document,
+    required this.editable,
+  });
+
+  /// Coordinates mode switching and owns the per-mode sessions.
+  final JsonEditorController editor;
+
+  /// The shared document controller (undo/redo).
+  final JsonDocumentController document;
+
+  /// Whether the editor is editable (mirrors the Editable toggle).
+  final bool editable;
+
+  @override
+  State<_CustomChromeBar> createState() => _CustomChromeBarState();
+}
+
+class _CustomChromeBarState extends State<_CustomChromeBar> {
+  final TextEditingController _findController = TextEditingController();
+  final TextEditingController _replaceController = TextEditingController();
+
+  @override
+  void dispose() {
+    _findController.dispose();
+    _replaceController.dispose();
+    super.dispose();
+  }
+
+  JsonEditorController get _editor => widget.editor;
+  JsonTableSession get _table => _editor.tableSession;
+  JsonCodeSession get _code => _editor.codeSession;
+  JsonTreeSession get _tree => _editor.treeSession;
+
+  void _copy(String? text) {
+    if (text == null) return;
+    unawaited(Clipboard.setData(ClipboardData(text: text)));
+  }
+
+  void _onFindChanged(String value) {
+    switch (_editor.mode) {
+      case JsonEditorMode.tree:
+        _tree.search(value);
+      case JsonEditorMode.code:
+        _code.search(value);
+      case JsonEditorMode.table:
+        _table.search(value);
+    }
+  }
+
+  void _nextMatch() {
+    switch (_editor.mode) {
+      case JsonEditorMode.tree:
+        _tree.nextMatch();
+      case JsonEditorMode.code:
+        _code.nextMatch();
+      case JsonEditorMode.table:
+        _table.nextMatch();
+    }
+  }
+
+  void _previousMatch() {
+    switch (_editor.mode) {
+      case JsonEditorMode.tree:
+        _tree.previousMatch();
+      case JsonEditorMode.code:
+        _code.previousMatch();
+      case JsonEditorMode.table:
+        _table.previousMatch();
+    }
+  }
+
+  void _replaceAll() {
+    final replacement = _replaceController.text;
+    switch (_editor.mode) {
+      case JsonEditorMode.tree:
+        _tree.replaceAll(replacement);
+      case JsonEditorMode.code:
+        _code.replaceAll(replacement);
+      case JsonEditorMode.table:
+        _table.replaceAll(replacement);
+    }
+  }
+
+  String _statusLine() {
+    switch (_editor.mode) {
+      case JsonEditorMode.tree:
+        return 'Tree · ${_tree.focusedPath ?? r'$'} · '
+            '${_tree.selectionCount} selected · '
+            '${_tree.visibleMatchCount} matches';
+      case JsonEditorMode.code:
+        final validity =
+            _code.errorMessage ??
+            (_code.isValid ? 'Valid JSON' : 'Invalid JSON');
+        return 'Code · Ln ${_code.caretLine ?? '-'} · $validity'
+            '${_code.isDiverged ? ' · pending draft' : ''}';
+      case JsonEditorMode.table:
+        return 'Table · ${_table.formattedTargetPath ?? '-'} · '
+            '${_table.displayedRowCount}/${_table.rowCount} rows · '
+            '${_table.selectedRowCount} selected · '
+            '${_table.searchMatchCount} matches';
+    }
+  }
+
+  Widget _button(String label, VoidCallback? onPressed) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(0, 28),
+    ),
+    child: Text(label),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final document = widget.document;
+    final editable = widget.editable;
+    return ListenableBuilder(
+      listenable: Listenable.merge([_editor, document, _tree, _code, _table]),
+      builder: (context, _) {
+        final (canUndo, canRedo, undo, redo) = switch (_editor.mode) {
+          JsonEditorMode.tree => (
+            _tree.canUndo,
+            _tree.canRedo,
+            _tree.undo,
+            _tree.redo,
+          ),
+          JsonEditorMode.code => (
+            _code.canUndo,
+            _code.canRedo,
+            _code.undo,
+            _code.redo,
+          ),
+          JsonEditorMode.table => (
+            _table.canUndo,
+            _table.canRedo,
+            _table.undo,
+            _table.redo,
+          ),
+        };
+        final actions = <Widget>[
+          _button('Undo', editable && canUndo ? () => undo() : null),
+          _button('Redo', editable && canRedo ? () => redo() : null),
+        ];
+        switch (_editor.mode) {
+          case JsonEditorMode.tree:
+            actions.addAll([
+              _button('Expand all', _tree.expandAll),
+              _button('Collapse all', _tree.collapseAll),
+              _button(
+                'Copy',
+                _tree.hasSelection || _tree.focusedNode != null
+                    ? () => _copy(_tree.copyTargetText())
+                    : null,
+              ),
+            ]);
+          case JsonEditorMode.code:
+            actions.addAll([
+              _button('Apply', editable && _code.canApply ? _code.apply : null),
+              _button(
+                'Revert',
+                editable && _code.hasDraft ? _code.revert : null,
+              ),
+              _button('Format', editable ? _code.format : null),
+              _button('Minify', editable ? _code.minify : null),
+              _button('Copy', () => _copy(_code.copyTargetText())),
+            ]);
+          case JsonEditorMode.table:
+            final hasCopyTarget =
+                _table.selectedRowCount > 0 || _table.activeRowId != null;
+            actions.addAll([
+              _button(
+                'Copy',
+                hasCopyTarget ? () => _copy(_table.copyTargetText()) : null,
+              ),
+              _button(
+                'Duplicate',
+                editable && _table.selectedRowCount > 0
+                    ? _table.duplicateSelectedRows
+                    : null,
+              ),
+              _button(
+                'Remove',
+                editable && _table.selectedRowCount > 0
+                    ? _table.removeSelectedRows
+                    : null,
+              ),
+            ]);
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+              child: Wrap(spacing: 4, runSpacing: 4, children: actions),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _findController,
+                      decoration: const InputDecoration(
+                        hintText: 'Find…',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      onChanged: _onFindChanged,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.keyboard_arrow_up, size: 18),
+                    tooltip: 'Previous match',
+                    onPressed: _previousMatch,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.keyboard_arrow_down, size: 18),
+                    tooltip: 'Next match',
+                    onPressed: _nextMatch,
+                  ),
+                  SizedBox(
+                    width: 140,
+                    child: TextField(
+                      controller: _replaceController,
+                      enabled: _editor.mode != JsonEditorMode.tree || editable,
+                      decoration: const InputDecoration(
+                        hintText: 'Replace…',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                    ),
+                  ),
+                  _button('Replace all', editable ? _replaceAll : null),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+              child: Text(
+                _statusLine(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ),
+          ],
         );
       },
     );

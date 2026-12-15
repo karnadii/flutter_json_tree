@@ -6,7 +6,7 @@ void main() {
   test(
     'expandAll(maxDepth) collapses only collections deeper than the limit',
     () {
-      final document = JsonDocument.parse({
+      final document = JsonDocument.fromValue({
         'a': {
           'b': {'c': 1},
         },
@@ -25,7 +25,7 @@ void main() {
   );
 
   test('toggle flips a collection between expanded and collapsed', () {
-    final document = JsonDocument.parse({
+    final document = JsonDocument.fromValue({
       'a': {'b': 1},
     });
     final state = ExpansionState(document);
@@ -38,7 +38,7 @@ void main() {
   });
 
   test('snapshot and restore round-trip expansion state', () {
-    final document = JsonDocument.parse({
+    final document = JsonDocument.fromValue({
       'a': {'b': 1},
       'c': {'d': 2},
     });

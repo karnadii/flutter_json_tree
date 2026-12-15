@@ -52,7 +52,8 @@ class ScrollbarMatchPainter extends CustomPainter {
 
     final paint = Paint()
       ..color = markerColor
-      ..strokeWidth = _lineWidth;
+      ..strokeWidth = _lineWidth
+      ..strokeCap = StrokeCap.round;
 
     if (matchIndices.length * _minGap <= size.height) {
       for (final index in matchIndices) {
@@ -80,7 +81,8 @@ class ScrollbarMatchPainter extends CustomPainter {
       final y = _yFor(active, size);
       final activePaint = Paint()
         ..color = activeMarkerColor ?? markerColor
-        ..strokeWidth = 3.0;
+        ..strokeWidth = 3.0
+        ..strokeCap = StrokeCap.round;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), activePaint);
     }
   }
@@ -106,6 +108,7 @@ class ScrollbarMatchPainter extends CustomPainter {
       activeMarkerColor != old.activeMarkerColor;
 
   static bool _same(List<int> a, List<int> b) {
+    if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

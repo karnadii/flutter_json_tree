@@ -2,15 +2,19 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import '../core/json_edit.dart';
+import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_edit_strings.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_icons.dart';
 import '../theme/json_tree_style.dart';
+import 'json_editor_date_time_picker.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
-import 'json_tree_value_typing.dart';
+import 'json_value_typing.dart';
+import 'chrome/json_editor_button.dart';
+import 'chrome/json_editor_dialog.dart';
+import 'chrome/json_editor_notice.dart';
 
 /// Maximum number of characters a value may have before the inline editor
 /// switches to the modal editor.
@@ -44,8 +48,8 @@ Future<void> showJsonTreeNodeEditor({
   required JsonTreeEditDraft initial,
   required String? Function(JsonTreeEditDraft draft) validate,
   required String? Function(JsonTreeEditDraft draft) submit,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  required JsonEditorStrings strings,
   required bool bottomSheet,
   JsonTreeValueEditorBuilder? valueEditorBuilder,
   bool showKeyField = false,
@@ -89,7 +93,6 @@ Future<void> showJsonTreeNodeEditor({
 
   final scheme = Theme.of(context).colorScheme;
   final background = style.palette.background ?? scheme.surface;
-  final foreground = style.palette.foreground ?? style.palette.bracket;
 
   if (bottomSheet) {
     await showModalBottomSheet<void>(
@@ -111,7 +114,10 @@ Future<void> showJsonTreeNodeEditor({
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
           ),
-          child: buildEditor(sheetContext),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: buildEditor(sheetContext),
+          ),
         ),
       ),
     );
@@ -120,29 +126,14 @@ Future<void> showJsonTreeNodeEditor({
 
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.of(dialogContext).maybePop(),
-      },
-      child: Dialog(
-        key: const ValueKey('jsonTreeNodeEditorDialog'),
-        backgroundColor: background,
-        elevation: 6,
-        insetPadding: const EdgeInsets.all(24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(style.metrics.borderRadius),
-          side: BorderSide(color: foreground.withValues(alpha: 0.16)),
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 520,
-            maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.8,
-            minWidth: 280,
-          ),
-          child: buildEditor(dialogContext),
-        ),
-      ),
+    builder: (dialogContext) => JsonEditorDialog(
+      dialogKey: const ValueKey('jsonTreeNodeEditorDialog'),
+      style: style,
+      strings: strings,
+      maxWidth: 520,
+      minWidth: 280,
+      maxHeightFactor: 0.8,
+      body: buildEditor(dialogContext),
     ),
   );
 }
@@ -208,9 +199,9 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   String? _valueError;
   String? _error;
 
-  JsonTreeEditStrings get _edit => widget.details.strings.edit;
+  JsonEditorEditStrings get _edit => widget.details.strings.edit;
 
-  JsonTreeStyle get _style => widget.details.style;
+  JsonEditorStyle get _style => widget.details.style;
 
   @override
   void initState() {
@@ -242,7 +233,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     kind: _kind,
     value: switch (_kind) {
       JsonNodeKind.string => _valueController.text,
-      JsonNodeKind.number => parseJsonTreeNumber(_valueController.text),
+      JsonNodeKind.number => parseJsonNumber(_valueController.text),
       JsonNodeKind.boolean => _boolean,
       _ => null,
     },
@@ -254,16 +245,13 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   void _onNumberChanged(String text) {
-    final error = parseJsonTreeNumber(text) == null
-        ? _edit.invalidNumber
-        : null;
+    final error = parseJsonNumber(text) == null ? _edit.invalidNumber : null;
     if (error == _valueError) return;
     setState(() => _valueError = error);
   }
 
   void _onValueChanged(String _) {
-    // Rebuild unconditionally: the color swatch button tracks whether the
-    // current text parses as a hex color.
+    // Picker buttons track whether the current text parses.
     setState(() => _valueError = null);
   }
 
@@ -327,6 +315,25 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     });
   }
 
+  Future<void> _pickDateTime(JsonEditorDateTime initial) async {
+    final value = _valueController.text;
+    final picked = await showJsonEditorDateTimePicker(
+      context,
+      initial: initial,
+      style: _style,
+      strings: widget.details.strings,
+    );
+    if (!mounted ||
+        !widget.valueEditable ||
+        _kind != JsonNodeKind.string ||
+        _valueController.text != value ||
+        picked == null) {
+      return;
+    }
+    _valueController.text = picked;
+    _onValueChanged(picked);
+  }
+
   void _selectKind(JsonNodeKind kind) {
     if (kind == _kind) return;
     final previous = _kind;
@@ -338,7 +345,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
       },
       JsonNodeKind.number => switch (previous) {
         JsonNodeKind.string
-            when parseJsonTreeNumber(_valueController.text) != null =>
+            when parseJsonNumber(_valueController.text) != null =>
           _valueController.text,
         JsonNodeKind.boolean => _boolean ? '1' : '0',
         _ => '0',
@@ -347,7 +354,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     };
     final boolean = switch (kind) {
       JsonNodeKind.boolean => switch (previous) {
-        JsonNodeKind.number => parseJsonTreeNumber(_valueController.text) != 0,
+        JsonNodeKind.number => parseJsonNumber(_valueController.text) != 0,
         JsonNodeKind.string => _valueController.text == 'true',
         _ => _boolean,
       },
@@ -377,7 +384,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   void _save() {
     final draft = _draft();
     if (_kind == JsonNodeKind.number &&
-        parseJsonTreeNumber(_valueController.text) == null) {
+        parseJsonNumber(_valueController.text) == null) {
       setState(() => _valueError = _edit.invalidNumber);
       return;
     }
@@ -395,16 +402,17 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     if (error != null) _showError(draft, error);
   }
 
-  IconData _kindIcon(JsonTreeIcons icons, JsonNodeKind kind) => switch (kind) {
-    JsonNodeKind.string => icons.typeString,
-    JsonNodeKind.number => icons.typeNumber,
-    JsonNodeKind.boolean => icons.typeBoolean,
-    JsonNodeKind.nullValue => icons.typeNull,
-    JsonNodeKind.object => icons.typeObject,
-    JsonNodeKind.array => icons.typeArray,
-    JsonNodeKind.circularReference => icons.typeObject,
-    JsonNodeKind.closingBracket => icons.typeNull,
-  };
+  IconData _kindIcon(JsonEditorIcons icons, JsonNodeKind kind) =>
+      switch (kind) {
+        JsonNodeKind.string => icons.typeString,
+        JsonNodeKind.number => icons.typeNumber,
+        JsonNodeKind.boolean => icons.typeBoolean,
+        JsonNodeKind.nullValue => icons.typeNull,
+        JsonNodeKind.object => icons.typeObject,
+        JsonNodeKind.array => icons.typeArray,
+        JsonNodeKind.circularReference => icons.typeObject,
+        JsonNodeKind.closingBracket => icons.typeNull,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -436,130 +444,143 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
         const SingleActivator(LogicalKeyboardKey.enter, meta: true): _save,
         const SingleActivator(LogicalKeyboardKey.escape): widget.details.cancel,
       },
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 12, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(style.icons.edit, size: 18, color: foreground),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.details.isNewNode
-                        ? edit.newNodeTitle
-                        : edit.editNodeTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textStyle.copyWith(fontWeight: FontWeight.w600),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(style.icons.edit, size: 18, color: foreground),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.details.isNewNode
+                      ? edit.newNodeTitle
+                      : edit.editNodeTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: style.metrics.fontSize + 0.5,
+                    fontWeight: FontWeight.w600,
+                    color: foreground,
                   ),
                 ),
-                IconButton(
-                  tooltip: strings.close,
-                  icon: Icon(Icons.close_rounded, size: 18, color: muted),
-                  onPressed: widget.details.cancel,
-                ),
-              ],
-            ),
-            Divider(height: 12, color: foreground.withValues(alpha: 0.15)),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsetsDirectional.only(end: 4, bottom: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.showKeyField) ...[
-                      TextField(
-                        key: const ValueKey('jsonTreeNodeEditorKeyField'),
-                        controller: _keyController,
-                        enabled: widget.keyEditable,
-                        autofocus: autofocusKey,
-                        style: textStyle,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: edit.keyLabel,
-                          errorText: _keyError,
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        onChanged: _onKeyChanged,
+              ),
+              JsonEditorIconButton(
+                icon: style.icons.closeSearch,
+                tooltip: strings.close,
+                onPressed: widget.details.cancel,
+                style: style,
+              ),
+            ],
+          ),
+          Divider(height: 16, color: foreground.withValues(alpha: 0.14)),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsetsDirectional.only(end: 4, bottom: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.showKeyField) ...[
+                    TextField(
+                      key: const ValueKey('jsonTreeNodeEditorKeyField'),
+                      controller: _keyController,
+                      enabled: widget.keyEditable,
+                      autofocus: autofocusKey,
+                      style: textStyle,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: edit.keyLabel,
+                        errorText: _keyError,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
                       ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (widget.showKeyField && widget.details.isNewNode)
-                      _buildRequiredHints(textStyle),
-                    if (widget.typeEditable) ...[
-                      DropdownMenu<JsonNodeKind>(
-                        key: const ValueKey('jsonTreeNodeEditorTypeSelector'),
-                        initialSelection: _kind,
-                        label: Text(edit.typeLabel),
-                        leadingIcon: Icon(_kindIcon(style.icons, _kind)),
-                        expandedInsets: EdgeInsets.zero,
-                        requestFocusOnTap: false,
-                        enableFilter: false,
-                        menuHeight: 320,
-                        textStyle: textStyle,
-                        dropdownMenuEntries: [
-                          for (final kind in _editableKinds)
-                            DropdownMenuEntry(
-                              value: kind,
-                              label: edit.typeName(kind),
-                              leadingIcon: Icon(_kindIcon(style.icons, kind)),
-                            ),
-                        ],
-                        onSelected: (kind) {
-                          if (kind != null) _selectKind(kind);
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                    ] else ...[
-                      Row(
-                        children: [
-                          Icon(
-                            _kindIcon(style.icons, _kind),
-                            size: 18,
-                            color: muted,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${edit.typeLabel}: ${edit.typeName(_kind)}',
-                            style: textStyle.copyWith(color: muted),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    _buildValueInput(context, textStyle),
-                    _buildEnumChips(textStyle),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      _buildErrorBanner(context, _error!),
-                    ],
+                      onChanged: _onKeyChanged,
+                    ),
+                    const SizedBox(height: 12),
                   ],
-                ),
+                  if (widget.showKeyField && widget.details.isNewNode)
+                    _buildRequiredHints(textStyle),
+                  if (widget.typeEditable) ...[
+                    DropdownMenu<JsonNodeKind>(
+                      key: const ValueKey('jsonTreeNodeEditorTypeSelector'),
+                      initialSelection: _kind,
+                      label: Text(edit.typeLabel),
+                      leadingIcon: Icon(_kindIcon(style.icons, _kind)),
+                      expandedInsets: EdgeInsets.zero,
+                      requestFocusOnTap: false,
+                      enableFilter: false,
+                      menuHeight: 320,
+                      textStyle: textStyle,
+                      inputDecorationTheme: const InputDecorationTheme(
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      dropdownMenuEntries: [
+                        for (final kind in _editableKinds)
+                          DropdownMenuEntry(
+                            value: kind,
+                            label: edit.typeName(kind),
+                            leadingIcon: Icon(_kindIcon(style.icons, kind)),
+                          ),
+                      ],
+                      onSelected: (kind) {
+                        if (kind != null) _selectKind(kind);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ] else ...[
+                    Row(
+                      children: [
+                        Icon(
+                          _kindIcon(style.icons, _kind),
+                          size: 18,
+                          color: muted,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${edit.typeLabel}: ${edit.typeName(_kind)}',
+                          style: textStyle.copyWith(color: muted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _buildValueInput(context, textStyle),
+                  _buildEnumChips(textStyle),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    _buildErrorBanner(context, _error!),
+                  ],
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  key: const ValueKey('jsonTreeNodeEditorCancel'),
-                  onPressed: widget.details.cancel,
-                  child: Text(edit.cancel),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  key: const ValueKey('jsonTreeNodeEditorSave'),
-                  onPressed: _save,
-                  child: Text(edit.save),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              JsonEditorButton(
+                key: const ValueKey('jsonTreeNodeEditorCancel'),
+                label: edit.cancel,
+                variant: JsonEditorButtonVariant.outline,
+                labelMode: JsonEditorButtonLabelMode.always,
+                onPressed: widget.details.cancel,
+                style: style,
+              ),
+              JsonEditorButton(
+                key: const ValueKey('jsonTreeNodeEditorSave'),
+                label: edit.save,
+                labelMode: JsonEditorButtonLabelMode.always,
+                variant: JsonEditorButtonVariant.primary,
+                onPressed: _save,
+                style: style,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -578,7 +599,8 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
         children: [
           for (final hint in hints)
             ActionChip(
-              label: Text('+${hint.key}'),
+              label: Text('+${hint.key}', style: textStyle),
+              visualDensity: VisualDensity.compact,
               onPressed: () => _applyRequiredHint(hint),
             ),
         ],
@@ -624,7 +646,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
       return _valueController.text == candidate;
     }
     if (_kind == JsonNodeKind.number) {
-      return parseJsonTreeNumber(_valueController.text) == candidate;
+      return parseJsonNumber(_valueController.text) == candidate;
     }
     return false;
   }
@@ -660,6 +682,15 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
                 onChanged: _onValueChanged,
               ),
             ),
+            if (widget.valueEditable)
+              if (JsonEditorDateTime.tryParse(_valueController.text)
+                  case final dateTime?)
+                JsonEditorIconButton(
+                  icon: _style.icons.dateTimePicker,
+                  tooltip: edit.pickDateTime,
+                  style: _style,
+                  onPressed: () => _pickDateTime(dateTime),
+                ),
             if (hex != null && widget.valueEditable) ...[
               const SizedBox(width: 4),
               Padding(
@@ -691,6 +722,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
           enabled: widget.valueEditable,
           autofocus: autofocusValue,
           style: textStyle,
+          textInputAction: TextInputAction.done,
           keyboardType: const TextInputType.numberWithOptions(
             signed: true,
             decimal: true,
@@ -702,6 +734,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
             isDense: true,
           ),
           onChanged: _onNumberChanged,
+          onSubmitted: (_) => _save(),
         );
       case JsonNodeKind.boolean:
         return SwitchListTile(
@@ -721,9 +754,22 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
       case JsonNodeKind.nullValue:
       case JsonNodeKind.object:
       case JsonNodeKind.array:
+        final node = widget.details.node;
+        final existingCollection =
+            !widget.details.isNewNode &&
+            node != null &&
+            node.kind == _kind &&
+            node.childCount > 0;
+        final childCount = node?.childCount ?? 0;
+        final childLabel = widget.details.strings.childrenLabel(
+          isObject: _kind == JsonNodeKind.object,
+          count: childCount,
+        );
         final summary = switch (_kind) {
-          JsonNodeKind.object => '{}',
-          JsonNodeKind.array => '[]',
+          JsonNodeKind.object =>
+            existingCollection ? '{ $childCount $childLabel }' : '{}',
+          JsonNodeKind.array =>
+            existingCollection ? '[ $childCount $childLabel ]' : '[]',
           _ => 'null',
         };
         return Padding(
@@ -737,33 +783,11 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   Widget _buildErrorBanner(BuildContext context, String message) {
-    final scheme = Theme.of(context).colorScheme;
-    final metrics = _style.metrics;
-    return Container(
+    return JsonEditorNotice(
       key: const ValueKey('jsonTreeNodeEditorError'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontFamily: metrics.fontFamily,
-                fontFamilyFallback: metrics.fontFamilyFallback,
-                fontSize: metrics.fontSize,
-                color: scheme.onErrorContainer,
-              ),
-            ),
-          ),
-        ],
-      ),
+      message: message,
+      severity: JsonEditorNoticeSeverity.error,
+      style: _style,
     );
   }
 }

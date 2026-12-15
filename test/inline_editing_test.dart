@@ -29,13 +29,17 @@ void _useTallSurface(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-JsonTreeController _controller(Object? data) {
-  final controller = JsonTreeController()..load(data);
-  addTearDown(controller.dispose);
+JsonTreeSession _controller(Object? data) {
+  final document = JsonDocumentController()..loadValue(data);
+  final controller = JsonTreeSession(document: document);
+  addTearDown(() {
+    controller.dispose();
+    controller.documentController.dispose();
+  });
   return controller;
 }
 
-JsonNode _node(JsonTreeController controller, String key) =>
+JsonNode _node(JsonTreeSession controller, String key) =>
     controller.document.nodes.firstWhere((node) => node.key == key);
 
 Finder _row(JsonNode node) => find.byKey(ValueKey(node.id));
@@ -44,9 +48,10 @@ Finder get _inlineField => find.byType(TextField);
 
 Future<void> _pumpTree(
   WidgetTester tester,
-  JsonTreeController controller, {
+  JsonTreeSession controller, {
   bool readOnly = false,
-  JsonTreeValueTyping valueTyping = JsonTreeValueTyping.preserve,
+  bool showToolbar = true,
+  JsonValueTyping valueTyping = JsonValueTyping.preserve,
   bool enableTextSelection = false,
   bool enableSelection = false,
   TextDirection direction = TextDirection.ltr,
@@ -54,11 +59,15 @@ Future<void> _pumpTree(
   await tester.pumpWidget(
     _wrap(
       JsonTree.controlled(
-        controller: controller,
+        document: controller.documentController,
+        session: controller,
         readOnly: readOnly,
-        valueTyping: valueTyping,
-        enableTextSelection: enableTextSelection,
-        enableSelection: enableSelection,
+        showToolbar: showToolbar,
+        options: JsonTreeOptions(
+          valueTyping: valueTyping,
+          enableTextSelection: enableTextSelection,
+          enableSelection: enableSelection,
+        ),
       ),
       direction: direction,
     ),
@@ -104,6 +113,33 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Enter and F2 triggers', () {
+    testWidgets('inline edit commits and cancels without the toolbar', (
+      tester,
+    ) async {
+      final controller = _controller({'a': 1});
+      await _pumpTree(tester, controller, showToolbar: false);
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+
+      // Enter commits the inline draft; Escape cancels the next one.
+      // Neither route depends on the (hidden) toolbar.
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(_inlineField, findsOneWidget);
+      await tester.enterText(_inlineField, '7');
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(_node(controller, 'a').value, 7);
+      expect(controller.documentController.undoCount, 1);
+
+      await _tapRow(tester, _node(controller, 'a'));
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(_inlineField, findsOneWidget);
+      await tester.enterText(_inlineField, '9');
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(_inlineField, findsNothing);
+      expect(_node(controller, 'a').value, 7);
+      expect(controller.documentController.undoCount, 1);
+    });
+
     testWidgets('Enter edits primitives, toggles collections, and toggles '
         'booleans', (tester) async {
       final controller = _controller({
@@ -120,7 +156,7 @@ void main() {
       await tester.enterText(_inlineField, '7');
       await _press(tester, LogicalKeyboardKey.enter);
       expect(_node(controller, 'a').value, 7);
-      expect(controller.undoCount, 1);
+      expect(controller.documentController.undoCount, 1);
 
       // Boolean: toggles immediately, no editor.
       await _tapRow(tester, _node(controller, 'flag'));
@@ -284,7 +320,7 @@ void main() {
           valueParagraph.localToGlobal(valueBox.center),
         );
         expect(_node(controller, 'flag').value, false);
-        expect(controller.undoCount, 1);
+        expect(controller.documentController.undoCount, 1);
       },
     );
 
@@ -357,9 +393,9 @@ void main() {
       await tester.enterText(_inlineField, '2');
       await _press(tester, LogicalKeyboardKey.enter);
 
-      expect(controller.undoCount, 1);
+      expect(controller.documentController.undoCount, 1);
       expect(_node(controller, 'b').value, 2);
-      expect(controller.undo(), isTrue);
+      expect(controller.documentController.undo(), isTrue);
       expect(_node(controller, 'a').value, 1);
     });
 
@@ -545,11 +581,7 @@ void main() {
 
     testWidgets('infer mode infers types on all primitives', (tester) async {
       final controller = _controller({'s': 'x', 'n': 1});
-      await _pumpTree(
-        tester,
-        controller,
-        valueTyping: JsonTreeValueTyping.infer,
-      );
+      await _pumpTree(tester, controller, valueTyping: JsonValueTyping.infer);
 
       await _tapRow(tester, _node(controller, 's'));
       await _press(tester, LogicalKeyboardKey.enter);
@@ -579,13 +611,16 @@ void main() {
       final controller = _controller({'a': 1, 'flag': true});
       await _pumpTree(tester, controller);
       // Give the history something to undo that must survive Ctrl+Z.
-      controller.setValue(_node(controller, 'flag').id, false);
+      controller.documentController.setValue(
+        _node(controller, 'flag').id,
+        false,
+      );
       await tester.pumpAndSettle();
 
       await _tapRow(tester, _node(controller, 'a'));
       await _press(tester, LogicalKeyboardKey.enter);
       final nodeCount = controller.document.nodes.length;
-      final undoCount = controller.undoCount;
+      final undoCount = controller.documentController.undoCount;
 
       await _press(tester, LogicalKeyboardKey.delete);
       expect(controller.document.nodes.length, nodeCount);
@@ -598,7 +633,7 @@ void main() {
 
       await _press(tester, LogicalKeyboardKey.keyZ, control: true);
       expect(_node(controller, 'flag').value, false);
-      expect(controller.undoCount, undoCount);
+      expect(controller.documentController.undoCount, undoCount);
       expect(controller.editingTarget, isNotNull);
     });
   });
@@ -615,8 +650,8 @@ void main() {
       await _press(tester, LogicalKeyboardKey.insert);
       expect(_inlineField, findsOneWidget);
       expect(controller.document.root!.childCount, childCount + 1);
-      expect(controller.canUndo, isFalse);
-      expect(controller.isDirty, isFalse);
+      expect(controller.documentController.canUndo, isFalse);
+      expect(controller.documentController.isDirty, isFalse);
       expect(controller.editingTarget!.field, JsonTreeEditField.key);
       final field = tester.widget<TextField>(_inlineField);
       expect(field.controller!.selection.baseOffset, 0);
@@ -627,8 +662,8 @@ void main() {
 
       await _press(tester, LogicalKeyboardKey.escape);
       expect(controller.document.root!.childCount, childCount);
-      expect(controller.canUndo, isFalse);
-      expect(controller.isDirty, isFalse);
+      expect(controller.documentController.canUndo, isFalse);
+      expect(controller.documentController.isDirty, isFalse);
       expect(controller.editingTarget, isNull);
 
       await _tapRow(tester, _node(controller, 'a'));
@@ -638,10 +673,10 @@ void main() {
       await tester.enterText(_inlineField, '42');
       await _press(tester, LogicalKeyboardKey.enter);
 
-      expect(controller.undoCount, 1);
+      expect(controller.documentController.undoCount, 1);
       expect(_node(controller, 'b').value, 42);
-      expect(controller.isDirty, isTrue);
-      expect(controller.undo(), isTrue);
+      expect(controller.documentController.isDirty, isTrue);
+      expect(controller.documentController.undo(), isTrue);
       await tester.pumpAndSettle();
       expect(controller.document.root!.childCount, childCount);
     });
@@ -764,7 +799,7 @@ void main() {
       expect(_inlineField, findsNothing);
       // The draft is discarded, never committed into the read-only tree.
       expect(_node(controller, 'a').value, 1);
-      expect(controller.undoCount, 0);
+      expect(controller.documentController.undoCount, 0);
 
       await _press(tester, LogicalKeyboardKey.arrowDown);
       expect(tester.takeException(), isNull);
@@ -817,8 +852,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.document.root!.childCount, childCount);
-      expect(controller.canUndo, isFalse);
-      expect(controller.isDirty, isFalse);
+      expect(controller.documentController.canUndo, isFalse);
+      expect(controller.documentController.isDirty, isFalse);
       expect(controller.editingTarget, isNull);
     });
 
@@ -853,13 +888,147 @@ void main() {
   });
 
   test('valueTyping defaults to preserve and is configurable', () {
-    expect(const JsonTree(data: {}).valueTyping, JsonTreeValueTyping.preserve);
-    final controller = JsonTreeController();
-    addTearDown(controller.dispose);
-    final tree = JsonTree.controlled(
-      controller: controller,
-      valueTyping: JsonTreeValueTyping.infer,
+    expect(
+      const JsonTree(data: {}).options.valueTyping,
+      JsonValueTyping.preserve,
     );
-    expect(tree.valueTyping, JsonTreeValueTyping.infer);
+    final document = JsonDocumentController();
+    final controller = JsonTreeSession(document: document);
+    addTearDown(() {
+      controller.dispose();
+      controller.documentController.dispose();
+    });
+    final tree = JsonTree.controlled(
+      document: controller.documentController,
+      session: controller,
+      options: const JsonTreeOptions(valueTyping: JsonValueTyping.infer),
+    );
+    expect(tree.options.valueTyping, JsonValueTyping.infer);
+  });
+
+  group('Edit toolbar and expanded full editor', () {
+    testWidgets(
+      'inline edit shows edit toolbar with path, badge, Apply, and Cancel',
+      (tester) async {
+        final controller = _controller({'title': 'hello'});
+        await _pumpTree(tester, controller);
+        expect(find.byType(JsonEditorToolbar), findsOneWidget);
+
+        await _tapRow(tester, _node(controller, 'title'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        expect(_inlineField, findsOneWidget);
+        expect(find.byType(JsonEditorToolbar), findsNothing);
+        expect(find.text(r'$.title'), findsWidgets);
+        expect(find.text('String'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('jsonTreeExpandEditor')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('jsonTreeEditCancel')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('jsonTreeEditApply')), findsOneWidget);
+
+        // Edit and Cancel discards without committing.
+        await tester.enterText(_inlineField, 'draft');
+        await tester.tap(find.byKey(const ValueKey('jsonTreeEditCancel')));
+        await tester.pumpAndSettle();
+        expect(_inlineField, findsNothing);
+        expect(find.byType(JsonEditorToolbar), findsOneWidget);
+        expect(_node(controller, 'title').value, 'hello');
+
+        // Edit and Apply commits the change.
+        await _tapRow(tester, _node(controller, 'title'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.enterText(_inlineField, 'world');
+        await tester.tap(find.byKey(const ValueKey('jsonTreeEditApply')));
+        await tester.pumpAndSettle();
+        expect(_inlineField, findsNothing);
+        expect(find.byType(JsonEditorToolbar), findsOneWidget);
+        expect(_node(controller, 'title').value, 'world');
+      },
+    );
+
+    testWidgets(
+      'expand button toggles multiline editor, preserves draft, and commits '
+      'multiline text',
+      (tester) async {
+        final controller = _controller({'note': 'short'});
+        await _pumpTree(tester, controller);
+
+        await _tapRow(tester, _node(controller, 'note'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.enterText(_inlineField, 'line 1');
+        await tester.pump();
+
+        // Expand switches from the row field to the multiline expanded field.
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        final expandedFinder = find.byKey(
+          const ValueKey('jsonTreeExpandedField'),
+        );
+        expect(expandedFinder, findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(
+          tester.widget<TextField>(expandedFinder).controller?.text,
+          'line 1',
+        );
+
+        // Type multiline text and collapse back: draft stays intact.
+        await tester.enterText(expandedFinder, 'line 1\nline 2');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        expect(expandedFinder, findsNothing);
+        expect(_inlineField, findsOneWidget);
+        expect(
+          tester.widget<TextField>(_inlineField).controller?.text,
+          'line 1\nline 2',
+        );
+
+        // Expand again and commit with Apply.
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('jsonTreeEditApply')));
+        await tester.pumpAndSettle();
+        expect(expandedFinder, findsNothing);
+        expect(_node(controller, 'note').value, 'line 1\nline 2');
+      },
+    );
+
+    testWidgets(
+      'expanded editor commits with Ctrl+Enter and cancels on Escape',
+      (tester) async {
+        final controller = _controller({'note': 'initial'});
+        await _pumpTree(tester, controller);
+
+        await _tapRow(tester, _node(controller, 'note'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+
+        final expandedFinder = find.byKey(
+          const ValueKey('jsonTreeExpandedField'),
+        );
+        await tester.enterText(expandedFinder, 'changed');
+        await _press(tester, LogicalKeyboardKey.escape);
+        expect(expandedFinder, findsNothing);
+        expect(_node(controller, 'note').value, 'initial');
+
+        // Re-open, edit, and commit with Ctrl+Enter.
+        await _tapRow(tester, _node(controller, 'note'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        await tester.enterText(expandedFinder, 'committed\ntext');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(expandedFinder, findsNothing);
+        expect(_node(controller, 'note').value, 'committed\ntext');
+      },
+    );
   });
 }

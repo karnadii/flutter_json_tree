@@ -36,8 +36,8 @@ enum JsonEditErrorCode {
   /// A sibling in the destination object already uses the key.
   duplicateKey,
 
-  /// An array index is negative or past the end of the array.
-  invalidArrayIndex,
+  /// A child index is negative or past the end of the collection.
+  indexOutOfRange,
 
   /// The requested kind cannot be created by an edit.
   invalidKind,
@@ -66,7 +66,7 @@ enum JsonEditValidationSource {
 
 /// Outcome of validating a [JsonEdit].
 @immutable
-class JsonEditValidationResult {
+final class JsonEditValidationResult {
   /// A successful validation.
   const JsonEditValidationResult.valid()
     : isValid = true,
@@ -81,8 +81,8 @@ class JsonEditValidationResult {
   /// without extra work.
   const JsonEditValidationResult.invalid(
     String this.message, {
-    this.code = JsonEditErrorCode.rejectedByValidator,
-    this.source = JsonEditValidationSource.validator,
+    JsonEditErrorCode this.code = JsonEditErrorCode.rejectedByValidator,
+    JsonEditValidationSource this.source = JsonEditValidationSource.validator,
   }) : isValid = false;
 
   /// Whether the edit may be applied.
@@ -128,7 +128,7 @@ typedef JsonEditValidator = JsonEditValidationResult Function(
 
 /// The outcome of applying a [JsonEdit] to a [JsonDocument].
 @immutable
-class JsonEditResult {
+final class JsonEditResult {
   /// Creates an edit result.
   const JsonEditResult({
     required this.document,
@@ -157,7 +157,20 @@ class JsonEditResult {
   bool get applied => validation.isValid;
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JsonEditResult &&
+          identical(document, other.document) &&
+          edit == other.edit &&
+          validation == other.validation &&
+          affectedNodeId == other.affectedNodeId;
+
+  @override
+  int get hashCode =>
+      Object.hash(identityHashCode(document), edit, validation, affectedNodeId);
+
+  @override
   String toString() =>
       'JsonEditResult(applied: $applied, edit: $edit, '
-      'affectedNodeId: $affectedNodeId)';
+      'validation: $validation, affectedNodeId: $affectedNodeId)';
 }

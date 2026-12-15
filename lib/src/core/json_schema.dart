@@ -15,7 +15,7 @@ enum JsonSchemaDiagnosticSeverity {
 
 /// One problem found while validating a document against a schema.
 @immutable
-class JsonSchemaDiagnostic {
+final class JsonSchemaDiagnostic {
   /// Creates a diagnostic.
   const JsonSchemaDiagnostic({
     required this.nodeId,
@@ -40,7 +40,8 @@ class JsonSchemaDiagnostic {
   /// `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`,
   /// `minItems`, `maxItems`, `uniqueItems`, `items`, `minProperties`,
   /// `maxProperties`, `anyOf`, `oneOf`, `not`, `if`, `falseSchema`, or —
-  /// for schema problems — `invalidSchema`, `invalidRef`, `refCycle`.
+  /// for schema problems — `invalidSchema`, `invalidRef`, `refCycle`,
+  /// `refHopLimit`, `unsupportedRef`.
   final String code;
 
   /// Human-readable English explanation.
@@ -87,11 +88,20 @@ List<JsonSchemaDiagnostic> validateJsonSchema(
 ) {
   final validator = _SchemaValidator(document, schema);
   final root = document.root;
-  if (root == null) return validator.diagnostics;
+  if (root == null) {
+    return List<JsonSchemaDiagnostic>.unmodifiable(
+      const <JsonSchemaDiagnostic>[],
+    );
+  }
+  // Resolve positions once: node ids are stable but a document edit can move
+  // a node, so ids alone do not encode current document order.
+  final positionById = <JsonNodeId, int>{
+    for (final node in document.nodes) node.id: node.flatIndex,
+  };
   validator.validateSchemaShape(schema, root);
   validator.validateNode(root, schema, validator.diagnostics);
-  validator.diagnostics.sort(_compareDiagnostics);
-  return List.unmodifiable(validator.diagnostics);
+  validator.diagnostics.sort((a, b) => _compareDiagnostics(a, b, positionById));
+  return List<JsonSchemaDiagnostic>.unmodifiable(validator.diagnostics);
 }
 
 /// Returns the effective schema applying to [node] in [document] under
@@ -171,12 +181,25 @@ Object? propertySchemaForKey(
       : null;
 }
 
-int _compareDiagnostics(JsonSchemaDiagnostic a, JsonSchemaDiagnostic b) {
-  final byId = (a.nodeId?.index ?? -1).compareTo(b.nodeId?.index ?? -1);
-  if (byId != 0) return byId;
+int _compareDiagnostics(
+  JsonSchemaDiagnostic a,
+  JsonSchemaDiagnostic b,
+  Map<JsonNodeId, int> positionById,
+) {
+  // Schema problems carry no node id and sort first.
+  final positionA = a.nodeId == null ? -1 : (positionById[a.nodeId] ?? -1);
+  final positionB = b.nodeId == null ? -1 : (positionById[b.nodeId] ?? -1);
+  final byPosition = positionA.compareTo(positionB);
+  if (byPosition != 0) return byPosition;
   final bySeverity = a.severity.index.compareTo(b.severity.index);
   if (bySeverity != 0) return bySeverity;
-  return a.code.compareTo(b.code);
+  final byCode = a.code.compareTo(b.code);
+  if (byCode != 0) return byCode;
+  final byPath = a.path.compareTo(b.path);
+  if (byPath != 0) return byPath;
+  final byNode = (a.nodeId?.index ?? -1).compareTo(b.nodeId?.index ?? -1);
+  if (byNode != 0) return byNode;
+  return a.message.compareTo(b.message);
 }
 
 /// Resolves local JSON Pointers (`#`, `#/a/b`) against a root schema.
@@ -184,25 +207,72 @@ class _RefResolver {
   _RefResolver(this.rootSchema);
 
   final Object? rootSchema;
-  final Set<String> _warnedRefs = {};
   final Map<String, Object?> _pointerCache = {};
 
   /// Follows `$ref` hops from [schema]; returns the effective schema
   /// (a `Map`, a boolean, or the input unchanged when not a map/bool).
-  /// Unresolvable refs are reported through [onUnresolvable] once per ref.
-  Object? resolve(Object? schema, {void Function(String ref)? onUnresolvable}) {
-    var current = schema;
+  /// Problems are recorded once per code and ref into [sink] when provided:
+  /// `refCycle` for a repeated ref, `refHopLimit` for an over-long chain,
+  /// `invalidRef` for a missing pointer, and `unsupportedRef` for a
+  /// non-local ref.
+  Object? resolve(
+    Object? schema, {
+    JsonNode? node,
+    List<JsonSchemaDiagnostic>? sink,
+    Set<String>? validatorWarnedRefs,
+  }) {
+    if (schema is! Map) return schema;
+    final firstRef = schema[r'$ref'];
+    if (firstRef is! String) return schema;
+    Object? current = schema;
     final seen = <String>{};
     var hops = 0;
-    while (current is Map && current['\$ref'] is String) {
-      final ref = current['\$ref'] as String;
-      if (!seen.add(ref) || hops++ > 32) {
-        onUnresolvable?.call(ref);
+    while (current is Map && current[r'$ref'] is String) {
+      final ref = current[r'$ref'] as String;
+      if (!ref.startsWith('#')) {
+        _emitRefProblem(
+          'unsupportedRef',
+          ref,
+          'Schema reference "$ref" is not a local reference and was ignored.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
+        return current;
+      }
+      if (!seen.add(ref)) {
+        _emitRefProblem(
+          'refCycle',
+          ref,
+          'Schema reference "$ref" forms a cycle and was ignored.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
+        return const <String, Object?>{};
+      }
+      if (hops++ >= _maxRefHops) {
+        _emitRefProblem(
+          'refHopLimit',
+          ref,
+          'Schema reference chain exceeds $_maxRefHops hops at "$ref" and '
+              'was ignored.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
         return const <String, Object?>{};
       }
       final target = _resolvePointer(ref);
       if (target == _unresolved) {
-        if (_warnedRefs.add(ref)) onUnresolvable?.call(ref);
+        _emitRefProblem(
+          'invalidRef',
+          ref,
+          'Schema reference "$ref" could not be resolved.',
+          node,
+          sink,
+          validatorWarnedRefs,
+        );
         return current;
       }
       current = target;
@@ -211,6 +281,33 @@ class _RefResolver {
       // following the ref alone is the documented v1 behaviour.
     }
     return current;
+  }
+
+  /// Maximum number of `$ref` hops followed from one schema before the chain
+  /// is treated as pathological. Cycles are detected separately by tracking
+  /// the refs seen in the chain, so legal recursive schemas that advance to a
+  /// child node are unaffected.
+  static const int _maxRefHops = 64;
+
+  static void _emitRefProblem(
+    String code,
+    String ref,
+    String message,
+    JsonNode? node,
+    List<JsonSchemaDiagnostic>? sink,
+    Set<String>? warnedRefs,
+  ) {
+    if (sink == null || node == null || warnedRefs == null) return;
+    if (!warnedRefs.add('$code\u0000$ref')) return;
+    sink.add(
+      JsonSchemaDiagnostic(
+        nodeId: node.id,
+        path: node.path,
+        severity: JsonSchemaDiagnosticSeverity.warning,
+        code: code,
+        message: message,
+      ),
+    );
   }
 
   static const Object _unresolved = Object();
@@ -257,18 +354,6 @@ class _SchemaValidator {
   final Set<String> _warnedRefs = {};
   final Map<String, RegExp?> _patternCache = {};
 
-  void _error(JsonNode node, String code, String message) {
-    diagnostics.add(
-      JsonSchemaDiagnostic(
-        nodeId: node.id,
-        path: node.path,
-        severity: JsonSchemaDiagnosticSeverity.error,
-        code: code,
-        message: message,
-      ),
-    );
-  }
-
   void _warn(JsonNode node, String code, String message) {
     diagnostics.add(
       JsonSchemaDiagnostic(
@@ -304,8 +389,14 @@ class _SchemaValidator {
         final pattern = current['pattern'];
         if (pattern is String) {
           try {
-            RegExp(pattern);
+            final compiled = RegExp(pattern);
+            if (pattern.length <= 1000) {
+              _patternCache.putIfAbsent(pattern, () => compiled);
+            }
           } on FormatException {
+            if (pattern.length <= 1000) {
+              _patternCache[pattern] = null;
+            }
             _warn(
               root,
               'invalidSchema',
@@ -326,82 +417,172 @@ class _SchemaValidator {
     Object? schema,
     List<JsonSchemaDiagnostic> sink,
   ) {
-    if (node.isCircularReference) return;
-    final resolved = resolver.resolve(
-      schema,
-      onUnresolvable: (ref) {
-        if (_warnedRefs.add(ref)) {
+    final stack = <({JsonNode node, Object? schema})>[
+      (node: node, schema: schema),
+    ];
+    final nodes = document.nodes;
+    while (stack.isNotEmpty) {
+      final item = stack.removeLast();
+      final currentNode = item.node;
+      if (currentNode.isCircularReference) continue;
+      final resolved = resolver.resolve(
+        item.schema,
+        node: currentNode,
+        sink: sink,
+        validatorWarnedRefs: _warnedRefs,
+      );
+      if (resolved == false) {
+        sink.add(
+          JsonSchemaDiagnostic(
+            nodeId: currentNode.id,
+            path: currentNode.path,
+            severity: JsonSchemaDiagnosticSeverity.error,
+            code: 'falseSchema',
+            message: 'No value is allowed here.',
+          ),
+        );
+        continue;
+      }
+      if (resolved is! Map) continue;
+      final schemaMap = resolved;
+
+      // Type first: on mismatch, report only the type problem.
+      final typeValue = schemaMap['type'];
+      if (typeValue is String) {
+        if (!_singleTypeMatches(typeValue, currentNode)) {
           sink.add(
             JsonSchemaDiagnostic(
-              nodeId: node.id,
-              path: node.path,
-              severity: JsonSchemaDiagnosticSeverity.warning,
-              code: ref.startsWith('#') ? 'invalidRef' : 'unsupportedRef',
-              message: ref.startsWith('#')
-                  ? 'Schema reference "$ref" could not be resolved.'
-                  : 'Schema reference "$ref" is not a local reference and was ignored.',
+              nodeId: currentNode.id,
+              path: currentNode.path,
+              severity: JsonSchemaDiagnosticSeverity.error,
+              code: 'type',
+              message:
+                  'Expected $typeValue but found ${_typeNameOf(currentNode)}.',
+            ),
+          );
+          continue;
+        }
+      } else if (typeValue is List) {
+        final allowed = <String>{
+          for (final t in typeValue)
+            if (t is String) t,
+        };
+        if (allowed.isNotEmpty && !_typeMatches(allowed, currentNode)) {
+          sink.add(
+            JsonSchemaDiagnostic(
+              nodeId: currentNode.id,
+              path: currentNode.path,
+              severity: JsonSchemaDiagnosticSeverity.error,
+              code: 'type',
+              message:
+                  'Expected ${allowed.join(' or ')} but found ${_typeNameOf(currentNode)}.',
+            ),
+          );
+          continue;
+        }
+      }
+
+      final enumValues = schemaMap['enum'];
+      if (enumValues is List) {
+        final value = document.subtreeJsonValue(currentNode);
+        if (!enumValues.any((candidate) => _deepEquals(candidate, value))) {
+          sink.add(
+            _diag(
+              currentNode,
+              'enum',
+              'Value is not one of the allowed enum values.',
             ),
           );
         }
-      },
-    );
-    if (resolved == false) {
-      sink.add(
-        JsonSchemaDiagnostic(
-          nodeId: node.id,
-          path: node.path,
-          severity: JsonSchemaDiagnosticSeverity.error,
-          code: 'falseSchema',
-          message: 'No value is allowed here.',
-        ),
-      );
-      return;
-    }
-    if (resolved is! Map) return;
-    final schemaMap = resolved;
+      }
+      if (schemaMap.containsKey('const')) {
+        final value = document.subtreeJsonValue(currentNode);
+        if (!_deepEquals(schemaMap['const'], value)) {
+          sink.add(
+            _diag(
+              currentNode,
+              'const',
+              'Value does not equal the required constant.',
+            ),
+          );
+        }
+      }
 
-    // Type first: on mismatch, report only the type problem.
-    final typeValue = schemaMap['type'];
-    if (typeValue != null) {
-      final allowed = <String>{
-        if (typeValue is String) typeValue,
-        if (typeValue is List)
-          for (final t in typeValue)
-            if (t is String) t,
-      };
-      if (allowed.isNotEmpty && !_typeMatches(allowed, node)) {
+      final anyOf = schemaMap['anyOf'];
+      if (anyOf is List && anyOf.isNotEmpty) {
+        if (!anyOf.any((sub) => _passes(currentNode, sub))) {
+          sink.add(
+            _diag(
+              currentNode,
+              'anyOf',
+              'Value does not match any of the allowed schemas.',
+            ),
+          );
+        }
+      }
+      final oneOf = schemaMap['oneOf'];
+      if (oneOf is List && oneOf.isNotEmpty) {
+        var passes = 0;
+        for (final sub in oneOf) {
+          if (_passes(currentNode, sub)) {
+            passes++;
+            if (passes > 1) break;
+          }
+        }
+        if (passes != 1) {
+          sink.add(
+            _diag(
+              currentNode,
+              'oneOf',
+              passes == 0
+                  ? 'Value does not match any of the allowed schemas.'
+                  : 'Value matches more than one of the allowed schemas.',
+            ),
+          );
+        }
+      }
+      final not = schemaMap['not'];
+      if (not != null && _passes(currentNode, not)) {
         sink.add(
-          JsonSchemaDiagnostic(
-            nodeId: node.id,
-            path: node.path,
-            severity: JsonSchemaDiagnosticSeverity.error,
-            code: 'type',
-            message:
-                'Expected ${allowed.join(' or ')} but found ${_typeNameOf(node)}.',
-          ),
+          _diag(currentNode, 'not', 'Value must not match the given schema.'),
         );
-        return;
       }
-    }
 
-    final enumValues = schemaMap['enum'];
-    if (enumValues is List) {
-      final value = document.subtreeJsonValue(node);
-      if (!enumValues.any((candidate) => _deepEquals(candidate, value))) {
-        _error(node, 'enum', 'Value is not one of the allowed enum values.');
+      Object? branchSchema;
+      if (schemaMap.containsKey('if')) {
+        branchSchema = _passes(currentNode, schemaMap['if'])
+            ? schemaMap['then']
+            : schemaMap['else'];
       }
-    }
-    if (schemaMap.containsKey('const')) {
-      final value = document.subtreeJsonValue(node);
-      if (!_deepEquals(schemaMap['const'], value)) {
-        _error(node, 'const', 'Value does not equal the required constant.');
-      }
-    }
 
-    _validateCombinators(node, schemaMap, sink);
-    _validateScalar(node, schemaMap, sink);
-    if (node.isObject) _validateObject(node, schemaMap, sink);
-    if (node.isArray) _validateArray(node, schemaMap, sink);
+      _validateScalar(currentNode, schemaMap, sink);
+
+      // Push children first, then `then`/`else`, then `allOf` (reversed within
+      // each group) so LIFO execution visits them in standard recursive order.
+      if (currentNode.isObject) {
+        _validateObject(currentNode, schemaMap, sink, nodes, stack);
+      } else if (currentNode.isArray) {
+        _validateArray(currentNode, schemaMap, sink, nodes, stack);
+      }
+      if (branchSchema != null) {
+        stack.add((node: currentNode, schema: branchSchema));
+      }
+      final allOf = schemaMap['allOf'];
+      if (allOf is List) {
+        for (var i = allOf.length - 1; i >= 0; i--) {
+          stack.add((node: currentNode, schema: allOf[i]));
+        }
+      }
+    }
+  }
+
+  bool _singleTypeMatches(String expected, JsonNode node) {
+    if (expected == _typeNameOf(node)) return true;
+    if (expected == 'integer' && node.kind == JsonNodeKind.number) {
+      final value = node.value as num;
+      return value % 1 == 0;
+    }
+    return false;
   }
 
   bool _typeMatches(Set<String> allowed, JsonNode node) {
@@ -429,72 +610,10 @@ class _SchemaValidator {
   bool _passes(JsonNode node, Object? schema) {
     final buffer = <JsonSchemaDiagnostic>[];
     validateNode(node, schema, buffer);
-    return !buffer.any((d) => d.severity == JsonSchemaDiagnosticSeverity.error);
-  }
-
-  void _validateCombinators(
-    JsonNode node,
-    Map<dynamic, dynamic> schema,
-    List<JsonSchemaDiagnostic> sink,
-  ) {
-    final allOf = schema['allOf'];
-    if (allOf is List) {
-      for (final sub in allOf) {
-        validateNode(node, sub, sink);
-      }
+    for (final d in buffer) {
+      if (d.severity == JsonSchemaDiagnosticSeverity.error) return false;
     }
-    final anyOf = schema['anyOf'];
-    if (anyOf is List && anyOf.isNotEmpty) {
-      if (!anyOf.any((sub) => _passes(node, sub))) {
-        sink.add(
-          JsonSchemaDiagnostic(
-            nodeId: node.id,
-            path: node.path,
-            severity: JsonSchemaDiagnosticSeverity.error,
-            code: 'anyOf',
-            message: 'Value does not match any of the allowed schemas.',
-          ),
-        );
-      }
-    }
-    final oneOf = schema['oneOf'];
-    if (oneOf is List && oneOf.isNotEmpty) {
-      final passes = oneOf.where((sub) => _passes(node, sub)).length;
-      if (passes != 1) {
-        sink.add(
-          JsonSchemaDiagnostic(
-            nodeId: node.id,
-            path: node.path,
-            severity: JsonSchemaDiagnosticSeverity.error,
-            code: 'oneOf',
-            message: passes == 0
-                ? 'Value does not match any of the allowed schemas.'
-                : 'Value matches more than one of the allowed schemas.',
-          ),
-        );
-      }
-    }
-    final not = schema['not'];
-    if (not != null && _passes(node, not)) {
-      sink.add(
-        JsonSchemaDiagnostic(
-          nodeId: node.id,
-          path: node.path,
-          severity: JsonSchemaDiagnosticSeverity.error,
-          code: 'not',
-          message: 'Value must not match the given schema.',
-        ),
-      );
-    }
-    if (schema.containsKey('if')) {
-      if (_passes(node, schema['if'])) {
-        final thenSchema = schema['then'];
-        if (thenSchema != null) validateNode(node, thenSchema, sink);
-      } else {
-        final elseSchema = schema['else'];
-        if (elseSchema != null) validateNode(node, elseSchema, sink);
-      }
-    }
+    return true;
   }
 
   void _validateScalar(
@@ -571,26 +690,28 @@ class _SchemaValidator {
     }
     if (node.kind == JsonNodeKind.string) {
       final value = node.value as String;
-      final length = value.runes.length;
       final minLength = _asInt(schema['minLength']);
-      if (minLength != null && length < minLength) {
-        sink.add(
-          _diag(
-            node,
-            'minLength',
-            'String must be at least $minLength characters long.',
-          ),
-        );
-      }
       final maxLength = _asInt(schema['maxLength']);
-      if (maxLength != null && length > maxLength) {
-        sink.add(
-          _diag(
-            node,
-            'maxLength',
-            'String must be at most $maxLength characters long.',
-          ),
-        );
+      if (minLength != null || maxLength != null) {
+        final length = value.runes.length;
+        if (minLength != null && length < minLength) {
+          sink.add(
+            _diag(
+              node,
+              'minLength',
+              'String must be at least $minLength characters long.',
+            ),
+          );
+        }
+        if (maxLength != null && length > maxLength) {
+          sink.add(
+            _diag(
+              node,
+              'maxLength',
+              'String must be at most $maxLength characters long.',
+            ),
+          );
+        }
       }
       final pattern = schema['pattern'];
       if (pattern is String && pattern.length <= 1000) {
@@ -627,10 +748,12 @@ class _SchemaValidator {
     JsonNode node,
     Map<dynamic, dynamic> schema,
     List<JsonSchemaDiagnostic> sink,
+    List<JsonNode> nodes,
+    List<({JsonNode node, Object? schema})> workStack,
   ) {
-    final children = document.childrenOf(node).toList();
+    final childCount = node.childCount;
     final minProperties = _asInt(schema['minProperties']);
-    if (minProperties != null && children.length < minProperties) {
+    if (minProperties != null && childCount < minProperties) {
       sink.add(
         _diag(
           node,
@@ -640,7 +763,7 @@ class _SchemaValidator {
       );
     }
     final maxProperties = _asInt(schema['maxProperties']);
-    if (maxProperties != null && children.length > maxProperties) {
+    if (maxProperties != null && childCount > maxProperties) {
       sink.add(
         _diag(
           node,
@@ -650,10 +773,48 @@ class _SchemaValidator {
       );
     }
     final required = schema['required'];
-    if (required is List) {
-      final keys = {for (final child in children) child.key};
+    final properties = schema['properties'];
+    final additional = schema['additionalProperties'];
+    final needRequired = required is List;
+    final checkChildren =
+        properties is Map || additional == false || additional is Map;
+    if (!needRequired && !checkChildren) return;
+
+    final end = node.subtreeEndIndex;
+    final keys = needRequired ? <String?>{} : null;
+    final pushStart = workStack.length;
+    var index = node.flatIndex + 1;
+    while (index < end && index < nodes.length) {
+      final child = nodes[index];
+      if (child.isClosingBracket) break;
+      final key = child.key;
+      keys?.add(key);
+      if (checkChildren) {
+        if (properties is Map && key != null && properties.containsKey(key)) {
+          workStack.add((node: child, schema: properties[key]));
+        } else if (additional == false) {
+          sink.add(
+            JsonSchemaDiagnostic(
+              nodeId: child.id,
+              path: child.path,
+              severity: JsonSchemaDiagnosticSeverity.error,
+              code: 'additionalProperties',
+              message: 'Additional property "$key" is not allowed.',
+            ),
+          );
+        } else if (additional is Map) {
+          workStack.add((node: child, schema: additional));
+        }
+      }
+      index = child.isCollection && child.subtreeEndIndex >= index
+          ? child.subtreeEndIndex + 1
+          : index + 1;
+    }
+    _reverseRange(workStack, pushStart, workStack.length);
+
+    if (needRequired) {
       for (final entry in required) {
-        if (entry is String && !keys.contains(entry)) {
+        if (entry is String && !keys!.contains(entry)) {
           sink.add(
             JsonSchemaDiagnostic(
               nodeId: node.id,
@@ -666,65 +827,50 @@ class _SchemaValidator {
         }
       }
     }
-    final properties = schema['properties'];
-    final additional = schema['additionalProperties'];
-    for (final child in children) {
-      final key = child.key;
-      if (properties is Map && key != null && properties.containsKey(key)) {
-        validateNode(child, properties[key], sink);
-      } else if (additional == false) {
-        sink.add(
-          JsonSchemaDiagnostic(
-            nodeId: child.id,
-            path: child.path,
-            severity: JsonSchemaDiagnosticSeverity.error,
-            code: 'additionalProperties',
-            message: 'Additional property "$key" is not allowed.',
-          ),
-        );
-      } else if (additional is Map || additional == true) {
-        if (additional is Map) validateNode(child, additional, sink);
-      }
-    }
   }
 
   void _validateArray(
     JsonNode node,
     Map<dynamic, dynamic> schema,
     List<JsonSchemaDiagnostic> sink,
+    List<JsonNode> nodes,
+    List<({JsonNode node, Object? schema})> workStack,
   ) {
-    final children = document.childrenOf(node).toList();
+    final childCount = node.childCount;
     final minItems = _asInt(schema['minItems']);
-    if (minItems != null && children.length < minItems) {
+    if (minItems != null && childCount < minItems) {
       sink.add(
         _diag(node, 'minItems', 'Array must have at least $minItems items.'),
       );
     }
     final maxItems = _asInt(schema['maxItems']);
-    if (maxItems != null && children.length > maxItems) {
+    if (maxItems != null && childCount > maxItems) {
       sink.add(
         _diag(node, 'maxItems', 'Array must have at most $maxItems items.'),
       );
     }
-    if (schema['uniqueItems'] == true && children.length > 1) {
-      final seen = <String>{};
-      var duplicate = false;
-      for (final child in children) {
-        if (!seen.add(document.encodeNode(child))) {
-          duplicate = true;
-          break;
-        }
-      }
-      if (duplicate) {
-        sink.add(_diag(node, 'uniqueItems', 'Array items must be unique.'));
-      }
-    }
+    final checkUnique = schema['uniqueItems'] == true && childCount > 1;
     final prefixItems = schema['prefixItems'];
     final items = schema['items'];
-    for (var i = 0; i < children.length; i++) {
-      final child = children[i];
+    final checkChildren = prefixItems is List || items == false || items is Map;
+    if (!checkUnique && !checkChildren) return;
+
+    final seen = checkUnique ? <String>{} : null;
+    var duplicate = false;
+    final end = node.subtreeEndIndex;
+    final pushStart = workStack.length;
+    var index = node.flatIndex + 1;
+    var i = 0;
+    while (index < end && index < nodes.length) {
+      final child = nodes[index];
+      if (child.isClosingBracket) break;
+      if (seen != null && !duplicate) {
+        if (!seen.add(document.encodeNode(child))) {
+          duplicate = true;
+        }
+      }
       if (prefixItems is List && i < prefixItems.length) {
-        validateNode(child, prefixItems[i], sink);
+        workStack.add((node: child, schema: prefixItems[i]));
       } else if (items == false) {
         sink.add(
           JsonSchemaDiagnostic(
@@ -736,9 +882,29 @@ class _SchemaValidator {
           ),
         );
       } else if (items is Map) {
-        validateNode(child, items, sink);
+        workStack.add((node: child, schema: items));
       }
+      i++;
+      index = child.isCollection && child.subtreeEndIndex >= index
+          ? child.subtreeEndIndex + 1
+          : index + 1;
     }
+    _reverseRange(workStack, pushStart, workStack.length);
+    if (duplicate) {
+      sink.add(_diag(node, 'uniqueItems', 'Array items must be unique.'));
+    }
+  }
+}
+
+void _reverseRange<T>(List<T> list, int start, int end) {
+  var left = start;
+  var right = end - 1;
+  while (left < right) {
+    final tmp = list[left];
+    list[left] = list[right];
+    list[right] = tmp;
+    left++;
+    right--;
   }
 }
 

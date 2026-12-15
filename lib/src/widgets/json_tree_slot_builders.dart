@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
-import '../controller/json_tree_controller.dart';
+import '../controller/json_code_session.dart';
+import '../controller/json_table_session.dart';
+import '../controller/json_tree_session.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
@@ -8,10 +11,10 @@ import 'json_tree_selection_bar.dart';
 
 /// An editing action whose availability can be gated per node.
 ///
-/// Passed to [JsonTreeCanEdit] so hosts can hide or disable editing
+/// Passed to [JsonEditorCanEdit] so hosts can hide or disable editing
 /// affordances for specific nodes while structurally valid actions remain
 /// available by default.
-enum JsonTreeEditAction {
+enum JsonEditAction {
   /// Editing an object property's key.
   editKey,
 
@@ -71,7 +74,7 @@ enum JsonTreeEditorPresentation {
 
 /// A pending key, type, and value produced by the modal node editor.
 @immutable
-class JsonTreeEditDraft {
+final class JsonTreeEditDraft {
   /// Creates a draft with an optional [key], a [kind], and an optional
   /// primitive [value].
   const JsonTreeEditDraft({this.key, required this.kind, this.value});
@@ -91,18 +94,16 @@ class JsonTreeEditDraft {
 
   /// Returns a copy with the given fields replaced.
   ///
-  /// Passing `null` for [key] or [value] keeps the current value; set
-  /// [clearKey] or [clearValue] to reset them to `null`.
+  /// For the nullable [key] and [value], omit the parameter to keep the
+  /// current value, pass `() => null` to clear it, or pass a getter to set it.
   JsonTreeEditDraft copyWith({
-    String? key,
+    ValueGetter<String?>? key,
     JsonNodeKind? kind,
-    Object? value,
-    bool clearKey = false,
-    bool clearValue = false,
+    ValueGetter<Object?>? value,
   }) => JsonTreeEditDraft(
-    key: clearKey ? null : key ?? this.key,
+    key: key == null ? this.key : key(),
     kind: kind ?? this.kind,
-    value: clearValue ? null : value ?? this.value,
+    value: value == null ? this.value : value(),
   );
 
   @override
@@ -127,10 +128,7 @@ class JsonTreeEditDraft {
 /// keyboard shortcuts for that node. Structural limits (the root cannot be
 /// removed, closing brackets cannot be edited, and so on) are always enforced
 /// on top of this callback.
-typedef JsonTreeCanEdit = bool Function(
-  JsonNode node,
-  JsonTreeEditAction action,
-);
+typedef JsonEditorCanEdit = bool Function(JsonNode node, JsonEditAction action);
 
 /// Builds the search bar slot shown while search is visible.
 ///
@@ -156,7 +154,7 @@ typedef JsonTreeCanEdit = bool Function(
 /// ```dart
 /// searchBarBuilder: (context, details, defaultSearchBar) =>
 ///     JsonTreeSearchBar(
-///       controller: details.controller,
+///       session: details.session,
 ///       focusNode: details.focusNode,
 ///       onClose: details.close,
 ///       style: details.style,
@@ -171,7 +169,7 @@ typedef JsonTreeCanEdit = bool Function(
 /// ```dart
 /// searchBarBuilder: (context, details, defaultSearchBar) => TextField(
 ///   focusNode: details.focusNode,
-///   onChanged: (value) => details.controller.searchDebounced(value),
+///   onChanged: (value) => details.session.searchDebounced(value),
 /// ),
 /// ```
 ///
@@ -208,7 +206,7 @@ typedef JsonTreeSearchBarBuilder = Widget Function(
 /// ```dart
 /// selectionBarBuilder: (context, details, defaultSelectionBar) =>
 ///     JsonTreeSelectionBar(
-///       controller: details.controller,
+///       session: details.session,
 ///       style: details.style,
 ///       strings: details.strings,
 ///       onCopySelection: details.copySelection,
@@ -229,50 +227,6 @@ typedef JsonTreeSelectionBarBuilder = Widget Function(
   BuildContext context,
   JsonTreeSelectionBarDetails details,
   Widget defaultSelectionBar,
-);
-
-/// Builds the edit bar slot shown while editing is enabled.
-///
-/// The slot is shown only when `JsonTree.readOnly` is `false` and
-/// `JsonTree.showEditBar` is `true`. The builder is never called while the
-/// slot is hidden.
-///
-/// Three common patterns:
-///
-/// 1. Wrap the default bar to add an action:
-///
-/// ```dart
-/// editBarBuilder: (context, details, defaultEditBar) => Row(
-///   children: [
-///     Expanded(child: defaultEditBar),
-///     IconButton(icon: const Icon(Icons.save), onPressed: details.markClean),
-///   ],
-/// ),
-/// ```
-///
-/// 2. Rebuild the built-in `JsonTreeEditBar` with different parameters:
-///
-/// ```dart
-/// editBarBuilder: (context, details, defaultEditBar) => JsonTreeEditBar(
-///   controller: details.controller,
-///   style: details.style,
-///   strings: details.strings,
-///   statusMessage: details.statusMessage,
-///   trailing: [IconButton(...)],
-/// ),
-/// ```
-///
-/// 3. Return a fully custom widget:
-///
-/// ```dart
-/// editBarBuilder: (context, details, defaultEditBar) => Text(
-///   details.isDirty ? 'Unsaved' : 'Saved',
-/// ),
-/// ```
-typedef JsonTreeEditBarBuilder = Widget Function(
-  BuildContext context,
-  JsonTreeEditBarDetails details,
-  Widget defaultEditBar,
 );
 
 /// Builds the body of the modal node editor.
@@ -303,30 +257,31 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
   Widget defaultEditor,
 );
 
-/// Builds the footer slot shown while `JsonTree.showFooter` is `true`.
+/// Builds the status bar slot shown while `JsonTree.showStatusBar` is
+/// `true`.
 ///
 /// The builder is called inside a listenable that tracks the focused row, so
-/// it rebuilds whenever [JsonTreeFooterDetails.focusedNode] changes. It is
+/// it rebuilds whenever [JsonTreeStatusBarDetails.focusedNode] changes. It is
 /// never called while the slot is hidden.
 ///
 /// Three common patterns:
 ///
-/// 1. Wrap the default footer to add an action:
+/// 1. Wrap the default status bar to add an action:
 ///
 /// ```dart
-/// footerBuilder: (context, details, defaultFooter) => Row(
+/// statusBarBuilder: (context, details, defaultStatusBar) => Row(
 ///   children: [
-///     Expanded(child: defaultFooter),
+///     Expanded(child: defaultStatusBar),
 ///     IconButton(icon: const Icon(Icons.info), onPressed: ...),
 ///   ],
 /// ),
 /// ```
 ///
-/// 2. Rebuild the built-in `JsonTreeFooter` with different parameters:
+/// 2. Rebuild the built-in `JsonTreeStatusBar` with different parameters:
 ///
 /// ```dart
-/// footerBuilder: (context, details, defaultFooter) => JsonTreeFooter(
-///   controller: details.controller,
+/// statusBarBuilder: (context, details, defaultStatusBar) => JsonTreeStatusBar(
+///   session: details.session,
 ///   node: details.focusedNode,
 ///   onCopyPath: details.copyPath,
 ///   enableSelection: details.showSelectionControls,
@@ -339,14 +294,14 @@ typedef JsonTreeValueEditorBuilder = Widget Function(
 /// 3. Return a fully custom widget:
 ///
 /// ```dart
-/// footerBuilder: (context, details, defaultFooter) => Text(
+/// statusBarBuilder: (context, details, defaultStatusBar) => Text(
 ///   details.focusedNode?.path ?? r'$',
 /// ),
 /// ```
-typedef JsonTreeFooterBuilder = Widget Function(
+typedef JsonTreeStatusBarBuilder = Widget Function(
   BuildContext context,
-  JsonTreeFooterDetails details,
-  Widget defaultFooter,
+  JsonTreeStatusBarDetails details,
+  Widget defaultStatusBar,
 );
 
 /// Builds the placeholder shown when a search query hides every row.
@@ -381,10 +336,11 @@ typedef JsonTreeFullValueBuilder = Widget Function(
 
 /// Context passed to a [JsonTreeSearchBarBuilder].
 @immutable
-class JsonTreeSearchBarDetails {
+final class JsonTreeSearchBarDetails {
   /// Creates search bar details.
+  @internal
   const JsonTreeSearchBarDetails({
-    required this.controller,
+    required this.session,
     required this.focusNode,
     required this.close,
     required this.style,
@@ -394,8 +350,8 @@ class JsonTreeSearchBarDetails {
     this.setReplaceExpanded,
   });
 
-  /// Controller whose search state the bar edits.
-  final JsonTreeController controller;
+  /// Session whose search state the bar edits.
+  final JsonTreeSession session;
 
   /// The tree's search focus node.
   ///
@@ -408,10 +364,10 @@ class JsonTreeSearchBarDetails {
   final VoidCallback? close;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Whether the tree allows find-and-replace in this build.
   ///
@@ -432,10 +388,11 @@ class JsonTreeSearchBarDetails {
 
 /// Context passed to a [JsonTreeSelectionBarBuilder].
 @immutable
-class JsonTreeSelectionBarDetails {
+final class JsonTreeSelectionBarDetails {
   /// Creates selection bar details.
+  @internal
   const JsonTreeSelectionBarDetails({
-    required this.controller,
+    required this.session,
     required this.selectionCount,
     required this.copySelection,
     required this.selectAll,
@@ -443,13 +400,13 @@ class JsonTreeSelectionBarDetails {
     this.duplicateSelection,
     this.cutSelection,
     this.removeSelection,
-    this.placement = JsonTreeSelectionBarPlacement.docked,
+    this.placement = JsonEditorSelectionBarPlacement.toolbar,
     required this.style,
     required this.strings,
   });
 
-  /// Controller supplying live selection state.
-  final JsonTreeController controller;
+  /// Session supplying live selection state.
+  final JsonTreeSession session;
 
   /// Number of selected nodes at the time of this build.
   final int selectionCount;
@@ -473,68 +430,92 @@ class JsonTreeSelectionBarDetails {
   final VoidCallback? removeSelection;
 
   /// Placement configured for the selection bar.
-  final JsonTreeSelectionBarPlacement placement;
+  final JsonEditorSelectionBarPlacement placement;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }
 
-/// Context passed to a [JsonTreeEditBarBuilder].
+/// Builds the table row-selection bar slot shown while rows are selected.
+///
+/// The slot is shown only when `JsonTableOptions.enableRowSelection` and
+/// `JsonTable.showSelectionBar` are both `true` and the selection is
+/// not empty. The builder receives the selected rows in display order and
+/// the same selection actions as the built-in bar; wrap
+/// `defaultSelectionBar`, rebuild it, or return a fully custom widget.
+typedef JsonTableSelectionBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTableSelectionBarDetails details,
+  Widget defaultSelectionBar,
+);
+
+/// Context passed to a [JsonTableSelectionBarBuilder].
 @immutable
-class JsonTreeEditBarDetails {
-  /// Creates edit bar details.
-  const JsonTreeEditBarDetails({
-    required this.controller,
-    required this.undo,
-    required this.redo,
-    required this.canUndo,
-    required this.canRedo,
-    required this.isDirty,
-    required this.markClean,
-    required this.statusMessage,
+final class JsonTableSelectionBarDetails {
+  /// Creates table selection bar details.
+  @internal
+  const JsonTableSelectionBarDetails({
+    required this.session,
+    required this.selectionCount,
+    required this.displayedRows,
+    required this.selectedRows,
+    required this.copySelection,
+    required this.selectAll,
+    required this.clearSelection,
+    this.duplicateSelection,
+    this.removeSelection,
+    this.placement = JsonEditorSelectionBarPlacement.toolbar,
     required this.style,
     required this.strings,
   });
 
-  /// Controller supplying the document and edit history state.
-  final JsonTreeController controller;
+  /// Session supplying live row-selection state.
+  final JsonTableSession session;
 
-  /// Undoes the last edit.
-  final VoidCallback undo;
+  /// Number of selected rows at the time of this build.
+  final int selectionCount;
 
-  /// Redoes the last undone edit.
-  final VoidCallback redo;
+  /// Every row currently displayed (sorted and filtered), in display order.
+  final List<JsonNode> displayedRows;
 
-  /// Whether there is an edit to undo at the time of this build.
-  final bool canUndo;
+  /// Selected rows among [displayedRows], in display order.
+  final List<JsonNode> selectedRows;
 
-  /// Whether there is an undone edit to redo at the time of this build.
-  final bool canRedo;
+  /// Copies the selected full rows as a JSON array to the clipboard.
+  final VoidCallback copySelection;
 
-  /// Whether edits were made since the last clean baseline.
-  final bool isDirty;
+  /// Selects every displayed (filtered) row.
+  final VoidCallback selectAll;
 
-  /// Marks the current document as the clean baseline.
-  final VoidCallback markClean;
+  /// Clears the row selection.
+  final VoidCallback clearSelection;
 
-  /// Transient status text (a rejected edit message or an edit
-  /// announcement), or `null` when the status area is empty.
-  final String? statusMessage;
+  /// Bulk-duplicates the selected rows, or `null` when unavailable
+  /// (read-only).
+  final VoidCallback? duplicateSelection;
 
-  /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  /// Bulk-removes the selected rows, or `null` when unavailable
+  /// (read-only).
+  final VoidCallback? removeSelection;
+
+  /// Placement configured for the selection bar.
+  final JsonEditorSelectionBarPlacement placement;
+
+  /// Resolved style for the surrounding table.
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }
 
 /// Context passed to a [JsonTreeValueEditorBuilder].
 @immutable
-class JsonTreeValueEditorDetails {
+final class JsonTreeValueEditorDetails {
   /// Creates value editor details.
+  @internal
   const JsonTreeValueEditorDetails({
     required this.node,
     required this.isNewNode,
@@ -571,18 +552,19 @@ class JsonTreeValueEditorDetails {
   final VoidCallback cancel;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }
 
-/// Context passed to a [JsonTreeFooterBuilder].
+/// Context passed to a [JsonTreeStatusBarBuilder].
 @immutable
-class JsonTreeFooterDetails {
+final class JsonTreeStatusBarDetails {
   /// Creates footer details.
-  const JsonTreeFooterDetails({
-    required this.controller,
+  @internal
+  const JsonTreeStatusBarDetails({
+    required this.session,
     required this.focusedNode,
     required this.copyPath,
     required this.showSelectionControls,
@@ -592,8 +574,8 @@ class JsonTreeFooterDetails {
     required this.strings,
   });
 
-  /// Controller used to resolve ancestors and reveal nodes.
-  final JsonTreeController controller;
+  /// Session used to resolve ancestors and reveal nodes.
+  final JsonTreeSession session;
 
   /// Node currently focused in the tree, or `null` when no row is focused.
   final JsonNode? focusedNode;
@@ -614,10 +596,226 @@ class JsonTreeFooterDetails {
   final VoidCallback clearSelection;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
+}
+
+/// Builds the search bar slot shown while Code search is visible.
+///
+/// The slot is shown when the pane's search visibility is on (the
+/// `showSearchBar` seed or `Ctrl`/`Cmd`+`F`). The builder receives the
+/// default shared find bar; wrap it, rebuild a `JsonFindBar`, or return a
+/// fully custom widget. It is never called while the slot is hidden.
+/// Attach [JsonCodeSearchBarDetails.focusNode] to only one field at a time.
+typedef JsonCodeSearchBarBuilder = Widget Function(
+  BuildContext context,
+  JsonCodeSearchBarDetails details,
+  Widget defaultSearchBar,
+);
+
+/// Context passed to a [JsonCodeSearchBarBuilder].
+@immutable
+final class JsonCodeSearchBarDetails {
+  /// Creates Code search bar details.
+  @internal
+  const JsonCodeSearchBarDetails({
+    required this.session,
+    required this.focusNode,
+    required this.replaceFocusNode,
+    required this.close,
+    required this.style,
+    required this.strings,
+    this.enableReplace = false,
+    this.isReplaceExpanded = false,
+    this.setReplaceExpanded,
+  });
+
+  /// Session whose search state the bar edits.
+  final JsonCodeSession session;
+
+  /// The Code pane's search focus node.
+  final FocusNode focusNode;
+
+  /// The Code pane's replace-field focus node.
+  final FocusNode replaceFocusNode;
+
+  /// Closes the search slot, or `null` when closing is disabled.
+  final VoidCallback? close;
+
+  /// Resolved style for the surrounding pane.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+
+  /// Whether replace controls are available (`true` while editing).
+  final bool enableReplace;
+
+  /// Whether the replace row is expanded right now.
+  final bool isReplaceExpanded;
+
+  /// Shows or hides the replace row, or `null` when replace is disabled.
+  final ValueChanged<bool>? setReplaceExpanded;
+}
+
+/// Builds the search bar slot shown while Table search is visible.
+///
+/// The slot is shown when the pane's search visibility is on (the
+/// `showSearchBar` seed or `Ctrl`/`Cmd`+`F`). The builder receives the
+/// default shared find bar; wrap it, rebuild a `JsonFindBar`, or return a
+/// fully custom widget. It is never called while the slot is hidden or
+/// while a cell edit is open.
+typedef JsonTableSearchBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTableSearchBarDetails details,
+  Widget defaultSearchBar,
+);
+
+/// Context passed to a [JsonTableSearchBarBuilder].
+@immutable
+final class JsonTableSearchBarDetails {
+  /// Creates Table search bar details.
+  @internal
+  const JsonTableSearchBarDetails({
+    required this.session,
+    required this.focusNode,
+    required this.replaceFocusNode,
+    required this.close,
+    required this.style,
+    required this.strings,
+    this.enableReplace = false,
+    this.isReplaceExpanded = false,
+    this.setReplaceExpanded,
+  });
+
+  /// Session whose search state the bar edits.
+  final JsonTableSession session;
+
+  /// The Table pane's search focus node.
+  final FocusNode focusNode;
+
+  /// The Table pane's replace-field focus node.
+  final FocusNode replaceFocusNode;
+
+  /// Closes the search slot, or `null` when closing is disabled.
+  final VoidCallback? close;
+
+  /// Resolved style for the surrounding pane.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+
+  /// Whether replace controls are available (`true` while editable).
+  final bool enableReplace;
+
+  /// Whether the replace row is expanded right now.
+  final bool isReplaceExpanded;
+
+  /// Shows or hides the replace row, or `null` when replace is disabled.
+  final ValueChanged<bool>? setReplaceExpanded;
+}
+
+/// Builds the status bar slot shown while `JsonCode.showStatusBar` is
+/// `true` (caret position, JSON validity, and line count).
+///
+/// The builder receives the default shared status bar; wrap it or return
+/// a fully custom widget. It is never called while the slot is hidden.
+typedef JsonCodeStatusBarBuilder = Widget Function(
+  BuildContext context,
+  JsonCodeStatusBarDetails details,
+  Widget defaultStatusBar,
+);
+
+/// Context passed to a [JsonCodeStatusBarBuilder].
+@immutable
+final class JsonCodeStatusBarDetails {
+  /// Creates Code status bar details.
+  @internal
+  const JsonCodeStatusBarDetails({
+    required this.session,
+    required this.caretLine,
+    required this.caretColumn,
+    required this.isValid,
+    required this.lineCount,
+    required this.style,
+    required this.strings,
+  });
+
+  /// Session supplying live Code pane state.
+  final JsonCodeSession session;
+
+  /// 1-based caret line in edit mode, or `null` in view mode.
+  final int? caretLine;
+
+  /// 1-based caret column in edit mode, or `null` in view mode.
+  final int? caretColumn;
+
+  /// Whether the current text (draft while editing) is valid JSON.
+  final bool isValid;
+
+  /// Number of lines in the current text.
+  final int lineCount;
+
+  /// Resolved style for the surrounding pane.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
+}
+
+/// Builds the status bar slot shown while `JsonTable.showStatusBar` is
+/// `true` (target breadcrumb, item counts, copy-path action).
+///
+/// The builder receives the default shared status bar; wrap it or return
+/// a fully custom widget. It is never called while the slot is hidden.
+typedef JsonTableStatusBarBuilder = Widget Function(
+  BuildContext context,
+  JsonTableStatusBarDetails details,
+  Widget defaultStatusBar,
+);
+
+/// Context passed to a [JsonTableStatusBarBuilder].
+@immutable
+final class JsonTableStatusBarDetails {
+  /// Creates Table status bar details.
+  @internal
+  const JsonTableStatusBarDetails({
+    required this.session,
+    required this.target,
+    required this.targetPath,
+    required this.rowCount,
+    required this.displayedRowCount,
+    required this.copyPath,
+    required this.style,
+    required this.strings,
+  });
+
+  /// Session supplying live Table pane state.
+  final JsonTableSession session;
+
+  /// The array node currently tabulated.
+  final JsonNode target;
+
+  /// Formatted path of [target].
+  final String targetPath;
+
+  /// Total rows in [target] before filtering.
+  final int rowCount;
+
+  /// Rows currently displayed (after search filtering).
+  final int displayedRowCount;
+
+  /// Copies [targetPath] through the table's clipboard path.
+  final VoidCallback copyPath;
+
+  /// Resolved style for the surrounding pane.
+  final JsonEditorStyle style;
+
+  /// Resolved localized strings.
+  final JsonEditorStrings strings;
 }
 
 /// Maximum number of characters the default "Show full value" dialog lays
@@ -629,8 +827,9 @@ const int kMaxFullValuePreviewChars = 100000;
 
 /// Context passed to a [JsonTreeFullValueBuilder].
 @immutable
-class JsonTreeFullValueDetails {
+final class JsonTreeFullValueDetails {
   /// Creates full-value details.
+  @internal
   const JsonTreeFullValueDetails({
     required this.node,
     required this.valueText,
@@ -656,8 +855,8 @@ class JsonTreeFullValueDetails {
   final VoidCallback close;
 
   /// Resolved style for the surrounding tree.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Resolved localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 }

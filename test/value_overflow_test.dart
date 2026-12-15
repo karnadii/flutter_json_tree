@@ -12,7 +12,8 @@ double _rowWidth(WidgetTester tester) {
       matching: find.byWidgetPredicate(
         (widget) =>
             widget is SingleChildScrollView &&
-            widget.scrollDirection == Axis.horizontal,
+            widget.scrollDirection == Axis.horizontal &&
+            widget.child is SizedBox,
       ),
     ),
   );
@@ -58,7 +59,9 @@ void main() {
         _wrap(
           const JsonTree(
             data: {'long': longValue},
-            valueOverflow: JsonTreeValueOverflow.scroll,
+            options: JsonTreeOptions(
+              valueOverflow: JsonTreeValueOverflow.scroll,
+            ),
           ),
         ),
       );
@@ -76,8 +79,10 @@ void main() {
         _wrap(
           const JsonTree(
             data: {'long': longValue},
-            valueOverflow: JsonTreeValueOverflow.scroll,
-            maxRowWidth: 300,
+            options: JsonTreeOptions(
+              valueOverflow: JsonTreeValueOverflow.scroll,
+              maxRowWidth: 300,
+            ),
           ),
         ),
       );
@@ -96,18 +101,25 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
 
-        final controller = JsonTreeController()
-          ..load({
+        final document = JsonDocumentController()
+          ..loadValue({
             'outer': {'inner': longValue},
-          })
-          ..collapseAll();
-        addTearDown(controller.dispose);
+          });
+        final controller = JsonTreeSession(document: document);
+        controller.collapseAll();
+        addTearDown(() {
+          controller.dispose();
+          document.dispose();
+        });
 
         await tester.pumpWidget(
           _wrap(
             JsonTree.controlled(
-              controller: controller,
-              valueOverflow: JsonTreeValueOverflow.scroll,
+              document: controller.documentController,
+              session: controller,
+              options: const JsonTreeOptions(
+                valueOverflow: JsonTreeValueOverflow.scroll,
+              ),
             ),
           ),
         );
@@ -137,7 +149,9 @@ void main() {
             textDirection: TextDirection.rtl,
             child: JsonTree(
               data: {'long': longValue},
-              valueOverflow: JsonTreeValueOverflow.scroll,
+              options: JsonTreeOptions(
+                valueOverflow: JsonTreeValueOverflow.scroll,
+              ),
             ),
           ),
         ),
@@ -168,8 +182,10 @@ void main() {
             textDirection: TextDirection.rtl,
             child: JsonTree(
               data: deep,
-              valueOverflow: JsonTreeValueOverflow.scroll,
-              horizontalScrollController: horizontal,
+              options: JsonTreeOptions(
+                valueOverflow: JsonTreeValueOverflow.scroll,
+                horizontalScrollController: horizontal,
+              ),
             ),
           ),
         ),

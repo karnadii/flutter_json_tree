@@ -60,15 +60,17 @@ List<JsonNode> evaluateJsonPath(List<JsonNode> nodes, String expression) {
           index = close + 1;
         } else if (next == '*') {
           index++;
-          current = _deduplicate(_recursiveWildcard(nodes, current));
+          current = _recursiveWildcard(nodes, current);
         } else {
           final start = index;
           index = _readIdentifier(query, index);
           if (index == start) {
             throw FormatException('Expected a name at offset $start.');
           }
-          current = _deduplicate(
-            _recursiveKey(nodes, current, query.substring(start, index)),
+          current = _recursiveKey(
+            nodes,
+            current,
+            query.substring(start, index),
           );
         }
       } else {
@@ -78,16 +80,14 @@ List<JsonNode> evaluateJsonPath(List<JsonNode> nodes, String expression) {
         }
         if (query[index] == '*') {
           index++;
-          current = _deduplicate(_wildcard(nodes, current));
+          current = _wildcard(nodes, current);
         } else {
           final start = index;
           index = _readIdentifier(query, index);
           if (index == start) {
             throw FormatException('Expected a name at offset $start.');
           }
-          current = _deduplicate(
-            _keySelect(nodes, current, query.substring(start, index)),
-          );
+          current = _keySelect(nodes, current, query.substring(start, index));
         }
       }
     } else if (character == '[') {
@@ -134,7 +134,7 @@ List<JsonNode> _applySelector(
   _BracketSelector selector, {
   required bool recursive,
 }) {
-  final result = switch (selector.kind) {
+  return switch (selector.kind) {
     _SelectorKind.wildcard =>
       recursive
           ? _recursiveWildcard(nodes, current)
@@ -148,7 +148,6 @@ List<JsonNode> _applySelector(
           ? _recursiveIndex(nodes, current, selector.arrayIndex!)
           : _indexSelect(nodes, current, selector.arrayIndex!),
   };
-  return _deduplicate(result);
 }
 
 /// Whether [character] may appear unquoted in a dot identifier.
@@ -334,6 +333,22 @@ List<JsonNode> _wildcard(List<JsonNode> nodes, List<JsonNode> current) {
   return result;
 }
 
+/// Ensures nodes fed into recursive descent are ordered by `flatIndex` so
+/// subtree deduplication via `coveredUntil` never skips an earlier subtree.
+List<JsonNode> _orderedForDescent(List<JsonNode> current) {
+  if (current.length <= 1) return current;
+  var prev = -1;
+  for (var i = 0; i < current.length; i++) {
+    final flat = current[i].flatIndex;
+    if (flat <= prev) {
+      return List<JsonNode>.of(current)
+        ..sort((a, b) => a.flatIndex.compareTo(b.flatIndex));
+    }
+    prev = flat;
+  }
+  return current;
+}
+
 /// Recursively selects descendants with [key], but only inside the subtrees
 /// of the nodes in [current] instead of the whole document.
 List<JsonNode> _recursiveKey(
@@ -341,10 +356,21 @@ List<JsonNode> _recursiveKey(
   List<JsonNode> current,
   String key,
 ) {
+  final ordered = _orderedForDescent(current);
   final result = <JsonNode>[];
-  for (final node in current) {
-    for (final descendant in _descendants(nodes, node)) {
-      if (descendant.key == key) result.add(descendant);
+  var coveredUntil = -1;
+  for (final node in ordered) {
+    if (!node.isCollection) continue;
+    final start = node.flatIndex;
+    if (start <= coveredUntil) continue;
+    final end = node.subtreeEndIndex;
+    if (end <= start) continue;
+    if (end > coveredUntil) coveredUntil = end;
+    for (var i = start + 1; i < end && i < nodes.length; i++) {
+      final descendant = nodes[i];
+      if (!descendant.isClosingBracket && descendant.key == key) {
+        result.add(descendant);
+      }
     }
   }
   return result;
@@ -360,10 +386,25 @@ List<JsonNode> _recursiveIndex(
   List<JsonNode> current,
   int arrayIndex,
 ) {
-  final positions = _positionMap(nodes);
+  final ordered = _orderedForDescent(current);
+  final positions = arrayIndex < 0 ? _positionMap(nodes) : null;
   final result = <JsonNode>[];
-  for (final node in current) {
-    for (final descendant in _descendants(nodes, node)) {
+  var coveredUntil = -1;
+  for (final node in ordered) {
+    if (!node.isCollection) continue;
+    final start = node.flatIndex;
+    if (start <= coveredUntil) continue;
+    final end = node.subtreeEndIndex;
+    if (end <= start) continue;
+    if (end > coveredUntil) coveredUntil = end;
+    for (var i = start + 1; i < end && i < nodes.length; i++) {
+      final descendant = nodes[i];
+      if (descendant.isClosingBracket) continue;
+      if (arrayIndex >= 0) {
+        if (descendant.arrayIndex == arrayIndex) result.add(descendant);
+        continue;
+      }
+      if (descendant.arrayIndex == null) continue;
       final parentId = descendant.parentId;
       if (parentId == null) continue;
       final parentIndex = positions == null
@@ -375,9 +416,10 @@ List<JsonNode> _recursiveIndex(
         continue;
       }
       final count = nodes[parentIndex].childCount;
-      final effective = arrayIndex < 0 ? count + arrayIndex : arrayIndex;
-      if (effective < 0) continue;
-      if (descendant.arrayIndex == effective) result.add(descendant);
+      final effective = count + arrayIndex;
+      if (effective >= 0 && descendant.arrayIndex == effective) {
+        result.add(descendant);
+      }
     }
   }
   return result;
@@ -388,22 +430,22 @@ List<JsonNode> _recursiveWildcard(
   List<JsonNode> nodes,
   List<JsonNode> current,
 ) {
+  final ordered = _orderedForDescent(current);
   final result = <JsonNode>[];
-  for (final node in current) {
-    result.addAll(_descendants(nodes, node));
+  var coveredUntil = -1;
+  for (final node in ordered) {
+    if (!node.isCollection) continue;
+    final start = node.flatIndex;
+    if (start <= coveredUntil) continue;
+    final end = node.subtreeEndIndex;
+    if (end <= start) continue;
+    if (end > coveredUntil) coveredUntil = end;
+    for (var i = start + 1; i < end && i < nodes.length; i++) {
+      final descendant = nodes[i];
+      if (!descendant.isClosingBracket) result.add(descendant);
+    }
   }
   return result;
-}
-
-/// Strict descendants of [root]: every non-closing node in its subtree except
-/// the root itself. Primitives have no descendants.
-Iterable<JsonNode> _descendants(List<JsonNode> nodes, JsonNode root) sync* {
-  if (!root.isCollection) return;
-  final end = root.subtreeEndIndex;
-  for (var i = root.flatIndex + 1; i < end && i < nodes.length; i++) {
-    final node = nodes[i];
-    if (!node.isClosingBracket) yield node;
-  }
 }
 
 /// Maps stable ids to positions, or `null` when ids already equal positions.
@@ -414,12 +456,4 @@ Map<JsonNodeId, int>? _positionMap(List<JsonNode> nodes) {
     }
   }
   return null;
-}
-
-List<JsonNode> _deduplicate(Iterable<JsonNode> nodes) {
-  final seen = <JsonNode>{};
-  return [
-    for (final node in nodes)
-      if (seen.add(node)) node,
-  ];
 }

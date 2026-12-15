@@ -4,8 +4,9 @@ Planned work for `flutter_json_tree`, smallest and most self-contained first.
 The long-term goal is a full JSON editor in the spirit of tools like JSON
 Editor Online, built on top of the read-only viewer without slowing it down.
 
-The package is pre-1.0, so breaking changes land in minor versions. The public
-API is frozen at 1.0.0.
+Before 1.0, minor releases can remove superseded APIs immediately. Each break
+needs a migration example and regression coverage. Patch releases stay
+compatible. Starting with 1.0, breaking changes require a new major version.
 
 Status: ✅ done · 🚧 in progress · ⬜ planned
 
@@ -71,9 +72,6 @@ never released separately; they shipped together with 0.4.0.
 
 Quality-of-life additions on top of 0.4.0.
 
-- ✅ Color picker for hex color values (swatch button in the modal node
-  editor opens a picker dialog with hex field, RGB(A) sliders, and presets
-  for `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA` strings)
 - ✅ Simple path-segment lookup & reveal API (`JsonDocument.nodeAtPath` and
   `JsonTreeController.revealPath(['items', 50, 'id'])`) as an escape-free
   convenience over JSONPath
@@ -104,20 +102,59 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Schema-assisted editing (enum suggestions and required-property hints in
   inline and modal editors)
 
-## 0.7.0 — Multi-mode views (Tree, Code, Table)
+## 0.7.0 — Multi-mode views: standalone panes and a switchable editor (in development)
 
-- ⬜ Text (code) mode alongside tree mode with shared controller/undo history,
-  syntax highlighting, and format/minify
-- ⬜ Table mode for arrays of objects (sortable columns, inline cell editing,
-  toggle back to tree mode)
+- ✅ Standalone `JsonTree`, `JsonCode`, and `JsonTable` with a shared
+  `JsonEditor` host over one document and one undo history
+- ✅ Controllers split by responsibility: `JsonDocumentController` (document,
+  edits, history), per-mode sessions (`JsonTreeSession`, `JsonCodeSession`,
+  `JsonTableSession`), and `JsonEditorController` with guarded mode switching
+- ✅ Typed per-pane options (`JsonTreeOptions`, `JsonCodeOptions`,
+  `JsonTableOptions`), configurable Code indentation, and draft-conflict
+  recovery for stale code drafts
+- ✅ Consistent toolbars, buttons, and shortcuts across modes; suppressing
+  the toolbar still leaves an accessible Apply/Revert route for code drafts
+  (`Ctrl`/`Cmd`+`Enter` plus a compact commit strip)
+- ✅ Code guides, auto-indent, and indent/outdent commands
+- ✅ Code find/replace over the draft source (UTF-16 ranges, fold-aware
+  reveal)
+- ✅ Table find/replace with column scope, row filtering, and validated
+  batch replace
+- ✅ Table row selection (checkboxes, ranges, shared selection bar actions)
+  and a toolbar Copy that targets the selected/active row in displayed order
+- ✅ Mode-specific showcase settings
+- ✅ Hex color picker in Tree and Table, with editable swatches and
+  support for `#RGB`, `#RGBA`, `#RRGGBB`, and `#RRGGBBAA`
+- ✅ Date and time picker for ISO-style strings in Tree and Table. It
+  preserves the existing date/time shape, seconds, fractional precision,
+  and UTC or numeric offset.
 
-## 0.8.0 — Structural Diff view
+- ✅ Clean break from 0.4.0 with a published [migration guide](MIGRATION.md)
 
+## 0.8.0 — Consumer trials and Structural Diff view
+
+- ⬜ Trial custom chrome and independent panes over one document in real consumers
+
+### Carried over from 0.7.0
+
+- ⬜ Responsive "More" menu overflow in `JsonEditorToolbar`
+- ⬜ Table `Ctrl`/`Cmd`+`A` select-all-rows shortcut
+- ⬜ Table find/replace preview before applying
+- ⬜ Showcase column-width, line-number, and fold controls
 - ⬜ Pure-Dart structural JSON diff engine (added, removed, changed, moved)
 - ⬜ Side-by-side and unified diff viewer widgets with jump-to-next-change
   navigation
 
-## 1.0.0 — Stable API freeze
+### Additional value pickers
 
-- ⬜ Public API audit, pre-1.0 deprecation cleanup, migration guide, and
-  performance/accessibility sign-off
+- ⬜ Searchable schema enum picker for longer lists of allowed values
+- ⬜ JSON reference picker that inserts a JSON Pointer or JSONPath to a node
+- ⬜ Duration picker with explicit storage units or ISO 8601 output
+
+## 0.9.0 — Release candidate preparation
+
+- ⬜ Resolve consumer trial findings and keep API churn minimal
+
+## 1.0.0 — Stable API commitment
+
+- ⬜ Stable API commitment, verified against unchanged 0.9 consumer code

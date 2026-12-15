@@ -4,16 +4,19 @@ import 'package:material_ui/material_ui.dart';
 
 import 'json_tree_metrics.dart';
 
-/// Derived layout measurements for tree chrome widgets (`JsonTreeSearchBar`,
-/// `JsonTreeSelectionBar`, `JsonTreeEditBar`, `JsonTreeFooter`, and context
-/// menus) and adaptive row controls scaled from [JsonTreeMetrics].
+/// Derived layout measurements for chrome widgets (`JsonTreeSearchBar`,
+/// `JsonTreeSelectionBar`, `JsonEditorToolbar`, `JsonTreeStatusBar`, and context
+/// menus) and adaptive row controls scaled from [JsonEditorMetrics].
 @immutable
-class JsonTreeChromeMetrics {
-  const JsonTreeChromeMetrics._({
+class JsonEditorChromeMetrics {
+  const JsonEditorChromeMetrics._({
     required this.fontSize,
     required this.secondaryFontSize,
     required this.barPadding,
     required this.buttonExtent,
+    required this.buttonHorizontalPadding,
+    required this.buttonRadius,
+    required this.menuItemHeight,
     required this.toggleExtent,
     required this.clearButtonExtent,
     required this.iconSize,
@@ -29,7 +32,7 @@ class JsonTreeChromeMetrics {
   });
 
   /// Computes chrome measurements derived from [metrics].
-  factory JsonTreeChromeMetrics.from(JsonTreeMetrics metrics) {
+  factory JsonEditorChromeMetrics.from(JsonEditorMetrics metrics) {
     final fontSize = (metrics.fontSize - 1).clamp(11.5, 15.0).toDouble();
     final secondaryFontSize = (fontSize - 0.5).clamp(11.0, 14.0).toDouble();
     final verticalPadding = (metrics.verticalPadding * 0.75 + 1.5)
@@ -38,12 +41,20 @@ class JsonTreeChromeMetrics {
     final horizontalPadding = (metrics.horizontalPadding + 6.0)
         .clamp(6.0, 16.0)
         .toDouble();
-    final buttonExtent = metrics.actionExtent.clamp(20.0, 36.0).toDouble();
-    final toggleExtent = metrics.actionExtent.clamp(20.0, 32.0).toDouble();
-    final clearButtonExtent = (metrics.actionExtent * 0.9)
-        .clamp(18.0, 30.0)
+    final buttonExtent = metrics.actionExtent <= 24
+        ? (metrics.actionExtent + 6.0).clamp(28.0, 30.0).toDouble()
+        : metrics.actionExtent.clamp(30.0, 40.0).toDouble();
+    final buttonHorizontalPadding = (metrics.horizontalPadding + 8.0)
+        .clamp(8.0, 14.0)
         .toDouble();
-    final iconSize = (buttonExtent * 0.65).clamp(13.5, 19.5).toDouble();
+    final buttonRadius = (metrics.borderRadius * 0.6)
+        .clamp(4.0, 8.0)
+        .toDouble();
+    final toggleExtent = metrics.actionExtent.clamp(20.0, 30.0).toDouble();
+    final clearButtonExtent = (metrics.actionExtent * 0.9)
+        .clamp(18.0, 28.0)
+        .toDouble();
+    final iconSize = (buttonExtent * 0.54).clamp(14.0, 18.0).toDouble();
     final toggleIconSize = (toggleExtent * 0.62).clamp(13.0, 18.0).toDouble();
     final toggleFontSize = (fontSize * 0.92).clamp(10.5, 13.5).toDouble();
     final searchInputVerticalPadding = (metrics.verticalPadding * 0.5 + 2.0)
@@ -72,7 +83,7 @@ class JsonTreeChromeMetrics {
         .clamp(8.0, 16.0)
         .toDouble();
 
-    return JsonTreeChromeMetrics._(
+    return JsonEditorChromeMetrics._(
       fontSize: fontSize,
       secondaryFontSize: secondaryFontSize,
       barPadding: EdgeInsets.symmetric(
@@ -80,6 +91,9 @@ class JsonTreeChromeMetrics {
         vertical: verticalPadding,
       ),
       buttonExtent: buttonExtent,
+      buttonHorizontalPadding: buttonHorizontalPadding,
+      buttonRadius: buttonRadius,
+      menuItemHeight: metrics.menuItemHeight,
       toggleExtent: toggleExtent,
       clearButtonExtent: clearButtonExtent,
       iconSize: iconSize,
@@ -96,7 +110,7 @@ class JsonTreeChromeMetrics {
   }
 
   /// Resolves checkbox hit-box extent from [metrics].
-  static double selectionExtentFor(JsonTreeMetrics metrics) =>
+  static double selectionExtentFor(JsonEditorMetrics metrics) =>
       math.max(metrics.actionExtent, 16.0);
 
   /// Resolves adaptive checkbox glyph size from [scaledFontSize] and
@@ -126,6 +140,15 @@ class JsonTreeChromeMetrics {
 
   /// Square hit-box extent for bar action buttons.
   final double buttonExtent;
+
+  /// Horizontal padding inside labeled chrome buttons.
+  final double buttonHorizontalPadding;
+
+  /// Corner radius shared by chrome buttons, menus, and notices.
+  final double buttonRadius;
+
+  /// Row height for shared menu items.
+  final double menuItemHeight;
 
   /// Square extent for search-bar mode toggle buttons.
   final double toggleExtent;

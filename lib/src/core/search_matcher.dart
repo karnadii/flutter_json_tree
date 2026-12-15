@@ -3,7 +3,7 @@ import 'json_node.dart';
 
 /// Pure search text construction and matching, with no Flutter dependency.
 ///
-/// `JsonTreeController` owns caching and match navigation; this class only
+/// `JsonTreeEngine` owns caching and match navigation; this class only
 /// answers what text is searchable for a node and whether a given string
 /// matches the active filter.
 class SearchMatcher {
@@ -17,7 +17,7 @@ class SearchMatcher {
   });
 
   /// Localized labels used for collapsed-collection summaries.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// Whether brackets are part of the searchable text.
   final bool showBrackets;

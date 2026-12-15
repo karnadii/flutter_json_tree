@@ -5,8 +5,8 @@ import 'package:flutter_json_tree/src/core/search_matcher.dart';
 
 void main() {
   group('strings, format, and options', () {
-    test('all JsonTreeStrings fields are independently settable', () {
-      const a = JsonTreeStrings(
+    test('all JsonEditorStrings fields are independently settable', () {
+      const a = JsonEditorStrings(
         copyValue: 'v',
         copyJson: 'j',
         copyPath: 'p',
@@ -101,9 +101,9 @@ void main() {
       expect(a.wholeWord, 'ww');
       expect(a.searchError, 'se');
       expect(a.hashCode, isA<int>());
-      expect(a == JsonTreeStrings.defaults, isFalse);
+      expect(a == JsonEditorStrings.defaults, isFalse);
       expect(
-        JsonTreeStrings.defaults.copySelectedCount(2),
+        JsonEditorStrings.defaults.copySelectedCount(2),
         'Copy selected (2)',
       );
     });
@@ -128,17 +128,12 @@ void main() {
       );
       expect(a.hashCode, isA<int>());
       expect(a == JsonTreeFormat.defaults, isFalse);
-      expect(a.copyWith(clearRootLabel: true).rootLabel, isNull);
+      expect(a.copyWith(rootLabel: () => null).rootLabel, isNull);
       expect(a.copyWith(quoteKeys: false).rootLabel, 'root');
-      expect(JsonTreeFormat.lerp(a, JsonTreeFormat.defaults, 0.2), a);
-      expect(
-        JsonTreeFormat.lerp(a, JsonTreeFormat.defaults, 0.8),
-        JsonTreeFormat.defaults,
-      );
     });
 
     test('search options value semantics', () {
-      const a = JsonTreeSearchOptions(
+      const a = JsonSearchOptions(
         caseSensitive: true,
         regex: true,
         wholeWord: true,
@@ -147,27 +142,29 @@ void main() {
       expect(a.toString(), contains('caseSensitive'));
       expect(
         a,
-        const JsonTreeSearchOptions(
+        const JsonSearchOptions(
           caseSensitive: true,
           regex: true,
           wholeWord: true,
         ),
       );
       expect(a.hashCode, isA<int>());
-      expect(a == JsonTreeSearchOptions.defaults, isFalse);
+      expect(a == JsonSearchOptions.defaults, isFalse);
     });
 
     test('localization delegate', () {
-      const strings = JsonTreeStrings(copied: 'ok');
-      const delegate = JsonTreeStringsDelegate(strings);
+      const strings = JsonEditorStrings(copied: 'ok');
+      const delegate = JsonEditorStringsDelegate(strings);
       expect(delegate.isSupported(const Locale('id')), isTrue);
       expect(delegate.load(const Locale('id')), completion(strings));
       expect(
-        delegate.shouldReload(const JsonTreeStringsDelegate(strings)),
+        delegate.shouldReload(const JsonEditorStringsDelegate(strings)),
         isFalse,
       );
       expect(
-        delegate.shouldReload(const JsonTreeStringsDelegate(JsonTreeStrings())),
+        delegate.shouldReload(
+          const JsonEditorStringsDelegate(JsonEditorStrings()),
+        ),
         isTrue,
       );
     });
@@ -175,7 +172,7 @@ void main() {
 
   group('core edge cases', () {
     test('empty document and node invariants', () {
-      final empty = JsonDocument(const []);
+      final empty = JsonDocument.empty();
       expect(empty.isEmpty, isTrue);
       expect(empty.isNotEmpty, isFalse);
       expect(empty.root, isNull);
@@ -194,29 +191,29 @@ void main() {
     });
 
     test('node kind and bracket accessors', () {
-      final node = JsonDocument.parse({'a': 1}).nodes[1];
+      final node = JsonDocument.fromValue({'a': 1}).nodes[1];
       expect(node.key, 'a');
       expect(node.isObject, isFalse);
       expect(node.isArray, isFalse);
       expect(node.isCircularReference, isFalse);
       expect(node.openBracket, '');
-      final arr = JsonDocument.parse([1]).nodes.first;
+      final arr = JsonDocument.fromValue([1]).nodes.first;
       expect(arr.isArray, isTrue);
       expect(arr.openBracket, '[');
       expect(arr.closeBracket, ']');
-      final closing = JsonDocument.parse([1]).nodes.last;
+      final closing = JsonDocument.fromValue([1]).nodes.last;
       expect(closing.closesObject, isFalse);
       expect(closing.closeBracket, ']');
-      final objClose = JsonDocument.parse({'a': 1}).nodes.last;
+      final objClose = JsonDocument.fromValue({'a': 1}).nodes.last;
       expect(objClose.closesObject, isTrue);
     });
 
     test('parser rejects unsupported input and decodes strings', () {
-      expect(() => JsonDocument.parse(DateTime.now()), throwsArgumentError);
+      expect(() => JsonDocument.fromValue(DateTime.now()), throwsArgumentError);
       expect(JsonDocument.parse('{"a":1}').root!.isObject, isTrue);
       expect(
-        () => JsonDocument.parse({'a': 1}, maxDepth: -1),
-        throwsFormatException,
+        () => JsonDocument.fromValue({'a': 1}, maxDepth: -1),
+        throwsArgumentError,
       );
     });
 
@@ -228,32 +225,32 @@ void main() {
         path: r'$',
         value: DateTime(2020),
       );
-      expect(JsonDocument([node]).encodeNode(node), isA<String>());
+      expect(JsonDocument.fromNodes([node]).encodeNode(node), isA<String>());
     });
   });
 
   group('painter and selection edge values', () {
     test('guide style metrics and equality branches', () {
-      const a = JsonTreeGuideStyle(
+      const a = JsonEditorGuideStyle(
         visible: true,
-        pattern: JsonTreeGuidePattern.solid,
+        pattern: JsonEditorGuidePattern.solid,
       );
       expect(
         a ==
-            const JsonTreeGuideStyle(
+            const JsonEditorGuideStyle(
               visible: true,
-              pattern: JsonTreeGuidePattern.solid,
+              pattern: JsonEditorGuidePattern.solid,
             ),
         isTrue,
       );
-      expect(JsonTreeGuideStyle.lerp(a, a, 0.5), a);
+      expect(JsonEditorGuideStyle.lerp(a, a, 0.5), a);
     });
   });
 
   group('search matcher', () {
     test('honors an already-lowercased fast-path input', () {
       const matcher = SearchMatcher(
-        strings: JsonTreeStrings.defaults,
+        strings: JsonEditorStrings.defaults,
         showBrackets: true,
       );
       expect(

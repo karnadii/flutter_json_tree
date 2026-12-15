@@ -4,11 +4,12 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import '../core/json_edit.dart';
+import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
+import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'json_tree_value_display.dart';
+import 'json_editor_value_display.dart';
 
 /// Maximum number of leading characters scanned for search highlights.
 ///
@@ -22,6 +23,7 @@ class _RowSegment {
     required this.text,
     required this.style,
     this.recognizer,
+    this.isKey = false,
     this.isValue = false,
     this.isSeparator = false,
     this.valueDisplay,
@@ -31,9 +33,10 @@ class _RowSegment {
   final String text;
   final TextStyle style;
   final TapGestureRecognizer? recognizer;
+  final bool isKey;
   final bool isValue;
   final bool isSeparator;
-  final JsonTreeValueDisplay? valueDisplay;
+  final JsonEditorValueDisplay? valueDisplay;
 
   /// Whether this segment is wrapped in BiDi isolate controls in RTL text.
   ///
@@ -56,6 +59,8 @@ class RowSpanDetails {
     required this.separatorSpans,
     required this.valueSpans,
     required this.keyPrefixEndOffset,
+    this.keyRange,
+    this.valueRange,
   });
 
   /// Every span of the row in visual order.
@@ -76,6 +81,14 @@ class RowSpanDetails {
   /// can be compared with `RenderParagraph.getPositionForOffset` in both
   /// directions.
   final int keyPrefixEndOffset;
+
+  /// Rendered UTF-16 range of the object key token, or `null` when the row
+  /// has no property key.
+  final ({int start, int end})? keyRange;
+
+  /// Rendered UTF-16 range of the value or bracket token, or `null` when none
+  /// is rendered.
+  final ({int start, int end})? valueRange;
 }
 
 void _appendRange(List<InlineSpan> target, List<InlineSpan> source, int from) {
@@ -84,14 +97,20 @@ void _appendRange(List<InlineSpan> target, List<InlineSpan> source, int from) {
   }
 }
 
-final RegExp _plainAsciiLetters = RegExp(r'^[A-Za-z]+$');
-
 /// Whether [s] contains only ASCII letters, and at least one character.
 ///
 /// Such unquoted keys carry no boundary neutrals, so BiDi resolution keeps
 /// them contiguous with the separator without an explicit isolate.
-bool _isPlainAsciiLetters(String s) =>
-    s.isNotEmpty && _plainAsciiLetters.hasMatch(s);
+bool _isPlainAsciiLetters(String s) {
+  if (s.isEmpty) return false;
+  for (var i = 0; i < s.length; i++) {
+    final code = s.codeUnitAt(i);
+    if (!((code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A))) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /// Builds the rich text spans for a single row, including search highlighting
 /// and validated URL link recognizers.
@@ -115,8 +134,9 @@ bool _isPlainAsciiLetters(String s) =>
 /// characters.
 List<InlineSpan> buildRowSpans({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
   required bool isExpanded,
   required RegExp? searchRegExp,
   required Color matchColor,
@@ -124,12 +144,13 @@ List<InlineSpan> buildRowSpans({
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
   InlineSpan? leadingValueSpan,
-  JsonTreeValueDisplay? valueDisplay,
+  JsonEditorValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
   Color? errorDecorationColor,
-}) => buildRowSpansDetailed(
+}) => _buildRowSpansImpl(
   node: node,
   style: style,
+  format: format,
   strings: strings,
   isExpanded: isExpanded,
   searchRegExp: searchRegExp,
@@ -141,6 +162,7 @@ List<InlineSpan> buildRowSpans({
   valueDisplay: valueDisplay,
   textDirection: textDirection,
   errorDecorationColor: errorDecorationColor,
+  collectSplitSpans: false,
 ).spans;
 
 /// Builds the row spans together with their key/separator/value splits.
@@ -151,8 +173,9 @@ List<InlineSpan> buildRowSpans({
 @internal
 RowSpanDetails buildRowSpansDetailed({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
   required bool isExpanded,
   required RegExp? searchRegExp,
   required Color matchColor,
@@ -160,7 +183,7 @@ RowSpanDetails buildRowSpansDetailed({
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
   InlineSpan? leadingValueSpan,
-  JsonTreeValueDisplay? valueDisplay,
+  JsonEditorValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
   JsonTreeEditField? hoveredField,
   Color? hoverFill,
@@ -168,7 +191,52 @@ RowSpanDetails buildRowSpansDetailed({
   Color? focusFill,
   Color? focusUnderlineColor,
   Color? errorDecorationColor,
+}) => _buildRowSpansImpl(
+  node: node,
+  style: style,
+  format: format,
+  strings: strings,
+  isExpanded: isExpanded,
+  searchRegExp: searchRegExp,
+  matchColor: matchColor,
+  matchTextColor: matchTextColor,
+  linkUrl: linkUrl,
+  linkRecognizer: linkRecognizer,
+  leadingValueSpan: leadingValueSpan,
+  valueDisplay: valueDisplay,
+  textDirection: textDirection,
+  hoveredField: hoveredField,
+  hoverFill: hoverFill,
+  focusedField: focusedField,
+  focusFill: focusFill,
+  focusUnderlineColor: focusUnderlineColor,
+  errorDecorationColor: errorDecorationColor,
+  collectSplitSpans: true,
+);
+
+RowSpanDetails _buildRowSpansImpl({
+  required JsonNode node,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
+  required bool isExpanded,
+  required RegExp? searchRegExp,
+  required Color matchColor,
+  Color? matchTextColor,
+  String? linkUrl,
+  TapGestureRecognizer? linkRecognizer,
+  InlineSpan? leadingValueSpan,
+  JsonEditorValueDisplay? valueDisplay,
+  TextDirection textDirection = TextDirection.ltr,
+  JsonTreeEditField? hoveredField,
+  Color? hoverFill,
+  JsonTreeEditField? focusedField,
+  Color? focusFill,
+  Color? focusUnderlineColor,
+  Color? errorDecorationColor,
+  required bool collectSplitSpans,
 }) {
+  final isolate = textDirection == TextDirection.rtl;
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
 
@@ -179,10 +247,10 @@ RowSpanDetails buildRowSpansDetailed({
       !node.isClosingBracket;
   final String? effectiveRootLabel;
   if (isRoot) {
-    final configured = style.format.rootLabel;
+    final configured = format.rootLabel;
     if (configured != null && configured.isNotEmpty) {
       effectiveRootLabel = configured;
-    } else if (!style.format.showBrackets && node.isCollection && isExpanded) {
+    } else if (!format.showBrackets && node.isCollection && isExpanded) {
       effectiveRootLabel = r'$';
     } else {
       effectiveRootLabel = null;
@@ -194,18 +262,18 @@ RowSpanDetails buildRowSpansDetailed({
   final String keyText;
   String? separatorText;
   if (node.key != null) {
-    keyText = style.format.quoteKeys ? '"${node.key}"' : node.key!;
-    separatorText = style.format.keyValueSeparator;
+    keyText = format.quoteKeys ? '"${node.key}"' : node.key!;
+    separatorText = format.keyValueSeparator;
   } else if (node.arrayIndex != null &&
-      style.format.showArrayIndices &&
+      format.showArrayIndices &&
       !node.isRangeChunk) {
     keyText = '[${node.arrayIndex}]';
-    separatorText = style.format.keyValueSeparator;
+    separatorText = format.keyValueSeparator;
   } else if (effectiveRootLabel != null) {
     final omitSeparator =
-        node.isCollection && isExpanded && !style.format.showBrackets;
+        node.isCollection && isExpanded && !format.showBrackets;
     keyText = effectiveRootLabel;
-    separatorText = omitSeparator ? null : style.format.keyValueSeparator;
+    separatorText = omitSeparator ? null : format.keyValueSeparator;
   } else {
     keyText = '';
     separatorText = null;
@@ -238,7 +306,8 @@ RowSpanDetails buildRowSpansDetailed({
       _RowSegment(
         text: keyText,
         style: effectiveKeyStyle,
-        isolateBidi: !_isPlainAsciiLetters(keyText),
+        isKey: node.key != null,
+        isolateBidi: isolate && !_isPlainAsciiLetters(keyText),
       ),
     );
   }
@@ -319,7 +388,7 @@ RowSpanDetails buildRowSpansDetailed({
       }
     case JsonNodeKind.object:
     case JsonNodeKind.array:
-      final showBrackets = style.format.showBrackets;
+      final showBrackets = format.showBrackets;
       if (node.rangeLabel != null) {
         segments.add(
           _withValueDisplay(
@@ -347,6 +416,7 @@ RowSpanDetails buildRowSpansDetailed({
               text: _collectionSummary(
                 node: node,
                 style: style,
+                format: format,
                 strings: strings,
               ),
               style: bracket,
@@ -358,33 +428,57 @@ RowSpanDetails buildRowSpansDetailed({
         );
       }
     case JsonNodeKind.closingBracket:
-      if (style.format.showBrackets) {
-        segments.add(_RowSegment(text: node.closeBracket, style: bracket));
+      if (format.showBrackets) {
+        segments.add(
+          _RowSegment(text: node.closeBracket, style: bracket, isValue: true),
+        );
       }
   }
 
   // Search offsets are computed against the marker-free text so queries that
-  // span segment boundaries keep matching at exact character offsets.
-  final fullText = segments.map((segment) => segment.text).join();
-  final scanLength = math.min(fullText.length, kMaxHighlightChars);
-  final matches = searchRegExp == null
-      ? const <RegExpMatch>[]
-      : searchRegExp.allMatches(fullText.substring(0, scanLength)).toList();
+  // span segment boundaries keep matching at exact character offsets. Avoid
+  // concatenating segments when no search is active, and cap concatenation
+  // at kMaxHighlightChars when searching.
+  final List<RegExpMatch> matches;
+  if (searchRegExp == null) {
+    matches = const <RegExpMatch>[];
+  } else {
+    final buf = StringBuffer();
+    var remaining = kMaxHighlightChars;
+    for (final segment in segments) {
+      if (remaining <= 0) break;
+      final t = segment.text;
+      if (t.length <= remaining) {
+        buf.write(t);
+        remaining -= t.length;
+      } else {
+        buf.write(t.substring(0, remaining));
+        remaining = 0;
+      }
+    }
+    matches = buf.isEmpty
+        ? const <RegExpMatch>[]
+        : searchRegExp.allMatches(buf.toString()).toList();
+  }
 
-  final isolate = textDirection == TextDirection.rtl;
   final spans = <InlineSpan>[];
-  final keySpans = <InlineSpan>[];
-  final separatorSpans = <InlineSpan>[];
-  final valueSpans = <InlineSpan>[];
+  final keySpans = collectSplitSpans ? <InlineSpan>[] : const <InlineSpan>[];
+  final separatorSpans = collectSplitSpans
+      ? <InlineSpan>[]
+      : const <InlineSpan>[];
+  final valueSpans = collectSplitSpans ? <InlineSpan>[] : const <InlineSpan>[];
   var keyPrefixEndOffset = 0;
+  ({int start, int end})? keyRange;
+  ({int start, int end})? valueRange;
   var valueStarted = false;
   var segmentStart = 0;
+  var renderedOffset = 0;
   var insertedLeadingValue = false;
   for (final segment in segments) {
     final leading = segment.valueDisplay?.leading;
     final trailing = segment.valueDisplay?.trailing;
     final firstSpan = spans.length;
-    final segmentOffset = segmentStart;
+    final segmentRenderedStart = renderedOffset;
     if (segment.text.isEmpty) {
       if (leading != null) spans.add(leading);
       if (trailing != null) spans.add(trailing);
@@ -399,56 +493,82 @@ RowSpanDetails buildRowSpansDetailed({
       final wrapsBidi = isolate && segment.isolateBidi;
       if (wrapsBidi) spans.add(TextSpan(text: '\u2068', style: segment.style));
       final segmentEnd = segmentStart + segment.text.length;
-      final ranges = <({int start, int end})>[];
-      for (final match in matches) {
-        if (match.start == match.end) continue;
-        final from = math.max(segmentStart, match.start);
-        final to = math.min(segmentEnd, match.end);
-        if (to > from) {
-          ranges.add((start: from - segmentStart, end: to - segmentStart));
+      if (matches.isEmpty) {
+        spans.add(_span(segment, segment.text));
+      } else {
+        final ranges = <({int start, int end})>[];
+        for (final match in matches) {
+          if (match.start == match.end) continue;
+          final from = math.max(segmentStart, match.start);
+          final to = math.min(segmentEnd, match.end);
+          if (to > from) {
+            ranges.add((start: from - segmentStart, end: to - segmentStart));
+          }
         }
-      }
-      ranges.sort((a, b) => a.start.compareTo(b.start));
+        if (ranges.length > 1) {
+          ranges.sort((a, b) => a.start.compareTo(b.start));
+        }
 
-      var cursor = 0;
-      for (final range in ranges) {
-        if (range.start < cursor || range.start > segment.text.length) {
-          continue;
-        }
-        if (range.start > cursor) {
+        var cursor = 0;
+        for (final range in ranges) {
+          if (range.start < cursor || range.start > segment.text.length) {
+            continue;
+          }
+          if (range.start > cursor) {
+            spans.add(
+              _span(segment, segment.text.substring(cursor, range.start)),
+            );
+          }
           spans.add(
-            _span(segment, segment.text.substring(cursor, range.start)),
+            _span(
+              segment,
+              segment.text.substring(range.start, range.end),
+              highlight: true,
+              matchColor: matchColor,
+              matchTextColor: matchTextColor,
+            ),
+          );
+          cursor = range.end;
+        }
+        if (cursor < segment.text.length) {
+          spans.add(
+            _span(
+              segment,
+              cursor == 0 ? segment.text : segment.text.substring(cursor),
+            ),
           );
         }
-        spans.add(
-          _span(
-            segment,
-            segment.text.substring(range.start, range.end),
-            highlight: true,
-            matchColor: matchColor,
-            matchTextColor: matchTextColor,
-          ),
-        );
-        cursor = range.end;
-      }
-      if (cursor < segment.text.length) {
-        spans.add(_span(segment, segment.text.substring(cursor)));
       }
       if (wrapsBidi) spans.add(TextSpan(text: '\u2069', style: segment.style));
       if (trailing != null) spans.add(trailing);
       segmentStart = segmentEnd;
     }
-    if (segment.isValue) {
-      if (!valueStarted) {
-        valueStarted = true;
-        keyPrefixEndOffset = segmentOffset;
+    for (var i = firstSpan; i < spans.length; i++) {
+      final span = spans[i];
+      renderedOffset += span is TextSpan ? (span.text?.length ?? 0) : 1;
+    }
+    if (collectSplitSpans) {
+      if (segment.isKey && renderedOffset > segmentRenderedStart) {
+        keyRange = (start: segmentRenderedStart, end: renderedOffset);
       }
-      _appendRange(valueSpans, spans, firstSpan);
-    } else if (segment.isSeparator) {
-      _appendRange(separatorSpans, spans, firstSpan);
-      _appendRange(keySpans, spans, firstSpan);
-    } else {
-      _appendRange(keySpans, spans, firstSpan);
+      if (segment.isValue) {
+        if (!valueStarted) {
+          valueStarted = true;
+          keyPrefixEndOffset = segmentRenderedStart;
+        }
+        if (renderedOffset > segmentRenderedStart) {
+          valueRange = (
+            start: valueRange?.start ?? segmentRenderedStart,
+            end: renderedOffset,
+          );
+        }
+        _appendRange(valueSpans, spans, firstSpan);
+      } else if (segment.isSeparator) {
+        _appendRange(separatorSpans, spans, firstSpan);
+        _appendRange(keySpans, spans, firstSpan);
+      } else {
+        _appendRange(keySpans, spans, firstSpan);
+      }
     }
   }
   return RowSpanDetails(
@@ -457,6 +577,8 @@ RowSpanDetails buildRowSpansDetailed({
     separatorSpans: separatorSpans,
     valueSpans: valueSpans,
     keyPrefixEndOffset: keyPrefixEndOffset,
+    keyRange: keyRange,
+    valueRange: valueRange,
   );
 }
 
@@ -467,8 +589,9 @@ RowSpanDetails buildRowSpansDetailed({
 /// summary, and expanded collections render only their opening bracket.
 String defaultRowValueText({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
   required bool isExpanded,
 }) {
   switch (node.kind) {
@@ -484,33 +607,39 @@ String defaultRowValueText({
     case JsonNodeKind.array:
       if (node.rangeLabel != null) return node.rangeLabel!;
       if (isExpanded) {
-        return style.format.showBrackets ? node.openBracket : '';
+        return format.showBrackets ? node.openBracket : '';
       }
-      return _collectionSummary(node: node, style: style, strings: strings);
+      return _collectionSummary(
+        node: node,
+        style: style,
+        format: format,
+        strings: strings,
+      );
     case JsonNodeKind.closingBracket:
-      return style.format.showBrackets ? node.closeBracket : '';
+      return format.showBrackets ? node.closeBracket : '';
   }
 }
 
 String _collectionSummary({
   required JsonNode node,
-  required JsonTreeStyle style,
-  required JsonTreeStrings strings,
+  required JsonEditorStyle style,
+  required JsonTreeFormat format,
+  required JsonEditorStrings strings,
 }) {
   final label = strings.childrenLabel(
     isObject: node.isObject,
     count: node.childCount,
   );
   final summary = StringBuffer();
-  if (style.format.showBrackets) summary.write('${node.openBracket} ');
+  if (format.showBrackets) summary.write('${node.openBracket} ');
   summary.write('${node.childCount} $label');
-  if (style.format.showBrackets) summary.write(' ${node.closeBracket}');
+  if (format.showBrackets) summary.write(' ${node.closeBracket}');
   return summary.toString();
 }
 
 _RowSegment _withValueDisplay(
   _RowSegment segment,
-  JsonTreeValueDisplay? display,
+  JsonEditorValueDisplay? display,
 ) {
   if (display == null) return segment;
   final style = display.style;
@@ -526,7 +655,7 @@ _RowSegment _withValueDisplay(
 
 _RowSegment _valueSegment(
   JsonNode node,
-  JsonTreeStyle style, {
+  JsonEditorStyle style, {
   String? linkUrl,
   TapGestureRecognizer? linkRecognizer,
 }) {

@@ -3,17 +3,17 @@ import 'package:material_ui/material_ui.dart';
 /// Optional per-token [TextStyle] overrides for JSON syntax elements.
 ///
 /// Each field is merged over the token style resolved from
-/// `JsonTreePalette` by `JsonTreeStyle`, so an override wins over the palette
+/// `JsonEditorPalette` by `JsonEditorStyle`, so an override wins over the palette
 /// color for every property it sets. For example, a bold key style only needs
 /// `TextStyle(fontWeight: FontWeight.bold)` to keep the palette's key color.
 ///
 /// Do not change [TextStyle.fontSize] or [TextStyle.height] here: row extents
-/// are computed from `JsonTreeMetrics`. Weight, style, decoration, color,
+/// are computed from `JsonEditorMetrics`. Weight, style, decoration, color,
 /// letter spacing, and font features are safe to override.
 @immutable
-class JsonTreeTokenStyles {
+final class JsonEditorTokenStyles {
   /// Creates per-token style overrides. Unset tokens keep their palette style.
-  const JsonTreeTokenStyles({
+  const JsonEditorTokenStyles({
     this.key,
     this.string,
     this.number,
@@ -25,7 +25,7 @@ class JsonTreeTokenStyles {
   });
 
   /// No overrides; every token keeps its palette-derived style.
-  static const JsonTreeTokenStyles defaults = JsonTreeTokenStyles();
+  static const JsonEditorTokenStyles defaults = JsonEditorTokenStyles();
 
   /// Override for object keys and array-index prefixes.
   final TextStyle? key;
@@ -56,41 +56,43 @@ class JsonTreeTokenStyles {
 
   /// Returns a copy with the given fields replaced.
   ///
-  /// Passing `null` keeps the current value, matching Flutter's usual
-  /// `copyWith` behavior.
-  JsonTreeTokenStyles copyWith({
-    TextStyle? key,
-    TextStyle? string,
-    TextStyle? number,
-    TextStyle? boolean,
-    TextStyle? nullValue,
-    TextStyle? bracket,
-    TextStyle? link,
-    TextStyle? circularReference,
+  /// Every field is nullable: omit a parameter to keep the current value,
+  /// pass `() => null` to clear it, or pass `() => style` to set it.
+  JsonEditorTokenStyles copyWith({
+    ValueGetter<TextStyle?>? key,
+    ValueGetter<TextStyle?>? string,
+    ValueGetter<TextStyle?>? number,
+    ValueGetter<TextStyle?>? boolean,
+    ValueGetter<TextStyle?>? nullValue,
+    ValueGetter<TextStyle?>? bracket,
+    ValueGetter<TextStyle?>? link,
+    ValueGetter<TextStyle?>? circularReference,
   }) {
-    return JsonTreeTokenStyles(
-      key: key ?? this.key,
-      string: string ?? this.string,
-      number: number ?? this.number,
-      boolean: boolean ?? this.boolean,
-      nullValue: nullValue ?? this.nullValue,
-      bracket: bracket ?? this.bracket,
-      link: link ?? this.link,
-      circularReference: circularReference ?? this.circularReference,
+    return JsonEditorTokenStyles(
+      key: key == null ? this.key : key(),
+      string: string == null ? this.string : string(),
+      number: number == null ? this.number : number(),
+      boolean: boolean == null ? this.boolean : boolean(),
+      nullValue: nullValue == null ? this.nullValue : nullValue(),
+      bracket: bracket == null ? this.bracket : bracket(),
+      link: link == null ? this.link : link(),
+      circularReference: circularReference == null
+          ? this.circularReference
+          : circularReference(),
     );
   }
 
   /// Linearly interpolates between two token style sets.
-  static JsonTreeTokenStyles? lerp(
-    JsonTreeTokenStyles? a,
-    JsonTreeTokenStyles? b,
+  static JsonEditorTokenStyles? lerp(
+    JsonEditorTokenStyles? a,
+    JsonEditorTokenStyles? b,
     double t,
   ) {
     if (a == null) return b;
     if (b == null) return a;
     if (t <= 0) return a;
     if (t >= 1) return b;
-    return JsonTreeTokenStyles(
+    return JsonEditorTokenStyles(
       key: TextStyle.lerp(a.key, b.key, t),
       string: TextStyle.lerp(a.string, b.string, t),
       number: TextStyle.lerp(a.number, b.number, t),
@@ -109,7 +111,7 @@ class JsonTreeTokenStyles {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeTokenStyles &&
+      other is JsonEditorTokenStyles &&
           key == other.key &&
           string == other.string &&
           number == other.number &&

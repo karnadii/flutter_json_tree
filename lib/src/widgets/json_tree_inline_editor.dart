@@ -5,11 +5,12 @@ import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import '../core/json_edit.dart';
+import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'json_tree_value_typing.dart';
+import 'chrome/json_editor_menu.dart';
+import 'json_value_typing.dart';
 import 'row_text_builder.dart';
 
 /// Inline text field for editing a row's key or value.
@@ -59,13 +60,13 @@ class JsonTreeInlineEditor extends StatefulWidget {
   final bool isProvisional;
 
   /// Resolved tree style.
-  final JsonTreeStyle style;
+  final JsonEditorStyle style;
 
   /// Localized strings.
-  final JsonTreeStrings strings;
+  final JsonEditorStrings strings;
 
   /// How typed text maps to JSON values.
-  final JsonTreeValueTyping valueTyping;
+  final JsonValueTyping valueTyping;
 
   /// Fixed row height; the editor never exceeds it.
   final double rowHeight;
@@ -173,6 +174,7 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
     required TextStyle textStyle,
     required double maxWidth,
     String? hint,
+    bool hasSuffix = false,
   }) {
     final sample = text.isNotEmpty ? text : (hint ?? 'MM');
     final painter = TextPainter(
@@ -186,11 +188,12 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
       maxLines: 1,
     )..layout();
     // Account for horizontal padding (8px), 1px border on each side (2px),
-    // caret width (1.5px), and a small subpixel buffer so long strings never
-    // scroll horizontally before hitting [maxWidth].
-    final measured = painter.width.ceilToDouble() + 16;
+    // caret width (1.5px), optional enum dropdown suffix (24px), and a small
+    // subpixel buffer so long strings never scroll horizontally before hitting
+    // [maxWidth].
+    final measured = painter.width.ceilToDouble() + 16 + (hasSuffix ? 24 : 0);
     painter.dispose();
-    final minWidth = math.min(28.0, maxWidth);
+    final minWidth = math.min(hasSuffix ? 52.0 : 28.0, maxWidth);
     return measured.clamp(minWidth, math.max(minWidth, maxWidth));
   }
 
@@ -271,10 +274,12 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
           value,
     ];
     if (candidates.isEmpty) return null;
-    // Not a PopupMenuButton: its button would take focus and the inline
-    // session would commit on blur before a value is picked. A
-    // non-focusable button + showMenu keeps the text field (and session)
-    // alive while the menu is open.
+    // Not a menu-button trigger: its button would take focus and the
+    // inline session would commit on blur before a value is picked. A
+    // non-focusable trigger + the positioned shared menu keeps the text
+    // field (and session) alive while the menu is open; the tree defers
+    // commit-on-blur via onEnumMenuOpen, and focus returns to the field
+    // when the menu closes.
     return Builder(
       builder: (context) => Tooltip(
         message: widget.strings.edit.allowedValues,
@@ -283,27 +288,29 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
           onTap: () async {
             final box = context.findRenderObject()! as RenderBox;
             final rect = box.localToGlobal(Offset.zero) & box.size;
+            Object? value;
             widget.onEnumMenuOpen?.call(true);
-            final value = await showMenu<Object?>(
-              context: context,
-              position: RelativeRect.fromRect(
-                rect,
-                Offset.zero & MediaQuery.sizeOf(context),
-              ),
-              items: [
-                for (final candidate in candidates)
-                  PopupMenuItem<Object?>(
-                    value: candidate,
-                    height: 32,
-                    child: Text(candidate is String ? candidate : '$candidate'),
-                  ),
-              ],
-            );
-            widget.onEnumMenuOpen?.call(false);
+            try {
+              await showJsonEditorPositionedMenu(
+                context,
+                position: Offset(rect.left, rect.bottom),
+                style: widget.style,
+                items: [
+                  for (final candidate in candidates)
+                    JsonEditorMenuItem(
+                      label: candidate is String ? candidate : '$candidate',
+                      onInvoke: () => value = candidate,
+                    ),
+                ],
+              );
+            } finally {
+              widget.onEnumMenuOpen?.call(false);
+            }
             if (!context.mounted) return;
             widget.focusNode.requestFocus();
-            if (value == null) return;
-            final text = value is String ? value : '$value';
+            final picked = value;
+            if (picked == null) return;
+            final text = picked is String ? picked : '$picked';
             widget.controller.text = text;
             widget.onChanged(text);
           },
@@ -330,15 +337,22 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
     final hasError = widget.error != null;
     final borderColor = hasError
         ? (palette.error ?? scheme.error)
+        : widget.isProvisional
+        ? palette.focusRing.withValues(alpha: 0.9)
         : palette.focusRing.withValues(alpha: 0.75);
     final fillColor = hasError
         ? scheme.errorContainer.withValues(alpha: 0.45)
+        : widget.isProvisional
+        ? palette.focusRing.withValues(alpha: 0.2)
         : palette.focusRing.withValues(alpha: 0.14);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: fillColor,
-        border: Border.all(color: borderColor),
-        borderRadius: BorderRadius.circular(3),
+        border: Border.all(
+          color: borderColor,
+          width: widget.isProvisional ? 1.5 : 1,
+        ),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -360,7 +374,7 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
         !isKey &&
         !widget.isProvisional &&
         node.kind == JsonNodeKind.string &&
-        widget.valueTyping == JsonTreeValueTyping.preserve;
+        widget.valueTyping == JsonValueTyping.preserve;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -414,12 +428,17 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
               28.0,
               constraints.maxWidth - keyWidth - quotesWidth - 4,
             );
+            final hasEnumSuffix =
+                widget.enumValues != null &&
+                widget.enumValues!.isNotEmpty &&
+                !widget.isProvisional;
             final fieldWidth = _measureFieldWidth(
               context,
               text: widget.controller.text,
               textStyle: textStyle,
               maxWidth: availableForValue,
               hint: hint,
+              hasSuffix: hasEnumSuffix,
             );
             return Row(
               crossAxisAlignment: CrossAxisAlignment.center,

@@ -5,6 +5,28 @@ import 'package:flutter_json_tree_example/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  uiCustomChromeTests();
+  testWidgets('showcase modes have usable data and hide tree-only actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const JsonTreeExampleApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Table'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alex'), findsOneWidget);
+    expect(find.byTooltip('Hide Search (Ctrl+F)'), findsNothing);
+    await tester.tap(find.text('Code'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JsonCode), findsOneWidget);
+    await tester.tap(find.text('Tree'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JsonTreeSearchBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'wide viewport renders inspector sidebar and tree without overflow',
     (tester) async {
@@ -115,7 +137,9 @@ void main() {
     JsonTree tree() => tester.widget<JsonTree>(find.byType(JsonTree));
 
     expect(tree().readOnly, isTrue);
-    expect(find.byType(JsonTreeEditBar), findsNothing);
+    // The shared toolbar is present in read-only mode (history hidden).
+    expect(find.byType(JsonEditorToolbar), findsOneWidget);
+    expect(find.byTooltip('Undo'), findsNothing);
 
     final panelScrollable = find
         .descendant(
@@ -137,7 +161,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tree().readOnly, isFalse);
-    expect(find.byType(JsonTreeEditBar), findsOneWidget);
+    expect(find.byType(JsonEditorToolbar), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.textContaining('Infer'),
@@ -146,11 +170,14 @@ void main() {
     );
     await tester.tap(find.textContaining('Infer'));
     await tester.pumpAndSettle();
-    expect(tree().valueTyping, JsonTreeValueTyping.infer);
+    expect(tree().options.valueTyping, JsonValueTyping.infer);
 
     await tester.tap(find.text('Inline'));
     await tester.pumpAndSettle();
-    expect(tree().editorPresentation, JsonTreeEditorPresentation.inline);
+    expect(
+      tree().options.editorPresentation,
+      JsonTreeEditorPresentation.inline,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -172,6 +199,63 @@ void main() {
       tester.widget<ListView>(find.byType(ListView).first).itemExtent,
       lessThanOrEqualTo(20),
     );
+    expect(tester.takeException(), isNull);
+  });
+}
+
+// UI-04: custom chrome drives the editor through the public session API.
+void _tallView(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1280, 3000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+Future<void> _toggleSwitch(WidgetTester tester, Finder rowText) async {
+  final panel = find
+      .descendant(
+        of: find.byType(ControlsPanel),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  await tester.scrollUntilVisible(rowText, 400, scrollable: panel);
+  final row = find.ancestor(of: rowText, matching: find.byType(Row));
+  await tester.tap(
+    find.descendant(of: row.first, matching: find.byType(Switch)),
+  );
+  await tester.pumpAndSettle();
+}
+
+void uiCustomChromeTests() {
+  testWidgets('UI-04 custom chrome Undo uses Code typing history, not the '
+      'document', (tester) async {
+    _tallView(tester);
+    await tester.pumpWidget(const JsonTreeExampleApp());
+    await tester.pumpAndSettle();
+    await _toggleSwitch(tester, find.text('Editable'));
+    await _toggleSwitch(tester, find.textContaining('Hide every built-in bar'));
+    expect(find.byType(JsonEditorToolbar), findsNothing);
+
+    final editor = tester.widget<JsonEditor>(find.byType(JsonEditor));
+    final controller = editor.controller!;
+    final document = controller.document;
+    controller.requestMode(JsonEditorMode.code);
+    await tester.pumpAndSettle();
+
+    final code = controller.codeSession;
+    expect(code.canUndo, isFalse);
+    expect(document.canUndo, isFalse);
+    await tester.enterText(
+      find.byKey(const ValueKey('jsonCodeField')),
+      '{"typed":1}',
+    );
+    await tester.pumpAndSettle();
+    expect(code.canUndo, isTrue);
+    expect(document.canUndo, isFalse);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Undo'));
+    await tester.pumpAndSettle();
+    expect(document.canUndo, isFalse);
+    expect(code.isDiverged, isFalse);
     expect(tester.takeException(), isNull);
   });
 }

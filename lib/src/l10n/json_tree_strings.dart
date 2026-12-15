@@ -6,13 +6,15 @@ import 'json_tree_edit_strings.dart';
 ///
 /// This is a pure data class with no Flutter dependency so the core search
 /// matcher can build searchable text from localized labels. To integrate with
-/// Flutter's `Localizations` lookup, use `JsonTreeStringsDelegate`.
+/// Flutter's `Localizations` lookup, use `JsonEditorStringsDelegate`.
 @immutable
-class JsonTreeStrings {
-  /// Creates a [JsonTreeStrings] with the given labels.
-  const JsonTreeStrings({
+class JsonEditorStrings {
+  /// Creates a [JsonEditorStrings] with the given labels.
+  const JsonEditorStrings({
     this.copyValue = 'Copy Value',
+    this.copyKey = 'Copy key',
     this.copyJson = 'Copy JSON',
+    this.copyRow = 'Copy row',
     this.copyPath = 'Copy JSON Path',
     this.copyPathAsJsonPath = 'Copy path (JSONPath)',
     this.copyPathAsJavaScript = 'Copy path (JavaScript)',
@@ -68,14 +70,57 @@ class JsonTreeStrings {
     this.chunkEntriesLabel = 'entries',
     this.nextProblem = 'Next problem',
     this.previousProblem = 'Previous problem',
-    this.edit = JsonTreeEditStrings.defaults,
+    this.treeMode = 'Tree',
+    this.codeMode = 'Code',
+    this.tableEmpty = 'No rows to display',
+    this.tableMissing = 'Missing value',
+    this.copyFailed = 'Copy failed',
+    this.draftOutdated = 'Document changed since this draft began.',
+    this.expandEditor = 'Expand editor',
+    this.collapseEditor = 'Collapse editor',
+    this.tableMode = 'Table',
+    this.tableUnavailable = 'Table view needs an array of objects.',
+    this.tableRowIndexHeader = '#',
+    this.formatJson = 'Format',
+    this.minifyJson = 'Minify',
+    this.invalidJson = 'Invalid JSON',
+    this.find = 'Find',
+    this.more = 'More',
+    this.undoTyping = 'Undo typing',
+    this.undoDocumentChange = 'Undo document change',
+    this.pendingDraft = 'Pending draft',
+    this.revert = 'Revert',
+    this.codePendingDraft = 'Code has an unapplied draft',
+    this.replaceWithDraft = 'Replace document with draft',
+    this.replaceWithDraftMessage = 'The document changed since this draft began. Replacing it discards those changes.',
+    this.codeSearchHint = 'Find in code…',
+    this.tableSearchHint = 'Find in table…',
+    this.selectRowTemplate = 'Select row {index}',
+    this.selectAllRows = 'Select all rows',
+    this.tableSearchAllColumns = 'All columns',
+    this.tableHiddenColumnsTemplate = '+{count} hidden',
+    this.tableReplaceRejectedTemplate =
+        'Cannot replace in row {row}, column {column}',
+    this.tableBulkRejected = 'Cannot apply this change to every selected row.',
+    this.validJson = 'Valid JSON',
+    this.codeLineColumnTemplate = 'Ln {line}, Col {column}',
+    this.line = 'line',
+    this.lines = 'lines',
+    this.tableShownTemplate = '{count} shown',
+    this.edit = JsonEditorEditStrings.defaults,
   });
 
   /// Tooltip for the action that copies a primitive value.
   final String copyValue;
 
+  /// Menu label for copying an object property key.
+  final String copyKey;
+
   /// Tooltip for the action that copies a complete collection subtree.
   final String copyJson;
+
+  /// Label for copying the active table row.
+  final String copyRow;
 
   /// Tooltip for the action that copies the node's JSONPath.
   final String copyPath;
@@ -237,11 +282,123 @@ class JsonTreeStrings {
   /// Menu label for jumping to the previous schema problem.
   final String previousProblem;
 
+  /// Label for the tree view mode.
+  final String treeMode;
+
+  /// Label for the code (text) view mode.
+  final String codeMode;
+
+  /// Shown for an empty table.
+  final String tableEmpty;
+
+  /// Accessible label for a missing table cell.
+  final String tableMissing;
+
+  /// Feedback when writing to the clipboard fails.
+  final String copyFailed;
+
+  /// Shown when a draft no longer matches its source document.
+  final String draftOutdated;
+
+  /// Opens the multiline cell editor.
+  final String expandEditor;
+
+  /// Returns to the inline cell editor.
+  final String collapseEditor;
+
+  /// Label for the table view mode.
+  final String tableMode;
+
+  /// Shown when table mode has no array of objects to tabulate.
+  final String tableUnavailable;
+
+  /// Header label of the table's leading row-number column.
+  final String tableRowIndexHeader;
+
+  ///
+
+  /// Button pretty-printing JSON in code mode.
+  final String formatJson;
+
+  /// Button compacting JSON in code mode.
+  final String minifyJson;
+
+  /// Prefix for invalid-JSON errors in code mode.
+  final String invalidJson;
+
+  /// Label for opening Find where it is supported.
+  final String find;
+
+  /// Label for the overflow menu holding commands that do not fit.
+  final String more;
+
+  /// Label for undoing local typing in a code draft.
+  final String undoTyping;
+
+  /// Label for undoing a committed document change.
+  final String undoDocumentChange;
+
+  /// Indicator shown when a code draft has not been applied.
+  final String pendingDraft;
+
+  /// Label for discarding a code draft and restoring the document text
+  /// (the Code editor stays open, unlike a Cancel that ends an edit).
+  final String revert;
+
+  /// Semantics label and tooltip for the pending-draft indicator dot on
+  /// the Code segment of the mode toggle.
+  final String codePendingDraft;
+
+  /// Action replacing a stale but valid code draft over the document.
+  final String replaceWithDraft;
+
+  /// Confirmation message for [replaceWithDraft].
+  final String replaceWithDraftMessage;
+
+  /// Hint text for the Code pane's Find field.
+  final String codeSearchHint;
+
+  /// Hint text for the Table pane's Find field.
+  final String tableSearchHint;
+
+  /// Template for [selectRowLabel], using the `{index}` placeholder.
+  final String selectRowTemplate;
+
+  /// Label for selecting every (filtered) table row.
+  final String selectAllRows;
+
+  /// Scope label covering every displayed table column.
+  final String tableSearchAllColumns;
+
+  /// Template for [tableHiddenColumns], using the `{count}` placeholder.
+  final String tableHiddenColumnsTemplate;
+
+  /// Template for [tableReplaceRejected], using `{row}` and `{column}`.
+  final String tableReplaceRejectedTemplate;
+
+  /// Shown when a bulk table change is denied for a selected row.
+  final String tableBulkRejected;
+
+  /// Status-bar indicator shown when the Code text is valid JSON.
+  final String validJson;
+
+  /// Template for [codeLineColumn], using `{line}` and `{column}`.
+  final String codeLineColumnTemplate;
+
+  /// Singular noun for one line of Code text.
+  final String line;
+
+  /// Plural noun for lines of Code text.
+  final String lines;
+
+  /// Template for [tableShownCount], using the `{count}` placeholder.
+  final String tableShownTemplate;
+
   /// Labels for the editing UI.
-  final JsonTreeEditStrings edit;
+  final JsonEditorEditStrings edit;
 
   /// The default English labels.
-  static const JsonTreeStrings defaults = JsonTreeStrings();
+  static const JsonEditorStrings defaults = JsonEditorStrings();
 
   /// Returns the label for a chunked range row (for example `[0 … 99]` for
   /// arrays or `{entries 100 … 199}` for objects).
@@ -279,16 +436,47 @@ class JsonTreeStrings {
   String copySelectedCount(int count) =>
       copySelectedCountTemplate.replaceAll('{count}', '$count');
 
+  /// Returns the accessibility label for selecting the table row at
+  /// 1-based [index].
+  String selectRowLabel(int index) =>
+      selectRowTemplate.replaceAll('{index}', '$index');
+
+  /// Returns the label for [count] columns hidden by the table cap.
+  String tableHiddenColumns(int count) =>
+      tableHiddenColumnsTemplate.replaceAll('{count}', '$count');
+
+  /// Returns the rejection message naming the offending table cell at
+  /// 1-based [row] in [column].
+  String tableReplaceRejected({required int row, required String column}) =>
+      tableReplaceRejectedTemplate
+          .replaceAll('{row}', '$row')
+          .replaceAll('{column}', column);
+
   /// Returns the truncated-preview note for [shown] of [total] characters.
   String fullValueTruncated({required int shown, required int total}) =>
       fullValueTruncatedTemplate
           .replaceAll('{shown}', '$shown')
           .replaceAll('{total}', '$total');
 
+  /// Returns the Code status-bar caret position (for example `Ln 3, Col 5`).
+  String codeLineColumn({required int line, required int column}) =>
+      codeLineColumnTemplate
+          .replaceAll('{line}', '$line')
+          .replaceAll('{column}', '$column');
+
+  /// Returns the Code status-bar line count (for example `1 line`).
+  String codeLineCount(int count) => '$count ${count == 1 ? line : lines}';
+
+  /// Returns the Table status-bar filtered-row count (for example `2 shown`).
+  String tableShownCount(int count) =>
+      tableShownTemplate.replaceAll('{count}', '$count');
+
   /// Creates a copy with selected fields replaced.
-  JsonTreeStrings copyWith({
+  JsonEditorStrings copyWith({
     String? copyValue,
+    String? copyKey,
     String? copyJson,
+    String? copyRow,
     String? copyPath,
     String? copyPathAsJsonPath,
     String? copyPathAsJavaScript,
@@ -342,11 +530,49 @@ class JsonTreeStrings {
     String? chunkEntriesLabel,
     String? nextProblem,
     String? previousProblem,
-    JsonTreeEditStrings? edit,
+    String? treeMode,
+    String? codeMode,
+    String? tableEmpty,
+    String? tableMissing,
+    String? copyFailed,
+    String? draftOutdated,
+    String? expandEditor,
+    String? collapseEditor,
+    String? tableMode,
+    String? tableUnavailable,
+    String? tableRowIndexHeader,
+    String? formatJson,
+    String? minifyJson,
+    String? invalidJson,
+    String? find,
+    String? more,
+    String? undoTyping,
+    String? undoDocumentChange,
+    String? pendingDraft,
+    String? revert,
+    String? codePendingDraft,
+    String? replaceWithDraft,
+    String? replaceWithDraftMessage,
+    String? codeSearchHint,
+    String? tableSearchHint,
+    String? selectRowTemplate,
+    String? selectAllRows,
+    String? tableSearchAllColumns,
+    String? tableHiddenColumnsTemplate,
+    String? tableReplaceRejectedTemplate,
+    String? tableBulkRejected,
+    String? validJson,
+    String? codeLineColumnTemplate,
+    String? line,
+    String? lines,
+    String? tableShownTemplate,
+    JsonEditorEditStrings? edit,
   }) {
-    return JsonTreeStrings(
+    return JsonEditorStrings(
       copyValue: copyValue ?? this.copyValue,
+      copyKey: copyKey ?? this.copyKey,
       copyJson: copyJson ?? this.copyJson,
+      copyRow: copyRow ?? this.copyRow,
       copyPath: copyPath ?? this.copyPath,
       copyPathAsJsonPath: copyPathAsJsonPath ?? this.copyPathAsJsonPath,
       copyPathAsJavaScript: copyPathAsJavaScript ?? this.copyPathAsJavaScript,
@@ -403,6 +629,47 @@ class JsonTreeStrings {
       chunkEntriesLabel: chunkEntriesLabel ?? this.chunkEntriesLabel,
       nextProblem: nextProblem ?? this.nextProblem,
       previousProblem: previousProblem ?? this.previousProblem,
+      treeMode: treeMode ?? this.treeMode,
+      codeMode: codeMode ?? this.codeMode,
+      tableEmpty: tableEmpty ?? this.tableEmpty,
+      tableMissing: tableMissing ?? this.tableMissing,
+      copyFailed: copyFailed ?? this.copyFailed,
+      draftOutdated: draftOutdated ?? this.draftOutdated,
+      expandEditor: expandEditor ?? this.expandEditor,
+      collapseEditor: collapseEditor ?? this.collapseEditor,
+      tableMode: tableMode ?? this.tableMode,
+      tableUnavailable: tableUnavailable ?? this.tableUnavailable,
+      tableRowIndexHeader: tableRowIndexHeader ?? this.tableRowIndexHeader,
+      formatJson: formatJson ?? this.formatJson,
+      minifyJson: minifyJson ?? this.minifyJson,
+      invalidJson: invalidJson ?? this.invalidJson,
+      find: find ?? this.find,
+      more: more ?? this.more,
+      undoTyping: undoTyping ?? this.undoTyping,
+      undoDocumentChange: undoDocumentChange ?? this.undoDocumentChange,
+      pendingDraft: pendingDraft ?? this.pendingDraft,
+      revert: revert ?? this.revert,
+      codePendingDraft: codePendingDraft ?? this.codePendingDraft,
+      replaceWithDraft: replaceWithDraft ?? this.replaceWithDraft,
+      replaceWithDraftMessage:
+          replaceWithDraftMessage ?? this.replaceWithDraftMessage,
+      codeSearchHint: codeSearchHint ?? this.codeSearchHint,
+      tableSearchHint: tableSearchHint ?? this.tableSearchHint,
+      selectRowTemplate: selectRowTemplate ?? this.selectRowTemplate,
+      selectAllRows: selectAllRows ?? this.selectAllRows,
+      tableSearchAllColumns:
+          tableSearchAllColumns ?? this.tableSearchAllColumns,
+      tableHiddenColumnsTemplate:
+          tableHiddenColumnsTemplate ?? this.tableHiddenColumnsTemplate,
+      tableReplaceRejectedTemplate:
+          tableReplaceRejectedTemplate ?? this.tableReplaceRejectedTemplate,
+      tableBulkRejected: tableBulkRejected ?? this.tableBulkRejected,
+      validJson: validJson ?? this.validJson,
+      codeLineColumnTemplate:
+          codeLineColumnTemplate ?? this.codeLineColumnTemplate,
+      line: line ?? this.line,
+      lines: lines ?? this.lines,
+      tableShownTemplate: tableShownTemplate ?? this.tableShownTemplate,
       edit: edit ?? this.edit,
     );
   }
@@ -410,9 +677,11 @@ class JsonTreeStrings {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeStrings &&
+      other is JsonEditorStrings &&
           copyValue == other.copyValue &&
+          copyKey == other.copyKey &&
           copyJson == other.copyJson &&
+          copyRow == other.copyRow &&
           copyPath == other.copyPath &&
           copyPathAsJsonPath == other.copyPathAsJsonPath &&
           copyPathAsJavaScript == other.copyPathAsJavaScript &&
@@ -466,12 +735,50 @@ class JsonTreeStrings {
           chunkEntriesLabel == other.chunkEntriesLabel &&
           nextProblem == other.nextProblem &&
           previousProblem == other.previousProblem &&
+          treeMode == other.treeMode &&
+          codeMode == other.codeMode &&
+          tableEmpty == other.tableEmpty &&
+          tableMissing == other.tableMissing &&
+          copyFailed == other.copyFailed &&
+          draftOutdated == other.draftOutdated &&
+          expandEditor == other.expandEditor &&
+          collapseEditor == other.collapseEditor &&
+          tableMode == other.tableMode &&
+          tableUnavailable == other.tableUnavailable &&
+          tableRowIndexHeader == other.tableRowIndexHeader &&
+          formatJson == other.formatJson &&
+          minifyJson == other.minifyJson &&
+          invalidJson == other.invalidJson &&
+          find == other.find &&
+          more == other.more &&
+          undoTyping == other.undoTyping &&
+          undoDocumentChange == other.undoDocumentChange &&
+          pendingDraft == other.pendingDraft &&
+          revert == other.revert &&
+          codePendingDraft == other.codePendingDraft &&
+          replaceWithDraft == other.replaceWithDraft &&
+          replaceWithDraftMessage == other.replaceWithDraftMessage &&
+          codeSearchHint == other.codeSearchHint &&
+          tableSearchHint == other.tableSearchHint &&
+          selectRowTemplate == other.selectRowTemplate &&
+          selectAllRows == other.selectAllRows &&
+          tableSearchAllColumns == other.tableSearchAllColumns &&
+          tableHiddenColumnsTemplate == other.tableHiddenColumnsTemplate &&
+          tableReplaceRejectedTemplate == other.tableReplaceRejectedTemplate &&
+          tableBulkRejected == other.tableBulkRejected &&
+          validJson == other.validJson &&
+          codeLineColumnTemplate == other.codeLineColumnTemplate &&
+          line == other.line &&
+          lines == other.lines &&
+          tableShownTemplate == other.tableShownTemplate &&
           edit == other.edit;
 
   @override
   int get hashCode => Object.hashAll([
     copyValue,
+    copyKey,
     copyJson,
+    copyRow,
     copyPath,
     copyPathAsJsonPath,
     copyPathAsJavaScript,
@@ -525,6 +832,42 @@ class JsonTreeStrings {
     chunkEntriesLabel,
     nextProblem,
     previousProblem,
+    treeMode,
+    codeMode,
+    tableEmpty,
+    tableMissing,
+    copyFailed,
+    draftOutdated,
+    expandEditor,
+    collapseEditor,
+    tableMode,
+    tableUnavailable,
+    tableRowIndexHeader,
+    formatJson,
+    minifyJson,
+    invalidJson,
+    find,
+    more,
+    undoTyping,
+    undoDocumentChange,
+    pendingDraft,
+    revert,
+    codePendingDraft,
+    replaceWithDraft,
+    replaceWithDraftMessage,
+    codeSearchHint,
+    tableSearchHint,
+    selectRowTemplate,
+    selectAllRows,
+    tableSearchAllColumns,
+    tableHiddenColumnsTemplate,
+    tableReplaceRejectedTemplate,
+    tableBulkRejected,
+    validJson,
+    codeLineColumnTemplate,
+    line,
+    lines,
+    tableShownTemplate,
     edit,
   ]);
 }

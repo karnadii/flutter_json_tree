@@ -23,22 +23,26 @@ sealed class JsonEdit {
 @immutable
 final class JsonSetValueEdit extends JsonEdit {
   /// Creates an edit replacing [targetId]'s value with [value].
-  const JsonSetValueEdit({required this.targetId, required this.value});
+  ///
+  /// Collection payloads are deep-copied so later mutations of [value] cannot
+  /// change the edit after construction.
+  JsonSetValueEdit({required this.targetId, required Object? value})
+    : value = freezeJsonValue(value);
 
   /// The node whose value is replaced.
   final JsonNodeId targetId;
 
-  /// The new JSON-compatible value.
+  /// The new JSON-compatible value, snapshotted at construction.
   final Object? value;
 
   @override
   bool operator ==(Object other) =>
       other is JsonSetValueEdit &&
       other.targetId == targetId &&
-      other.value == value;
+      _jsonValueEquals(other.value, value);
 
   @override
-  int get hashCode => Object.hash(targetId, value);
+  int get hashCode => Object.hash(targetId, _jsonValueHash(value));
 
   @override
   String toString() => 'JsonSetValueEdit(targetId: $targetId, value: $value)';
@@ -77,17 +81,20 @@ final class JsonRenameKeyEdit extends JsonEdit {
 @immutable
 final class JsonInsertEdit extends JsonEdit {
   /// Creates an edit inserting [value] under [parentId].
-  const JsonInsertEdit({
+  ///
+  /// Collection payloads are deep-copied so later mutations of [value] cannot
+  /// change the edit after construction.
+  JsonInsertEdit({
     required this.parentId,
-    required this.value,
+    required Object? value,
     this.key,
     this.index,
-  });
+  }) : value = freezeJsonValue(value);
 
   /// The collection receiving the new child.
   final JsonNodeId parentId;
 
-  /// The new JSON-compatible value.
+  /// The new JSON-compatible value, snapshotted at construction.
   final Object? value;
 
   /// Property name for object parents.
@@ -100,12 +107,12 @@ final class JsonInsertEdit extends JsonEdit {
   bool operator ==(Object other) =>
       other is JsonInsertEdit &&
       other.parentId == parentId &&
-      other.value == value &&
+      _jsonValueEquals(other.value, value) &&
       other.key == key &&
       other.index == index;
 
   @override
-  int get hashCode => Object.hash(parentId, value, key, index);
+  int get hashCode => Object.hash(parentId, _jsonValueHash(value), key, index);
 
   @override
   String toString() =>
@@ -206,40 +213,6 @@ final class JsonDuplicateEdit extends JsonEdit {
       'JsonDuplicateEdit(targetId: $targetId, newKey: $newKey)';
 }
 
-/// The editable field of a [JsonTreeEditingTarget].
-enum JsonTreeEditField {
-  /// The object property key.
-  key,
-
-  /// The node value.
-  value,
-}
-
-/// The node and field an inline or modal editor is editing.
-@immutable
-class JsonTreeEditingTarget {
-  /// Creates an editing target for [nodeId] and [field].
-  const JsonTreeEditingTarget({required this.nodeId, required this.field});
-
-  /// The node being edited.
-  final JsonNodeId nodeId;
-
-  /// The field being edited.
-  final JsonTreeEditField field;
-
-  @override
-  bool operator ==(Object other) =>
-      other is JsonTreeEditingTarget &&
-      other.nodeId == nodeId &&
-      other.field == field;
-
-  @override
-  int get hashCode => Object.hash(nodeId, field);
-
-  @override
-  String toString() => 'JsonTreeEditingTarget(nodeId: $nodeId, field: $field)';
-}
-
 /// Applies several edits as one atomic unit.
 ///
 /// Sub-edits run in order against the evolving intermediate document and
@@ -249,12 +222,16 @@ class JsonTreeEditingTarget {
 @immutable
 final class JsonBatchEdit extends JsonEdit {
   /// Creates a batch applying [edits] in order.
-  const JsonBatchEdit(this.edits);
-
-  /// The edits to apply in order.
   ///
-  /// The list is treated as immutable: callers must not mutate it after the
-  /// batch is constructed.
+  /// The iterable is copied into an unmodifiable list so caller mutations after
+  /// construction cannot alter the batch.
+  JsonBatchEdit(Iterable<JsonEdit> edits)
+    : edits = List<JsonEdit>.unmodifiable(edits);
+
+  /// Creates an empty batch edit.
+  const JsonBatchEdit.empty() : edits = const [];
+
+  /// The edits to apply in order, as an unmodifiable list.
   final List<JsonEdit> edits;
 
   @override
@@ -288,11 +265,14 @@ final class JsonBatchEdit extends JsonEdit {
 @immutable
 final class JsonChangeTypeEdit extends JsonEdit {
   /// Creates an edit changing [targetId] to [newKind].
-  const JsonChangeTypeEdit({
+  ///
+  /// Collection payloads are deep-copied so later mutations of [initialValue]
+  /// cannot change the edit after construction.
+  JsonChangeTypeEdit({
     required this.targetId,
     required this.newKind,
-    this.initialValue,
-  });
+    Object? initialValue,
+  }) : initialValue = freezeJsonValue(initialValue);
 
   /// The node whose kind changes.
   final JsonNodeId targetId;
@@ -300,7 +280,7 @@ final class JsonChangeTypeEdit extends JsonEdit {
   /// The replacement kind.
   final JsonNodeKind newKind;
 
-  /// Optional value for the new kind.
+  /// Optional value for the new kind, snapshotted at construction.
   final Object? initialValue;
 
   @override
@@ -308,10 +288,11 @@ final class JsonChangeTypeEdit extends JsonEdit {
       other is JsonChangeTypeEdit &&
       other.targetId == targetId &&
       other.newKind == newKind &&
-      other.initialValue == initialValue;
+      _jsonValueEquals(other.initialValue, initialValue);
 
   @override
-  int get hashCode => Object.hash(targetId, newKind, initialValue);
+  int get hashCode =>
+      Object.hash(targetId, newKind, _jsonValueHash(initialValue));
 
   @override
   String toString() =>
@@ -369,4 +350,211 @@ final class JsonSortEdit extends JsonEdit {
   String toString() =>
       'JsonSortEdit(targetId: $targetId, mode: $mode, '
       'descending: $descending)';
+}
+
+/// Replaces the document with the subtree at [targetId] as the new root.
+///
+/// The root keeps its [JsonNodeId], and the edit is recorded as a single undo
+/// step. Extracting the root itself is rejected with
+/// `JsonEditErrorCode.cannotExtractRoot`.
+@immutable
+final class JsonExtractSubtreeEdit extends JsonEdit {
+  /// Creates an edit extracting [targetId]'s subtree as the new root.
+  const JsonExtractSubtreeEdit({required this.targetId});
+
+  /// The node whose subtree becomes the new document root.
+  final JsonNodeId targetId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonExtractSubtreeEdit && other.targetId == targetId;
+
+  @override
+  int get hashCode => targetId.hashCode;
+
+  @override
+  String toString() => 'JsonExtractSubtreeEdit(targetId: $targetId)';
+}
+
+/// Returns a deep copy of a JSON payload, preserving shared and cyclic
+/// references by identity.
+///
+/// Edit constructors call this so a caller cannot mutate a stored collection
+/// after the edit is created. Scalars are returned unchanged.
+@internal
+Object? freezeJsonValue(Object? value) {
+  if (value is! Map && value is! List) return value;
+  final copies = Map<Object, Object>.identity();
+  final pending = <Object>[];
+
+  Object copyOf(Object source) {
+    final existing = copies[source];
+    if (existing != null) return existing;
+    final copy = source is Map ? <Object?, Object?>{} : <Object?>[];
+    copies[source] = copy;
+    pending.add(source);
+    return copy;
+  }
+
+  copyOf(value as Object);
+  while (pending.isNotEmpty) {
+    final source = pending.removeLast();
+    final copy = copies[source]!;
+    if (source is Map) {
+      final target = copy as Map<Object?, Object?>;
+      for (final entry in source.entries) {
+        final child = entry.value;
+        target[entry.key] = child is Map || child is List
+            ? copyOf(child)
+            : child;
+      }
+    } else if (source is List) {
+      final target = copy as List<Object?>;
+      for (final child in source) {
+        target.add(child is Map || child is List ? copyOf(child) : child);
+      }
+    }
+  }
+  return copies[value]!;
+}
+
+final class _IdentityPair {
+  const _IdentityPair(this.a, this.b);
+
+  final Object? a;
+  final Object? b;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _IdentityPair && identical(other.a, a) && identical(other.b, b);
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(a), identityHashCode(b));
+}
+
+final class _LeaveComparePair {
+  const _LeaveComparePair(this.pair);
+
+  final _IdentityPair pair;
+}
+
+bool _jsonValueEquals(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is! Map && a is! List) return b is! Map && b is! List && a == b;
+  if (b is! Map && b is! List) return false;
+  final active = <_IdentityPair>{};
+  final stack = <Object?>[_IdentityPair(a, b)];
+  while (stack.isNotEmpty) {
+    final item = stack.removeLast();
+    if (item is _LeaveComparePair) {
+      active.remove(item.pair);
+      continue;
+    }
+    final pair = item! as _IdentityPair;
+    final x = pair.a;
+    final y = pair.b;
+    if (identical(x, y)) continue;
+    if (x is List && y is List) {
+      if (x.length != y.length) return false;
+      if (!active.add(pair)) continue;
+      stack.add(_LeaveComparePair(pair));
+      for (var i = x.length - 1; i >= 0; i--) {
+        final xi = x[i];
+        final yi = y[i];
+        if (identical(xi, yi)) continue;
+        if (xi is Map || xi is List || yi is Map || yi is List) {
+          if (xi is! Map && xi is! List) return false;
+          if (yi is! Map && yi is! List) return false;
+          stack.add(_IdentityPair(xi, yi));
+        } else if (xi != yi) {
+          return false;
+        }
+      }
+    } else if (x is Map && y is Map) {
+      if (x.length != y.length) return false;
+      if (!active.add(pair)) continue;
+      stack.add(_LeaveComparePair(pair));
+      for (final entry in x.entries) {
+        if (!y.containsKey(entry.key)) return false;
+        final xv = entry.value;
+        final yv = y[entry.key];
+        if (identical(xv, yv)) continue;
+        if (xv is Map || xv is List || yv is Map || yv is List) {
+          if (xv is! Map && xv is! List) return false;
+          if (yv is! Map && yv is! List) return false;
+          stack.add(_IdentityPair(xv, yv));
+        } else if (xv != yv) {
+          return false;
+        }
+      }
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+final class _ReduceHash {
+  const _ReduceHash(this.container, this.count, {required this.isMap});
+
+  final Object container;
+  final int count;
+  final bool isMap;
+}
+
+final class _PairCombineHash {
+  const _PairCombineHash();
+}
+
+const _pairCombineHash = _PairCombineHash();
+
+int _jsonValueHash(Object? root) {
+  if (root is! Map && root is! List) return root.hashCode;
+  final ancestors = Set<Object>.identity();
+  final hashes = <int>[];
+  final stack = <Object?>[root];
+  while (stack.isNotEmpty) {
+    final current = stack.removeLast();
+    if (current is _ReduceHash) {
+      ancestors.remove(current.container);
+      final start = hashes.length - current.count;
+      final combined = current.isMap
+          ? Object.hashAllUnordered(hashes.sublist(start))
+          : Object.hashAll(hashes.sublist(start));
+      hashes.length = start;
+      hashes.add(combined);
+      continue;
+    }
+    if (current is _PairCombineHash) {
+      final valHash = hashes.removeLast();
+      final keyHash = hashes.removeLast();
+      hashes.add(Object.hash(keyHash, valHash));
+      continue;
+    }
+    if (current is Map) {
+      if (!ancestors.add(current)) {
+        hashes.add(0x5A5A5A5A);
+        continue;
+      }
+      stack.add(_ReduceHash(current, current.length, isMap: true));
+      for (final entry in current.entries) {
+        stack
+          ..add(_pairCombineHash)
+          ..add(entry.value)
+          ..add(entry.key);
+      }
+    } else if (current is List) {
+      if (!ancestors.add(current)) {
+        hashes.add(0x5A5A5A5A);
+        continue;
+      }
+      stack.add(_ReduceHash(current, current.length, isMap: false));
+      for (var i = current.length - 1; i >= 0; i--) {
+        stack.add(current[i]);
+      }
+    } else {
+      hashes.add(current.hashCode);
+    }
+  }
+  return hashes.single;
 }

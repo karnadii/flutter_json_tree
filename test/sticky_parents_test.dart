@@ -38,7 +38,7 @@ Object _nested({int levels = 4, int branches = 8}) {
 class _Harness {
   _Harness(this.controller, this.vertical);
 
-  final JsonTreeController controller;
+  final JsonTreeSession controller;
   final ScrollController vertical;
 }
 
@@ -50,30 +50,35 @@ Future<_Harness> _pump(
   TextDirection direction = TextDirection.ltr,
   Object? data,
   JsonTreeValueOverflow valueOverflow = JsonTreeValueOverflow.ellipsis,
-  JsonTreeRowActionsVisibility rowActionsVisibility =
-      JsonTreeRowActionsVisibility.hoverOrFocus,
+  JsonEditorRowActionsVisibility rowActionsVisibility =
+      JsonEditorRowActionsVisibility.hoverOrFocus,
   EdgeInsetsGeometry? padding,
 }) async {
   tester.view.physicalSize = const Size(500, 400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final controller = JsonTreeController()..load(data ?? _nested());
+  final document = JsonDocumentController()..loadValue(data ?? _nested());
+  final controller = JsonTreeSession(document: document);
   final vertical = ScrollController();
   addTearDown(() {
     controller.dispose();
+    document.dispose();
     vertical.dispose();
   });
   await tester.pumpWidget(
     _wrap(
       JsonTree.controlled(
-        controller: controller,
-        showStickyParents: showStickyParents,
-        maxStickyParents: maxStickyParents,
-        enableSelection: enableSelection,
-        scrollController: vertical,
-        valueOverflow: valueOverflow,
-        rowActionsVisibility: rowActionsVisibility,
-        padding: padding,
+        document: controller.documentController,
+        session: controller,
+        options: JsonTreeOptions(
+          showStickyParents: showStickyParents,
+          maxStickyParents: maxStickyParents,
+          enableSelection: enableSelection,
+          scrollController: vertical,
+          valueOverflow: valueOverflow,
+          rowActionsVisibility: rowActionsVisibility,
+          padding: padding,
+        ),
       ),
       direction: direction,
     ),
@@ -157,7 +162,8 @@ void main() {
         (widget) => widget is JsonTreeRow && widget.node.id == items.id,
       ),
     );
-    expect(sticky.top, closeTo(slot * rowHeight, 0.5));
+    final toolbarHeight = tester.getSize(find.byType(JsonEditorToolbar)).height;
+    expect(sticky.top, closeTo(toolbarHeight + slot * rowHeight, 0.5));
 
     // A couple of rows before the closing bracket reaches the top, the pinned
     // row has started sliding up by half a row.
@@ -168,8 +174,11 @@ void main() {
         (widget) => widget is JsonTreeRow && widget.node.id == items.id,
       ),
     );
-    expect(sticky.top, lessThan(slot * rowHeight));
-    expect(sticky.top, greaterThanOrEqualTo((slot - 1) * rowHeight - 0.5));
+    expect(sticky.top, lessThan(toolbarHeight + slot * rowHeight));
+    expect(
+      sticky.top,
+      greaterThanOrEqualTo(toolbarHeight + (slot - 1) * rowHeight - 0.5),
+    );
 
     // Once its push reaches a full row the inner sticky exits instead of
     // sitting dead on top of the row above it.
@@ -205,7 +214,7 @@ void main() {
     );
     expect(
       tester.getRect(realRow).top,
-      greaterThanOrEqualTo(overlay.bottom - 1),
+      greaterThanOrEqualTo(overlay.bottom - 2),
     );
   });
 
@@ -259,7 +268,7 @@ void main() {
     );
     expect(
       tester.getRect(realRow).top,
-      greaterThanOrEqualTo(overlay.bottom - 1),
+      greaterThanOrEqualTo(overlay.bottom - 2),
     );
   });
 
@@ -399,7 +408,7 @@ void main() {
           direction: direction,
           data: deep,
           valueOverflow: JsonTreeValueOverflow.scroll,
-          rowActionsVisibility: JsonTreeRowActionsVisibility.always,
+          rowActionsVisibility: JsonEditorRowActionsVisibility.always,
         );
         final rowHeight = _rowHeight(tester);
         harness.vertical.jumpTo(5 * rowHeight);

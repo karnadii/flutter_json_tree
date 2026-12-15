@@ -3,16 +3,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_json_tree/flutter_json_tree.dart';
 import 'package:material_ui/material_ui.dart';
 
-JsonTreeController _controller(int count, {int chunkSize = 3}) {
-  final controller = JsonTreeController(chunkSize: chunkSize)
-    ..load({
+JsonTreeSession _controller(int count, {int chunkSize = 3}) {
+  final document = JsonDocumentController()
+    ..loadValue({
       'items': [for (var i = 0; i < count; i++) i],
     });
-  addTearDown(controller.dispose);
+  final controller = JsonTreeSession(document: document, chunkSize: chunkSize);
+  addTearDown(() {
+    controller.dispose();
+    document.dispose();
+  });
   return controller;
 }
 
-List<JsonNode> _chunks(JsonTreeController controller) =>
+List<JsonNode> _chunks(JsonTreeSession controller) =>
     controller.visibleNodes.where((n) => n.isRangeChunk).toList();
 
 void main() {
@@ -60,11 +64,15 @@ void main() {
     });
 
     test('object chunks label entries and encode their slice', () {
-      final controller = JsonTreeController(chunkSize: 2)
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'obj': {'a': 1, 'b': 2, 'c': 3, 'd': 4},
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document, chunkSize: 2);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       final obj = controller.document.nodeAtPath(['obj'])!;
       controller.setExpanded(obj, true);
       final chunks = _chunks(controller);
@@ -93,11 +101,15 @@ void main() {
     });
 
     test('chunkSize null disables chunking entirely', () {
-      final controller = JsonTreeController()
-        ..load({
+      final document = JsonDocumentController()
+        ..loadValue({
           'items': [for (var i = 0; i < 50; i++) i],
         });
-      addTearDown(controller.dispose);
+      final controller = JsonTreeSession(document: document);
+      addTearDown(() {
+        controller.dispose();
+        document.dispose();
+      });
       expect(_chunks(controller), isEmpty);
     });
 
@@ -153,6 +165,29 @@ void main() {
         10,
       );
     });
+
+    test('non-positive chunkSize is rejected at construction and update', () {
+      final document = JsonDocumentController()
+        ..loadValue({
+          'items': [for (var i = 0; i < 5; i++) i],
+        });
+      addTearDown(document.dispose);
+      expect(
+        () => JsonTreeSession(document: document, chunkSize: 0),
+        throwsRangeError,
+      );
+      expect(
+        () => JsonTreeSession(document: document, chunkSize: -2),
+        throwsRangeError,
+      );
+
+      final controller = JsonTreeSession(document: document, chunkSize: 2);
+      addTearDown(controller.dispose);
+      final visibleBefore = controller.visibleNodes;
+      expect(() => controller.chunkSize = 0, throwsRangeError);
+      expect(controller.chunkSize, 2);
+      expect(controller.visibleNodes, same(visibleBefore));
+    });
   });
 
   testWidgets('chunk rows render labels and expand on tap', (tester) async {
@@ -163,7 +198,12 @@ void main() {
     final controller = _controller(10);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: JsonTree.controlled(controller: controller)),
+        home: Scaffold(
+          body: JsonTree.controlled(
+            document: controller.documentController,
+            session: controller,
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();

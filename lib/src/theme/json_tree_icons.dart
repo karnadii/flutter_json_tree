@@ -3,9 +3,9 @@ import 'package:material_ui/material_ui.dart';
 /// Configurable icon set used across `JsonTree`, its search bar, footer,
 /// selection checkboxes, and context menus.
 @immutable
-class JsonTreeIcons {
+final class JsonEditorIcons {
   /// Creates an icon set with Material defaults.
-  const JsonTreeIcons({
+  const JsonEditorIcons({
     this.expanded = Icons.expand_more,
     this.collapsed = Icons.chevron_right,
     this.copyValue = Icons.copy_rounded,
@@ -41,7 +41,7 @@ class JsonTreeIcons {
     this.changeType = Icons.swap_horiz_rounded,
     this.cut = Icons.content_cut_rounded,
     this.paste = Icons.content_paste_rounded,
-    this.duplicate = Icons.copy_all_rounded,
+    this.duplicate = Icons.control_point_duplicate_rounded,
     this.remove = Icons.delete_outline_rounded,
     this.undo = Icons.undo_rounded,
     this.redo = Icons.redo_rounded,
@@ -53,10 +53,12 @@ class JsonTreeIcons {
     this.typeObject = Icons.data_object_rounded,
     this.typeArray = Icons.data_array_rounded,
     this.colorPicker = Icons.color_lens_rounded,
+    this.dateTimePicker = Icons.event_rounded,
     this.sort = Icons.sort_by_alpha_rounded,
     this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
     this.error = Icons.error_rounded,
     this.warning = Icons.warning_amber_rounded,
+    this.info = Icons.info_outline_rounded,
   });
 
   /// Icon shown for an expanded collection.
@@ -200,6 +202,9 @@ class JsonTreeIcons {
   /// Icon for opening the hex color picker.
   final IconData colorPicker;
 
+  /// Icon for opening the date and time picker.
+  final IconData dateTimePicker;
+
   /// Icon for sorting a collection's children.
   final IconData sort;
 
@@ -212,11 +217,14 @@ class JsonTreeIcons {
   /// Icon marking a row with a schema validation warning.
   final IconData warning;
 
+  /// Icon marking an informational notice.
+  final IconData info;
+
   /// The default Material icon set.
-  static const JsonTreeIcons defaults = JsonTreeIcons();
+  static const JsonEditorIcons defaults = JsonEditorIcons();
 
   /// Returns a copy with selected icons replaced.
-  JsonTreeIcons copyWith({
+  JsonEditorIcons copyWith({
     IconData? expanded,
     IconData? collapsed,
     IconData? copyValue,
@@ -264,12 +272,14 @@ class JsonTreeIcons {
     IconData? typeObject,
     IconData? typeArray,
     IconData? colorPicker,
+    IconData? dateTimePicker,
     IconData? sort,
     IconData? extractSubtree,
     IconData? error,
     IconData? warning,
+    IconData? info,
   }) {
-    return JsonTreeIcons(
+    return JsonEditorIcons(
       expanded: expanded ?? this.expanded,
       collapsed: collapsed ?? this.collapsed,
       copyValue: copyValue ?? this.copyValue,
@@ -318,17 +328,19 @@ class JsonTreeIcons {
       typeObject: typeObject ?? this.typeObject,
       typeArray: typeArray ?? this.typeArray,
       colorPicker: colorPicker ?? this.colorPicker,
+      dateTimePicker: dateTimePicker ?? this.dateTimePicker,
       sort: sort ?? this.sort,
       extractSubtree: extractSubtree ?? this.extractSubtree,
       error: error ?? this.error,
       warning: warning ?? this.warning,
+      info: info ?? this.info,
     );
   }
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is JsonTreeIcons &&
+      other is JsonEditorIcons &&
           expanded == other.expanded &&
           collapsed == other.collapsed &&
           copyValue == other.copyValue &&
@@ -376,10 +388,12 @@ class JsonTreeIcons {
           typeObject == other.typeObject &&
           typeArray == other.typeArray &&
           colorPicker == other.colorPicker &&
+          dateTimePicker == other.dateTimePicker &&
           sort == other.sort &&
           extractSubtree == other.extractSubtree &&
           error == other.error &&
-          warning == other.warning;
+          warning == other.warning &&
+          info == other.info;
 
   @override
   int get hashCode => Object.hashAll([
@@ -430,9 +444,11 @@ class JsonTreeIcons {
     typeObject,
     typeArray,
     colorPicker,
+    dateTimePicker,
     sort,
     extractSubtree,
     error,
     warning,
+    info,
   ]);
 }
