@@ -647,6 +647,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
         return Scaffold(
           appBar: AppBar(
+            scrolledUnderElevation: 0,
             titleSpacing: 16,
             title: isWide
                 ? Row(
@@ -657,22 +658,15 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Chip(
-                          label: Text(
-                            exampleDatasets[_config.datasetIndex].label,
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                        ),
-                      ),
                       const SizedBox(width: 20),
                       Flexible(flex: 3, child: toggle),
                     ],
                   )
                 : const Text('JsonTree', overflow: TextOverflow.ellipsis),
+            bottom: const PreferredSize(
+              preferredSize: Size.fromHeight(1),
+              child: Divider(height: 1, thickness: 1),
+            ),
             actions: [
               IconButton(
                 icon: const Icon(Icons.edit_note_rounded),

@@ -737,7 +737,7 @@ class JsonEditorToolbar extends StatelessWidget {
                 Expanded(
                   child: Row(
                     children: [
-                      if (resolvedDirty) ...[
+                      if (resolvedDirty && !showSave) ...[
                         const SizedBox(width: 8),
                         if (labeledStage)
                           Flexible(
@@ -809,17 +809,39 @@ class JsonEditorToolbar extends StatelessWidget {
               if (showSave) {
                 addGap();
                 children.add(
-                  JsonEditorButton(
-                    icon: Icons.check_rounded,
-                    label: strings.edit.save,
-                    tooltip: strings.edit.save,
-                    variant: JsonEditorButtonVariant.primary,
-                    size: buttonSize,
-                    labelMode: labeledStage
-                        ? JsonEditorButtonLabelMode.always
-                        : JsonEditorButtonLabelMode.never,
-                    onPressed: onSave,
-                    style: style,
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      JsonEditorButton(
+                        icon: Icons.save_rounded,
+                        label: strings.edit.save,
+                        tooltip: strings.edit.save,
+                        variant: JsonEditorButtonVariant.primary,
+                        size: buttonSize,
+                        labelMode: labeledStage
+                            ? JsonEditorButtonLabelMode.always
+                            : JsonEditorButtonLabelMode.never,
+                        onPressed: onSave,
+                        style: style,
+                      ),
+                      PositionedDirectional(
+                        top: -3,
+                        end: -3,
+                        child: IgnorePointer(
+                          child: ExcludeSemantics(
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: accent,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: surface, width: 2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 );
               }

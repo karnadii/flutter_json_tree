@@ -3137,20 +3137,22 @@ class _JsonCodeState extends State<JsonCode> {
           enabled: !freshLoad,
           onInvoke: _session.minify,
         ),
-        JsonEditorCommand(
-          id: 'revert',
-          label: strings.revert,
-          icon: Icons.close_rounded,
-          onInvoke: _session.revert,
-        ),
-        JsonEditorCommand(
-          id: 'apply',
-          label: strings.edit.apply,
-          icon: Icons.check_rounded,
-          primary: true,
-          enabled: !stale && !freshLoad,
-          onInvoke: _session.apply,
-        ),
+        if (!_isPristine(_draftSource!) || stale) ...[
+          JsonEditorCommand(
+            id: 'revert',
+            label: strings.revert,
+            icon: Icons.close_rounded,
+            onInvoke: _session.revert,
+          ),
+          JsonEditorCommand(
+            id: 'apply',
+            label: strings.edit.apply,
+            icon: Icons.check_rounded,
+            primary: true,
+            enabled: !stale && !freshLoad,
+            onInvoke: _session.apply,
+          ),
+        ],
       ],
     ];
     final details = JsonEditorToolbarDetails(

@@ -800,12 +800,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(buttonLabeled('Replace'));
       await tester.pumpAndSettle();
-      expect(find.text('Replaced 1'), findsOneWidget);
+      expect(find.text('Replaced 1'), findsNothing);
       expect(document.encode(), contains('"y"'));
 
       await tester.tap(buttonLabeled('Replace all'));
       await tester.pumpAndSettle();
-      expect(find.text('Replaced 1'), findsOneWidget);
+      expect(find.text('Replaced 1'), findsNothing);
       expect(document.encode(), '{"a":"y","b":"y"}');
     });
 
@@ -874,8 +874,10 @@ void main() {
       await tester.enterText(_replaceField, 'y');
       await tester.pumpAndSettle();
 
-      final replace = tester.widget<JsonEditorButton>(buttonLabeled('Replace'));
-      final replaceAll = tester.widget<JsonEditorButton>(
+      final replace = tester.widget<JsonEditorIconButton>(
+        buttonLabeled('Replace'),
+      );
+      final replaceAll = tester.widget<JsonEditorIconButton>(
         buttonLabeled('Replace all'),
       );
       expect(replace.onPressed, isNull);
@@ -1030,7 +1032,7 @@ void main() {
           .where((widget) => widget.properties.liveRegion == true)
           .toList();
       expect(liveRegions, isNotEmpty);
-      expect(find.text('Replaced 1'), findsOneWidget);
+      expect(find.text('Replaced 1'), findsNothing);
       semantics.dispose();
     });
   });

@@ -2405,10 +2405,6 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   void _reportStatus(String message) {
-    _showStatus(message);
-    // The toolbar's live region already announces the same message when it is
-    // visible; announcing again would read it twice.
-    if (!widget.readOnly && widget.showToolbar) return;
     _announce(message);
   }
 

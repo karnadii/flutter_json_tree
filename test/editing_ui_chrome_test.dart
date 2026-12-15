@@ -184,12 +184,12 @@ void main() {
       expect(controller.document.nodeById(a.id)!.value, 1);
       expect(redoButton().onPressed, isNotNull);
       expect(find.text('Unsaved changes'), findsNothing);
-      expect(find.text('Undone'), findsOneWidget);
+      expect(find.text('Undone'), findsNothing);
 
       await tester.tap(find.byIcon(Icons.redo_rounded));
       await tester.pumpAndSettle();
       expect(controller.document.nodeById(a.id)!.value, 2);
-      expect(find.text('Redone'), findsOneWidget);
+      expect(find.text('Redone'), findsNothing);
     });
 
     testWidgets('markClean notifies listeners and hides the unsaved badge', (
@@ -698,9 +698,6 @@ void main() {
       await _tapMenu(tester, 'Remove');
       expect(controller.document.root!.childCount, 0);
       expect(document.undoCount, 1);
-      expect(find.text('Removed'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
       expect(find.text('Removed'), findsNothing);
     });
 
@@ -867,11 +864,11 @@ void main() {
 
       await _sendCtrl(tester, LogicalKeyboardKey.keyZ);
       expect(controller.document.root!.childCount, 2);
-      expect(find.text('Undone'), findsOneWidget);
+      expect(find.text('Undone'), findsNothing);
 
       await _sendCtrl(tester, LogicalKeyboardKey.keyZ, shift: true);
       expect(controller.document.root!.childCount, 3);
-      expect(find.text('Redone'), findsOneWidget);
+      expect(find.text('Redone'), findsNothing);
 
       await tester.tap(find.textContaining('flag :'));
       await tester.pumpAndSettle();

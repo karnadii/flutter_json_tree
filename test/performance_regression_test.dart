@@ -489,7 +489,7 @@ void main() {
           dupText,
         );
         await tester.pump();
-        await tester.tap(buttonLabeled('Apply'));
+        session.apply();
         await tester.pumpAndSettle();
 
         final modifiedFirstDup = dupText.replaceFirst('"1"', '"9"');

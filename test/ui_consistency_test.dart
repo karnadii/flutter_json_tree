@@ -284,6 +284,11 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('jsonCodeField')),
+        '{"a":2}',
+      );
+      await tester.pumpAndSettle();
 
       // Apply and its secondary action stay in the bar, icon-only.
       expect(find.byTooltip('Apply'), findsOneWidget);

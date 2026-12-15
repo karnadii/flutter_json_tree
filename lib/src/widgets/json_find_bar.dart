@@ -1,6 +1,6 @@
-import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -205,8 +205,6 @@ class _JsonFindBarState extends State<JsonFindBar> {
   bool _hasReplaceFocus = false;
   bool _hasReplaceText = false;
   bool _replaceExpanded = false;
-  String? _replaceStatus;
-  Timer? _replaceStatusTimer;
 
   JsonEditorStrings get _resolvedStrings =>
       widget.strings ??
@@ -286,7 +284,6 @@ class _JsonFindBarState extends State<JsonFindBar> {
 
   @override
   void dispose() {
-    _replaceStatusTimer?.cancel();
     _focus.removeListener(_onFocusChanged);
     _replaceFocus.removeListener(_onReplaceFocusChanged);
     _replace.removeListener(_onReplaceTextChanged);
@@ -338,29 +335,12 @@ class _JsonFindBarState extends State<JsonFindBar> {
     });
   }
 
-  void _showReplaceStatus(int count) {
-    _replaceStatusTimer?.cancel();
-    _replaceStatusTimer = null;
-    if (count <= 0) return;
-    setState(
-      () => _replaceStatus = _resolvedStrings.edit.replacedAnnouncement(count),
-    );
-    _replaceStatusTimer = Timer(const Duration(seconds: 2), () {
-      if (!mounted) return;
-      setState(() => _replaceStatus = null);
-    });
-  }
-
   void _performReplace() {
-    final action = widget.onReplace;
-    if (action == null) return;
-    _showReplaceStatus(action(_replace.text));
+    widget.onReplace?.call(_replace.text);
   }
 
   void _performReplaceAll() {
-    final action = widget.onReplaceAll;
-    if (action == null) return;
-    _showReplaceStatus(action(_replace.text));
+    widget.onReplaceAll?.call(_replace.text);
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -429,9 +409,6 @@ class _JsonFindBarState extends State<JsonFindBar> {
     final barHeight = barSize.metrics.height;
     // Controls inside the input box sit two steps below the bar size.
     final fieldSize = barSize.stepDown(2);
-    // Slot of the replace-expand button: its height plus a gap before the
-    // input, also used to indent the replace row and messages.
-    final replaceSlot = barHeight + 4;
     final strings = _resolvedStrings;
     final errorColor =
         style.palette.error ?? Theme.of(context).colorScheme.error;
@@ -456,107 +433,89 @@ class _JsonFindBarState extends State<JsonFindBar> {
         // (field minimum plus scope, counter, navigation, filter, and
         // close) would not fit.
         // One field width for the find and replace fields, so both line up
-        // and every pane's find bar looks the same regardless of what else
-        // sits in the row (scope, filter, trailing actions).
-        final fieldWidth = (constraints.maxWidth * 0.42).clamp(260.0, 440.0);
-        final isNarrow = () {
-          if (constraints.maxWidth < widget.narrowLayoutBreakpoint) {
-            return true;
-          }
-          final textDirection = Directionality.of(context);
-          final textScaler = MediaQuery.textScalerOf(context);
-          double measure(String text, TextStyle textStyle) =>
-              measureChromeTextWidth(
-                text,
-                textStyle,
+        // Reserve space for the right-side controls (including steady room for
+        // the match counter so the field width does not jump as results appear),
+        // then let the find and replace fields share the remaining width up to
+        // a comfortable maximum.
+        final textDirection = Directionality.of(context);
+        final textScaler = MediaQuery.textScalerOf(context);
+        final barPadding = (widget.padding ?? chrome.barPadding).resolve(
+          textDirection,
+        );
+        final counterText = !hasQuery
+            ? ''
+            : total == 0
+            ? strings.noMatches
+            : strings.matchCount(current: current + 1, total: total);
+        final measuredCounter = widget.showMatchCount
+            ? measureChromeTextWidth(
+                counterText,
+                TextStyle(
+                  fontSize: chrome.secondaryFontSize,
+                  fontWeight: FontWeight.w600,
+                ),
                 textDirection,
                 textScaler,
-              );
-
-          final barPadding = (widget.padding ?? chrome.barPadding).resolve(
-            textDirection,
-          );
-          final counterText = !hasQuery
-              ? ''
-              : total == 0
-              ? strings.noMatches
-              : strings.matchCount(current: current + 1, total: total);
-          // The text field scrolls horizontally, so it only needs a small
-          // minimum editable width; the fixed-size occupants of the field
-          // (search icon, clear button, mode toggles) drive the minimum.
-          // The scope slot is estimated generously because its label is
-          // host-provided (a column name can be long). A safety buffer
-          // keeps the wide row from overflowing its field.
-          var minimum =
-              barPadding.horizontal +
-              (widget.enableReplace ? replaceSlot : 0) +
-              fieldWidth +
-              8 +
-              barHeight +
-              2 +
-              32;
-          if (widget.scope != null) minimum += 170;
-          if (widget.showMatchCount) {
-            minimum +=
-                math.min(
-                  160,
-                  measure(
-                    counterText,
-                    TextStyle(
-                      fontSize: chrome.secondaryFontSize,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ) +
-                12;
-          }
-          if (widget.showMatchNavigation) {
-            minimum += barHeight * 2 + 4;
-          }
-          if (widget.filterToMatches != null) {
-            minimum += barHeight + 2;
-          }
-          if (widget.trailing.isNotEmpty) minimum += 160;
-          if (_isReplaceExpanded) {
-            final buttonText = TextStyle(
-              fontSize: chrome.fontSize,
-              fontWeight: FontWeight.w500,
-            );
-            final replaceRowWidth =
-                barPadding.horizontal +
-                replaceSlot +
-                fieldWidth +
-                4 +
-                measure(strings.edit.replace, buttonText) +
-                measure(strings.edit.replaceAll, buttonText) +
-                chrome.buttonHorizontalPadding * 4 +
-                24;
-            minimum = math.max(minimum, replaceRowWidth);
-          }
-          return constraints.maxWidth < minimum;
-        }();
+              )
+            : 0.0;
+        var controlsWidth = barPadding.horizontal + 16.0;
+        if (widget.onClose != null) controlsWidth += barHeight + 8;
+        if (widget.scope != null) controlsWidth += 204;
+        if (widget.showMatchCount && hasQuery) {
+          controlsWidth += math.min(160.0, measuredCounter) + 16;
+        }
+        if (widget.showMatchNavigation) controlsWidth += barHeight * 2 + 8;
+        if (widget.filterToMatches != null) controlsWidth += barHeight + 4;
+        if (widget.enableReplace) controlsWidth += barHeight + 4;
+        if (widget.trailing.isNotEmpty) controlsWidth += 160;
+        if (_isReplaceExpanded) {
+          final replaceControls = barPadding.horizontal + 8 + barHeight * 2 + 4;
+          controlsWidth = math.max(controlsWidth, replaceControls);
+        }
+        final minFieldWidth = widget.showOptions ? 300.0 : 220.0;
+        final isNarrow =
+            constraints.maxWidth < widget.narrowLayoutBreakpoint ||
+            constraints.maxWidth < controlsWidth + minFieldWidth;
+        final pinCloseToEdge = constraints.maxWidth > 840.0;
 
         Widget toggle({
           required String tooltip,
           required bool selected,
           required VoidCallback onPressed,
           required String label,
-          required TextStyle labelStyle,
+          bool underline = false,
         }) {
-          return JsonEditorButton(
-            label: label,
+          return JsonEditorIconButton(
+            glyph: (color, size) => SizedBox.square(
+              dimension: size,
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: size * 0.85,
+                        fontWeight: FontWeight.w600,
+                        height: 1.0,
+                        color: color,
+                        decoration: underline ? TextDecoration.underline : null,
+                        decorationColor: color,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             tooltip: tooltip,
             selected: selected,
             onPressed: onPressed,
             size: fieldSize,
-            minWidth: 28,
-            labelMode: JsonEditorButtonLabelMode.always,
-            labelStyle: labelStyle,
             style: style,
           );
         }
 
-        const toggleStyle = TextStyle(fontFamily: 'monospace');
         final allToggles = <Widget>[
           toggle(
             tooltip: strings.caseSensitive,
@@ -567,7 +526,6 @@ class _JsonFindBarState extends State<JsonFindBar> {
               ),
             ),
             label: 'Aa',
-            labelStyle: toggleStyle,
           ),
           toggle(
             tooltip: strings.wholeWord,
@@ -576,9 +534,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
               widget.options.copyWith(wholeWord: !widget.options.wholeWord),
             ),
             label: 'ab',
-            labelStyle: toggleStyle.copyWith(
-              decoration: TextDecoration.underline,
-            ),
+            underline: true,
           ),
           toggle(
             tooltip: strings.regex,
@@ -587,7 +543,6 @@ class _JsonFindBarState extends State<JsonFindBar> {
               widget.options.copyWith(regex: !widget.options.regex),
             ),
             label: '.*',
-            labelStyle: toggleStyle,
           ),
         ];
         final toggles = widget.showOptions ? allToggles : const <Widget>[];
@@ -721,144 +676,114 @@ class _JsonFindBarState extends State<JsonFindBar> {
           ),
         );
 
-        Widget replaceRow() {
-          final replaceBox = SizedBox(
-            height: barHeight,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(
-                  math.min(style.metrics.borderRadius, 6),
-                ),
-                border: Border.all(
-                  color: _hasReplaceFocus
-                      ? accent
-                      : foreground.withValues(alpha: 0.24),
-                  width: _hasReplaceFocus ? 1.4 : 1,
-                ),
+        Widget buildReplaceField() => SizedBox(
+          height: barHeight,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(
+                math.min(style.metrics.borderRadius, 6),
               ),
-              child: Padding(
-                padding: EdgeInsetsDirectional.only(
-                  start: (style.metrics.horizontalPadding + 4).clamp(6.0, 12.0),
-                  end: 4,
-                  top: 0,
-                  bottom: 0,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.subdirectory_arrow_right_rounded,
-                      size: chrome.toggleIconSize,
-                      color: foreground.withValues(alpha: 0.52),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Focus(
-                        onKeyEvent: _onReplaceKey,
-                        child: TextField(
-                          key: const ValueKey('jsonFindReplaceField'),
-                          controller: _replace,
-                          focusNode: _replaceFocus,
-                          cursorColor: accent,
-                          decoration: InputDecoration(
-                            border: InputBorder.none,
-                            hintText:
-                                widget.replaceHintText ??
-                                strings.edit.replaceHint,
-                            hintStyle: TextStyle(
-                              color: foreground.withValues(alpha: 0.52),
-                            ),
-                            isDense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          style: style.bracketTextStyle.copyWith(
-                            color: foreground,
-                            fontSize: style.metrics.fontSize.clamp(12.0, 15.5),
-                          ),
-                          textInputAction: TextInputAction.done,
-                        ),
-                      ),
-                    ),
-                    if (_hasReplaceText)
-                      JsonEditorIconButton(
-                        icon: style.icons.clearSearch,
-                        tooltip: strings.clearSearch,
-                        size: fieldSize,
-                        onPressed: _replace.clear,
-                        style: style,
-                      ),
-                  ],
-                ),
+              border: Border.all(
+                color: _hasReplaceFocus
+                    ? accent
+                    : foreground.withValues(alpha: 0.24),
+                width: _hasReplaceFocus ? 1.4 : 1,
               ),
             ),
-          );
-          // Text labels: replace glyphs are ambiguous, and both labels are
-          // short enough to fit even in the narrow layout.
-          final replaceLabelMode = isNarrow
-              ? JsonEditorButtonLabelMode.never
-              : JsonEditorButtonLabelMode.always;
-          final replaceButton = JsonEditorButton(
-            glyph: jsonEditorReplaceGlyph,
-            label: strings.edit.replace,
-            tooltip: strings.edit.replace,
-            variant: JsonEditorButtonVariant.outline,
-            size: barSize,
-            labelMode: replaceLabelMode,
-            onPressed: widget.canReplace ? _performReplace : null,
-            style: style,
-          );
-          final replaceAllButton = JsonEditorButton(
-            glyph: jsonEditorReplaceAllGlyph,
-            label: strings.edit.replaceAll,
-            tooltip: strings.edit.replaceAll,
-            variant: JsonEditorButtonVariant.outline,
-            size: barSize,
-            labelMode: replaceLabelMode,
-            onPressed: widget.canReplaceAll ? _performReplaceAll : null,
-            style: style,
-          );
-          if (isNarrow) {
-            // Icon-only Replace / Replace all share the field's row so the
-            // small-screen bar needs no extra line.
-            return Row(
-              children: [
-                if (widget.enableReplace) SizedBox(width: replaceSlot),
-                Expanded(child: replaceBox),
-                const SizedBox(width: 8),
-                replaceButton,
-                const SizedBox(width: 4),
-                replaceAllButton,
-              ],
-            );
-          }
-          return Row(
-            children: [
-              SizedBox(width: replaceSlot),
-              SizedBox(width: fieldWidth, child: replaceBox),
-              const SizedBox(width: 8),
-              replaceButton,
-              const SizedBox(width: 4),
-              replaceAllButton,
-            ],
-          );
-        }
-
-        // Fixed slot so the replace row can indent by exactly this width.
-        final replaceToggle = widget.enableReplace
-            ? SizedBox(
-                width: replaceSlot,
-                height: barHeight,
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: JsonEditorIconButton(
-                    glyph: jsonEditorReplaceGlyph,
-                    tooltip: strings.edit.toggleReplace,
-                    size: barSize,
-                    selected: _isReplaceExpanded,
-                    onPressed: () => _setReplaceExpanded(!_isReplaceExpanded),
-                    style: style,
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: (style.metrics.horizontalPadding + 4).clamp(6.0, 12.0),
+                end: 4,
+                top: 0,
+                bottom: 0,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.subdirectory_arrow_right_rounded,
+                    size: chrome.toggleIconSize,
+                    color: foreground.withValues(alpha: 0.52),
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Focus(
+                      onKeyEvent: _onReplaceKey,
+                      child: TextField(
+                        key: const ValueKey('jsonFindReplaceField'),
+                        controller: _replace,
+                        focusNode: _replaceFocus,
+                        cursorColor: accent,
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText:
+                              widget.replaceHintText ??
+                              strings.edit.replaceHint,
+                          hintStyle: TextStyle(
+                            color: foreground.withValues(alpha: 0.52),
+                          ),
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        style: style.bracketTextStyle.copyWith(
+                          color: foreground,
+                          fontSize: style.metrics.fontSize.clamp(12.0, 15.5),
+                        ),
+                        textInputAction: TextInputAction.done,
+                      ),
+                    ),
+                  ),
+                  if (_hasReplaceText)
+                    JsonEditorIconButton(
+                      icon: style.icons.clearSearch,
+                      tooltip: strings.clearSearch,
+                      size: fieldSize,
+                      onPressed: _replace.clear,
+                      style: style,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        Widget buildReplaceActions() => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            JsonEditorIconButton(
+              glyph: jsonEditorReplaceGlyph,
+              tooltip: strings.edit.replace,
+              size: barSize,
+              onPressed: widget.canReplace ? _performReplace : null,
+              style: style,
+            ),
+            const SizedBox(width: 4),
+            JsonEditorIconButton(
+              glyph: jsonEditorReplaceAllGlyph,
+              tooltip: strings.edit.replaceAll,
+              size: barSize,
+              onPressed: widget.canReplaceAll ? _performReplaceAll : null,
+              style: style,
+            ),
+          ],
+        );
+
+        Widget narrowReplaceRow() => Row(
+          children: [
+            Expanded(child: buildReplaceField()),
+            const SizedBox(width: 8),
+            buildReplaceActions(),
+          ],
+        );
+
+        final replaceToggle = widget.enableReplace
+            ? JsonEditorIconButton(
+                glyph: jsonEditorReplaceToggleGlyph,
+                tooltip: strings.edit.toggleReplace,
+                size: barSize,
+                selected: _isReplaceExpanded,
+                onPressed: () => _setReplaceExpanded(!_isReplaceExpanded),
+                style: style,
               )
             : null;
         final closeButton = widget.onClose == null
@@ -884,7 +809,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
                       ),
                 style: style,
               );
-        final status = widget.statusMessage ?? _replaceStatus;
+        final status = widget.statusMessage;
 
         return DecoratedBox(
           decoration: BoxDecoration(
@@ -902,18 +827,32 @@ class _JsonFindBarState extends State<JsonFindBar> {
                 if (isNarrow) ...[
                   Row(
                     children: [
-                      ?replaceToggle,
                       Expanded(child: inputBox),
-                      if (closeButton != null) ...[
+                      if (replaceToggle != null) ...[
                         const SizedBox(width: 8),
+                        replaceToggle,
+                      ],
+                      if (closeButton != null) ...[
+                        SizedBox(width: replaceToggle != null ? 4 : 8),
                         closeButton,
                       ],
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  // Two groups wrap as units, so a narrow bar never strands one
-                  // button on its own line.
+                  if (_isReplaceExpanded)
+                    Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        top: (style.metrics.verticalPadding * 0.5 + 3).clamp(
+                          3.0,
+                          7.0,
+                        ),
+                      ),
+                      child: narrowReplaceRow(),
+                    ),
+                  const SizedBox(height: 6),
+                  // Two groups wrap as units, split left (query options) and
+                  // right (match counter, navigation, filter).
                   Wrap(
+                    alignment: WrapAlignment.spaceBetween,
                     spacing: 8,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -953,74 +892,71 @@ class _JsonFindBarState extends State<JsonFindBar> {
                     ],
                   ),
                 ] else
-                  Row(
-                    children: [
-                      ?replaceToggle,
-                      SizedBox(width: fieldWidth, child: inputBox),
-                      if (widget.scope != null) ...[
-                        const SizedBox(width: 8),
-                        widget.scope!,
-                      ],
-                      if (widget.showMatchCount ||
-                          widget.showMatchNavigation) ...[
-                        const SizedBox(width: 8),
-                        if (widget.showMatchCount)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 160),
-                            child: counter,
-                          ),
-                        if (widget.showMatchCount &&
-                            widget.showMatchNavigation &&
-                            hasQuery)
-                          const SizedBox(width: 4),
-                        if (widget.showMatchNavigation) ...[
-                          nav.first,
-                          const SizedBox(width: 4),
-                          nav.last,
+                  _WideFindReplaceRows(
+                    maxFieldWidth: pinCloseToEdge ? 640.0 : double.infinity,
+                    pinCloseToEdge: pinCloseToEdge,
+                    replaceGap: (style.metrics.verticalPadding * 0.5 + 3).clamp(
+                      3.0,
+                      7.0,
+                    ),
+                    textDirection: textDirection,
+                    findField: inputBox,
+                    findControls: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.scope != null) widget.scope!,
+                        if (widget.showMatchCount ||
+                            widget.showMatchNavigation) ...[
+                          if (widget.scope != null) const SizedBox(width: 8),
+                          if (widget.showMatchCount)
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 160),
+                              child: counter,
+                            ),
+                          if (widget.showMatchCount &&
+                              widget.showMatchNavigation &&
+                              hasQuery)
+                            const SizedBox(width: 4),
+                          if (widget.showMatchNavigation) ...[
+                            nav.first,
+                            const SizedBox(width: 4),
+                            nav.last,
+                          ],
                         ],
-                      ],
-                      if (filterButton != null) ...[
-                        const SizedBox(width: 4),
-                        filterButton,
-                      ],
-                      if (widget.trailing.isNotEmpty) ...[
-                        const SizedBox(width: 2),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 240),
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: widget.trailing,
+                        if (filterButton != null) ...[
+                          const SizedBox(width: 4),
+                          filterButton,
+                        ],
+                        if (replaceToggle != null) ...[
+                          const SizedBox(width: 4),
+                          replaceToggle,
+                        ],
+                        if (widget.trailing.isNotEmpty) ...[
+                          const SizedBox(width: 2),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 240),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: widget.trailing,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                      const Spacer(),
-                      if (closeButton != null) ...[
-                        const SizedBox(width: 2),
-                        closeButton,
-                      ],
-                    ],
-                  ),
-                if (_isReplaceExpanded)
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      top: (style.metrics.verticalPadding * 0.5 + 3).clamp(
-                        3.0,
-                        7.0,
-                      ),
                     ),
-                    child: replaceRow(),
+                    closeButton: closeButton ?? const SizedBox.shrink(),
+                    replaceField: _isReplaceExpanded
+                        ? buildReplaceField()
+                        : null,
+                    replaceControls: _isReplaceExpanded
+                        ? buildReplaceActions()
+                        : null,
                   ),
                 if (status != null)
                   Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      top: 4,
-                      start: isNarrow || !widget.enableReplace
-                          ? 0
-                          : replaceSlot,
-                    ),
+                    padding: const EdgeInsetsDirectional.only(top: 4),
                     child: Semantics(
                       liveRegion: true,
                       child: Text(
@@ -1038,12 +974,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
                   Semantics(
                     liveRegion: true,
                     child: Padding(
-                      padding: EdgeInsetsDirectional.only(
-                        top: 5,
-                        start: isNarrow || !widget.enableReplace
-                            ? 0
-                            : replaceSlot,
-                      ),
+                      padding: const EdgeInsetsDirectional.only(top: 5),
                       child: Row(
                         children: [
                           Icon(style.icons.error, size: 14, color: errorColor),
@@ -1068,4 +999,191 @@ class _JsonFindBarState extends State<JsonFindBar> {
       },
     );
   }
+}
+
+class _WideFindReplaceRows extends MultiChildRenderObjectWidget {
+  _WideFindReplaceRows({
+    required this.maxFieldWidth,
+    required this.pinCloseToEdge,
+    required this.replaceGap,
+    required this.textDirection,
+    required Widget findField,
+    required Widget findControls,
+    required Widget closeButton,
+    Widget? replaceField,
+    Widget? replaceControls,
+  }) : super(
+         children: [
+           findField,
+           findControls,
+           closeButton,
+           ?replaceField,
+           ?replaceControls,
+         ],
+       );
+
+  final double maxFieldWidth;
+  final bool pinCloseToEdge;
+  final double replaceGap;
+  final TextDirection textDirection;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderWideFindReplaceRows(
+        maxFieldWidth,
+        pinCloseToEdge,
+        replaceGap,
+        textDirection,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderWideFindReplaceRows renderObject,
+  ) {
+    renderObject
+      ..maxFieldWidth = maxFieldWidth
+      ..pinCloseToEdge = pinCloseToEdge
+      ..replaceGap = replaceGap
+      ..textDirection = textDirection;
+  }
+}
+
+class _WideFindReplaceParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderWideFindReplaceRows extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _WideFindReplaceParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _WideFindReplaceParentData> {
+  _RenderWideFindReplaceRows(
+    this._maxFieldWidth,
+    this._pinCloseToEdge,
+    this._replaceGap,
+    this._textDirection,
+  );
+
+  double _maxFieldWidth;
+  set maxFieldWidth(double value) {
+    if (_maxFieldWidth == value) return;
+    _maxFieldWidth = value;
+    markNeedsLayout();
+  }
+
+  bool _pinCloseToEdge;
+  set pinCloseToEdge(bool value) {
+    if (_pinCloseToEdge == value) return;
+    _pinCloseToEdge = value;
+    markNeedsLayout();
+  }
+
+  double _replaceGap;
+  set replaceGap(double value) {
+    if (_replaceGap == value) return;
+    _replaceGap = value;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _WideFindReplaceParentData) {
+      child.parentData = _WideFindReplaceParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final maxWidth = constraints.maxWidth;
+    final findField = firstChild!;
+    final findControls = childAfter(findField)!;
+    final closeButton = childAfter(findControls)!;
+    final replaceField = childAfter(closeButton);
+    final replaceControls = replaceField != null
+        ? childAfter(replaceField)
+        : null;
+
+    findControls.layout(
+      BoxConstraints(maxWidth: maxWidth),
+      parentUsesSize: true,
+    );
+    closeButton.layout(
+      BoxConstraints(maxWidth: maxWidth),
+      parentUsesSize: true,
+    );
+
+    final controlsW = findControls.size.width;
+    final closeW = closeButton.size.width;
+    final controlsGap = controlsW > 0 ? 8.0 : 0.0;
+    final closeGap = closeW > 0 ? 4.0 : 0.0;
+    final availableForField = math.max(
+      0.0,
+      maxWidth - controlsW - controlsGap - closeGap - closeW,
+    );
+    final fieldW = math.min(_maxFieldWidth, availableForField);
+
+    findField.layout(
+      BoxConstraints.tightFor(width: fieldW),
+      parentUsesSize: true,
+    );
+
+    final row1H = math.max(
+      findField.size.height,
+      math.max(findControls.size.height, closeButton.size.height),
+    );
+
+    void placeStart(RenderBox child, double start, double rowY, double rowH) {
+      final y = rowY + (rowH - child.size.height) * 0.5;
+      final x = _textDirection == TextDirection.ltr
+          ? start
+          : maxWidth - start - child.size.width;
+      (child.parentData! as _WideFindReplaceParentData).offset = Offset(x, y);
+    }
+
+    placeStart(findField, 0, 0, row1H);
+    placeStart(findControls, fieldW + controlsGap, 0, row1H);
+    final closeStart = _pinCloseToEdge
+        ? maxWidth - closeW
+        : fieldW + controlsGap + controlsW + closeGap;
+    placeStart(closeButton, closeStart, 0, row1H);
+
+    var totalH = row1H;
+    if (replaceField != null && replaceControls != null) {
+      replaceControls.layout(
+        BoxConstraints(maxWidth: maxWidth),
+        parentUsesSize: true,
+      );
+      final replaceFieldW = math.min(
+        fieldW,
+        math.max(0.0, maxWidth - replaceControls.size.width - 8.0),
+      );
+      replaceField.layout(
+        BoxConstraints.tightFor(width: replaceFieldW),
+        parentUsesSize: true,
+      );
+      final row2H = math.max(
+        replaceField.size.height,
+        replaceControls.size.height,
+      );
+      final row2Y = row1H + _replaceGap;
+      placeStart(replaceField, 0, row2Y, row2H);
+      placeStart(replaceControls, replaceFieldW + 8.0, row2Y, row2H);
+      totalH += _replaceGap + row2H;
+    }
+
+    size = constraints.constrain(Size(maxWidth, totalH));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }

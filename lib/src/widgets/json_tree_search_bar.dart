@@ -357,20 +357,11 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
       return _resolvedStrings.edit.permissionRestricted;
     }
     final replace = result.replaceResult;
-    if (replace == null) return null;
-    if (replace.replacedCount == 0 &&
-        replace.skippedCount == 0 &&
-        replace.deniedCount == 0) {
-      return null;
-    }
-    final edit = _resolvedStrings.edit;
-    if (replace.skippedCount > 0) {
-      return edit.replacedWithSkippedAnnouncement(
-        replaced: replace.replacedCount,
-        skipped: replace.skippedCount,
-      );
-    }
-    return edit.replacedAnnouncement(replace.replacedCount);
+    if (replace == null || replace.skippedCount == 0) return null;
+    return _resolvedStrings.edit.replacedWithSkippedAnnouncement(
+      replaced: replace.replacedCount,
+      skipped: replace.skippedCount,
+    );
   }
 
   void _showReplaceStatus(JsonTreeEditResult result) {
