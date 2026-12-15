@@ -1,6 +1,6 @@
 # Public API stabilization specification and exit gates
 
-**Status** · Implemented for 0.7.0 in `7dd27a9` (on top of `74b4d64`). G1-G7 contracts have passing evidence below. G8 is deferred to 0.8.0 by the release table. Release sign-off is on **HOLD**: BASE-01, REL-01 and REL-02 stay open until the committed candidate reruns the full matrix and five measured performance runs are recorded. The Dart excerpts define the intended consumer experience and are executable fixtures.
+**Status** · Implemented for 0.7.0 in `7dd27a9` (on top of `74b4d64`). G1-G7 contracts have passing evidence below. G8 is deferred to 0.8.0 by the release table. Release sign-off is on **HOLD** until REL-02 (five measured performance runs against the baseline) is recorded. The Dart excerpts define the intended consumer experience and are executable fixtures.
 
 ## Release policy
 
@@ -29,7 +29,7 @@ Use the [published registry](https://pub.dev/api/packages/flutter_json_tree) to 
 
 | Contract | Candidate SHA and SDK | Baseline result | Test name and command | Observed result or artifact | State |
 |---|---|---|---|---|---|
-| BASE-01 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | review found two editor switches without `JsonExtractSubtreeEdit` and `invalidArrayIndex` conflicting with `indexOutOfRange` | `flutter analyze --fatal-infos lib test benchmark` | clean on the working tree; no analysis of a clean `74b4d64` checkout was captured | OPEN |
+| BASE-01 | `74b4d64` clean `git archive` extract · Flutter 3.50.2 / Dart 3.14.2 | clean checkout has no failing check | `flutter analyze --fatal-infos lib test benchmark`, `flutter test` | analyze clean, 986 tests pass. Patch inventory `git diff --stat 74b4d64 bb0c4ea`: 139 files, +15772/-2721. Logs: [evidence/rel-01-bb0c4ea.md](evidence/rel-01-bb0c4ea.md) | PASS |
 | BASE-02 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | 0.4.0 archive SHA-256 `cde50851…103e77` | `docs/tool/api_inventory`; [api-inventory.md](api-inventory.md) | 84 → 130 exported symbols; 33 removed, all with migration entries | PASS |
 | BASE-03 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | consumer builds against pinned 0.4.0 | `docs/fixtures/consumer_04`: `flutter analyze`, `flutter test` | analyze clean, 1 test passes on 0.4.0 | PASS (performance comparison under REL-02) |
 | CORE-01 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | `parse(Object?)` ambiguity | `core_parser_encoder_test.dart`, `controller_test.dart` | fromValue/parse, empty vs null root, superseded async load | PASS |
@@ -49,7 +49,7 @@ Use the [published registry](https://pub.dev/api/packages/flutter_json_tree) to 
 | UI-04 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | showcase Undo went to `document.undo` in every mode | `example/test/widget_test.dart` (UI-04) | custom chrome Undo uses Code typing history; document history untouched | PASS |
 | UI-05 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | 0.4 consumer fixture | `test/migration_from_04_test.dart` against `docs/fixtures/consumer_04` | migrated with `MIGRATION.md` and public imports only; no shim | PASS |
 | UX-01 … UX-03 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | — | not started | deferred to 0.8.0 | OPEN |
-| REL-01 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | — | format, analyze, test, benchmark, `dart doc --dry-run`, example analyze/test | 1066 + 7 tests, 3 benchmark tests, 0 analyzer issues, 0 doc warnings. `dart pub publish --dry-run` reports 2 warnings (dirty git, tracked `json_tree_footer.dart` deleted); `docs/` excluded, `MIGRATION.md` included. Rerun on the committed candidate | OPEN |
+| REL-01 | `bb0c4ea` · Flutter 3.50.2 / Dart 3.14.2 | — | every command in §9 on the committed candidate | all 13 commands exit 0: 1066 + 7 tests, 3 benchmark tests, 0 analyzer issues, 0 doc warnings, publish dry-run 0 warnings, web WASM build, macOS profile drive 9 passed. Archive list and API diff retained. See [evidence/rel-01-bb0c4ea.md](evidence/rel-01-bb0c4ea.md) | PASS |
 | REL-02 | `74b4d64` + working tree · Flutter 3.50.2 / Dart 3.14.2 | — | `flutter drive --profile -d macos … scroll_perf_test.dart` | one run passed (9 tests); five measured runs against the baseline are required | OPEN |
 | REL-03 | `7dd27a9` · Flutter 3.50.2 / Dart 3.14.2 | — | `dart pub publish --dry-run`; packaged-archive consumer outside the repository | dry-run: 0 warnings, 1 version hint. The 292 files pub lists were copied to an empty directory (counts match; no `docs/`, `.github/` or `AGENTS.md`, `MIGRATION.md` included). A separate app depending on that copy analyzed clean, passed the migrated-consumer widget test, and ran the core barrel under plain Dart. `--to-archive` does not exist in this Dart version | PASS |
 
