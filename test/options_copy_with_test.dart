@@ -125,12 +125,12 @@ void main() {
       const base = JsonCodeOptions();
       final copy = base.copyWith(
         indentSpaces: 2,
-        showIndentGuides: true,
+        showIndentGuides: false,
         autoIndent: false,
         tabIndents: true,
       );
       expect(copy.indentSpaces, 2);
-      expect(copy.showIndentGuides, isTrue);
+      expect(copy.showIndentGuides, isFalse);
       expect(copy.autoIndent, isFalse);
       expect(copy.tabIndents, isTrue);
       expect(base.copyWith(), base);

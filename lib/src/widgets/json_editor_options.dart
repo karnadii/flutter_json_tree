@@ -417,8 +417,8 @@ final class JsonTreeOptions {
 final class JsonCodeOptions {
   /// Creates code options. [indentSpaces] must be positive.
   const JsonCodeOptions({
-    this.indentSpaces = 4,
-    this.showIndentGuides = false,
+    this.indentSpaces = 2,
+    this.showIndentGuides = true,
     this.indentGuideStyle = JsonEditorGuideStyle.defaults,
     this.autoIndent = true,
     this.tabIndents = false,
@@ -426,7 +426,7 @@ final class JsonCodeOptions {
 
   /// Number of literal spaces per indent level when pretty-printing.
   ///
-  /// Defaults to **4**. Used for the read-only source, the opening draft,
+  /// Defaults to **2**. Used for the read-only source, the opening draft,
   /// pristine-draft comparison, Format, and the Indent/Outdent commands.
   /// Minify stays compact. Changing the count refreshes generated text but
   /// leaves a user-edited draft untouched until Format or Revert. Tree
@@ -435,9 +435,8 @@ final class JsonCodeOptions {
 
   /// Whether vertical indent guides are painted in the viewer and editor.
   ///
-  /// Off by default to preserve the plain appearance. Guides align with the
-  /// actual leading whitespace of each (possibly incomplete) draft line and
-  /// are painted for visible lines only.
+  /// On by default. Guides align with the actual leading whitespace of each
+  /// (possibly incomplete) draft line and are painted for visible lines only.
   final bool showIndentGuides;
 
   /// Appearance of the Code indent guides (pattern, width, color).

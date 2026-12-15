@@ -674,14 +674,14 @@ void main() {
     // Revert restores the draft and stays in the editor.
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '[\n    {\n        "a": 1\n    }\n]',
+      '[\n  {\n    "a": 1\n  }\n]',
     );
     await show(JsonEditorMode.tree);
     await show(JsonEditorMode.code);
     // Re-entering code mode opens the editor on the reverted draft.
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '[\n    {\n        "a": 1\n    }\n]',
+      '[\n  {\n    "a": 1\n  }\n]',
     );
     expect(document.document.nodeAtPath([0, 'a'])!.value, 1);
     expect(document.undoCount, 0);
@@ -1387,7 +1387,7 @@ void main() {
       // Editable again: a fresh editor on the document, draft discarded.
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '{\n    "a": 1\n}',
+        '{\n  "a": 1\n}',
       );
       expect(controller.undoCount, 0);
     });
@@ -1495,7 +1495,7 @@ void main() {
             .widget<TextField>(find.byKey(const ValueKey('jsonCodeField')))
             .controller!
             .text,
-        '{\n    "a": 3\n}',
+        '{\n  "a": 3\n}',
       );
 
       // A fresh diverged draft can be applied from the strip.
@@ -1637,7 +1637,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '{\n    "a": 1\n}',
+        '{\n  "a": 1\n}',
       );
 
       expect(editor.requestMode(JsonEditorMode.tree), isTrue);
@@ -1649,7 +1649,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '{\n    "a": 2\n}',
+        '{\n  "a": 2\n}',
       );
       expect(find.text(JsonEditorStrings.defaults.draftOutdated), findsNothing);
     });

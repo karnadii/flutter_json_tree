@@ -22,7 +22,7 @@ void main() {
     expect(code.indent, '  ');
     expect(code.copyWith(indentSpaces: 4).indentSpaces, 4);
     expect(table.copyWith(maxColumns: 8).maxColumns, 8);
-    expect(const JsonCodeOptions().indentSpaces, 4);
+    expect(const JsonCodeOptions().indentSpaces, 2);
   });
 
   testWidgets('API-01 all four entry points render with owned data', (

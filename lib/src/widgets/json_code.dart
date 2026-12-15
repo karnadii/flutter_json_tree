@@ -22,6 +22,7 @@ import '../core/json_search_options.dart';
 import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
+import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
@@ -456,6 +457,68 @@ class _JsonCodeState extends State<JsonCode> {
 
   bool _pristineSnapshotValid = false;
   final Map<int, String> _modifiedValueLines = <int, String>{};
+  ({_CodeLines lines, int caretLine, int indentSpaces, _CodeFoldScope? scope})?
+  _activeScopeCache;
+  ({
+    List<JsonTextMatch> matches,
+    _CodeLines lines,
+    int foldVersion,
+    List<int> displayLines,
+  })?
+  _matchLensCache;
+
+  _CodeFoldScope? _resolveActiveScope(
+    _CodeLines lines,
+    int caretLine,
+    int indentSpaces,
+  ) {
+    final cached = _activeScopeCache;
+    if (cached != null &&
+        identical(cached.lines, lines) &&
+        cached.caretLine == caretLine &&
+        cached.indentSpaces == indentSpaces) {
+      return cached.scope;
+    }
+    final scope = _activeCodeFoldScope(lines, caretLine, indentSpaces);
+    _activeScopeCache = (
+      lines: lines,
+      caretLine: caretLine,
+      indentSpaces: indentSpaces,
+      scope: scope,
+    );
+    return scope;
+  }
+
+  List<int> _resolveMatchDisplayLines(
+    List<JsonTextMatch> matches,
+    _CodeLines lines,
+  ) {
+    if (matches.isEmpty) return const [];
+    final cached = _matchLensCache;
+    final foldVersion = lines.foldVersion;
+    if (cached != null &&
+        identical(cached.matches, matches) &&
+        identical(cached.lines, lines) &&
+        cached.foldVersion == foldVersion) {
+      return cached.displayLines;
+    }
+    final displayLines = <int>[];
+    var lastDisplay = -1;
+    for (final match in matches) {
+      final display = lines.displayIndexOf(lines.lineAt(match.start));
+      if (display != lastDisplay) {
+        displayLines.add(display);
+        lastDisplay = display;
+      }
+    }
+    _matchLensCache = (
+      matches: matches,
+      lines: lines,
+      foldVersion: foldVersion,
+      displayLines: displayLines,
+    );
+    return displayLines;
+  }
 
   final ValueNotifier<int> _chromeVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _searchVersion = ValueNotifier<int>(0);
@@ -3661,9 +3724,14 @@ class _JsonCodeState extends State<JsonCode> {
     _codeLineHeight = lineHeight;
     final guideStyle = widget.options.indentGuideStyle;
     final guidesOn = widget.options.showIndentGuides && guideStyle.visible;
-    final guideColor = guideStyle.color ?? foreground.withValues(alpha: 0.18);
+    final guideColor =
+        guideStyle.color ?? theme.palette.bracket.withValues(alpha: 0.30);
+    final activeGuideColor = theme.palette.focusRing.withValues(alpha: 0.65);
     final gutter = lines.starts.length.toString().length * advance + 42;
     final current = _editing ? lines.lineAt(_text.selection.extentOffset) : -1;
+    final activeScope = guidesOn && current >= 0
+        ? _resolveActiveScope(lines, current, widget.options.indentSpaces)
+        : null;
     final syntax = _editing ? _syntaxFor(_text.text) : null;
     final errorLine =
         (syntax != null && !syntax.valid && syntax.errorOffset != null)
@@ -3727,23 +3795,27 @@ class _JsonCodeState extends State<JsonCode> {
           ],
         ),
       );
-      if (!foldable) return body;
-      return Tooltip(
-        message:
-            '${collapsed ? strings.expandSubtree : strings.collapseSubtree} · ${line + 1}',
-        child: InkWell(
-          key: ValueKey('jsonCodeFold-$line'),
-          onTap: () {
-            if (_editing) {
-              _text.toggle(line);
-              _focusEditor();
-            } else {
-              setState(() {
-                if (!lines.expand(line)) lines.collapse(line);
-              });
-            }
-          },
-          child: body,
+      final Widget gutterBody = !_editing
+          ? SelectionContainer.disabled(child: body)
+          : body;
+      if (!foldable) return gutterBody;
+      return TextFieldTapRegion(
+        child: Tooltip(
+          message:
+              '${collapsed ? strings.expandSubtree : strings.collapseSubtree} · ${line + 1}',
+          child: InkWell(
+            key: ValueKey('jsonCodeFold-$line'),
+            onTap: () {
+              if (_editing) {
+                _text.toggle(line);
+              } else {
+                setState(() {
+                  if (!lines.expand(line)) lines.collapse(line);
+                });
+              }
+            },
+            child: gutterBody,
+          ),
         ),
       );
     }
@@ -3862,10 +3934,12 @@ class _JsonCodeState extends State<JsonCode> {
                   advance: advance,
                   indentSpaces: widget.options.indentSpaces,
                   textX: gutter + 10,
+                  activeScope: activeScope,
                 ),
                 pattern: guideStyle.pattern,
                 color: guideColor,
                 width: guideStyle.width,
+                activeColor: activeGuideColor,
                 phaseOffset: index * lineHeight,
               ),
             ),
@@ -3877,17 +3951,68 @@ class _JsonCodeState extends State<JsonCode> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        Widget withMatchLens(Widget viewport) {
+          final matchDisplayLines = visibleCount > 0
+              ? _resolveMatchDisplayLines(searchMatches, lines)
+              : const <int>[];
+          int? activeMatchLine;
+          if (matchDisplayLines.isNotEmpty &&
+              currentMatchIndex >= 0 &&
+              currentMatchIndex < searchMatches.length) {
+            activeMatchLine = lines.displayIndexOf(
+              lines.lineAt(searchMatches[currentMatchIndex].start),
+            );
+          }
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              viewport,
+              if (matchDisplayLines.isNotEmpty)
+                PositionedDirectional(
+                  top: 0,
+                  bottom: 0,
+                  end: widget.showScrollbar ? 12 : 2,
+                  width: 8,
+                  child: IgnorePointer(
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: ScrollbarMatchPainter(
+                          matchIndices: matchDisplayLines,
+                          totalNodes: visibleCount,
+                          markerColor:
+                              (theme.palette.matchFill ??
+                                      Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer)
+                                  .withValues(alpha: 0.8),
+                          activeMatchIndex: activeMatchLine,
+                          activeMarkerColor:
+                              theme.palette.currentMatchFill ??
+                              Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }
+
         if (!_editing) {
-          return JsonEditorViewport(
-            width: math.max(textWidth + gutter, constraints.maxWidth),
-            horizontalController: _viewerHScroll,
-            verticalController: _viewerVScroll,
-            listKey: const ValueKey('jsonCodeList'),
-            showScrollbar: widget.showScrollbar,
-            thumbVisibility: widget.scrollbarThumbVisibility,
-            rowHeight: lineHeight.ceilToDouble(),
-            count: visibleCount,
-            buildRow: (context, index) => lineRow(index),
+          return withMatchLens(
+            SelectionArea(
+              child: JsonEditorViewport(
+                width: math.max(textWidth + gutter, constraints.maxWidth),
+                horizontalController: _viewerHScroll,
+                verticalController: _viewerVScroll,
+                listKey: const ValueKey('jsonCodeList'),
+                showScrollbar: widget.showScrollbar,
+                thumbVisibility: widget.scrollbarThumbVisibility,
+                rowHeight: lineHeight.ceilToDouble(),
+                count: visibleCount,
+                buildRow: (context, index) => lineRow(index),
+              ),
+            ),
           );
         }
         if (_windowDirty) _syncWindowFromDraft();
@@ -4035,10 +4160,12 @@ class _JsonCodeState extends State<JsonCode> {
                                   advance: advance,
                                   indentSpaces: widget.options.indentSpaces,
                                   textX: 0,
+                                  activeScope: activeScope,
                                 ),
                                 pattern: guideStyle.pattern,
                                 color: guideColor,
                                 width: guideStyle.width,
+                                activeColor: activeGuideColor,
                                 phaseOffset: windowFirst * lineHeight,
                               ),
                             ),
@@ -4052,20 +4179,22 @@ class _JsonCodeState extends State<JsonCode> {
             ],
           );
         }
-        return JsonEditorViewport(
-          width: math.max(textWidth + gutter + 10, constraints.maxWidth),
-          horizontalController: _editorHScroll,
-          verticalController: _editorScroll,
-          listKey: const ValueKey('jsonCodeEditorList'),
-          showScrollbar: widget.showScrollbar,
-          thumbVisibility: widget.scrollbarThumbVisibility,
-          rowHeight: lineHeight,
-          count: visibleCount,
-          buildRow: (context, index) => lineRow(index),
-          window: (
-            start: windowFirst,
-            end: windowEnd,
-            child: windowBox ?? const SizedBox.shrink(),
+        return withMatchLens(
+          JsonEditorViewport(
+            width: math.max(textWidth + gutter + 10, constraints.maxWidth),
+            horizontalController: _editorHScroll,
+            verticalController: _editorScroll,
+            listKey: const ValueKey('jsonCodeEditorList'),
+            showScrollbar: widget.showScrollbar,
+            thumbVisibility: widget.scrollbarThumbVisibility,
+            rowHeight: lineHeight,
+            count: visibleCount,
+            buildRow: (context, index) => lineRow(index),
+            window: (
+              start: windowFirst,
+              end: windowEnd,
+              child: windowBox ?? const SizedBox.shrink(),
+            ),
           ),
         );
       },

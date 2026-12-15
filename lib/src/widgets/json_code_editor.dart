@@ -262,7 +262,13 @@ class _CodeLines {
   /// Whether [line]'s fold is collapsed.
   bool isCollapsed(int line) => _collapsed.contains(line);
 
+  int _foldVersion = 0;
+
+  /// Increments whenever the set of collapsed folds changes.
+  int get foldVersion => _foldVersion;
+
   void _invalidateDerived() {
+    _foldVersion++;
     _visibleCache = null;
     _sortedCollapsedCache = null;
     _topLevelCollapsedCache = null;
@@ -1019,7 +1025,14 @@ List<InlineSpan> _applyBackground(
 }
 
 /// One vertical indent-guide segment in content coordinates.
-typedef _CodeGuideSegment = ({double x, double top, double bottom});
+typedef _CodeGuideSegment = ({
+  double x,
+  double top,
+  double bottom,
+  bool active,
+});
+
+typedef _CodeFoldScope = ({int startLine, int endLine, int level});
 
 /// Counts leading indentation levels of `[start, end)` in [source] in units
 /// of [indentSpaces] spaces (a tab counts as one level).
@@ -1060,6 +1073,37 @@ bool _codeLineIsBlank(String source, int start, int end, int scanLimit) {
   return limit == end;
 }
 
+/// Returns the innermost fold scope enclosing [caretLine], or `null`.
+_CodeFoldScope? _activeCodeFoldScope(
+  _CodeLines lines,
+  int caretLine,
+  int indentSpaces,
+) {
+  if (caretLine < 0 || caretLine >= lines.starts.length) return null;
+  _Fold? best;
+  var bestStart = -1;
+  for (final entry in lines.folds.entries) {
+    final start = entry.key;
+    if (start > caretLine) break;
+    final fold = entry.value;
+    if (fold.lastLine <= start) continue;
+    if (start <= caretLine && caretLine <= fold.lastLine) {
+      if (best == null || start > bestStart) {
+        best = fold;
+        bestStart = start;
+      }
+    }
+  }
+  if (best == null) return null;
+  final levels = _codeIndentLevels(
+    lines.source,
+    lines.starts[bestStart],
+    lines.endOf(bestStart),
+    indentSpaces,
+  );
+  return (startLine: bestStart, endLine: best.lastLine, level: levels + 1);
+}
+
 /// Builds guide segments for [displayLines] (source line indices in display
 /// order) aligned with actual leading whitespace. [textX] is the x of the
 /// first text column.
@@ -1070,6 +1114,7 @@ List<_CodeGuideSegment> _codeGuideSegments(
   required double advance,
   required int indentSpaces,
   required double textX,
+  _CodeFoldScope? activeScope,
 }) {
   final indentPx = indentSpaces * advance;
   final segments = <_CodeGuideSegment>[];
@@ -1084,11 +1129,16 @@ List<_CodeGuideSegment> _codeGuideSegments(
     }
     if (levels == 0) continue;
     final top = d * lineHeight;
+    final inActiveLines =
+        activeScope != null &&
+        line > activeScope.startLine &&
+        line < activeScope.endLine;
     for (var level = 1; level <= levels; level++) {
       segments.add((
-        x: textX + (level - 0.5) * indentPx,
+        x: textX + (level - 1) * indentPx + 0.5,
         top: top,
         bottom: top + lineHeight,
+        active: inActiveLines && level == activeScope.level,
       ));
     }
   }
@@ -1102,6 +1152,7 @@ class _CodeGuidePainter extends CustomPainter {
     required this.pattern,
     required this.color,
     required this.width,
+    this.activeColor,
     this.phaseOffset = 0.0,
   });
 
@@ -1117,6 +1168,9 @@ class _CodeGuidePainter extends CustomPainter {
   /// Stroke width.
   final double width;
 
+  /// Highlight color for the active enclosing fold guide.
+  final Color? activeColor;
+
   /// Vertical phase offset in pixels so dashed guides align across rows.
   final double phaseOffset;
 
@@ -1127,6 +1181,12 @@ class _CodeGuidePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = width
       ..style = PaintingStyle.stroke;
+    final activePaint = activeColor != null
+        ? (Paint()
+            ..color = activeColor!
+            ..strokeWidth = width + 0.4
+            ..style = PaintingStyle.stroke)
+        : paint;
     final dashHeight = pattern == JsonEditorGuidePattern.dotted ? 1.0 : 4.0;
     final dashSpace = pattern == JsonEditorGuidePattern.dotted ? 2.0 : 3.0;
     final period = dashHeight + dashSpace;
@@ -1134,11 +1194,12 @@ class _CodeGuidePainter extends CustomPainter {
       final x = segment.x;
       if (x < 0 || x > size.width) continue;
       if (segment.bottom < 0 || segment.top > size.height) continue;
+      final segPaint = segment.active ? activePaint : paint;
       if (pattern == JsonEditorGuidePattern.solid) {
         canvas.drawLine(
           Offset(x, segment.top),
           Offset(x, segment.bottom),
-          paint,
+          segPaint,
         );
         continue;
       }
@@ -1149,7 +1210,9 @@ class _CodeGuidePainter extends CustomPainter {
         final to = (y + dashHeight)
             .clamp(segment.top, segment.bottom)
             .toDouble();
-        if (to > from) canvas.drawLine(Offset(x, from), Offset(x, to), paint);
+        if (to > from) {
+          canvas.drawLine(Offset(x, from), Offset(x, to), segPaint);
+        }
         y += period;
       }
     }
@@ -1160,6 +1223,7 @@ class _CodeGuidePainter extends CustomPainter {
       pattern != oldDelegate.pattern ||
       color != oldDelegate.color ||
       width != oldDelegate.width ||
+      activeColor != oldDelegate.activeColor ||
       phaseOffset != oldDelegate.phaseOffset ||
       !identical(segments, oldDelegate.segments);
 }

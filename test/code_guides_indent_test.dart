@@ -49,7 +49,10 @@ void main() {
           JsonCode.controlled(
             document: controller,
             readOnly: true,
-            options: const JsonCodeOptions(indentSpaces: 4),
+            options: const JsonCodeOptions(
+              indentSpaces: 4,
+              showIndentGuides: false,
+            ),
           ),
         ),
       );
@@ -61,10 +64,7 @@ void main() {
           JsonCode.controlled(
             document: controller,
             readOnly: true,
-            options: const JsonCodeOptions(
-              indentSpaces: 4,
-              showIndentGuides: true,
-            ),
+            options: const JsonCodeOptions(indentSpaces: 4),
           ),
         ),
       );
@@ -116,13 +116,13 @@ void main() {
       // Caret just after the opening brace.
       await _setCaret(tester, 1);
       await _sendEnter(tester);
-      expect(_fieldText(tester), '{\n    \n    "a": 1\n}');
+      expect(_fieldText(tester), '{\n  \n    "a": 1\n}');
       // Caret at the start of the indented line's content: the full
       // indentation is preserved.
       final offset = _fieldText(tester).indexOf('"a"');
       await _setCaret(tester, offset);
       await _sendEnter(tester);
-      expect(_fieldText(tester), '{\n    \n    \n    "a": 1\n}');
+      expect(_fieldText(tester), '{\n  \n    \n    "a": 1\n}');
     });
 
     testWidgets('Enter inside a string adds no level', (tester) async {
@@ -401,7 +401,7 @@ void main() {
 
       await sendCtrlZ(tester);
       await tester.pumpAndSettle();
-      expect(_fieldText(tester), '{\n    "a": 1\n}');
+      expect(_fieldText(tester), '{\n  "a": 1\n}');
       expect(controller.toJson(), {'a': 1});
       // The single typing step is consumed (no stale native-undo step).
       expect(session.canUndoTyping, isFalse);

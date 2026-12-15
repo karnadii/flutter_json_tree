@@ -504,7 +504,7 @@ void main() {
     await tester.pumpAndSettle();
     final field = find.byKey(const ValueKey('jsonCodeField'));
     final window = tester.widget<TextField>(field).controller!;
-    final draft = controller.document.encode(indent: '    ');
+    final draft = controller.document.encode(indent: '  ');
     expect(window.text, isNot(contains('TAILMARKER')));
 
     // Horizontal scrolling reaches the far end and moves the edit window
@@ -566,7 +566,7 @@ void main() {
     await tester.pumpAndSettle();
     final field = find.byKey(const ValueKey('jsonCodeField'));
     final window = tester.widget<TextField>(field).controller!;
-    final draft = controller.document.encode(indent: '    ');
+    final draft = controller.document.encode(indent: '  ');
 
     void check(String reason) {
       expect(_wellFormedUtf16(window.text), isTrue, reason: reason);
@@ -652,7 +652,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
     await tester.pump();
-    expect(session.draft!.text, controller.document.encode(indent: '    '));
+    expect(session.draft!.text, controller.document.encode(indent: '  '));
   });
 
   testWidgets('viewer rows render a bounded slice of a long line', (
@@ -674,7 +674,7 @@ void main() {
     await tester.pump();
     final before = _longestRenderedText(tester);
     expect(before.length, lessThanOrEqualTo(40));
-    expect(before, startsWith('    "big": "'));
+    expect(before, startsWith('  "big": "'));
 
     // The horizontal extent still covers the whole line.
     final position = _horizontalPosition(
@@ -920,7 +920,7 @@ void main() {
     controller.setValue(controller.document.nodeAtPath(['a'])!.id, [7]);
     await tester.pump();
     expect(session.isStale, isFalse);
-    expect(session.draft!.text, controller.document.encode(indent: '    '));
+    expect(session.draft!.text, controller.document.encode(indent: '  '));
   });
 
   testWidgets('typing undo survives a remount but not apply, revert or load', (
