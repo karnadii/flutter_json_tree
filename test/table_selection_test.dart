@@ -555,7 +555,7 @@ void main() {
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await gesture.addPointer(location: tester.getCenter(find.text('Ada')));
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.tap(find.byIcon(Icons.expand_more_rounded).first);
       await tester.pumpAndSettle();
       expect(find.text('Copy JSON'), findsOneWidget);
     });

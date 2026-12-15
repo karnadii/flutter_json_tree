@@ -47,7 +47,7 @@ class ExampleConfig {
     this.codeAutoIndent = true,
     this.codeTabIndents = false,
     this.flattenNested = true,
-    this.enableTableRowSelection = false,
+    this.enableTableRowSelection = true,
     this.treeIndentWidth = 0,
     this.customChrome = false,
   });

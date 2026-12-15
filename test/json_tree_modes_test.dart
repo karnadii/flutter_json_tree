@@ -2007,29 +2007,22 @@ void main() {
       expect(afterDesc.width, before.width);
     });
 
-    testWidgets('hover row actions overlay without shifting cells', (
+    testWidgets('hover reveals index dropdown without shifting cells', (
       tester,
     ) async {
       await pumpTable(tester, records, readOnly: true);
-      // The shared toolbar owns a Copy action; row copy actions appear on
-      // hover only.
-      expect(find.byTooltip('Copy Value'), findsNothing);
+      expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
       final before = tester.getCenter(find.text('b'));
       await hoverRow(tester, find.text('b'));
-      // Read-only rows show the tree copy bar on hover.
-      expect(find.byIcon(Icons.copy_rounded), findsWidgets);
-      expect(find.byIcon(Icons.link_rounded), findsWidgets);
-      // The overlay never moves the underlying cell.
+      expect(find.byIcon(Icons.expand_more_rounded), findsWidgets);
       expect(tester.getCenter(find.text('b')), before);
     });
 
     testWidgets('row more menu duplicates and removes the row', (tester) async {
       final controller = await pumpTable(tester, records);
       final gesture = await hoverRow(tester, find.text('b'));
-      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.tap(find.byIcon(Icons.expand_more_rounded).first);
       await tester.pumpAndSettle();
-      // The row menu's Copy JSON (the toolbar Copy names its own target
-      // and is disabled here: nothing is selected or active).
       expect(find.text('Copy JSON'), findsOneWidget);
       expect(find.text('Copy row'), findsOneWidget);
       expect(find.text('Duplicate'), findsOneWidget);
@@ -2044,7 +2037,7 @@ void main() {
       await tester.pump();
       await gesture.moveTo(tester.getCenter(find.text('b').first));
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.tap(find.byIcon(Icons.expand_more_rounded).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
@@ -2053,12 +2046,14 @@ void main() {
       expect(controller.undoCount, 2);
     });
 
-    testWidgets('row insert action adds a row after the hovered row', (
+    testWidgets('row insert after adds a row after the hovered row', (
       tester,
     ) async {
       final controller = await pumpTable(tester, records);
       await hoverRow(tester, find.text('b'));
-      await tester.tap(find.byIcon(Icons.add_rounded).first);
+      await tester.tap(find.byIcon(Icons.expand_more_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Insert after'));
       await tester.pumpAndSettle();
 
       expect(controller.document.root!.childCount, 3);

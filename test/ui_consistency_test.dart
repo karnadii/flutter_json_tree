@@ -420,17 +420,22 @@ void main() {
       );
       await tester.pump();
       await _hoverRow(tester, find.text('Ada'));
-      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.tapAt(
+        tester.getCenter(find.byIcon(Icons.expand_more_rounded).first),
+        kind: PointerDeviceKind.mouse,
+      );
       await tester.pumpAndSettle();
       expect(find.byType(MenuItemButton), findsWidgets);
       expect(find.byType(PopupMenuItem), findsNothing);
       expect(_sharedMenuOrder(tester), [
-        'Insert',
         'Duplicate',
         'Remove',
         'Copy JSON',
         'Copy JSON Path',
       ]);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Insert before'), findsOneWidget);
+      expect(find.text('Insert after'), findsOneWidget);
       expect(find.byType(Divider), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
