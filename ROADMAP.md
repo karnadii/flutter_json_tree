@@ -74,9 +74,6 @@ never released separately; they shipped together with 0.4.0.
 
 Quality-of-life additions on top of 0.4.0.
 
-- ✅ Color picker for hex color values (swatch button in the modal node
-  editor opens a picker dialog with hex field, RGB(A) sliders, and presets
-  for `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA` strings)
 - ✅ Simple path-segment lookup & reveal API (`JsonDocument.nodeAtPath` and
   `JsonTreeController.revealPath(['items', 50, 'id'])`) as an escape-free
   convenience over JSONPath
@@ -128,6 +125,11 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Table row selection (checkboxes, ranges, shared selection bar actions)
   and a toolbar Copy that targets the selected/active row in displayed order
 - ✅ Mode-specific showcase settings
+- ✅ Hex color picker in Tree and Table, with editable swatches and
+  support for `#RGB`, `#RGBA`, `#RRGGBB`, and `#RRGGBBAA`
+- ✅ Date and time picker for ISO-style strings in Tree and Table. It
+  preserves the existing date/time shape, seconds, fractional precision,
+  and UTC or numeric offset.
 
 - ⬜ Pass G1–G7 and G9 for the clean break from 0.4.0. Publish the migration guide.
 
@@ -144,6 +146,12 @@ Quality-of-life additions on top of 0.4.0.
 - ⬜ Pure-Dart structural JSON diff engine (added, removed, changed, moved)
 - ⬜ Side-by-side and unified diff viewer widgets with jump-to-next-change
   navigation
+
+### Additional value pickers
+
+- ⬜ Searchable schema enum picker for longer lists of allowed values
+- ⬜ JSON reference picker that inserts a JSON Pointer or JSONPath to a node
+- ⬜ Duration picker with explicit storage units or ISO 8601 output
 
 ## 0.9.0 — Release candidate preparation
 

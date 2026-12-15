@@ -67,6 +67,7 @@ final class JsonTreeOptions {
     this.rowBuilder,
     this.valueBuilder,
     this.showColorSwatches = true,
+    this.showDateTimeIcons = true,
     this.enableContextMenu = true,
     this.contextMenuBuilder,
     this.onLinkTap,
@@ -144,6 +145,13 @@ final class JsonTreeOptions {
   /// When [valueBuilder] returns a non-null `JsonEditorValueDisplay` for a
   /// node, that custom display takes precedence.
   final bool showColorSwatches;
+
+  /// Whether ISO-style date, time, and date-time strings render a small
+  /// calendar icon that opens the date and time picker when editable.
+  ///
+  /// When [valueBuilder] returns a non-null `JsonEditorValueDisplay` for a
+  /// node, that custom display takes precedence.
+  final bool showDateTimeIcons;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -254,6 +262,7 @@ final class JsonTreeOptions {
     ValueGetter<JsonTreeRowBuilder?>? rowBuilder,
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
     bool? showColorSwatches,
+    bool? showDateTimeIcons,
     bool? enableContextMenu,
     ValueGetter<JsonTreeContextMenuBuilder?>? contextMenuBuilder,
     ValueGetter<ValueChanged<String>?>? onLinkTap,
@@ -297,6 +306,7 @@ final class JsonTreeOptions {
       rowBuilder: rowBuilder == null ? this.rowBuilder : rowBuilder(),
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
       showColorSwatches: showColorSwatches ?? this.showColorSwatches,
+      showDateTimeIcons: showDateTimeIcons ?? this.showDateTimeIcons,
       enableContextMenu: enableContextMenu ?? this.enableContextMenu,
       contextMenuBuilder: contextMenuBuilder == null
           ? this.contextMenuBuilder
@@ -355,6 +365,7 @@ final class JsonTreeOptions {
           rowBuilder == other.rowBuilder &&
           valueBuilder == other.valueBuilder &&
           showColorSwatches == other.showColorSwatches &&
+          showDateTimeIcons == other.showDateTimeIcons &&
           enableContextMenu == other.enableContextMenu &&
           contextMenuBuilder == other.contextMenuBuilder &&
           onLinkTap == other.onLinkTap &&
@@ -394,6 +405,7 @@ final class JsonTreeOptions {
     rowBuilder,
     valueBuilder,
     showColorSwatches,
+    showDateTimeIcons,
     enableContextMenu,
     contextMenuBuilder,
     onLinkTap,
@@ -528,6 +540,7 @@ final class JsonTableOptions {
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.valueBuilder,
     this.showColorSwatches = true,
+    this.showDateTimeIcons = true,
     this.valueTyping = JsonValueTyping.preserve,
     this.onCopyValue,
     this.onCopyPath,
@@ -592,6 +605,13 @@ final class JsonTableOptions {
   /// node, that custom display takes precedence.
   final bool showColorSwatches;
 
+  /// Whether ISO-style date, time, and date-time strings render a small
+  /// calendar icon that opens the date and time picker when editable.
+  ///
+  /// When [valueBuilder] returns a non-null `JsonEditorValueDisplay` for a
+  /// node, that custom display takes precedence.
+  final bool showDateTimeIcons;
+
   /// How to interpret primitive cell input. New properties always infer.
   final JsonValueTyping valueTyping;
 
@@ -640,6 +660,7 @@ final class JsonTableOptions {
     JsonEditorRowActionsVisibility? rowActionsVisibility,
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
     bool? showColorSwatches,
+    bool? showDateTimeIcons,
     JsonValueTyping? valueTyping,
     ValueGetter<ValueChanged<JsonNode>?>? onCopyValue,
     ValueGetter<ValueChanged<JsonNode>?>? onCopyPath,
@@ -658,6 +679,7 @@ final class JsonTableOptions {
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
       showColorSwatches: showColorSwatches ?? this.showColorSwatches,
+      showDateTimeIcons: showDateTimeIcons ?? this.showDateTimeIcons,
       valueTyping: valueTyping ?? this.valueTyping,
       onCopyValue: onCopyValue == null ? this.onCopyValue : onCopyValue(),
       onCopyPath: onCopyPath == null ? this.onCopyPath : onCopyPath(),
@@ -682,6 +704,7 @@ final class JsonTableOptions {
           rowActionsVisibility == other.rowActionsVisibility &&
           valueBuilder == other.valueBuilder &&
           showColorSwatches == other.showColorSwatches &&
+          showDateTimeIcons == other.showDateTimeIcons &&
           valueTyping == other.valueTyping &&
           onCopyValue == other.onCopyValue &&
           onCopyPath == other.onCopyPath &&
@@ -701,6 +724,7 @@ final class JsonTableOptions {
     rowActionsVisibility,
     valueBuilder,
     showColorSwatches,
+    showDateTimeIcons,
     valueTyping,
     onCopyValue,
     onCopyPath,

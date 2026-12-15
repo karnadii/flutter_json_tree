@@ -90,6 +90,7 @@ Editing polish and convenience APIs on top of 0.4.0.
 
 - Path-segment lookup and reveal: `JsonDocument.nodeAtPath(['items', 50, 'id'])`, plus `JsonTreeController.nodeAtPath` and `JsonTreeController.revealPath` — an escape-free convenience over JSONPath. `String` segments match object keys only and `int` segments array indices only (a numeric object key is addressed with `'50'`); unresolved paths return `null` / `false`.
 - Hex color picker in the modal node editor: string values in `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA` form get a swatch button that opens a picker dialog with a hex field, RGB(A) sliders, and a preset palette. Output preserves the original form where possible: 3/4-digit values stay short when the picked color compresses to doubled nibbles, and expand to 6/8 digits otherwise. Inline editing remains text-only.
+- Date and time picker for ISO-style date, time, and date-time strings in Tree and Table (themed dialog with a calendar, hour/minute fields, and a live preview that preserves seconds, fractions, and UTC/offset). A small calendar icon beside such values opens it (`showDateTimeIcons`, `JsonTreeIcons.dateTimePicker`).
 - `JsonTreeIcons.colorPicker` and `JsonTreeEditStrings.pickColor` / `apply` / `colorHexLabel` / `invalidHexColor` labels.
 
 ### Fixes

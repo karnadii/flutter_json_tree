@@ -38,6 +38,7 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
+import 'json_editor_date_time_picker.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
@@ -1850,12 +1851,13 @@ class _JsonTableState extends State<JsonTable> {
     _finishEdit(_doc.insert(target.id, <String, Object?>{}, index: index));
   }
 
-  Future<void> _pickColorForCellNode(
-    JsonNode cell,
-    JsonTreeHexColor hex,
-  ) async {
-    if (!mounted || widget.readOnly) return;
-    if (!_allowed(cell, JsonEditAction.editValue)) return;
+  Future<void> _pickColorForCellNode(JsonNode cell, JsonTreeHexColor hex) =>
+      _pickValueForNode(cell, () => _pickHex(hex));
+
+  Future<void> _pickColorForCellEditor(JsonTreeHexColor hex) =>
+      _pickDraftValue(() => _pickHex(hex));
+
+  Future<String?> _pickHex(JsonTreeHexColor hex) async {
     final picked = await showJsonTreeColorPicker(
       context,
       initialColor: hex.color,
@@ -1863,25 +1865,63 @@ class _JsonTableState extends State<JsonTable> {
       style: JsonEditorTheme.resolve(context, style: widget.style),
       strings: _resolveStrings(context),
     );
-    if (picked == null || !mounted) return;
-    final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
-    _finishEdit(_doc.setValue(cell.id, formatted));
+    return picked == null
+        ? null
+        : formatJsonTreeHexColor(picked, digits: hex.digits);
   }
 
-  Future<void> _pickColorForCellEditor(JsonTreeHexColor hex) async {
-    if (!mounted || widget.readOnly || _editingColumn == null) return;
-    final picked = await showJsonTreeColorPicker(
-      context,
-      initialColor: hex.color,
-      hasAlpha: hex.hasAlpha,
-      style: JsonEditorTheme.resolve(context, style: widget.style),
-      strings: _resolveStrings(context),
-    );
-    if (!mounted || _editingColumn == null) return;
+  Future<String?> _pickDateTime(JsonEditorDateTime initial) =>
+      showJsonEditorDateTimePicker(
+        context,
+        initial: initial,
+        style: JsonEditorTheme.resolve(context, style: widget.style),
+        strings: _resolveStrings(context),
+      );
+
+  Future<void> _pickValueForNode(
+    JsonNode cell,
+    Future<String?> Function() pick,
+  ) async {
+    if (!mounted || widget.readOnly) return;
+    final document = _doc;
+    final generation = document.loadGeneration;
+    final original = document.nodeById(cell.id);
+    if (original == null || original.value != cell.value) return;
+    if (!_allowed(original, JsonEditAction.editValue)) return;
+    final picked = await pick();
+    if (picked == null ||
+        !mounted ||
+        widget.readOnly ||
+        !identical(document, _doc) ||
+        document.loadGeneration != generation) {
+      return;
+    }
+    final updated = document.nodeById(cell.id);
+    if (updated == null ||
+        updated.value != original.value ||
+        picked == updated.value ||
+        !_allowed(updated, JsonEditAction.editValue)) {
+      return;
+    }
+    _finishEdit(document.setValue(cell.id, picked));
+  }
+
+  Future<void> _pickDraftValue(Future<String?> Function() pick) async {
+    final row = _editingRowId;
+    final column = _editingColumn;
+    final value = _cellText.text;
+    if (!mounted || widget.readOnly || column == null) return;
+    final picked = await pick();
+    if (!mounted ||
+        widget.readOnly ||
+        _editingRowId != row ||
+        _editingColumn != column ||
+        _cellText.text != value) {
+      return;
+    }
     if (picked != null) {
-      final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
-      _cellText.text = formatted;
-      _changed(formatted);
+      _cellText.text = picked;
+      _changed(picked);
     }
     _focusEditor();
   }
@@ -2573,7 +2613,8 @@ class _JsonTableState extends State<JsonTable> {
                     onToggleBoolean: _toggleBoolean,
                     valueBuilder:
                         widget.options.valueBuilder == null &&
-                            !widget.options.showColorSwatches
+                            !widget.options.showColorSwatches &&
+                            !widget.options.showDateTimeIcons
                         ? null
                         : (context, details) {
                             final custom = widget.options.valueBuilder?.call(
@@ -2581,26 +2622,47 @@ class _JsonTableState extends State<JsonTable> {
                               details,
                             );
                             if (custom != null) return custom;
-                            if (!widget.options.showColorSwatches) return null;
                             final canPick =
                                 !widget.readOnly &&
                                 _allowed(
                                   details.node,
                                   JsonEditAction.editValue,
                                 );
-                            return buildJsonTreeHexColorSwatch(
+                            if (widget.options.showColorSwatches) {
+                              final swatch = buildJsonTreeHexColorSwatch(
+                                node: details.node,
+                                style: details.style,
+                                strings: details.strings,
+                                fontSize: details.fontSize,
+                                rowHeight: details.rowHeight,
+                                onPickColor: canPick
+                                    ? (n, hex) => unawaited(
+                                        _pickColorForCellNode(n, hex),
+                                      )
+                                    : null,
+                              );
+                              if (swatch != null) return swatch;
+                            }
+                            if (!widget.options.showDateTimeIcons) return null;
+                            return buildJsonEditorDateTimeIcon(
                               node: details.node,
                               style: details.style,
                               strings: details.strings,
                               fontSize: details.fontSize,
                               rowHeight: details.rowHeight,
-                              onPickColor: canPick
-                                  ? (n, hex) =>
-                                        unawaited(_pickColorForCellNode(n, hex))
+                              onPick: canPick
+                                  ? (n, dateTime) => unawaited(
+                                      _pickValueForNode(
+                                        n,
+                                        () => _pickDateTime(dateTime),
+                                      ),
+                                    )
                                   : null,
                             );
                           },
                     onPickCellColor: _pickColorForCellNode,
+                    onPickCellDateTime: (cell, initial) =>
+                        _pickValueForNode(cell, () => _pickDateTime(initial)),
 
                     onEditFirstCell: (row) => _beginEditFirstCell(row, columns),
                     onInsertRowBefore: _insertRowBefore,
@@ -2765,6 +2827,26 @@ class _JsonTableState extends State<JsonTable> {
                                       size: barSize,
                                       onPressed: () => unawaited(
                                         _pickColorForCellEditor(hex),
+                                      ),
+                                      style: style,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  if (JsonEditorDateTime.tryParse(
+                                        _cellText.text,
+                                      )
+                                      case final dateTime?) ...[
+                                    JsonEditorIconButton(
+                                      key: const ValueKey(
+                                        'jsonTableEditDateTimePicker',
+                                      ),
+                                      icon: Icons.event_rounded,
+                                      tooltip: strings.edit.pickDateTime,
+                                      size: barSize,
+                                      onPressed: () => unawaited(
+                                        _pickDraftValue(
+                                          () => _pickDateTime(dateTime),
+                                        ),
                                       ),
                                       style: style,
                                     ),
@@ -5033,6 +5115,7 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.onToggleBoolean,
     required this.valueBuilder,
     required this.onPickCellColor,
+    required this.onPickCellDateTime,
     required this.onEditFirstCell,
     required this.onInsertRowBefore,
     required this.onInsertRowAfter,
@@ -5094,6 +5177,8 @@ class _JsonTreeTableRow extends StatefulWidget {
   final JsonEditorValueBuilder? valueBuilder;
   final Future<void> Function(JsonNode cell, JsonTreeHexColor hex)
   onPickCellColor;
+  final Future<void> Function(JsonNode cell, JsonEditorDateTime initial)
+  onPickCellDateTime;
   final ValueChanged<JsonNode> onEditFirstCell;
   final ValueChanged<JsonNode> onInsertRowBefore;
   final ValueChanged<JsonNode> onInsertRowAfter;
@@ -5260,6 +5345,15 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               label: edit.pickColor,
               icon: icons.colorPicker,
               onInvoke: () => unawaited(widget.onPickCellColor(cell, hex)),
+            ),
+        if (canEdit && cell != null && cell.kind == JsonNodeKind.string)
+          if (JsonEditorDateTime.tryParse(cell.value as String)
+              case final dateTime?)
+            JsonEditorMenuItem(
+              label: edit.pickDateTime,
+              icon: Icons.event_rounded,
+              onInvoke: () =>
+                  unawaited(widget.onPickCellDateTime(cell, dateTime)),
             ),
         if (cell != null && widget.canActNode(cell, JsonEditAction.changeType))
           JsonEditorMenuItem(

@@ -8,6 +8,7 @@ import '../l10n/json_tree_edit_strings.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_icons.dart';
 import '../theme/json_tree_style.dart';
+import 'json_editor_date_time_picker.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
@@ -250,8 +251,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   void _onValueChanged(String _) {
-    // Rebuild unconditionally: the color swatch button tracks whether the
-    // current text parses as a hex color.
+    // Picker buttons track whether the current text parses.
     setState(() => _valueError = null);
   }
 
@@ -313,6 +313,25 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
       );
       _valueError = null;
     });
+  }
+
+  Future<void> _pickDateTime(JsonEditorDateTime initial) async {
+    final value = _valueController.text;
+    final picked = await showJsonEditorDateTimePicker(
+      context,
+      initial: initial,
+      style: _style,
+      strings: widget.details.strings,
+    );
+    if (!mounted ||
+        !widget.valueEditable ||
+        _kind != JsonNodeKind.string ||
+        _valueController.text != value ||
+        picked == null) {
+      return;
+    }
+    _valueController.text = picked;
+    _onValueChanged(picked);
   }
 
   void _selectKind(JsonNodeKind kind) {
@@ -663,6 +682,15 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
                 onChanged: _onValueChanged,
               ),
             ),
+            if (widget.valueEditable)
+              if (JsonEditorDateTime.tryParse(_valueController.text)
+                  case final dateTime?)
+                JsonEditorIconButton(
+                  icon: Icons.event_rounded,
+                  tooltip: edit.pickDateTime,
+                  style: _style,
+                  onPressed: () => _pickDateTime(dateTime),
+                ),
             if (hex != null && widget.valueEditable) ...[
               const SizedBox(width: 4),
               Padding(

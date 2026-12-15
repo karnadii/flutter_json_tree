@@ -53,6 +53,7 @@ final class JsonEditorIcons {
     this.typeObject = Icons.data_object_rounded,
     this.typeArray = Icons.data_array_rounded,
     this.colorPicker = Icons.color_lens_rounded,
+    this.dateTimePicker = Icons.event_rounded,
     this.sort = Icons.sort_by_alpha_rounded,
     this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
     this.error = Icons.error_rounded,
@@ -201,6 +202,9 @@ final class JsonEditorIcons {
   /// Icon for opening the hex color picker.
   final IconData colorPicker;
 
+  /// Icon for opening the date and time picker.
+  final IconData dateTimePicker;
+
   /// Icon for sorting a collection's children.
   final IconData sort;
 
@@ -268,6 +272,7 @@ final class JsonEditorIcons {
     IconData? typeObject,
     IconData? typeArray,
     IconData? colorPicker,
+    IconData? dateTimePicker,
     IconData? sort,
     IconData? extractSubtree,
     IconData? error,
@@ -323,6 +328,7 @@ final class JsonEditorIcons {
       typeObject: typeObject ?? this.typeObject,
       typeArray: typeArray ?? this.typeArray,
       colorPicker: colorPicker ?? this.colorPicker,
+      dateTimePicker: dateTimePicker ?? this.dateTimePicker,
       sort: sort ?? this.sort,
       extractSubtree: extractSubtree ?? this.extractSubtree,
       error: error ?? this.error,
@@ -382,6 +388,7 @@ final class JsonEditorIcons {
           typeObject == other.typeObject &&
           typeArray == other.typeArray &&
           colorPicker == other.colorPicker &&
+          dateTimePicker == other.dateTimePicker &&
           sort == other.sort &&
           extractSubtree == other.extractSubtree &&
           error == other.error &&
@@ -437,6 +444,7 @@ final class JsonEditorIcons {
     typeObject,
     typeArray,
     colorPicker,
+    dateTimePicker,
     sort,
     extractSubtree,
     error,

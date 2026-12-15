@@ -34,6 +34,7 @@ import '../theme/json_tree_theme.dart';
 import 'chrome/json_editor_button.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
+import 'json_editor_date_time_picker.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_status_bar.dart';
@@ -3716,9 +3717,13 @@ class _JsonTreeState extends State<JsonTree> {
     if (restoreFocus) _restoreTreeFocus();
   }
 
-  Future<void> _pickColorForNode(JsonNode node, JsonTreeHexColor hex) async {
-    if (!mounted || widget.readOnly) return;
-    if (!_canEditAction(node, JsonEditAction.editValue)) return;
+  Future<void> _pickColorForNode(JsonNode node, JsonTreeHexColor hex) =>
+      _pickValueForNode(node, () => _pickHex(hex));
+
+  Future<void> _pickColorForInlineEdit(JsonTreeHexColor hex) =>
+      _pickDraftValue(() => _pickHex(hex));
+
+  Future<String?> _pickHex(JsonTreeHexColor hex) async {
     final picked = await showJsonTreeColorPicker(
       context,
       initialColor: hex.color,
@@ -3726,10 +3731,46 @@ class _JsonTreeState extends State<JsonTree> {
       style: _style,
       strings: _strings,
     );
-    if (picked == null || !mounted) return;
-    final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
+    return picked == null
+        ? null
+        : formatJsonTreeHexColor(picked, digits: hex.digits);
+  }
+
+  Future<String?> _pickDateTime(JsonEditorDateTime initial) =>
+      showJsonEditorDateTimePicker(
+        context,
+        initial: initial,
+        style: _style,
+        strings: _strings,
+      );
+
+  Future<void> _pickValueForNode(
+    JsonNode node,
+    Future<String?> Function() pick,
+  ) async {
+    if (!mounted || widget.readOnly) return;
+    final document = _documentController;
+    final generation = document.loadGeneration;
+    final original = document.nodeById(node.id);
+    if (original == null || original.value != node.value) return;
+    if (!_canEditAction(original, JsonEditAction.editValue)) return;
+    final picked = await pick();
+    if (picked == null ||
+        !mounted ||
+        widget.readOnly ||
+        !identical(document, _documentController) ||
+        document.loadGeneration != generation) {
+      return;
+    }
+    final updated = document.nodeById(node.id);
+    if (updated == null ||
+        updated.value != original.value ||
+        picked == updated.value ||
+        !_canEditAction(updated, JsonEditAction.editValue)) {
+      return;
+    }
     final result = _controller.applyEdit(
-      JsonSetValueEdit(targetId: node.id, value: formatted),
+      JsonSetValueEdit(targetId: node.id, value: picked),
     );
     if (!result.applied) {
       _showNotice(_validationMessage(result.validation));
@@ -3739,25 +3780,27 @@ class _JsonTreeState extends State<JsonTree> {
     _reportCommitted(result, focusResult: false);
   }
 
-  Future<void> _pickColorForInlineEdit(JsonTreeHexColor hex) async {
-    if (!mounted || widget.readOnly || _inlineNodeId == null) return;
+  Future<void> _pickDraftValue(Future<String?> Function() pick) async {
+    final target = _inlineNodeId;
+    final field = _inlineField;
+    final value = _draftValue;
+    if (!mounted || widget.readOnly || target == null) return;
     _suppressNextInlineBlur = true;
-    final picked = await showJsonTreeColorPicker(
-      context,
-      initialColor: hex.color,
-      hasAlpha: hex.hasAlpha,
-      style: _style,
-      strings: _strings,
-    );
-    if (!mounted || _inlineNodeId == null) return;
+    final picked = await pick();
+    if (!mounted ||
+        widget.readOnly ||
+        _inlineNodeId != target ||
+        _inlineField != field ||
+        _draftValue != value) {
+      return;
+    }
     if (picked != null) {
-      final formatted = formatJsonTreeHexColor(picked, digits: hex.digits);
-      _onInlineChanged(formatted);
+      _onInlineChanged(picked);
       _syncInlineText(selectAll: false);
       setState(() {});
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _inlineNodeId == null) return;
+      if (!mounted || _inlineNodeId != target || _inlineField != field) return;
       if (_inlineFocus.canRequestFocus) _inlineFocus.requestFocus();
     });
   }
@@ -3875,6 +3918,20 @@ class _JsonTreeState extends State<JsonTree> {
                       tooltip: strings.edit.pickColor,
                       size: barSize,
                       onPressed: () => unawaited(_pickColorForInlineEdit(hex)),
+                      style: style,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (JsonEditorDateTime.tryParse(_draftValue)
+                      case final dateTime?) ...[
+                    JsonEditorIconButton(
+                      key: const ValueKey('jsonTreeEditDateTimePicker'),
+                      icon: Icons.event_rounded,
+                      tooltip: strings.edit.pickDateTime,
+                      size: barSize,
+                      onPressed: () => unawaited(
+                        _pickDraftValue(() => _pickDateTime(dateTime)),
+                      ),
                       style: style,
                     ),
                     const SizedBox(width: 4),
@@ -4426,6 +4483,18 @@ class _JsonTreeState extends State<JsonTree> {
             icon: icons.colorPicker,
             onSelected: () => unawaited(_pickColorForNode(node, hex)),
           ),
+      if (!node.isCollection &&
+          _canEditAction(node, JsonEditAction.editValue) &&
+          node.kind == JsonNodeKind.string)
+        if (JsonEditorDateTime.tryParse(node.value as String)
+            case final dateTime?)
+          JsonTreeContextMenuItem(
+            label: edit.pickDateTime,
+            icon: Icons.event_rounded,
+            onSelected: () => unawaited(
+              _pickValueForNode(node, () => _pickDateTime(dateTime)),
+            ),
+          ),
       if (_canEditAction(node, JsonEditAction.changeType))
         JsonTreeContextMenuItem(
           label: edit.changeType,
@@ -4657,6 +4726,18 @@ class _JsonTreeState extends State<JsonTree> {
                 label: edit.pickColor,
                 icon: icons.colorPicker,
                 onSelected: () => unawaited(_pickColorForNode(node, hex)),
+              ),
+            );
+          }
+          final dateTime = JsonEditorDateTime.tryParse(node.value as String);
+          if (dateTime != null) {
+            items.add(
+              JsonTreeContextMenuItem(
+                label: edit.pickDateTime,
+                icon: Icons.event_rounded,
+                onSelected: () => unawaited(
+                  _pickValueForNode(node, () => _pickDateTime(dateTime)),
+                ),
               ),
             );
           }
@@ -5569,7 +5650,8 @@ class _JsonTreeState extends State<JsonTree> {
                           widget.options.valueBuilder != null,
                       valueBuilder:
                           widget.options.valueBuilder == null &&
-                              !widget.options.showColorSwatches
+                              !widget.options.showColorSwatches &&
+                              !widget.options.showDateTimeIcons
                           ? null
                           : (context, details) {
                               final custom = widget.options.valueBuilder?.call(
@@ -5577,24 +5659,42 @@ class _JsonTreeState extends State<JsonTree> {
                                 details,
                               );
                               if (custom != null) return custom;
-                              if (!widget.options.showColorSwatches) {
-                                return null;
-                              }
                               final canPick =
                                   !readOnly &&
                                   _canEditAction(
                                     details.node,
                                     JsonEditAction.editValue,
                                   );
-                              return buildJsonTreeHexColorSwatch(
+                              if (widget.options.showColorSwatches) {
+                                final swatch = buildJsonTreeHexColorSwatch(
+                                  node: details.node,
+                                  style: details.style,
+                                  strings: details.strings,
+                                  fontSize: details.fontSize,
+                                  rowHeight: details.rowHeight,
+                                  onPickColor: canPick
+                                      ? (n, hex) =>
+                                            unawaited(_pickColorForNode(n, hex))
+                                      : null,
+                                );
+                                if (swatch != null) return swatch;
+                              }
+                              if (!widget.options.showDateTimeIcons) {
+                                return null;
+                              }
+                              return buildJsonEditorDateTimeIcon(
                                 node: details.node,
                                 style: details.style,
                                 strings: details.strings,
                                 fontSize: details.fontSize,
                                 rowHeight: details.rowHeight,
-                                onPickColor: canPick
-                                    ? (n, hex) =>
-                                          unawaited(_pickColorForNode(n, hex))
+                                onPick: canPick
+                                    ? (n, dateTime) => unawaited(
+                                        _pickValueForNode(
+                                          n,
+                                          () => _pickDateTime(dateTime),
+                                        ),
+                                      )
                                     : null,
                               );
                             },

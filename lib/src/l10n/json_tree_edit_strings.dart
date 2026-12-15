@@ -87,6 +87,16 @@ class JsonEditorEditStrings {
     this.replacedWithSkippedAnnouncementTemplate =
         'Replaced {replaced}, skipped {skipped}',
     this.pickColor = 'Pick color',
+    this.pickDateTime = 'Pick date or time',
+    this.dateLabel = 'Date',
+    this.timeLabel = 'Time',
+    this.hourLabel = 'Hour',
+    this.minuteLabel = 'Minute',
+    this.increaseHour = 'Increase hour',
+    this.decreaseHour = 'Decrease hour',
+    this.increaseMinute = 'Increase minute',
+    this.decreaseMinute = 'Decrease minute',
+    this.invalidTime = 'Enter a time from 00:00 to 23:59',
     this.apply = 'Apply',
     this.colorHexLabel = 'Hex',
     this.invalidHexColor = 'Enter a hex color like #RRGGBB',
@@ -315,7 +325,37 @@ class JsonEditorEditStrings {
   /// Tooltip and title of the hex color picker.
   final String pickColor;
 
-  /// Label of the button that confirms a color pick.
+  /// Tooltip and title of the date and time picker.
+  final String pickDateTime;
+
+  /// Caption of the calendar section in the date and time picker.
+  final String dateLabel;
+
+  /// Caption of the clock section in the date and time picker.
+  final String timeLabel;
+
+  /// Label of the hour field in the date and time picker.
+  final String hourLabel;
+
+  /// Label of the minute field in the date and time picker.
+  final String minuteLabel;
+
+  /// Accessible label for the increase hour button.
+  final String increaseHour;
+
+  /// Accessible label for the decrease hour button.
+  final String decreaseHour;
+
+  /// Accessible label for the increase minute button.
+  final String increaseMinute;
+
+  /// Accessible label for the decrease minute button.
+  final String decreaseMinute;
+
+  /// Error shown when the hour or minute field holds an invalid value.
+  final String invalidTime;
+
+  /// Label of the button that confirms a picker value.
   final String apply;
 
   /// Label of the hex input in the color picker.
@@ -495,6 +535,16 @@ class JsonEditorEditStrings {
     String? replacedAnnouncementTemplate,
     String? replacedWithSkippedAnnouncementTemplate,
     String? pickColor,
+    String? pickDateTime,
+    String? dateLabel,
+    String? timeLabel,
+    String? hourLabel,
+    String? minuteLabel,
+    String? increaseHour,
+    String? decreaseHour,
+    String? increaseMinute,
+    String? decreaseMinute,
+    String? invalidTime,
     String? apply,
     String? colorHexLabel,
     String? invalidHexColor,
@@ -592,6 +642,16 @@ class JsonEditorEditStrings {
           replacedWithSkippedAnnouncementTemplate ??
           this.replacedWithSkippedAnnouncementTemplate,
       pickColor: pickColor ?? this.pickColor,
+      pickDateTime: pickDateTime ?? this.pickDateTime,
+      dateLabel: dateLabel ?? this.dateLabel,
+      timeLabel: timeLabel ?? this.timeLabel,
+      hourLabel: hourLabel ?? this.hourLabel,
+      minuteLabel: minuteLabel ?? this.minuteLabel,
+      increaseHour: increaseHour ?? this.increaseHour,
+      decreaseHour: decreaseHour ?? this.decreaseHour,
+      increaseMinute: increaseMinute ?? this.increaseMinute,
+      decreaseMinute: decreaseMinute ?? this.decreaseMinute,
+      invalidTime: invalidTime ?? this.invalidTime,
       apply: apply ?? this.apply,
       colorHexLabel: colorHexLabel ?? this.colorHexLabel,
       invalidHexColor: invalidHexColor ?? this.invalidHexColor,
@@ -685,6 +745,16 @@ class JsonEditorEditStrings {
           replacedWithSkippedAnnouncementTemplate ==
               other.replacedWithSkippedAnnouncementTemplate &&
           pickColor == other.pickColor &&
+          pickDateTime == other.pickDateTime &&
+          dateLabel == other.dateLabel &&
+          timeLabel == other.timeLabel &&
+          hourLabel == other.hourLabel &&
+          minuteLabel == other.minuteLabel &&
+          increaseHour == other.increaseHour &&
+          decreaseHour == other.decreaseHour &&
+          increaseMinute == other.increaseMinute &&
+          decreaseMinute == other.decreaseMinute &&
+          invalidTime == other.invalidTime &&
           apply == other.apply &&
           colorHexLabel == other.colorHexLabel &&
           invalidHexColor == other.invalidHexColor &&
@@ -771,6 +841,16 @@ class JsonEditorEditStrings {
     replacedAnnouncementTemplate,
     replacedWithSkippedAnnouncementTemplate,
     pickColor,
+    pickDateTime,
+    dateLabel,
+    timeLabel,
+    hourLabel,
+    minuteLabel,
+    increaseHour,
+    decreaseHour,
+    increaseMinute,
+    decreaseMinute,
+    invalidTime,
     apply,
     colorHexLabel,
     invalidHexColor,
