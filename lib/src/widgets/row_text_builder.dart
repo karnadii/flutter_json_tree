@@ -23,6 +23,7 @@ class _RowSegment {
     required this.text,
     required this.style,
     this.recognizer,
+    this.isKey = false,
     this.isValue = false,
     this.isSeparator = false,
     this.valueDisplay,
@@ -32,6 +33,7 @@ class _RowSegment {
   final String text;
   final TextStyle style;
   final TapGestureRecognizer? recognizer;
+  final bool isKey;
   final bool isValue;
   final bool isSeparator;
   final JsonEditorValueDisplay? valueDisplay;
@@ -57,6 +59,8 @@ class RowSpanDetails {
     required this.separatorSpans,
     required this.valueSpans,
     required this.keyPrefixEndOffset,
+    this.keyRange,
+    this.valueRange,
   });
 
   /// Every span of the row in visual order.
@@ -77,6 +81,14 @@ class RowSpanDetails {
   /// can be compared with `RenderParagraph.getPositionForOffset` in both
   /// directions.
   final int keyPrefixEndOffset;
+
+  /// Rendered UTF-16 range of the object key token, or `null` when the row
+  /// has no property key.
+  final ({int start, int end})? keyRange;
+
+  /// Rendered UTF-16 range of the value or bracket token, or `null` when none
+  /// is rendered.
+  final ({int start, int end})? valueRange;
 }
 
 void _appendRange(List<InlineSpan> target, List<InlineSpan> source, int from) {
@@ -294,6 +306,7 @@ RowSpanDetails _buildRowSpansImpl({
       _RowSegment(
         text: keyText,
         style: effectiveKeyStyle,
+        isKey: node.key != null,
         isolateBidi: isolate && !_isPlainAsciiLetters(keyText),
       ),
     );
@@ -416,7 +429,9 @@ RowSpanDetails _buildRowSpansImpl({
       }
     case JsonNodeKind.closingBracket:
       if (format.showBrackets) {
-        segments.add(_RowSegment(text: node.closeBracket, style: bracket));
+        segments.add(
+          _RowSegment(text: node.closeBracket, style: bracket, isValue: true),
+        );
       }
   }
 
@@ -453,14 +468,17 @@ RowSpanDetails _buildRowSpansImpl({
       : const <InlineSpan>[];
   final valueSpans = collectSplitSpans ? <InlineSpan>[] : const <InlineSpan>[];
   var keyPrefixEndOffset = 0;
+  ({int start, int end})? keyRange;
+  ({int start, int end})? valueRange;
   var valueStarted = false;
   var segmentStart = 0;
+  var renderedOffset = 0;
   var insertedLeadingValue = false;
   for (final segment in segments) {
     final leading = segment.valueDisplay?.leading;
     final trailing = segment.valueDisplay?.trailing;
     final firstSpan = spans.length;
-    final segmentOffset = segmentStart;
+    final segmentRenderedStart = renderedOffset;
     if (segment.text.isEmpty) {
       if (leading != null) spans.add(leading);
       if (trailing != null) spans.add(trailing);
@@ -525,11 +543,24 @@ RowSpanDetails _buildRowSpansImpl({
       if (trailing != null) spans.add(trailing);
       segmentStart = segmentEnd;
     }
+    for (var i = firstSpan; i < spans.length; i++) {
+      final span = spans[i];
+      renderedOffset += span is TextSpan ? (span.text?.length ?? 0) : 1;
+    }
     if (collectSplitSpans) {
+      if (segment.isKey && renderedOffset > segmentRenderedStart) {
+        keyRange = (start: segmentRenderedStart, end: renderedOffset);
+      }
       if (segment.isValue) {
         if (!valueStarted) {
           valueStarted = true;
-          keyPrefixEndOffset = segmentOffset;
+          keyPrefixEndOffset = segmentRenderedStart;
+        }
+        if (renderedOffset > segmentRenderedStart) {
+          valueRange = (
+            start: valueRange?.start ?? segmentRenderedStart,
+            end: renderedOffset,
+          );
         }
         _appendRange(valueSpans, spans, firstSpan);
       } else if (segment.isSeparator) {
@@ -546,6 +577,8 @@ RowSpanDetails _buildRowSpansImpl({
     separatorSpans: separatorSpans,
     valueSpans: valueSpans,
     keyPrefixEndOffset: keyPrefixEndOffset,
+    keyRange: keyRange,
+    valueRange: valueRange,
   );
 }
 

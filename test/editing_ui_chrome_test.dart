@@ -438,7 +438,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _openMenu(tester, find.textContaining('s :'));
+      await _openMenu(tester, _row(_node(controller, 's')));
       expect(find.text('Edit key'), findsOneWidget);
       expect(find.text('Edit value'), findsOneWidget);
       await _tapMenu(tester, 'Change type');

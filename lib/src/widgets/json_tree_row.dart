@@ -22,12 +22,29 @@ import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
 import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
+import 'json_editor_value_display.dart';
+import 'json_tree_context_menu.dart';
 import 'json_tree_inline_editor.dart';
 import 'json_tree_row_data.dart';
-import 'json_editor_value_display.dart';
 import 'json_value_typing.dart';
 import 'row_actions.dart';
 import 'row_text_builder.dart';
+
+/// Range of flat indices belonging to a highlighted collection scope.
+@internal
+typedef JsonTreeScopeHighlight = ({
+  JsonNodeId collectionId,
+  int depth,
+  int startFlatIndex,
+  int endFlatIndex,
+});
+
+/// Targeted transition emitted when the hovered collection scope changes.
+@internal
+typedef JsonTreeScopeTransition = ({
+  JsonTreeScopeHighlight? prev,
+  JsonTreeScopeHighlight? next,
+});
 
 /// Opens a row's context menu at [position].
 ///
@@ -37,6 +54,7 @@ typedef JsonTreeRowContextMenu = void Function(
   JsonNode node,
   Offset? position, {
   PointerDeviceKind? kind,
+  JsonTreeContextMenuTarget target,
 });
 
 /// A single visible row in a `JsonTree`, with keyboard and accessibility
@@ -50,6 +68,8 @@ class JsonTreeRow extends StatefulWidget {
     required this.isActive,
     required this.isCurrentMatch,
     this.isContextMenuTarget = false,
+    this.contextMenuTarget = JsonTreeContextMenuTarget.row,
+    this.menuScope,
     this.showFocusRing = true,
     this.onKeyboardActivity,
     this.isRowSelected = false,
@@ -122,6 +142,9 @@ class JsonTreeRow extends StatefulWidget {
     this.rowWidth,
     this.activeTransition,
     this.activeIdListenable,
+    this.hoveredScopeTransition,
+    this.hoveredScopeListenable,
+    this.onHoverScopeChanged,
   });
 
   /// The row's node.
@@ -138,6 +161,13 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Whether a context menu or action sheet is currently open for this row.
   final bool isContextMenuTarget;
+
+  /// Which part of the row opened the active context menu.
+  final JsonTreeContextMenuTarget contextMenuTarget;
+
+  /// Active collection scope highlighted for an open object/array context menu.
+  @internal
+  final JsonTreeScopeHighlight? menuScope;
 
   /// Whether keyboard focus rings should be drawn when this row has focus.
   final bool showFocusRing;
@@ -393,6 +423,18 @@ class JsonTreeRow extends StatefulWidget {
   @internal
   final ValueListenable<JsonNodeId?>? activeIdListenable;
 
+  /// Targeted transition notifier for hovered collection scopes.
+  @internal
+  final ValueListenable<JsonTreeScopeTransition?>? hoveredScopeTransition;
+
+  /// Current hovered collection scope, or `null`.
+  @internal
+  final ValueListenable<JsonTreeScopeHighlight?>? hoveredScopeListenable;
+
+  /// Called when hovering over this row enters or leaves a collection scope.
+  @internal
+  final ValueChanged<JsonTreeScopeHighlight?>? onHoverScopeChanged;
+
   @override
   State<JsonTreeRow> createState() => _JsonTreeRowState();
 }
@@ -455,6 +497,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   // never need it for double-tap hit testing or the empty-string affordance,
   // avoiding per-row GlobalKey registrations in BuildOwner.
   BuildContext? _rowTextContext;
+  BuildContext? _chevronContext;
+  RowSpanDetails? _spanDetails;
+  JsonNodeId? _emittedHoverScopeId;
   JsonNodeId? _lastTapNodeId;
   int _lastTapMicros = 0;
   Offset? _lastTapPosition;
@@ -483,6 +528,30 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     }
   }
 
+  bool _nodeInScope(JsonNode target, JsonTreeScopeHighlight scope) {
+    if (target.isRangeChunk) {
+      var parentId = target.parentId;
+      while (parentId != null) {
+        if (parentId == scope.collectionId) return true;
+        parentId = widget.document.nodeById(parentId)?.parentId;
+      }
+      return false;
+    }
+    final fi = target.flatIndex;
+    return fi >= scope.startFlatIndex && fi <= scope.endFlatIndex;
+  }
+
+  bool _containsScope(JsonTreeScopeHighlight? scope) =>
+      scope != null && _nodeInScope(widget.node, scope);
+
+  void _onHoveredScopeTransition() {
+    final change = widget.hoveredScopeTransition?.value;
+    if (change == null || !mounted) return;
+    if (_containsScope(change.prev) || _containsScope(change.next)) {
+      setState(() {});
+    }
+  }
+
   @override
   bool get wantKeepAlive => widget.isEditingRow;
 
@@ -490,6 +559,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   void initState() {
     super.initState();
     widget.activeTransition?.addListener(_onActiveTransition);
+    widget.hoveredScopeTransition?.addListener(_onHoveredScopeTransition);
     _syncLink();
   }
 
@@ -500,9 +570,16 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       old.activeTransition?.removeListener(_onActiveTransition);
       widget.activeTransition?.addListener(_onActiveTransition);
     }
+    if (widget.hoveredScopeTransition != old.hoveredScopeTransition) {
+      old.hoveredScopeTransition?.removeListener(_onHoveredScopeTransition);
+      widget.hoveredScopeTransition?.addListener(_onHoveredScopeTransition);
+    }
     if (old.node.id != widget.node.id) {
       _hideValueTooltip();
       _focusedField = null;
+      _hoveredField = null;
+      _spanDetails = null;
+      _emittedHoverScopeId = null;
       _availableTextWidth = null;
     }
     if (old.isEditingRow != widget.isEditingRow) {
@@ -536,7 +613,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   @override
   void dispose() {
     widget.activeTransition?.removeListener(_onActiveTransition);
+    widget.hoveredScopeTransition?.removeListener(_onHoveredScopeTransition);
     _rowTextContext = null;
+    _chevronContext = null;
     final focusNode = widget.focusNode;
     if (!widget.isSticky && focusNode != null) {
       widget.onRowDisposed?.call(widget.node.id, focusNode);
@@ -678,7 +757,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     if (widget.enableContextMenu &&
         (key == LogicalKeyboardKey.contextMenu ||
             (key == LogicalKeyboardKey.f10 && shift))) {
-      widget.onContextMenu(widget.node, _rowMenuPosition());
+      widget.onContextMenu(
+        widget.node,
+        _rowMenuPosition(),
+        target: JsonTreeContextMenuTarget.row,
+      );
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.f3) {
@@ -788,14 +871,75 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   void _onHoverEnter(PointerEnterEvent event) {
     setState(() => _isHovered = true);
     _hoverPosition = event.position;
+    _updateHoverTarget(event.position);
     _scheduleValueTooltip(event.position);
   }
 
+  void _onHoverMove(PointerHoverEvent event) {
+    _hoverPosition = event.position;
+    _updateHoverTarget(event.position);
+  }
+
   void _onHoverExit(PointerExitEvent event) {
-    setState(() => _isHovered = false);
+    final emitted = _emittedHoverScopeId;
+    _emittedHoverScopeId = null;
+    if (emitted != null &&
+        widget.hoveredScopeListenable?.value?.collectionId == emitted) {
+      widget.onHoverScopeChanged?.call(null);
+    }
+    setState(() {
+      _isHovered = false;
+      _hoveredField = null;
+    });
     _badgeHovered = false;
     _hoverPosition = null;
     _hideValueTooltip();
+  }
+
+  void _updateHoverTarget(Offset globalPosition) {
+    final hit = _hitTestTarget(globalPosition);
+    final callback = widget.onHoverScopeChanged;
+    if (callback != null && !widget.isSticky && !widget.isEditingRow) {
+      if ((hit == JsonTreeContextMenuTarget.object ||
+              hit == JsonTreeContextMenuTarget.array) &&
+          !widget.node.isRangeChunk) {
+        final owner = widget.node.isClosingBracket
+            ? widget.document.parentOf(widget.node)
+            : widget.node;
+        if (owner != null && owner.isCollection) {
+          _emittedHoverScopeId = owner.id;
+          callback((
+            collectionId: owner.id,
+            depth: owner.depth,
+            startFlatIndex: owner.flatIndex,
+            endFlatIndex: owner.subtreeEndIndex,
+          ));
+        }
+      } else {
+        _emittedHoverScopeId = null;
+        if (widget.hoveredScopeListenable?.value != null) {
+          callback(null);
+        }
+      }
+    }
+    if (!widget.readOnly &&
+        !widget.isEditingRow &&
+        !widget.node.isClosingBracket &&
+        widget.onEdit != null) {
+      final JsonTreeEditField? next;
+      if (hit == JsonTreeContextMenuTarget.key) {
+        next = widget.node.key != null ? JsonTreeEditField.key : null;
+      } else if (hit == JsonTreeContextMenuTarget.value) {
+        next = !widget.node.isCollection ? JsonTreeEditField.value : null;
+      } else {
+        next = null;
+      }
+      if (next != _hoveredField) {
+        setState(() => _hoveredField = next);
+      }
+    } else if (_hoveredField != null) {
+      setState(() => _hoveredField = null);
+    }
   }
 
   /// Arms the full-value tooltip after a short hover delay.
@@ -1131,6 +1275,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     ColorScheme scheme, {
     required bool visuallySelected,
     required Color hoverColor,
+    bool hasScopeTint = false,
   }) {
     final paletteBg = widget.style.palette.background;
     final baseBg = paletteBg != null && paletteBg.a > 0
@@ -1145,7 +1290,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       effectiveBg = _isHovered || widget.isContextMenuTarget
           ? Color.alphaBlend(hoverColor, selectedBg)
           : selectedBg;
-    } else if (widget.isContextMenuTarget) {
+    } else if (widget.isContextMenuTarget || hasScopeTint) {
       effectiveBg = Color.alphaBlend(
         widget.style.palette.focusRing.withValues(alpha: 0.12),
         baseBg,
@@ -1293,6 +1438,19 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         widget.style.palette.foreground ??
         widget.style.palette.bracket;
 
+    final menuScope = widget.menuScope;
+    final inMenuScope = _containsScope(menuScope);
+    final hoveredScope = widget.hoveredScopeListenable?.value;
+    final inHoveredScope = _containsScope(hoveredScope);
+    final activeScope = inMenuScope
+        ? menuScope
+        : (inHoveredScope ? hoveredScope : null);
+    final isScopeBoundary =
+        activeScope != null &&
+        (node.id == activeScope.collectionId ||
+            (node.isClosingBracket &&
+                node.parentId == activeScope.collectionId));
+
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
     final hoverColor =
@@ -1322,9 +1480,14 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         valueDisplay: valueDisplay,
       ),
     );
-    final needDefaultSpans =
-        editingInlineRequested || customContent == null || !widget.readOnly;
-    final RowSpanDetails? spanDetails = !widget.readOnly && needDefaultSpans
+    final needDetailedSpans =
+        !widget.readOnly ||
+        editingInlineRequested ||
+        _isHovered ||
+        widget.isContextMenuTarget ||
+        isScopeBoundary;
+    final RowSpanDetails? spanDetails =
+        needDetailedSpans && (editingInlineRequested || customContent == null)
         ? buildRowSpansDetailed(
             node: node,
             style: widget.style,
@@ -1338,8 +1501,6 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             linkRecognizer: _linkRecognizer,
             valueDisplay: valueDisplay,
             textDirection: rowTextDirection,
-            hoveredField: widget.isEditingRow ? null : _hoveredField,
-            hoverFill: tokenHoverFill,
             focusedField:
                 !widget.isEditingRow &&
                     _hasKeyboardFocus &&
@@ -1351,8 +1512,40 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             errorDecorationColor: squiggleColor,
           )
         : null;
+    _spanDetails = spanDetails;
     _keyPrefixEndOffset = spanDetails?.keyPrefixEndOffset ?? 0;
+
     final bool editing = editingInlineRequested && spanDetails != null;
+
+    // Resolve token pill or persistent context-menu token ring.
+    ({int start, int end})? tokenRange;
+    Color? tokenFill;
+    Color? tokenBorder;
+    const tokenBorderWidth = 1.5;
+    double tokenRadius = 3.0;
+    if (!editing && customContent == null && spanDetails != null) {
+      if (widget.isContextMenuTarget &&
+          (widget.contextMenuTarget == JsonTreeContextMenuTarget.key ||
+              widget.contextMenuTarget == JsonTreeContextMenuTarget.value)) {
+        tokenRange = widget.contextMenuTarget == JsonTreeContextMenuTarget.key
+            ? spanDetails.keyRange
+            : spanDetails.valueRange;
+        tokenFill = widget.style.palette.focusRing.withValues(alpha: 0.12);
+        tokenBorder = widget.style.palette.focusRing.withValues(alpha: 0.75);
+        tokenRadius = 4.0;
+      } else if (!widget.readOnly &&
+          !widget.isEditingRow &&
+          _hoveredField != null) {
+        tokenRange = _hoveredField == JsonTreeEditField.key
+            ? spanDetails.keyRange
+            : spanDetails.valueRange;
+        tokenFill = tokenHoverFill;
+      } else if (inHoveredScope && isScopeBoundary && !inMenuScope) {
+        tokenRange = spanDetails.valueRange;
+        tokenFill = widget.style.palette.focusRing.withValues(alpha: 0.14);
+      }
+    }
+
     final Widget rowContent;
     if (editing) {
       rowContent = JsonTreeInlineEditor(
@@ -1373,6 +1566,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         onSubmitted: widget.onInlineSubmitted ?? () {},
       );
     } else if (customContent != null) {
+      _rowTextContext = null;
       rowContent = customContent;
     } else if (spanDetails != null && _showsEmptyStringAffordance(node)) {
       rowContent = _buildEmptyStringAffordance(spanDetails.keySpans);
@@ -1394,25 +1588,30 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             textDirection: rowTextDirection,
             errorDecorationColor: squiggleColor,
           );
-      if (widget.readOnly) {
-        _rowTextContext = null;
-        rowContent = Text.rich(
-          TextSpan(children: rowSpans),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        );
-      } else {
-        rowContent = Builder(
-          builder: (textContext) {
-            _rowTextContext = textContext;
-            return Text.rich(
-              TextSpan(children: rowSpans),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            );
-          },
-        );
-      }
+      final Widget richText = Builder(
+        builder: (textContext) {
+          _rowTextContext = textContext;
+          return Text.rich(
+            TextSpan(children: rowSpans),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+        },
+      );
+      rowContent =
+          tokenRange != null && (tokenFill != null || tokenBorder != null)
+          ? CustomPaint(
+              painter: _TokenHighlightPainter(
+                textContextGetter: () => _rowTextContext,
+                range: tokenRange,
+                fillColor: tokenFill,
+                borderColor: tokenBorder,
+                borderWidth: tokenBorderWidth,
+                radius: tokenRadius,
+              ),
+              child: richText,
+            )
+          : richText;
     }
     // Mount the hover-truncation width probe and OverlayPortal lazily only while
     // hovered or displaying a tooltip so unhovered scroll rows pay zero overhead.
@@ -1439,20 +1638,6 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                 : (_hoveredField != null
                       ? SystemMouseCursors.text
                       : MouseCursor.defer),
-            onHover: (event) {
-              final hit = _hitTestHoverField(event.position);
-              final JsonTreeEditField? next;
-              if (hit == JsonTreeEditField.key) {
-                next = node.key != null ? JsonTreeEditField.key : null;
-              } else if (hit == JsonTreeEditField.value) {
-                next = !node.isCollection ? JsonTreeEditField.value : null;
-              } else {
-                next = null;
-              }
-              if (next != _hoveredField) {
-                setState(() => _hoveredField = next);
-              }
-            },
             onExit: (_) {
               if (_hoveredField != null) {
                 setState(() => _hoveredField = null);
@@ -1565,6 +1750,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
               hasChevron: node.isCollection,
               color: _guideColor(rowBg),
               width: widget.style.guides.width,
+              activeGuideDepth: activeScope?.depth,
+              activeGuideColor: activeScope != null
+                  ? widget.style.palette.focusRing.withValues(alpha: 0.65)
+                  : null,
               textDirection: rowTextDirection,
               rowOffset: widget.visibleIndex * widget.rowHeight,
             ),
@@ -1577,7 +1766,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           ? MouseCursor.defer
           : SystemMouseCursors.click,
       onEnter: _onHoverEnter,
-      onHover: (event) => _hoverPosition = event.position,
+      onHover: _onHoverMove,
       onExit: _onHoverExit,
       child: Stack(
         fit: StackFit.expand,
@@ -1591,18 +1780,37 @@ class _JsonTreeRowState extends State<JsonTreeRow>
               scheme,
               visuallySelected: visuallySelected,
               hoverColor: hoverColor,
+              hasScopeTint: inMenuScope && isScopeBoundary,
             ),
         ],
       ),
     );
 
     final showRowFocusRing = _hasKeyboardFocus && widget.showFocusRing;
+    final isFullRowContextTarget =
+        widget.isContextMenuTarget &&
+        widget.contextMenuTarget == JsonTreeContextMenuTarget.row;
+    final scopeStartInset = activeScope != null
+        ? activeScope.depth * widget.style.metrics.indentWidth + leadingOffset
+        : 1.0;
+    final visibleNodes = widget.session.visibleNodes;
+    final scopeMergeTop =
+        activeScope != null &&
+        !widget.isSticky &&
+        widget.visibleIndex > 0 &&
+        widget.visibleIndex - 1 < visibleNodes.length &&
+        _nodeInScope(visibleNodes[widget.visibleIndex - 1], activeScope);
+    final scopeMergeBottom =
+        activeScope != null &&
+        !widget.isSticky &&
+        widget.visibleIndex + 1 < visibleNodes.length &&
+        _nodeInScope(visibleNodes[widget.visibleIndex + 1], activeScope);
     final decorated = <Widget>[
       if (visuallySelected)
         Positioned.fill(
           child: CustomPaint(
             painter: SelectionHighlightPainter(
-              fillColor: _isHovered || widget.isContextMenuTarget
+              fillColor: _isHovered || isFullRowContextTarget
                   ? Color.alphaBlend(
                       hoverColor,
                       widget.style.palette.selectionFill,
@@ -1622,13 +1830,49 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             ),
           ),
         )
-      else if (_isHovered || widget.isContextMenuTarget)
+      else if (inMenuScope && menuScope != null)
+        Positioned.fill(
+          child: CustomPaint(
+            painter: SelectionHighlightPainter(
+              fillColor: widget.style.palette.focusRing.withValues(
+                alpha: isScopeBoundary ? 0.12 : 0.05,
+              ),
+              borderColor: Colors.transparent,
+              accentColor: Colors.transparent,
+              showAccentStripe: false,
+              showBorder: false,
+              startInset: scopeStartInset,
+              mergeTop: scopeMergeTop,
+              mergeBottom: scopeMergeBottom,
+              textDirection: rowTextDirection,
+            ),
+          ),
+        )
+      else if (inHoveredScope && hoveredScope != null)
+        Positioned.fill(
+          child: CustomPaint(
+            painter: SelectionHighlightPainter(
+              fillColor: widget.style.palette.focusRing.withValues(
+                alpha: 0.045,
+              ),
+              borderColor: Colors.transparent,
+              accentColor: Colors.transparent,
+              showAccentStripe: false,
+              showBorder: false,
+              startInset: scopeStartInset,
+              mergeTop: scopeMergeTop,
+              mergeBottom: scopeMergeBottom,
+              textDirection: rowTextDirection,
+            ),
+          ),
+        )
+      else if (_isHovered || isFullRowContextTarget)
         Positioned.fill(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 0.5),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: widget.isContextMenuTarget
+                color: isFullRowContextTarget
                     ? widget.style.palette.focusRing.withValues(alpha: 0.12)
                     : hoverColor,
                 borderRadius: BorderRadius.circular(4),
@@ -1644,7 +1888,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             border: Border.all(color: widget.style.palette.focusRing, width: 2),
             borderRadius: BorderRadius.circular(4),
           )
-        : widget.isContextMenuTarget
+        : isFullRowContextTarget
         ? BoxDecoration(
             border: Border.all(
               color: widget.style.palette.focusRing.withValues(alpha: 0.75),
@@ -1658,6 +1902,27 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       fit: StackFit.expand,
       children: [
         ...decorated,
+        if (inMenuScope && menuScope != null && !showRowFocusRing)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: SelectionHighlightPainter(
+                  fillColor: Colors.transparent,
+                  borderColor: widget.style.palette.focusRing.withValues(
+                    alpha: 0.75,
+                  ),
+                  accentColor: widget.style.palette.focusRing,
+                  showAccentStripe: false,
+                  showBorder: true,
+                  borderWidth: 1.5,
+                  startInset: scopeStartInset,
+                  mergeTop: scopeMergeTop,
+                  mergeBottom: scopeMergeBottom,
+                  textDirection: rowTextDirection,
+                ),
+              ),
+            ),
+          ),
         if (ring != null)
           Positioned.fill(
             child: IgnorePointer(child: DecoratedBox(decoration: ring)),
@@ -1718,7 +1983,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                   widget.onToggleSelection(node, range: false),
             if (widget.enableContextMenu)
               CustomSemanticsAction(label: widget.strings.openMenu): () =>
-                  widget.onContextMenu(node, _rowMenuPosition()),
+                  widget.onContextMenu(
+                    node,
+                    _rowMenuPosition(),
+                    target: JsonTreeContextMenuTarget.row,
+                  ),
             if (!widget.readOnly && widget.onEdit != null)
               CustomSemanticsAction(label: widget.strings.edit.edit):
                   widget.onEdit!,
@@ -1742,8 +2011,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
               onLongPressStart: widget.enableContextMenu
-                  ? (details) => widget.onContextMenu(
-                      node,
+                  ? (details) => _openContextMenuAt(
                       details.globalPosition,
                       kind: _lastPointerKind,
                     )
@@ -1753,8 +2021,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                   : (details) => _currentTapPosition = details.globalPosition,
               onTap: editing ? null : () => _handleTap(node),
               onSecondaryTapDown: widget.enableContextMenu
-                  ? (details) => widget.onContextMenu(
-                      node,
+                  ? (details) => _openContextMenuAt(
                       details.globalPosition,
                       kind: details.kind,
                     )
@@ -1819,19 +2086,111 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     );
   }
 
-  JsonTreeEditField? _hitTestHoverField(Offset globalPosition) {
-    if (widget.rowBuilder != null) return null;
+  void _openContextMenuAt(Offset globalPosition, {PointerDeviceKind? kind}) {
+    final target = _hitTestTarget(globalPosition);
+    final node = widget.node;
+    final targetNode =
+        node.isClosingBracket &&
+            (target == JsonTreeContextMenuTarget.object ||
+                target == JsonTreeContextMenuTarget.array)
+        ? (widget.document.parentOf(node) ?? node)
+        : node;
+    widget.onContextMenu(
+      targetNode,
+      globalPosition,
+      kind: kind,
+      target: target,
+    );
+  }
+
+  RowSpanDetails _ensureSpanDetails() {
+    final cached = _spanDetails;
+    if (cached != null) return cached;
+    final node = widget.node;
+    final expanded = widget.session.isExpanded(node);
+    final valueDisplay = _resolveValueDisplay(context, node, expanded);
+    final details = buildRowSpansDetailed(
+      node: node,
+      style: widget.style,
+      format: widget.format,
+      strings: widget.strings,
+      isExpanded: expanded,
+      searchRegExp: widget.session.searchRegExp,
+      matchColor: const Color(0x00000000),
+      linkUrl: _currentLinkUrl,
+      linkRecognizer: _linkRecognizer,
+      valueDisplay: valueDisplay,
+      textDirection: Directionality.of(context),
+    );
+    _spanDetails = details;
+    return details;
+  }
+
+  bool _hitsRange(
+    ({int start, int end})? range,
+    Offset local,
+    RenderParagraph paragraph,
+  ) {
+    if (range == null || range.end <= range.start) return false;
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: range.start, extentOffset: range.end),
+    );
+    for (final box in boxes) {
+      if (box.toRect().inflate(2.0).contains(local)) return true;
+    }
+    return false;
+  }
+
+  JsonTreeContextMenuTarget _hitTestTarget(Offset globalPosition) {
+    if (widget.rowBuilder != null) return JsonTreeContextMenuTarget.row;
+    final node = widget.node;
+    if (node.isCollection && !node.isRangeChunk) {
+      final chevronCtx = _chevronContext;
+      if (chevronCtx != null && chevronCtx.mounted) {
+        final box = chevronCtx.findRenderObject();
+        if (box is RenderBox && box.hasSize) {
+          final rect = box.localToGlobal(Offset.zero) & box.size;
+          if (rect.inflate(2.0).contains(globalPosition)) {
+            return node.isObject
+                ? JsonTreeContextMenuTarget.object
+                : JsonTreeContextMenuTarget.array;
+          }
+        }
+      }
+    }
     final ctx = _rowTextContext;
-    if (ctx == null || !ctx.mounted) return null;
+    if (ctx == null || !ctx.mounted) return JsonTreeContextMenuTarget.row;
     final renderObject = ctx.findRenderObject();
-    if (renderObject is! RenderParagraph) return null;
+    if (renderObject is! RenderParagraph || !renderObject.hasSize) {
+      return JsonTreeContextMenuTarget.row;
+    }
     final local = renderObject.globalToLocal(globalPosition);
-    if (local.dx < 0 || local.dx > renderObject.size.width) return null;
-    if (_keyPrefixEndOffset <= 0) return JsonTreeEditField.value;
-    final position = renderObject.getPositionForOffset(local);
-    return position.offset < _keyPrefixEndOffset
-        ? JsonTreeEditField.key
-        : JsonTreeEditField.value;
+    final details = _ensureSpanDetails();
+    if (_hitsRange(details.keyRange, local, renderObject)) {
+      return JsonTreeContextMenuTarget.key;
+    }
+    if (_hitsRange(details.valueRange, local, renderObject)) {
+      if (node.isObject) return JsonTreeContextMenuTarget.object;
+      if (node.isArray) return JsonTreeContextMenuTarget.array;
+      if (node.isClosingBracket) {
+        return (widget.document.parentOf(node)?.isArray ?? false)
+            ? JsonTreeContextMenuTarget.array
+            : JsonTreeContextMenuTarget.object;
+      }
+      return JsonTreeContextMenuTarget.value;
+    }
+    if (_showsEmptyStringAffordance(node) &&
+        _hitsRange(
+          (
+            start: details.keyPrefixEndOffset,
+            end: details.keyPrefixEndOffset + 1,
+          ),
+          local,
+          renderObject,
+        )) {
+      return JsonTreeContextMenuTarget.value;
+    }
+    return JsonTreeContextMenuTarget.row;
   }
 
   /// Resolves whether a double-tap landed on the key or the value.
@@ -1946,7 +2305,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     required bool rtl,
     required bool disableAnimations,
   }) {
-    if (!widget.node.isCollection) return SizedBox(width: iconSize);
+    if (!widget.node.isCollection) {
+      _chevronContext = null;
+      return SizedBox(width: iconSize);
+    }
     final color = widget.style.palette.bracket.withValues(alpha: 0.7);
     final Widget icon;
     if (widget.style.icons.expanded == Icons.expand_more &&
@@ -1967,15 +2329,21 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         color: color,
       );
     }
-    if (!widget.isSticky &&
-        widget.expandOnRowTap &&
-        !(widget.selectOnRowTap && widget.enableSelection)) {
-      return icon;
-    }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => widget.onToggle(widget.node),
-      child: icon,
+    final Widget interactiveChevron =
+        !widget.isSticky &&
+            widget.expandOnRowTap &&
+            !(widget.selectOnRowTap && widget.enableSelection)
+        ? icon
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onToggle(widget.node),
+            child: icon,
+          );
+    return Builder(
+      builder: (ctx) {
+        _chevronContext = ctx;
+        return interactiveChevron;
+      },
     );
   }
 
@@ -2059,4 +2427,62 @@ class _RenderMaxWidthProbe extends RenderProxyBox {
     onLayout(constraints.maxWidth);
     super.performLayout();
   }
+}
+
+class _TokenHighlightPainter extends CustomPainter {
+  const _TokenHighlightPainter({
+    required this.textContextGetter,
+    required this.range,
+    this.fillColor,
+    this.borderColor,
+    this.borderWidth = 1.5,
+    this.radius = 3.0,
+  });
+
+  final BuildContext? Function() textContextGetter;
+  final ({int start, int end}) range;
+  final Color? fillColor;
+  final Color? borderColor;
+  final double borderWidth;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ctx = textContextGetter();
+    if (ctx == null || !ctx.mounted) return;
+    final ro = ctx.findRenderObject();
+    if (ro is! RenderParagraph || !ro.hasSize) return;
+    final boxes = ro.getBoxesForSelection(
+      TextSelection(baseOffset: range.start, extentOffset: range.end),
+    );
+    for (final box in boxes) {
+      final rect = Rect.fromLTRB(
+        box.left - 2.0,
+        box.top - 1.0,
+        box.right + 2.0,
+        box.bottom + 1.0,
+      );
+      final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+      if (fillColor != null) {
+        canvas.drawRRect(rrect, Paint()..color = fillColor!);
+      }
+      if (borderColor != null) {
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..color = borderColor!
+            ..strokeWidth = borderWidth
+            ..style = PaintingStyle.stroke,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TokenHighlightPainter old) =>
+      range != old.range ||
+      fillColor != old.fillColor ||
+      borderColor != old.borderColor ||
+      borderWidth != old.borderWidth ||
+      radius != old.radius;
 }

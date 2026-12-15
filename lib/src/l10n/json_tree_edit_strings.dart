@@ -20,6 +20,8 @@ class JsonEditorEditStrings {
     this.insertBefore = 'Insert before',
     this.insertAfter = 'Insert after',
     this.insertInside = 'Insert inside',
+    this.insertProperty = 'Insert property',
+    this.insertItem = 'Insert item',
     this.duplicate = 'Duplicate',
     this.remove = 'Remove',
     this.cut = 'Cut',
@@ -122,6 +124,12 @@ class JsonEditorEditStrings {
 
   /// Menu label for inserting a child into a collection.
   final String insertInside;
+
+  /// Menu label for inserting a property into an object.
+  final String insertProperty;
+
+  /// Menu label for inserting an item into an array.
+  final String insertItem;
 
   /// Menu label for duplicating a node.
   final String duplicate;
@@ -424,6 +432,8 @@ class JsonEditorEditStrings {
     String? insertBefore,
     String? insertAfter,
     String? insertInside,
+    String? insertProperty,
+    String? insertItem,
     String? duplicate,
     String? remove,
     String? cut,
@@ -507,6 +517,8 @@ class JsonEditorEditStrings {
       insertBefore: insertBefore ?? this.insertBefore,
       insertAfter: insertAfter ?? this.insertAfter,
       insertInside: insertInside ?? this.insertInside,
+      insertProperty: insertProperty ?? this.insertProperty,
+      insertItem: insertItem ?? this.insertItem,
       duplicate: duplicate ?? this.duplicate,
       remove: remove ?? this.remove,
       cut: cut ?? this.cut,
@@ -609,6 +621,8 @@ class JsonEditorEditStrings {
           insertBefore == other.insertBefore &&
           insertAfter == other.insertAfter &&
           insertInside == other.insertInside &&
+          insertProperty == other.insertProperty &&
+          insertItem == other.insertItem &&
           duplicate == other.duplicate &&
           remove == other.remove &&
           cut == other.cut &&
@@ -694,6 +708,8 @@ class JsonEditorEditStrings {
     insertBefore,
     insertAfter,
     insertInside,
+    insertProperty,
+    insertItem,
     duplicate,
     remove,
     cut,

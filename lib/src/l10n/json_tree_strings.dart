@@ -12,6 +12,7 @@ class JsonEditorStrings {
   /// Creates a [JsonEditorStrings] with the given labels.
   const JsonEditorStrings({
     this.copyValue = 'Copy Value',
+    this.copyKey = 'Copy key',
     this.copyJson = 'Copy JSON',
     this.copyRow = 'Copy row',
     this.copyPath = 'Copy JSON Path',
@@ -111,6 +112,9 @@ class JsonEditorStrings {
 
   /// Tooltip for the action that copies a primitive value.
   final String copyValue;
+
+  /// Menu label for copying an object property key.
+  final String copyKey;
 
   /// Tooltip for the action that copies a complete collection subtree.
   final String copyJson;
@@ -470,6 +474,7 @@ class JsonEditorStrings {
   /// Creates a copy with selected fields replaced.
   JsonEditorStrings copyWith({
     String? copyValue,
+    String? copyKey,
     String? copyJson,
     String? copyRow,
     String? copyPath,
@@ -565,6 +570,7 @@ class JsonEditorStrings {
   }) {
     return JsonEditorStrings(
       copyValue: copyValue ?? this.copyValue,
+      copyKey: copyKey ?? this.copyKey,
       copyJson: copyJson ?? this.copyJson,
       copyRow: copyRow ?? this.copyRow,
       copyPath: copyPath ?? this.copyPath,
@@ -673,6 +679,7 @@ class JsonEditorStrings {
       identical(this, other) ||
       other is JsonEditorStrings &&
           copyValue == other.copyValue &&
+          copyKey == other.copyKey &&
           copyJson == other.copyJson &&
           copyRow == other.copyRow &&
           copyPath == other.copyPath &&
@@ -769,6 +776,7 @@ class JsonEditorStrings {
   @override
   int get hashCode => Object.hashAll([
     copyValue,
+    copyKey,
     copyJson,
     copyRow,
     copyPath,

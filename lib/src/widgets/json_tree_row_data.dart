@@ -5,6 +5,7 @@ import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'json_editor_value_display.dart';
+import 'json_tree_context_menu.dart';
 import 'row_text_builder.dart';
 
 /// Context passed to `JsonTree.rowBuilder` for a single row.
@@ -27,6 +28,7 @@ final class JsonTreeRowData {
     required this.strings,
     this.format = JsonTreeFormat.defaults,
     this.valueDisplay,
+    this.contextMenuTarget = JsonTreeContextMenuTarget.row,
   });
 
   /// The node rendered by this row.
@@ -76,6 +78,10 @@ final class JsonTreeRowData {
   /// [buildSpans] honors it automatically; use it directly to render the same
   /// leading or trailing spans around custom content.
   final JsonEditorValueDisplay? valueDisplay;
+
+  /// Which part of the row triggered the context menu, or
+  /// [JsonTreeContextMenuTarget.row] when building row content.
+  final JsonTreeContextMenuTarget contextMenuTarget;
 
   /// Splits [text] into styled [TextSpan] runs with active search matches
   /// highlighted using [matchColor] and [matchTextColor].

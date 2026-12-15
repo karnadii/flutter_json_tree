@@ -424,6 +424,10 @@ class _JsonTreeState extends State<JsonTree> {
   final ValueNotifier<JsonNodeId?> _activeId = ValueNotifier<JsonNodeId?>(null);
   final ValueNotifier<({JsonNodeId? prev, JsonNodeId? next})?>
   _activeTransition = ValueNotifier(null);
+  final ValueNotifier<JsonTreeScopeHighlight?> _hoveredScope =
+      ValueNotifier<JsonTreeScopeHighlight?>(null);
+  final ValueNotifier<JsonTreeScopeTransition?> _hoveredScopeTransition =
+      ValueNotifier<JsonTreeScopeTransition?>(null);
   final ValueNotifier<JsonNodeId?> _toolbarFocusId = ValueNotifier<JsonNodeId?>(
     null,
   );
@@ -476,6 +480,8 @@ class _JsonTreeState extends State<JsonTree> {
 
   final MenuController _menuController = MenuController();
   JsonNode? _menuNode;
+  JsonTreeContextMenuTarget _menuTarget = JsonTreeContextMenuTarget.row;
+  JsonTreeScopeHighlight? _menuScope;
   List<JsonTreeContextMenuItem> _menuItems = const [];
   Offset? _menuPosition;
   bool _keyboardNavigationActive = false;
@@ -742,8 +748,17 @@ class _JsonTreeState extends State<JsonTree> {
     _lastScrolledMatchId = null;
     _activeId.value = null;
     _activeTransition.value = null;
+    _hoveredScope.value = null;
+    _hoveredScopeTransition.value = null;
     _toolbarFocusId.value = null;
     _footerId.value = null;
+  }
+
+  void _setHoveredScope(JsonTreeScopeHighlight? next) {
+    final prev = _hoveredScope.value;
+    if (prev == next) return;
+    _hoveredScope.value = next;
+    _hoveredScopeTransition.value = (prev: prev, next: next);
   }
 
   @override
@@ -900,6 +915,8 @@ class _JsonTreeState extends State<JsonTree> {
     if (_ownsHorizontalController) _horizontalController.dispose();
     _activeId.dispose();
     _activeTransition.dispose();
+    _hoveredScope.dispose();
+    _hoveredScopeTransition.dispose();
     _toolbarFocusId.dispose();
     _footerId.dispose();
     _stickyOffset.dispose();
@@ -1492,6 +1509,12 @@ class _JsonTreeState extends State<JsonTree> {
     );
   }
 
+  void _copyKey(JsonNode node) {
+    final key = node.key;
+    if (key == null) return;
+    _copy(key, onCopied: widget.onJsonCopied);
+  }
+
   void _copyPath(JsonNode node, [JsonPathFormat? format]) {
     final path = controller.document.formatPath(
       node,
@@ -1628,15 +1651,19 @@ class _JsonTreeState extends State<JsonTree> {
     JsonNode node,
     Offset? position, {
     PointerDeviceKind? kind,
+    JsonTreeContextMenuTarget target = JsonTreeContextMenuTarget.row,
   }) {
     if (!widget.options.enableContextMenu) return;
+    final effectiveTarget = _isMultiSelection(node)
+        ? JsonTreeContextMenuTarget.row
+        : target;
     // Read-only trees keep the desktop popover on every width and pointer;
     // only editable trees use the touch-friendly action sheet.
     if (!widget.readOnly && (_isNarrowViewport || _isTouchKind(kind))) {
-      unawaited(_showActionSheet(node));
+      unawaited(_showActionSheet(node, target: effectiveTarget));
       return;
     }
-    final items = _menuItemsFor(node);
+    final items = _menuItemsFor(node, target: effectiveTarget);
     if (items.isEmpty) return;
     final renderObject = context.findRenderObject();
     Offset local = Offset.zero;
@@ -1645,8 +1672,22 @@ class _JsonTreeState extends State<JsonTree> {
           ? renderObject.size.center(Offset.zero)
           : renderObject.globalToLocal(position);
     }
+    final menuScope =
+        (effectiveTarget == JsonTreeContextMenuTarget.object ||
+                effectiveTarget == JsonTreeContextMenuTarget.array) &&
+            node.isCollection &&
+            !node.isRangeChunk
+        ? (
+            collectionId: node.id,
+            depth: node.depth,
+            startFlatIndex: node.flatIndex,
+            endFlatIndex: node.subtreeEndIndex,
+          )
+        : null;
     setState(() {
       _menuNode = node;
+      _menuTarget = effectiveTarget;
+      _menuScope = menuScope;
       _menuItems = items;
       _menuPosition = local;
     });
@@ -1657,7 +1698,10 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   /// Opens the touch-friendly action sheet for [node].
-  Future<void> _showActionSheet(JsonNode node) async {
+  Future<void> _showActionSheet(
+    JsonNode node, {
+    JsonTreeContextMenuTarget target = JsonTreeContextMenuTarget.row,
+  }) async {
     final edit = _strings.edit;
     final icons = _style.icons;
     final multi = _isMultiSelection(node);
@@ -1835,7 +1879,23 @@ class _JsonTreeState extends State<JsonTree> {
         ),
     ];
 
-    setState(() => _menuNode = node);
+    final sheetScope =
+        (target == JsonTreeContextMenuTarget.object ||
+                target == JsonTreeContextMenuTarget.array) &&
+            node.isCollection &&
+            !node.isRangeChunk
+        ? (
+            collectionId: node.id,
+            depth: node.depth,
+            startFlatIndex: node.flatIndex,
+            endFlatIndex: node.subtreeEndIndex,
+          )
+        : null;
+    setState(() {
+      _menuNode = node;
+      _menuTarget = target;
+      _menuScope = sheetScope;
+    });
     try {
       await showModalBottomSheet<void>(
         context: context,
@@ -1862,7 +1922,11 @@ class _JsonTreeState extends State<JsonTree> {
       );
     } finally {
       if (mounted && _menuNode?.id == node.id) {
-        setState(() => _menuNode = null);
+        setState(() {
+          _menuNode = null;
+          _menuTarget = JsonTreeContextMenuTarget.row;
+          _menuScope = null;
+        });
       }
     }
   }
@@ -1874,6 +1938,8 @@ class _JsonTreeState extends State<JsonTree> {
       final closedNode = _menuNode;
       setState(() {
         _menuNode = null;
+        _menuTarget = JsonTreeContextMenuTarget.row;
+        _menuScope = null;
         _menuItems = const [];
       });
       if (closedNode == null || _inlineNodeId != null) return;
@@ -3891,7 +3957,10 @@ class _JsonTreeState extends State<JsonTree> {
   // Context menu
   // ---------------------------------------------------------------------
 
-  JsonTreeRowData _rowDataFor(JsonNode node) {
+  JsonTreeRowData _rowDataFor(
+    JsonNode node, {
+    JsonTreeContextMenuTarget target = JsonTreeContextMenuTarget.row,
+  }) {
     final isSelected = controller.isSelected(node);
     return JsonTreeRowData(
       node: node,
@@ -3910,24 +3979,320 @@ class _JsonTreeState extends State<JsonTree> {
       style: _style,
       strings: _strings,
       format: widget.options.format,
+      contextMenuTarget: target,
     );
   }
 
-  List<JsonTreeContextMenuItem> _menuItemsFor(JsonNode node) {
+  List<JsonTreeContextMenuItem> _menuItemsFor(
+    JsonNode node, {
+    JsonTreeContextMenuTarget target = JsonTreeContextMenuTarget.row,
+  }) {
     // The default menu already includes the edit entries when editable, so a
     // host builder returning `const []` suppresses the whole menu and `null`
     // falls back to everything.
-    final defaults = <JsonTreeContextMenuItem>[
-      if (!widget.readOnly) ..._editMenuItems(node),
-      ..._viewerMenuItems(node),
-    ];
+    final defaults = switch (target) {
+      JsonTreeContextMenuTarget.key => _keyMenuItems(node),
+      JsonTreeContextMenuTarget.value => _valueMenuItems(node),
+      JsonTreeContextMenuTarget.object => _collectionMenuItems(
+        node,
+        isObject: true,
+      ),
+      JsonTreeContextMenuTarget.array => _collectionMenuItems(
+        node,
+        isObject: false,
+      ),
+      JsonTreeContextMenuTarget.row => <JsonTreeContextMenuItem>[
+        if (!widget.readOnly) ..._editMenuItems(node),
+        ..._viewerMenuItems(node),
+      ],
+    };
     return widget.options.contextMenuBuilder?.call(
           context,
           node,
-          _rowDataFor(node),
+          _rowDataFor(node, target: target),
           defaults,
         ) ??
         defaults;
+  }
+
+  List<JsonTreeContextMenuItem> _cleanMenuItems(
+    List<JsonTreeContextMenuItem> items,
+  ) {
+    final cleaned = <JsonTreeContextMenuItem>[];
+    for (final item in items) {
+      if (item.isDivider) {
+        if (cleaned.isEmpty || cleaned.last.isDivider) continue;
+      }
+      cleaned.add(item);
+    }
+    if (cleaned.isNotEmpty && cleaned.last.isDivider) {
+      cleaned.removeLast();
+    }
+    return cleaned;
+  }
+
+  JsonTreeContextMenuItem _copyPathMenuItem(JsonNode node) {
+    if (widget.options.copyPathFormats.length == 1) {
+      return JsonTreeContextMenuItem(
+        label: _strings.copyPath,
+        icon: _style.icons.copyPath,
+        onSelected: () => _copyPath(node),
+      );
+    }
+    return JsonTreeContextMenuItem(
+      label: _strings.copyPath,
+      icon: _style.icons.copyPath,
+      children: [
+        for (final format in widget.options.copyPathFormats)
+          JsonTreeContextMenuItem(
+            label: _copyPathLabel(format),
+            onSelected: () => _copyPath(node, format),
+          ),
+      ],
+    );
+  }
+
+  List<JsonTreeContextMenuItem> _keyMenuItems(JsonNode node) {
+    final strings = _strings;
+    final edit = strings.edit;
+    final icons = _style.icons;
+    return _cleanMenuItems([
+      if (!widget.readOnly && _canEditAction(node, JsonEditAction.editKey))
+        JsonTreeContextMenuItem(
+          label: edit.editKey,
+          icon: icons.edit,
+          shortcut: const SingleActivator(LogicalKeyboardKey.f2),
+          onSelected: () => _beginEdit(node, JsonTreeEditField.key),
+        ),
+      if (node.key != null)
+        JsonTreeContextMenuItem(
+          label: strings.copyKey,
+          icon: icons.copyValue,
+          onSelected: () => _copyKey(node),
+        ),
+      if (!node.isRangeChunk) _copyPathMenuItem(node),
+      if (!widget.readOnly) ...[
+        const JsonTreeContextMenuItem.divider(),
+        if (_canEditAction(node, JsonEditAction.duplicate))
+          JsonTreeContextMenuItem(
+            label: edit.duplicate,
+            icon: icons.duplicate,
+            shortcut: _platformShortcut(LogicalKeyboardKey.keyD),
+            onSelected: () => _duplicateNode(node),
+          ),
+        if (_canEditAction(node, JsonEditAction.remove))
+          JsonTreeContextMenuItem(
+            label: edit.remove,
+            icon: icons.remove,
+            shortcut: const SingleActivator(LogicalKeyboardKey.delete),
+            isDestructive: true,
+            onSelected: () => _removeNode(node),
+          ),
+      ],
+    ]);
+  }
+
+  List<JsonTreeContextMenuItem> _valueMenuItems(JsonNode node) {
+    final strings = _strings;
+    final edit = strings.edit;
+    final icons = _style.icons;
+    if (widget.readOnly) {
+      return _cleanMenuItems([
+        JsonTreeContextMenuItem(
+          label: node.isCircularReference
+              ? strings.copyJson
+              : strings.copyValue,
+          icon: icons.copyValue,
+          onSelected: () => _copyValue(node),
+        ),
+        if (!node.isCollection && !node.isCircularReference)
+          JsonTreeContextMenuItem(
+            label: strings.showFullValue,
+            icon: icons.showFullValue,
+            onSelected: () => unawaited(_showFullValue(node)),
+          ),
+        if (!node.isRangeChunk) _copyPathMenuItem(node),
+      ]);
+    }
+    return _cleanMenuItems([
+      if (!node.isCollection && _canEditAction(node, JsonEditAction.editValue))
+        JsonTreeContextMenuItem(
+          label: edit.editValue,
+          icon: icons.edit,
+          shortcut: const SingleActivator(LogicalKeyboardKey.enter),
+          onSelected: () => _beginEdit(node, JsonTreeEditField.value),
+        ),
+      if (_canEditAction(node, JsonEditAction.changeType))
+        JsonTreeContextMenuItem(
+          label: edit.changeType,
+          icon: icons.changeType,
+          children: _changeTypeMenuItems(node),
+        ),
+      if (!node.isCollection && !node.isCircularReference)
+        JsonTreeContextMenuItem(
+          label: strings.showFullValue,
+          icon: icons.showFullValue,
+          onSelected: () => unawaited(_showFullValue(node)),
+        ),
+      const JsonTreeContextMenuItem.divider(),
+      if (_canEditAction(node, JsonEditAction.cut))
+        JsonTreeContextMenuItem(
+          label: edit.cut,
+          icon: icons.cut,
+          shortcut: _platformShortcut(LogicalKeyboardKey.keyX),
+          onSelected: () => unawaited(_cutNode(node)),
+        ),
+      JsonTreeContextMenuItem(
+        label: strings.copyValue,
+        icon: icons.copyValue,
+        shortcut: _platformShortcut(LogicalKeyboardKey.keyC),
+        onSelected: () => _copyValue(node),
+      ),
+      if (_canEditAction(node, JsonEditAction.paste))
+        JsonTreeContextMenuItem(
+          label: edit.paste,
+          icon: icons.paste,
+          shortcut: _platformShortcut(LogicalKeyboardKey.keyV),
+          onSelected: () => unawaited(_pasteNode(node, inside: false)),
+        ),
+      const JsonTreeContextMenuItem.divider(),
+      if (!node.isRangeChunk) _copyPathMenuItem(node),
+    ]);
+  }
+
+  List<JsonTreeContextMenuItem> _collectionMenuItems(
+    JsonNode node, {
+    required bool isObject,
+  }) {
+    final strings = _strings;
+    final edit = strings.edit;
+    final icons = _style.icons;
+    if (widget.readOnly) {
+      return _cleanMenuItems([
+        JsonTreeContextMenuItem(
+          label: strings.copyJson,
+          icon: icons.copyValue,
+          onSelected: () => _copyValue(node),
+        ),
+        if (!node.isRangeChunk) _copyPathMenuItem(node),
+        if (node.isCollection && !node.isRangeChunk) ...[
+          const JsonTreeContextMenuItem.divider(),
+          JsonTreeContextMenuItem(
+            label: strings.expandSubtree,
+            icon: icons.expandSubtree,
+            onSelected: () => controller.expandSubtree(node),
+          ),
+          JsonTreeContextMenuItem(
+            label: strings.collapseSubtree,
+            icon: icons.collapseSubtree,
+            onSelected: () => controller.collapseSubtree(node),
+          ),
+        ],
+      ]);
+    }
+    return _cleanMenuItems([
+      if (_canEditAction(node, JsonEditAction.insertInside))
+        JsonTreeContextMenuItem(
+          label: isObject ? edit.insertProperty : edit.insertItem,
+          icon: icons.insertInside,
+          onSelected: () => _insertNode(node, inside: true),
+        ),
+      if (_canEditAction(node, JsonEditAction.paste))
+        JsonTreeContextMenuItem(
+          label: edit.pasteInside,
+          icon: icons.paste,
+          onSelected: () => unawaited(_pasteNode(node, inside: true)),
+        ),
+      if (_canEditAction(node, JsonEditAction.changeType))
+        JsonTreeContextMenuItem(
+          label: edit.changeType,
+          icon: icons.changeType,
+          children: _changeTypeMenuItems(node),
+        ),
+      if (_canEditAction(node, JsonEditAction.sort))
+        JsonTreeContextMenuItem(
+          label: edit.sort,
+          icon: icons.sort,
+          children: [
+            if (isObject) ...[
+              JsonTreeContextMenuItem(
+                label: edit.sortKeysAscending,
+                onSelected: () => _sortNode(node, mode: JsonSortMode.byKeys),
+              ),
+              JsonTreeContextMenuItem(
+                label: edit.sortKeysDescending,
+                onSelected: () => _sortNode(
+                  node,
+                  mode: JsonSortMode.byKeys,
+                  descending: true,
+                ),
+              ),
+            ],
+            JsonTreeContextMenuItem(
+              label: edit.sortValuesAscending,
+              onSelected: () => _sortNode(node, mode: JsonSortMode.byValues),
+            ),
+            JsonTreeContextMenuItem(
+              label: edit.sortValuesDescending,
+              onSelected: () => _sortNode(
+                node,
+                mode: JsonSortMode.byValues,
+                descending: true,
+              ),
+            ),
+          ],
+        ),
+      if (_canEditAction(node, JsonEditAction.extractSubtree))
+        JsonTreeContextMenuItem(
+          label: edit.extractSubtree,
+          icon: icons.extractSubtree,
+          onSelected: () => _extractNode(node),
+        ),
+      const JsonTreeContextMenuItem.divider(),
+      if (node.isCollection && !node.isRangeChunk) ...[
+        JsonTreeContextMenuItem(
+          label: strings.expandSubtree,
+          icon: icons.expandSubtree,
+          onSelected: () => controller.expandSubtree(node),
+        ),
+        JsonTreeContextMenuItem(
+          label: strings.collapseSubtree,
+          icon: icons.collapseSubtree,
+          onSelected: () => controller.collapseSubtree(node),
+        ),
+        const JsonTreeContextMenuItem.divider(),
+      ],
+      JsonTreeContextMenuItem(
+        label: strings.copyJson,
+        icon: icons.copyValue,
+        shortcut: _platformShortcut(LogicalKeyboardKey.keyC),
+        onSelected: () => _copyValue(node),
+      ),
+      if (!node.isRangeChunk) _copyPathMenuItem(node),
+      const JsonTreeContextMenuItem.divider(),
+      if (_canEditAction(node, JsonEditAction.duplicate))
+        JsonTreeContextMenuItem(
+          label: edit.duplicate,
+          icon: icons.duplicate,
+          shortcut: _platformShortcut(LogicalKeyboardKey.keyD),
+          onSelected: () => _duplicateNode(node),
+        ),
+      if (_canEditAction(node, JsonEditAction.cut))
+        JsonTreeContextMenuItem(
+          label: edit.cut,
+          icon: icons.cut,
+          shortcut: _platformShortcut(LogicalKeyboardKey.keyX),
+          onSelected: () => unawaited(_cutNode(node)),
+        ),
+      if (_canEditAction(node, JsonEditAction.remove))
+        JsonTreeContextMenuItem(
+          label: edit.remove,
+          icon: icons.remove,
+          shortcut: const SingleActivator(LogicalKeyboardKey.delete),
+          isDestructive: true,
+          onSelected: () => _removeNode(node),
+        ),
+    ]);
   }
 
   /// Converts a public context-menu item to the shared menu's item type,
@@ -4548,6 +4913,11 @@ class _JsonTreeState extends State<JsonTree> {
       isActive: false,
       isCurrentMatch: index == currentVisibleMatch,
       isContextMenuTarget: _menuNode?.id == node.id,
+      contextMenuTarget: _menuNode?.id == node.id
+          ? _menuTarget
+          : JsonTreeContextMenuTarget.row,
+      menuScope: _menuScope,
+      hoveredScopeListenable: _hoveredScope,
       isRowSelected: isRowSelected,
       mergeSelectionTop: mergeTop,
       mergeSelectionBottom: mergeBottom,
@@ -4814,6 +5184,13 @@ class _JsonTreeState extends State<JsonTree> {
                       activeIdListenable: _activeId,
                       isCurrentMatch: index == currentVisible,
                       isContextMenuTarget: _menuNode?.id == node.id,
+                      contextMenuTarget: _menuNode?.id == node.id
+                          ? _menuTarget
+                          : JsonTreeContextMenuTarget.row,
+                      menuScope: _menuScope,
+                      hoveredScopeTransition: _hoveredScopeTransition,
+                      hoveredScopeListenable: _hoveredScope,
+                      onHoverScopeChanged: _setHoveredScope,
                       showFocusRing: _keyboardNavigationActive,
                       onKeyboardActivity: () => _setKeyboardNavigation(true),
                       isRowSelected: isRowSelected,
@@ -4887,7 +5264,11 @@ class _JsonTreeState extends State<JsonTree> {
                       onEdit: onEdit,
                       onInsert: onInsert,
                       onMore: !readOnly && widget.options.enableContextMenu
-                          ? (position) => _showContextMenu(node, position)
+                          ? (position) => _showContextMenu(
+                              node,
+                              position,
+                              target: JsonTreeContextMenuTarget.row,
+                            )
                           : null,
                       onDuplicate: onDuplicate,
                       onRemove: onRemove,

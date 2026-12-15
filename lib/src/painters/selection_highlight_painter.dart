@@ -18,6 +18,8 @@ class SelectionHighlightPainter extends CustomPainter {
     required this.textDirection,
     this.radius = 4.0,
     this.accentWidth = 3.0,
+    this.startInset = 1.0,
+    this.borderWidth = 1.0,
   });
 
   /// Tinted surface fill color.
@@ -50,6 +52,12 @@ class SelectionHighlightPainter extends CustomPainter {
   /// Width of the leading accent stripe.
   final double accentWidth;
 
+  /// Horizontal inset from the leading edge (start in LTR, right in RTL).
+  final double startInset;
+
+  /// Stroke width of the perimeter border when [showBorder] is true.
+  final double borderWidth;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 2 || size.height <= 0) return;
@@ -57,7 +65,12 @@ class SelectionHighlightPainter extends CustomPainter {
     final bottom = mergeBottom ? size.height : size.height - 1.0;
     if (bottom <= top) return;
 
-    final rect = Rect.fromLTRB(1.0, top, size.width - 1.0, bottom);
+    final left = textDirection == TextDirection.rtl ? 1.0 : startInset;
+    final right = textDirection == TextDirection.rtl
+        ? size.width - startInset
+        : size.width - 1.0;
+    if (right <= left) return;
+    final rect = Rect.fromLTRB(left, top, right, bottom);
     final topRadius = mergeTop ? Radius.zero : Radius.circular(radius);
     final bottomRadius = mergeBottom ? Radius.zero : Radius.circular(radius);
     final rrect = RRect.fromRectAndCorners(
@@ -89,10 +102,10 @@ class SelectionHighlightPainter extends CustomPainter {
 
     final borderPaint = Paint()
       ..color = borderColor
-      ..strokeWidth = 1.0
+      ..strokeWidth = borderWidth
       ..style = PaintingStyle.stroke;
 
-    final inner = rrect.deflate(0.5);
+    final inner = rrect.deflate(borderWidth / 2);
     if (!mergeTop && !mergeBottom) {
       canvas.drawRRect(inner, borderPaint);
       return;
@@ -146,5 +159,7 @@ class SelectionHighlightPainter extends CustomPainter {
       mergeBottom != old.mergeBottom ||
       textDirection != old.textDirection ||
       radius != old.radius ||
-      accentWidth != old.accentWidth;
+      accentWidth != old.accentWidth ||
+      startInset != old.startInset ||
+      borderWidth != old.borderWidth;
 }

@@ -76,7 +76,10 @@ export 'src/widgets/json_find_bar.dart' show JsonFindBar, JsonFindReplaceAction;
 export 'src/widgets/json_table.dart' show JsonTable;
 export 'src/widgets/json_tree.dart' show JsonTree;
 export 'src/widgets/json_tree_context_menu.dart'
-    show JsonTreeContextMenuBuilder, JsonTreeContextMenuItem;
+    show
+        JsonTreeContextMenuBuilder,
+        JsonTreeContextMenuItem,
+        JsonTreeContextMenuTarget;
 export 'src/widgets/json_tree_status_bar.dart' show JsonTreeStatusBar;
 export 'src/widgets/json_tree_row_data.dart'
     show JsonTreeRowBuilder, JsonTreeRowData;

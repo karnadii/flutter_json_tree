@@ -613,7 +613,10 @@ void main() {
       });
       await _pumpTree(tester, controller);
 
-      await _openMenu(tester, find.textContaining('collection :'));
+      await _openMenu(
+        tester,
+        find.byKey(ValueKey(_node(controller, 'collection').id)),
+      );
       await _tapMenu(tester, 'Paste inside');
 
       final collection = _node(controller, 'collection');

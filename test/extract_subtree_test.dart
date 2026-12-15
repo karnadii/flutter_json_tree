@@ -228,7 +228,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final row = find.textContaining('keep :');
+    final keepNode = document.document.nodes.firstWhere((n) => n.key == 'keep');
+    final row = find.byKey(ValueKey(keepNode.id));
     await tester.tapAt(
       tester.getCenter(row),
       kind: PointerDeviceKind.mouse,

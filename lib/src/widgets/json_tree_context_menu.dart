@@ -3,6 +3,24 @@ import 'package:material_ui/material_ui.dart';
 import '../core/json_node.dart';
 import 'json_tree_row_data.dart';
 
+/// Which part of a tree row opened a context menu.
+enum JsonTreeContextMenuTarget {
+  /// An object property key.
+  key,
+
+  /// A primitive or circular-reference value token.
+  value,
+
+  /// An object's opening/closing brace, collapsed summary, or chevron.
+  object,
+
+  /// An array's opening/closing bracket, collapsed summary, or chevron.
+  array,
+
+  /// The row background, gutter, checkbox, or keyboard/action trigger.
+  row,
+}
+
 /// An item shown in a row context menu.
 ///
 /// Items render as [MenuItemButton]s. An item with [children] renders as a
