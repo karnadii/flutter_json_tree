@@ -2153,11 +2153,14 @@ class _JsonTableState extends State<JsonTable> {
             _kTableRowHeight,
             (scaledFont * 1.6 + 16).ceilToDouble(),
           );
+          final showCheckboxes =
+              widget.options.enableRowSelection &&
+              style.selectionIndicator == JsonEditorSelectionIndicator.checkbox;
           final indexWidth = math.max(
             widget.options.showRowActions ? 64.0 : _kTableIndexWidth,
             rows.length.toString().length * scaledFont +
                 (widget.options.showRowActions ? 36 : 12) +
-                (widget.options.enableRowSelection ? 36 : 0),
+                (showCheckboxes ? 36 : 0),
           );
           final columnWidth = resolveJsonTableColumnWidth(
             widget.options.columnWidth,
@@ -2406,7 +2409,7 @@ class _JsonTableState extends State<JsonTable> {
                     headerCell(
                       strings.tableRowIndexHeader,
                       width: indexWidth,
-                      leading: widget.options.enableRowSelection
+                      leading: showCheckboxes
                           ? Semantics(
                               label: headerAllSelected
                                   ? strings.clearSelection
@@ -2547,6 +2550,8 @@ class _JsonTableState extends State<JsonTable> {
                     onCopyValue: _copyValue,
                     onCopyPath: _copyPath,
                     selectionEnabled: widget.options.enableRowSelection,
+                    showCheckboxes: showCheckboxes,
+                    selectOnRowTap: widget.options.selectOnRowTap,
                     rowSelected: selectedRowIds.contains(row.id),
                     selectionCount: selectedRowIds.length,
                     onDuplicateSelected: _duplicateSelectedRowsFromSession,
@@ -2559,12 +2564,19 @@ class _JsonTableState extends State<JsonTable> {
                         ? _identityForColumnId(currentSearchMatch!.columnId)
                         : null,
                     onRowTap: () {
+                      if (widget.options.enableRowSelection) {
+                        _session.setSelectionAnchor(row.id);
+                      }
                       if (_session.activeRowId != row.id) {
                         _session.setActiveRow(row.id);
                       }
                     },
                     onRowCheckboxChanged: (row, shift) =>
                         _onRowCheckboxChanged(row, shift),
+                    onRowSelectTap: ({
+                      required bool shift,
+                      required bool replace,
+                    }) => _onRowCheckboxChanged(row, shift, replace: replace),
                   );
                 },
               );
@@ -2726,15 +2738,32 @@ class _JsonTableState extends State<JsonTable> {
                         ),
                       )
                     else if (widget.showToolbar)
-                      _buildToolbar(
-                        context,
-                        style: style,
-                        strings: strings,
-                        document: document,
-                        targets: targets,
-                        target: target,
-                        displayedRows: displayedRows,
-                      )
+                      if (widget.options.enableRowSelection &&
+                          widget.showSelectionBar &&
+                          widget.options.selectionBarPlacement ==
+                              JsonEditorSelectionBarPlacement.toolbar &&
+                          _session.hasRowSelection &&
+                          displayedRows.any(
+                            (r) => _session.selectedRowIds.contains(r.id),
+                          ))
+                        _buildTableSelectionBar(
+                          context,
+                          style: style,
+                          strings: strings,
+                          displayedRows: displayedRows,
+                          foreground: foreground,
+                          placement: JsonEditorSelectionBarPlacement.toolbar,
+                        )
+                      else
+                        _buildToolbar(
+                          context,
+                          style: style,
+                          strings: strings,
+                          document: document,
+                          targets: targets,
+                          target: target,
+                          displayedRows: displayedRows,
+                        )
                     else if (target != document.root &&
                         widget.options.targetPath == null)
                       Align(
@@ -2977,6 +3006,9 @@ class _JsonTableState extends State<JsonTable> {
                                         strings: strings,
                                         displayedRows: displayedRows,
                                         foreground: foreground,
+                                        placement:
+                                            JsonEditorSelectionBarPlacement
+                                                .floating,
                                       ),
                                     ),
                                   ),
@@ -2986,8 +3018,11 @@ class _JsonTableState extends State<JsonTable> {
                       ),
                     if (widget.options.enableRowSelection &&
                         widget.showSelectionBar &&
-                        widget.options.selectionBarPlacement ==
-                            JsonEditorSelectionBarPlacement.docked &&
+                        (widget.options.selectionBarPlacement ==
+                                JsonEditorSelectionBarPlacement.docked ||
+                            (widget.options.selectionBarPlacement ==
+                                    JsonEditorSelectionBarPlacement.toolbar &&
+                                !widget.showToolbar)) &&
                         editing == null &&
                         _session.hasRowSelection)
                       _buildTableSelectionBar(
@@ -2996,6 +3031,7 @@ class _JsonTableState extends State<JsonTable> {
                         strings: strings,
                         displayedRows: displayedRows,
                         foreground: foreground,
+                        placement: JsonEditorSelectionBarPlacement.docked,
                       ),
                     if (widget.showStatusBar)
                       _buildTableStatusBar(
@@ -3552,7 +3588,7 @@ class _JsonTableState extends State<JsonTable> {
 
   /// Toggles selection of a row checkbox; Shift extends from the anchor
   /// in displayed order.
-  void _onRowCheckboxChanged(JsonNode row, bool shift) {
+  void _onRowCheckboxChanged(JsonNode row, bool shift, {bool replace = false}) {
     if (!widget.options.enableRowSelection) return;
     _clearNoticeAndMutate(() {
       if (shift && _session.selectionAnchorId != null) {
@@ -3563,9 +3599,17 @@ class _JsonTableState extends State<JsonTable> {
         if (anchorIndex >= 0 && rowIndex >= 0) {
           final lo = math.min(anchorIndex, rowIndex);
           final hi = math.max(anchorIndex, rowIndex);
-          _session.selectRows([
+          final rangeIds = [
             for (var i = lo; i <= hi; i++) _lastDisplayedRows[i].id,
-          ]);
+          ];
+          if (replace) {
+            _session.setSelectedRows(
+              rangeIds,
+              anchorId: _session.selectionAnchorId,
+            );
+          } else {
+            _session.selectRows(rangeIds);
+          }
           return;
         }
       }
@@ -3811,6 +3855,7 @@ class _JsonTableState extends State<JsonTable> {
     required JsonEditorStrings strings,
     required List<JsonNode> displayedRows,
     required Color foreground,
+    required JsonEditorSelectionBarPlacement placement,
   }) {
     final selected = _session.selectedRowIds;
     var selectedCount = 0;
@@ -3828,80 +3873,90 @@ class _JsonTableState extends State<JsonTable> {
     final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
     final accent = style.palette.selectionBorder ?? style.palette.focusRing;
     final editable = !widget.readOnly;
-    final Widget defaultBar = Material(
-      color: barColor,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: accent.withValues(alpha: 0.45)),
-          ),
-        ),
-        child: Padding(
-          padding: chrome.barPadding,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 860;
-              Widget action({
-                required IconData icon,
-                required String label,
-                required VoidCallback onPressed,
-                bool destructive = false,
-                bool copied = false,
-                bool isCopy = false,
-              }) {
-                return JsonEditorButton(
-                  icon: copied ? style.icons.copied : icon,
-                  label: copied && isCopy ? strings.copied : label,
-                  tooltip: label,
-                  size: JsonEditorButtonSize.forBar(context, style: style),
-                  labelMode: compact
-                      ? JsonEditorButtonLabelMode.never
-                      : JsonEditorButtonLabelMode.always,
-                  reserveLabels: isCopy ? [label, strings.copied] : const [],
-                  variant: destructive
-                      ? JsonEditorButtonVariant.destructiveGhost
-                      : JsonEditorButtonVariant.ghost,
-                  onPressed: onPressed,
-                  style: style,
-                );
-              }
+    final isToolbar = placement == JsonEditorSelectionBarPlacement.toolbar;
+    final isFloating = placement == JsonEditorSelectionBarPlacement.floating;
+    final resolvedPadding = chrome.barPadding.resolve(
+      Directionality.of(context),
+    );
+    final barSize = JsonEditorButtonSize.forBar(context, style: style);
+    final barHeight = math.max(
+      32.0,
+      barSize.metrics.height + resolvedPadding.vertical,
+    );
+    final barInner = Padding(
+      padding: resolvedPadding,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = isFloating || constraints.maxWidth < 860;
+          Widget action({
+            required IconData icon,
+            required String label,
+            required VoidCallback onPressed,
+            bool destructive = false,
+            bool copied = false,
+            bool isCopy = false,
+          }) {
+            return JsonEditorButton(
+              icon: copied ? style.icons.copied : icon,
+              label: copied && isCopy ? strings.copied : label,
+              tooltip: label,
+              size: barSize,
+              labelMode: compact
+                  ? JsonEditorButtonLabelMode.never
+                  : JsonEditorButtonLabelMode.always,
+              reserveLabels: isCopy ? [label, strings.copied] : const [],
+              variant: destructive
+                  ? JsonEditorButtonVariant.destructiveGhost
+                  : JsonEditorButtonVariant.ghost,
+              onPressed: onPressed,
+              style: style,
+            );
+          }
 
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(1.5),
-                        ),
-                        child: SizedBox(
-                          width: 3,
-                          height: (chrome.fontSize + 1.5).clamp(12.0, 16.0),
-                        ),
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(1.5),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            strings.selectedCount(selectedCount),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: chrome.fontSize,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                              color: foreground,
-                            ),
+                      child: SizedBox(
+                        width: 3,
+                        height: (chrome.fontSize + 1.5).clamp(12.0, 16.0),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          strings.selectedCount(selectedCount),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: chrome.fontSize,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: foreground,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                flex: 3,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       action(
                         icon: style.icons.selectAll,
                         label: strings.selectAll,
@@ -3935,10 +3990,7 @@ class _JsonTableState extends State<JsonTable> {
                       JsonEditorIconButton(
                         icon: style.icons.clearSelection,
                         tooltip: strings.clearSelection,
-                        size: JsonEditorButtonSize.forBar(
-                          context,
-                          style: style,
-                        ),
+                        size: barSize,
                         style: style,
                         onPressed: () => _clearNoticeAndMutate(
                           () => _session.clearRowSelection(),
@@ -3946,16 +3998,34 @@ class _JsonTableState extends State<JsonTable> {
                       ),
                     ],
                   ),
-                ],
-              );
-            },
-          ),
-        ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
-    final placement = widget.options.selectionBarPlacement;
-    final Widget builtBar =
-        placement == JsonEditorSelectionBarPlacement.floating
+    final Widget defaultBar = Material(
+      color: barColor,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: isFloating
+              ? null
+              : Border(
+                  top: isToolbar
+                      ? BorderSide.none
+                      : BorderSide(color: accent.withValues(alpha: 0.45)),
+                  bottom: isToolbar
+                      ? BorderSide(color: accent.withValues(alpha: 0.45))
+                      : BorderSide.none,
+                ),
+        ),
+        child: isToolbar
+            ? SizedBox(height: barHeight, child: barInner)
+            : barInner,
+      ),
+    );
+    final Widget builtBar = isFloating
         ? Material(
             elevation: 6,
             borderRadius: BorderRadius.circular(12),
@@ -4187,6 +4257,7 @@ class _JsonTableState extends State<JsonTable> {
       }
     }
     final hasSelection = selectedCount > 0;
+    final showCopyCommand = !hasSelection || !widget.showSelectionBar;
     final copyLabel = hasSelection
         ? strings.copySelectedCount(selectedCount)
         : strings.copyRow;
@@ -4200,25 +4271,26 @@ class _JsonTableState extends State<JsonTable> {
         selected: _session.searchVisible,
         onInvoke: _openTableFind,
       ),
-      JsonEditorCommand(
-        id: 'copy',
-        label: copyLabel,
-        tooltip: copyLabel,
-        icon: Icons.copy_rounded,
-        enabled: copyEnabled,
-        copied: _toolbarCopied,
-        // Copy routes through the session's headless text getters
-        // (selected rows, else the active row) — except that a custom
-        // `onCopyValue` hook keeps intercepting the single-row copy,
-        // exactly as row-action copies do.
-        onInvoke: !copyEnabled
-            ? null
-            : hasSelection
-            ? () => unawaited(_copyToolbarSelection())
-            : widget.options.onCopyValue != null
-            ? () => unawaited(_copyToolbarValue(activeRow!))
-            : _copyToolbarTarget,
-      ),
+      if (showCopyCommand)
+        JsonEditorCommand(
+          id: 'copy',
+          label: copyLabel,
+          tooltip: copyLabel,
+          icon: Icons.copy_rounded,
+          enabled: copyEnabled,
+          copied: _toolbarCopied,
+          // Copy routes through the session's headless text getters
+          // (selected rows, else the active row) — except that a custom
+          // `onCopyValue` hook keeps intercepting the single-row copy,
+          // exactly as row-action copies do.
+          onInvoke: !copyEnabled
+              ? null
+              : hasSelection
+              ? () => unawaited(_copyToolbarSelection())
+              : widget.options.onCopyValue != null
+              ? () => unawaited(_copyToolbarValue(activeRow!))
+              : _copyToolbarTarget,
+        ),
     ];
     final showPicker = targets.length > 1 && widget.options.targetPath == null;
     // The target summary lives in the status bar now; the toolbar carries
@@ -4891,6 +4963,8 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.onCopyValue,
     required this.onCopyPath,
     required this.selectionEnabled,
+    required this.showCheckboxes,
+    required this.selectOnRowTap,
     required this.rowSelected,
     required this.selectionCount,
     required this.onDuplicateSelected,
@@ -4902,6 +4976,7 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.activeMatchColumn,
     required this.onRowTap,
     required this.onRowCheckboxChanged,
+    required this.onRowSelectTap,
   });
 
   final JsonNode rowNode;
@@ -4951,6 +5026,12 @@ class _JsonTreeTableRow extends StatefulWidget {
   /// Whether row-selection checkboxes are shown.
   final bool selectionEnabled;
 
+  /// Whether selection checkboxes are rendered in the index cell.
+  final bool showCheckboxes;
+
+  /// Whether a plain tap toggles row selection instead of editing a cell.
+  final bool selectOnRowTap;
+
   /// Whether this row is selected.
   final bool rowSelected;
 
@@ -4983,6 +5064,10 @@ class _JsonTreeTableRow extends StatefulWidget {
 
   /// Called with the row and whether Shift was held (range selection).
   final void Function(JsonNode row, bool shift) onRowCheckboxChanged;
+
+  /// Called when a row or cell tap triggers modifier/tap-to-select selection.
+  final void Function({required bool shift, required bool replace})
+  onRowSelectTap;
 
   @override
   State<_JsonTreeTableRow> createState() => _JsonTreeTableRowState();
@@ -5415,6 +5500,22 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     );
   }
 
+  bool _handleSelectionTapIfApplicable() {
+    if (!widget.selectionEnabled) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final ctrl = keyboard.isControlPressed || keyboard.isMetaPressed;
+    final shift = keyboard.isShiftPressed;
+    if (ctrl || shift) {
+      widget.onRowSelectTap(shift: shift, replace: shift && !ctrl);
+      return true;
+    }
+    if (widget.selectOnRowTap) {
+      widget.onRowSelectTap(shift: false, replace: false);
+      return true;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final rowTheme = widget.rowTheme;
@@ -5432,7 +5533,17 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             ),
           )
         : widget.rowSelected
-        ? rowTheme.rowSelectedDecoration
+        ? (!widget.showCheckboxes
+              ? BoxDecoration(
+                  color: rowTheme.rowSelectedDecoration.color,
+                  border: BorderDirectional(
+                    start: BorderSide(color: focusRing, width: 3),
+                    bottom:
+                        rowTheme.rowSelectedDecoration.border?.bottom ??
+                        BorderSide.none,
+                  ),
+                )
+              : rowTheme.rowSelectedDecoration)
         : widget.isActiveRow && !_editingThisRow
         ? rowTheme.rowActiveDecoration
         : (_hovered || _focused) && !_editingThisRow
@@ -5460,7 +5571,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (widget.selectionEnabled)
+              if (widget.showCheckboxes)
                 SizedBox(
                   width: 36,
                   height: widget.rowHeight,
@@ -5569,7 +5680,11 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         }),
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onTap: widget.onRowTap,
+          onTap: () {
+            if (!_handleSelectionTapIfApplicable()) {
+              widget.onRowTap();
+            }
+          },
           onSecondaryTapDown: (details) {
             final col = _columnIndexAt(details.localPosition);
             if (col != null) {
@@ -5855,9 +5970,17 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       body = _EditableCell(
         focusColor: widget.activeColor,
         onDoubleTap: cell?.kind == JsonNodeKind.boolean
-            ? () => widget.onToggleBoolean(row, column, cell!)
+            ? () {
+                if (!_handleSelectionTapIfApplicable()) {
+                  widget.onToggleBoolean(row, column, cell!);
+                }
+              }
             : null,
-        onTap: () => widget.onBeginEdit(row, column, cell),
+        onTap: () {
+          if (!_handleSelectionTapIfApplicable()) {
+            widget.onBeginEdit(row, column, cell);
+          }
+        },
         child: body,
       );
     }

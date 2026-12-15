@@ -197,7 +197,13 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            style: const JsonEditorStyle(
+              selectionIndicator: JsonEditorSelectionIndicator.checkbox,
+            ),
+            options: const JsonTableOptions(
+              enableRowSelection: true,
+              selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
+            ),
           ),
         ),
       );
@@ -605,6 +611,9 @@ void main() {
             showSearchBar: false,
             showSelectionBar: false,
             showStatusBar: false,
+            style: JsonEditorStyle(
+              selectionIndicator: JsonEditorSelectionIndicator.checkbox,
+            ),
             options: JsonTableOptions(enableRowSelection: true),
           ),
         ),

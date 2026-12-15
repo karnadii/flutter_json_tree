@@ -631,6 +631,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   tableOptions: JsonTableOptions(
                     flattenNested: _config.flattenNested,
                     enableRowSelection: _config.enableTableRowSelection,
+                    selectOnRowTap: _config.selectOnRowTap,
                     copyIndent: _config.prettyPrintCopy ? '  ' : null,
                     copyPathFormats: _config.copyPathFormats,
                     selectionBarPlacement: _config.selectionBarPlacement,

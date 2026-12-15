@@ -843,6 +843,94 @@ void main() {
   );
 
   testWidgets(
+    'toolbar selection bar placement replaces top toolbar and falls back '
+    'when showToolbar is false',
+    (tester) async {
+      final document = JsonDocumentController()
+        ..loadValue({'alpha': 1, 'beta': 2});
+      final session = JsonTreeSession(document: document);
+      addTearDown(() {
+        session.dispose();
+        document.dispose();
+      });
+      JsonEditorSelectionBarPlacement? reportedPlacement;
+
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: document,
+            session: session,
+            selectionBarBuilder: (context, details, defaultSelectionBar) {
+              reportedPlacement = details.placement;
+              return defaultSelectionBar;
+            },
+            options: const JsonTreeOptions(enableSelection: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(JsonEditorToolbar), findsOneWidget);
+
+      session.toggleSelected(document.document.nodes[1]);
+      await tester.pumpAndSettle();
+
+      expect(reportedPlacement, JsonEditorSelectionBarPlacement.toolbar);
+      expect(find.byType(JsonEditorToolbar), findsNothing);
+      expect(find.byType(JsonTreeSelectionBar), findsOneWidget);
+      expect(find.text('Copy selected (1)'), findsNothing);
+      expect(
+        tester.getTopLeft(find.byType(JsonTreeSelectionBar)).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('jsonTreeViewport'))).dy,
+        ),
+      );
+
+      // When showToolbar is false, toolbar placement falls back to docked.
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: document,
+            session: session,
+            showToolbar: false,
+            selectionBarBuilder: (context, details, defaultSelectionBar) {
+              reportedPlacement = details.placement;
+              return defaultSelectionBar;
+            },
+            options: const JsonTreeOptions(enableSelection: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(reportedPlacement, JsonEditorSelectionBarPlacement.docked);
+      expect(
+        tester.getTopLeft(find.byType(JsonTreeSelectionBar)).dy,
+        greaterThan(
+          tester.getTopLeft(find.byKey(const ValueKey('jsonTreeViewport'))).dy,
+        ),
+      );
+
+      // Docked placement does not duplicate Copy selected in the top toolbar.
+      await tester.pumpWidget(
+        _wrap(
+          JsonTree.controlled(
+            document: document,
+            session: session,
+            options: const JsonTreeOptions(
+              enableSelection: true,
+              selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(JsonEditorToolbar), findsOneWidget);
+      expect(find.byType(JsonTreeSelectionBar), findsOneWidget);
+      expect(find.text('Copy selected (1)'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'search close button, Escape, and Ctrl+F update visibility and callbacks',
     (tester) async {
       final events = <bool>[];

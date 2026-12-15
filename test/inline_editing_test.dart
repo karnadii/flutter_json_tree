@@ -905,4 +905,130 @@ void main() {
     );
     expect(tree.options.valueTyping, JsonValueTyping.infer);
   });
+
+  group('Edit toolbar and expanded full editor', () {
+    testWidgets(
+      'inline edit shows edit toolbar with path, badge, Apply, and Cancel',
+      (tester) async {
+        final controller = _controller({'title': 'hello'});
+        await _pumpTree(tester, controller);
+        expect(find.byType(JsonEditorToolbar), findsOneWidget);
+
+        await _tapRow(tester, _node(controller, 'title'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        expect(_inlineField, findsOneWidget);
+        expect(find.byType(JsonEditorToolbar), findsNothing);
+        expect(find.text(r'$.title'), findsWidgets);
+        expect(find.text('String'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('jsonTreeExpandEditor')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('jsonTreeEditCancel')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('jsonTreeEditApply')), findsOneWidget);
+
+        // Edit and Cancel discards without committing.
+        await tester.enterText(_inlineField, 'draft');
+        await tester.tap(find.byKey(const ValueKey('jsonTreeEditCancel')));
+        await tester.pumpAndSettle();
+        expect(_inlineField, findsNothing);
+        expect(find.byType(JsonEditorToolbar), findsOneWidget);
+        expect(_node(controller, 'title').value, 'hello');
+
+        // Edit and Apply commits the change.
+        await _tapRow(tester, _node(controller, 'title'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.enterText(_inlineField, 'world');
+        await tester.tap(find.byKey(const ValueKey('jsonTreeEditApply')));
+        await tester.pumpAndSettle();
+        expect(_inlineField, findsNothing);
+        expect(find.byType(JsonEditorToolbar), findsOneWidget);
+        expect(_node(controller, 'title').value, 'world');
+      },
+    );
+
+    testWidgets(
+      'expand button toggles multiline editor, preserves draft, and commits '
+      'multiline text',
+      (tester) async {
+        final controller = _controller({'note': 'short'});
+        await _pumpTree(tester, controller);
+
+        await _tapRow(tester, _node(controller, 'note'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.enterText(_inlineField, 'line 1');
+        await tester.pump();
+
+        // Expand switches from the row field to the multiline expanded field.
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        final expandedFinder = find.byKey(
+          const ValueKey('jsonTreeExpandedField'),
+        );
+        expect(expandedFinder, findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(
+          tester.widget<TextField>(expandedFinder).controller?.text,
+          'line 1',
+        );
+
+        // Type multiline text and collapse back: draft stays intact.
+        await tester.enterText(expandedFinder, 'line 1\nline 2');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        expect(expandedFinder, findsNothing);
+        expect(_inlineField, findsOneWidget);
+        expect(
+          tester.widget<TextField>(_inlineField).controller?.text,
+          'line 1\nline 2',
+        );
+
+        // Expand again and commit with Apply.
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('jsonTreeEditApply')));
+        await tester.pumpAndSettle();
+        expect(expandedFinder, findsNothing);
+        expect(_node(controller, 'note').value, 'line 1\nline 2');
+      },
+    );
+
+    testWidgets(
+      'expanded editor commits with Ctrl+Enter and cancels on Escape',
+      (tester) async {
+        final controller = _controller({'note': 'initial'});
+        await _pumpTree(tester, controller);
+
+        await _tapRow(tester, _node(controller, 'note'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+
+        final expandedFinder = find.byKey(
+          const ValueKey('jsonTreeExpandedField'),
+        );
+        await tester.enterText(expandedFinder, 'changed');
+        await _press(tester, LogicalKeyboardKey.escape);
+        expect(expandedFinder, findsNothing);
+        expect(_node(controller, 'note').value, 'initial');
+
+        // Re-open, edit, and commit with Ctrl+Enter.
+        await _tapRow(tester, _node(controller, 'note'));
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.tap(find.byKey(const ValueKey('jsonTreeExpandEditor')));
+        await tester.pumpAndSettle();
+        await tester.enterText(expandedFinder, 'committed\ntext');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await _press(tester, LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(expandedFinder, findsNothing);
+        expect(_node(controller, 'note').value, 'committed\ntext');
+      },
+    );
+  });
 }

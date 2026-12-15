@@ -71,7 +71,7 @@ final class JsonTreeOptions {
     this.onLinkTap,
     this.onNodeTap,
     this.enableSelection = false,
-    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
+    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.toolbar,
     this.showSearchMarkers = true,
     this.expandOnRowTap = true,
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
@@ -511,6 +511,7 @@ final class JsonTableOptions {
     this.flattenNested = true,
     this.targetPath,
     this.enableRowSelection = false,
+    this.selectOnRowTap = false,
     this.showRowActions = true,
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
     this.valueBuilder,
@@ -519,7 +520,7 @@ final class JsonTableOptions {
     this.onCopyPath,
     this.copyIndent,
     this.copyPathFormats = const [JsonPathFormat.jsonPath],
-    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
+    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.toolbar,
   }) : assert(maxColumns >= 1, 'maxColumns must be at least 1'),
        assert(columnWidth > 0, 'columnWidth must be positive');
 
@@ -547,13 +548,20 @@ final class JsonTableOptions {
 
   /// Whether whole-row multi-selection is enabled (off by default).
   ///
-  /// When enabled, rows show checkboxes with a tri-state header checkbox,
-  /// Shift-click ranges in displayed order, and a selection bar with
-  /// JSON-array copy and (when editable) Duplicate/Remove. Selection is
-  /// tracked by node id in the `JsonTableSession`, kept through sorting,
-  /// intersected with remaining rows when filtering changes, and cleared
-  /// when the target array changes or on a fresh load.
+  /// When enabled, rows support Ctrl/Cmd+click toggles, Shift-click ranges in
+  /// displayed order, checkboxes (when `JsonEditorStyle.selectionIndicator` is
+  /// `JsonEditorSelectionIndicator.checkbox`) or highlight accent bars (when
+  /// `highlight`), and a selection bar with JSON-array copy and (when
+  /// editable) Duplicate/Remove. Selection is tracked by node id in the
+  /// `JsonTableSession`, kept through sorting, intersected with remaining rows
+  /// when filtering changes, and cleared when the target array changes or on a
+  /// fresh load.
   final bool enableRowSelection;
+
+  /// Whether a plain tap on a row selects it instead of starting a cell edit.
+  ///
+  /// Requires [enableRowSelection].
+  final bool selectOnRowTap;
 
   /// Whether each row shows hover/focus row actions.
   final bool showRowActions;
@@ -607,6 +615,7 @@ final class JsonTableOptions {
     bool? flattenNested,
     ValueGetter<List<Object>?>? targetPath,
     bool? enableRowSelection,
+    bool? selectOnRowTap,
     bool? showRowActions,
     JsonEditorRowActionsVisibility? rowActionsVisibility,
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
@@ -623,6 +632,7 @@ final class JsonTableOptions {
       flattenNested: flattenNested ?? this.flattenNested,
       targetPath: targetPath == null ? this.targetPath : targetPath(),
       enableRowSelection: enableRowSelection ?? this.enableRowSelection,
+      selectOnRowTap: selectOnRowTap ?? this.selectOnRowTap,
       showRowActions: showRowActions ?? this.showRowActions,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
@@ -645,6 +655,7 @@ final class JsonTableOptions {
           flattenNested == other.flattenNested &&
           listEquals(targetPath, other.targetPath) &&
           enableRowSelection == other.enableRowSelection &&
+          selectOnRowTap == other.selectOnRowTap &&
           showRowActions == other.showRowActions &&
           rowActionsVisibility == other.rowActionsVisibility &&
           valueBuilder == other.valueBuilder &&
@@ -662,6 +673,7 @@ final class JsonTableOptions {
     flattenNested,
     targetPath == null ? null : Object.hashAll(targetPath!),
     enableRowSelection,
+    selectOnRowTap,
     showRowActions,
     rowActionsVisibility,
     valueBuilder,

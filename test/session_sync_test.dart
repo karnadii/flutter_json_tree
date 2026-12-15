@@ -31,6 +31,9 @@ void main() {
             document: controller,
             session: session,
             readOnly: true,
+            style: const JsonEditorStyle(
+              selectionIndicator: JsonEditorSelectionIndicator.checkbox,
+            ),
             options: const JsonTableOptions(enableRowSelection: true),
           ),
         ),
@@ -433,7 +436,7 @@ void main() {
       // the first controller and draft are untouched.
       await tester.pumpWidget(code(second, secondSession));
       await tester.pump();
-      expect(fieldText(), '{\n    "b": 2\n}');
+      expect(fieldText(), '{\n  "b": 2\n}');
       expect(secondSession.isDiverged, isFalse);
       expect(session.isDiverged, isTrue);
       expect(second.toJson(), {'b': 2});
@@ -465,6 +468,9 @@ void main() {
               document: document,
               session: session,
               readOnly: true,
+              style: const JsonEditorStyle(
+                selectionIndicator: JsonEditorSelectionIndicator.checkbox,
+              ),
               options: const JsonTableOptions(enableRowSelection: true),
             ),
           );
@@ -1283,6 +1289,9 @@ void main() {
             document: document,
             session: session,
             readOnly: true,
+            style: const JsonEditorStyle(
+              selectionIndicator: JsonEditorSelectionIndicator.checkbox,
+            ),
             options: const JsonTableOptions(enableRowSelection: true),
             showToolbar: false,
             showSearchBar: false,

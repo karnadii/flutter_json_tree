@@ -14,7 +14,7 @@ class ExampleConfig {
     this.guidePattern = JsonEditorGuidePattern.dashed,
     this.guideLayout = JsonEditorGuideLayout.code,
     this.selectionIndicator = JsonEditorSelectionIndicator.highlight,
-    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.docked,
+    this.selectionBarPlacement = JsonEditorSelectionBarPlacement.toolbar,
     this.showGuides = true,
     this.showBrackets = true,
     this.showArrayIndices = true,
@@ -672,7 +672,7 @@ class ControlsPanel extends StatelessWidget {
                 _switchRow(
                   context,
                   'Row selection',
-                  'Checkboxes, ranges, and copy/duplicate/remove for whole rows',
+                  'Multi-row selection with copy/duplicate/remove actions',
                   config.enableTableRowSelection,
                   (v) => onConfigChanged(
                     config.copyWith(enableTableRowSelection: v),
@@ -680,9 +680,21 @@ class ControlsPanel extends StatelessWidget {
                 ),
                 if (config.enableTableRowSelection) ...[
                   const SizedBox(height: 8),
+                  _fieldLabel(context, 'Selection style'),
+                  _segmented<JsonEditorSelectionIndicator>(
+                    const [
+                      (JsonEditorSelectionIndicator.highlight, 'Highlight'),
+                      (JsonEditorSelectionIndicator.checkbox, 'Checkbox'),
+                    ],
+                    config.selectionIndicator,
+                    (v) =>
+                        onConfigChanged(config.copyWith(selectionIndicator: v)),
+                  ),
+                  const SizedBox(height: 8),
                   _fieldLabel(context, 'Selection bar'),
                   _segmented<JsonEditorSelectionBarPlacement>(
                     const [
+                      (JsonEditorSelectionBarPlacement.toolbar, 'Toolbar'),
                       (JsonEditorSelectionBarPlacement.docked, 'Docked'),
                       (JsonEditorSelectionBarPlacement.floating, 'Floating'),
                     ],
@@ -690,6 +702,13 @@ class ControlsPanel extends StatelessWidget {
                     (v) => onConfigChanged(
                       config.copyWith(selectionBarPlacement: v),
                     ),
+                  ),
+                  _switchRow(
+                    context,
+                    'Tap row to select',
+                    'Tapping a row toggles selection instead of editing a cell',
+                    config.selectOnRowTap,
+                    (v) => onConfigChanged(config.copyWith(selectOnRowTap: v)),
                   ),
                   const SizedBox(height: 4),
                 ],
@@ -833,6 +852,7 @@ class ControlsPanel extends StatelessWidget {
                   _fieldLabel(context, 'Selection bar'),
                   _segmented<JsonEditorSelectionBarPlacement>(
                     const [
+                      (JsonEditorSelectionBarPlacement.toolbar, 'Toolbar'),
                       (JsonEditorSelectionBarPlacement.docked, 'Docked'),
                       (JsonEditorSelectionBarPlacement.floating, 'Floating'),
                     ],

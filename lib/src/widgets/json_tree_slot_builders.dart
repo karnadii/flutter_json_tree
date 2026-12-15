@@ -400,7 +400,7 @@ final class JsonTreeSelectionBarDetails {
     this.duplicateSelection,
     this.cutSelection,
     this.removeSelection,
-    this.placement = JsonEditorSelectionBarPlacement.docked,
+    this.placement = JsonEditorSelectionBarPlacement.toolbar,
     required this.style,
     required this.strings,
   });
@@ -467,7 +467,7 @@ final class JsonTableSelectionBarDetails {
     required this.clearSelection,
     this.duplicateSelection,
     this.removeSelection,
-    this.placement = JsonEditorSelectionBarPlacement.docked,
+    this.placement = JsonEditorSelectionBarPlacement.toolbar,
     required this.style,
     required this.strings,
   });

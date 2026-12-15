@@ -119,6 +119,7 @@ void main() {
             .selectionBarPlacement,
         JsonEditorSelectionBarPlacement.floating,
       );
+      expect(full.copyWith(selectOnRowTap: true).selectOnRowTap, isTrue);
     });
 
     test('JsonCodeOptions copyWith replaces non-nullable fields', () {

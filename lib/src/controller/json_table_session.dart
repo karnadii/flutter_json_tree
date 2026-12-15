@@ -825,6 +825,11 @@ final class JsonTableSession extends ChangeNotifier
   /// Anchor row id for Shift-click ranges, or `null`.
   JsonNodeId? get selectionAnchorId => _selectionAnchorId;
 
+  /// Updates [selectionAnchorId] without notifying listeners (used on plain
+  /// row taps so a subsequent Shift-click ranges from the tapped row).
+  @internal
+  void setSelectionAnchor(JsonNodeId? id) => _selectionAnchorId = id;
+
   /// Toggles [id] in the selection, makes it the range anchor, and
   /// notifies listeners.
   void toggleRowSelection(JsonNodeId id) {

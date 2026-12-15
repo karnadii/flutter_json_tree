@@ -10,12 +10,16 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_editor_button.dart';
 
-/// Where `JsonTree` places the built-in [JsonTreeSelectionBar].
+/// Where `JsonTree` and `JsonTable` place the built-in selection bar.
 enum JsonEditorSelectionBarPlacement {
-  /// Docked as a full-width strip above the tree viewport.
+  /// Replaces the top toolbar while rows are selected, falling back to
+  /// [docked] when `showToolbar` is `false`.
+  toolbar,
+
+  /// Docked as a full-width strip above the status bar.
   docked,
 
-  /// Elevated floating pill centered near the bottom of the tree viewport,
+  /// Elevated floating pill centered near the bottom of the viewport,
   /// avoiding vertical layout shifts when rows are selected.
   floating,
 }
@@ -38,7 +42,7 @@ class JsonTreeSelectionBar extends StatefulWidget {
     this.onDuplicateSelection,
     this.onCutSelection,
     this.onRemoveSelection,
-    this.placement = JsonEditorSelectionBarPlacement.docked,
+    this.placement = JsonEditorSelectionBarPlacement.toolbar,
     this.padding,
     this.trailing = const [],
     this.narrowLayoutBreakpoint = 380,
@@ -71,7 +75,8 @@ class JsonTreeSelectionBar extends StatefulWidget {
   /// Optional bulk action to remove the selected nodes.
   final VoidCallback? onRemoveSelection;
 
-  /// Whether the bar renders as a full-width docked strip or a floating pill.
+  /// Where the selection bar renders: replacing the top toolbar, docked at
+  /// the bottom, or as a floating pill.
   final JsonEditorSelectionBarPlacement placement;
 
   /// Padding around the bar contents; defaults from `style.metrics`.
@@ -145,10 +150,19 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
           widget.onRemoveSelection != null;
       final isFloating =
           widget.placement == JsonEditorSelectionBarPlacement.floating;
+      final isToolbar =
+          widget.placement == JsonEditorSelectionBarPlacement.toolbar;
+      final resolvedPadding = (widget.padding ?? chrome.barPadding).resolve(
+        Directionality.of(context),
+      );
 
       return LayoutBuilder(
         builder: (context, constraints) {
           final barSize = JsonEditorButtonSize.forBar(context, style: style);
+          final barHeight = math.max(
+            32.0,
+            barSize.metrics.height + resolvedPadding.vertical,
+          );
           // Larger buttons carry wider labels, so the labeled layout needs
           // proportionally more room before it collapses to icons.
           final sizeScale = math.max(1.0, barSize.metrics.height / 28);
@@ -329,35 +343,44 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
             );
           }
 
+          final barContent = Padding(
+            padding: resolvedPadding,
+            // Actions scroll instead of overflowing when larger buttons
+            // (touch sizes) cannot fit beside the count.
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: countIndicator),
+                Flexible(
+                  flex: 3,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: actions,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+
           return Material(
             color: barColor,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(
-                  top: BorderSide(color: accent.withValues(alpha: 0.45)),
+                  top: isToolbar
+                      ? BorderSide.none
+                      : BorderSide(color: accent.withValues(alpha: 0.45)),
+                  bottom: isToolbar
+                      ? BorderSide(color: accent.withValues(alpha: 0.45))
+                      : BorderSide.none,
                 ),
               ),
-              child: Padding(
-                padding: widget.padding ?? chrome.barPadding,
-                // Actions scroll instead of overflowing when larger buttons
-                // (touch sizes) cannot fit beside the count.
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(child: countIndicator),
-                    Flexible(
-                      flex: 3,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: actions,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              child: isToolbar
+                  ? SizedBox(height: barHeight, child: barContent)
+                  : barContent,
             ),
           );
         },

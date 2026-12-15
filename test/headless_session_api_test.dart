@@ -94,7 +94,7 @@ void main() {
       final reverted = session.revert();
       await tester.pump();
       expect(reverted.succeeded, isTrue);
-      expect(_codeFieldText(tester), '{\n    "a": "dog"\n}');
+      expect(_codeFieldText(tester), '{\n  "a": "dog"\n}');
       expect(controller.toJson(), {'a': 'dog'});
 
       // Format and Minify are draft-local.
@@ -105,7 +105,7 @@ void main() {
       await tester.pump();
       expect(session.format().succeeded, isTrue);
       await tester.pump();
-      expect(_codeFieldText(tester), contains('\n    "a": "x"'));
+      expect(_codeFieldText(tester), contains('\n  "a": "x"'));
       expect(session.minify().succeeded, isTrue);
       await tester.pump();
       expect(_codeFieldText(tester), '{"a":"x","b":2}');

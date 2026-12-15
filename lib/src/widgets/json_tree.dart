@@ -31,6 +31,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_editor_button.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
 import 'json_tree_context_menu.dart';
@@ -405,6 +406,7 @@ class _JsonTreeState extends State<JsonTree> {
   int _appliedInitialDepthGeneration = -1;
   int _ownedReloadRevision = 0;
   bool _suppressNextInlineBlur = false;
+  bool _expandedInlineEditor = false;
 
   JsonTreeSession get _session => _sessionState!;
   JsonDocumentController get _documentController => _documentState!;
@@ -3308,6 +3310,7 @@ class _JsonTreeState extends State<JsonTree> {
       _inlineValidationTimer = null;
       _inlineNodeId = null;
       _inlineError = null;
+      _expandedInlineEditor = false;
       _inlineProvisional = false;
       _provisionalPermission = null;
       _session.clearProvisionalPermission();
@@ -3366,6 +3369,7 @@ class _JsonTreeState extends State<JsonTree> {
     }
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
+    _expandedInlineEditor = false;
     _inlineNodeId = node.id;
     _inlineField = target.field;
     _inlineProvisional = _controller.provisionalNodeId == node.id;
@@ -3401,6 +3405,7 @@ class _JsonTreeState extends State<JsonTree> {
     _inlineValidationTimer = null;
     _inlineNodeId = null;
     _inlineField = JsonTreeEditField.value;
+    _expandedInlineEditor = false;
     _inlineProvisional = false;
     _provisionalPermission = null;
     _sessionState?.clearProvisionalPermission();
@@ -3699,6 +3704,7 @@ class _JsonTreeState extends State<JsonTree> {
     _inlineValidationTimer = null;
     _inlineNodeId = null;
     _inlineError = null;
+    _expandedInlineEditor = false;
     _inlineProvisional = false;
     _provisionalPermission = null;
     _session.clearProvisionalPermission();
@@ -3707,6 +3713,237 @@ class _JsonTreeState extends State<JsonTree> {
     _endingInlineSession = false;
     if (mounted) setState(() {});
     if (restoreFocus) _restoreTreeFocus();
+  }
+
+  void _toggleExpandedInlineEditor() {
+    if (_inlineNodeId == null) return;
+    _suppressNextInlineBlur = true;
+    setState(() => _expandedInlineEditor = !_expandedInlineEditor);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _inlineNodeId == null) return;
+      if (_inlineFocus.canRequestFocus) _inlineFocus.requestFocus();
+    });
+  }
+
+  Widget _buildInlineEditToolbar(BuildContext context, JsonNode editingNode) {
+    final style = _style;
+    final strings = _strings;
+    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final barSize = JsonEditorButtonSize.forBar(context, style: style);
+    final resolvedBarPadding = chrome.barPadding.resolve(
+      Directionality.of(context),
+    );
+    final barHeight = math.max(
+      32.0,
+      barSize.metrics.height + resolvedBarPadding.vertical,
+    );
+    final accent = style.palette.focusRing;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final muted = foreground.withValues(alpha: 0.65);
+    final path = _documentController.document.formatPath(editingNode);
+    final badgeLabel = _inlineField == JsonTreeEditField.key
+        ? strings.edit.editKey
+        : strings.edit.typeName(editingNode.kind);
+    final fontFamily = style.keyTextStyle.fontFamily;
+    final pathStyle = TextStyle(
+      fontFamily: fontFamily,
+      fontSize: chrome.fontSize,
+      fontWeight: FontWeight.w500,
+      color: foreground,
+    );
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _suppressNextInlineBlur = true,
+      child: Container(
+        height: barHeight,
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.08),
+          border: Border(
+            bottom: BorderSide(color: foreground.withValues(alpha: 0.14)),
+          ),
+        ),
+        padding: EdgeInsetsDirectional.symmetric(
+          horizontal: resolvedBarPadding.left,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide =
+                constraints.maxWidth >
+                widget.narrowLayoutBreakpoint *
+                    MediaQuery.textScalerOf(context).scale(14) /
+                    14;
+            return Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 340),
+                          child: Tooltip(
+                            message: path,
+                            child: Text(
+                              path,
+                              textDirection: TextDirection.ltr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: pathStyle,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (wide)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: foreground.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              child: Text(
+                                badgeLabel,
+                                style: TextStyle(
+                                  fontFamily: fontFamily,
+                                  fontSize: chrome.secondaryFontSize,
+                                  color: muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (_inlineField == JsonTreeEditField.value) ...[
+                  JsonEditorIconButton(
+                    key: const ValueKey('jsonTreeExpandEditor'),
+                    icon: _expandedInlineEditor
+                        ? Icons.close_fullscreen_rounded
+                        : Icons.open_in_full_rounded,
+                    tooltip: _expandedInlineEditor
+                        ? strings.collapseEditor
+                        : strings.expandEditor,
+                    size: barSize,
+                    onPressed: _toggleExpandedInlineEditor,
+                    style: style,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                JsonEditorButton(
+                  key: const ValueKey('jsonTreeEditCancel'),
+                  icon: Icons.close_rounded,
+                  label: strings.edit.cancel,
+                  tooltip: strings.edit.cancel,
+                  size: barSize,
+                  labelMode: wide
+                      ? JsonEditorButtonLabelMode.always
+                      : JsonEditorButtonLabelMode.never,
+                  onPressed: _finishInlineSession,
+                  style: style,
+                ),
+                const SizedBox(width: 4),
+                JsonEditorButton(
+                  key: const ValueKey('jsonTreeEditApply'),
+                  icon: Icons.check_rounded,
+                  label: strings.edit.apply,
+                  tooltip: strings.edit.apply,
+                  size: barSize,
+                  labelMode: wide
+                      ? JsonEditorButtonLabelMode.always
+                      : JsonEditorButtonLabelMode.never,
+                  variant: JsonEditorButtonVariant.primary,
+                  onPressed: _commitInlineSession,
+                  style: style,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExpandedInlineEditor(
+    BuildContext context,
+    JsonNode editingNode,
+  ) {
+    final style = _style;
+    final strings = _strings;
+    final accent = style.palette.focusRing;
+    final foreground = style.palette.foreground ?? style.palette.bracket;
+    final errorColor =
+        style.palette.error ?? Theme.of(context).colorScheme.error;
+    final path = _documentController.document.formatPath(editingNode);
+
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 200),
+        child: Focus(
+          canRequestFocus: false,
+          onKeyEvent: (node, event) {
+            if (event is! KeyDownEvent) return KeyEventResult.ignored;
+            if (event.logicalKey == LogicalKeyboardKey.escape) {
+              _finishInlineSession();
+              return KeyEventResult.handled;
+            }
+            if ((event.logicalKey == LogicalKeyboardKey.enter ||
+                    event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
+                (HardwareKeyboard.instance.isControlPressed ||
+                    HardwareKeyboard.instance.isMetaPressed)) {
+              _commitInlineSession();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Semantics(
+            label: strings.edit.editValueOf(path),
+            child: TextField(
+              key: const ValueKey('jsonTreeExpandedField'),
+              controller: _inlineText,
+              focusNode: _inlineFocus,
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
+              minLines: 3,
+              maxLines: 8,
+              keyboardType: TextInputType.multiline,
+              style: TextStyle(
+                fontFamily: style.keyTextStyle.fontFamily,
+                fontSize: style.metrics.fontSize,
+                color: foreground,
+              ),
+              cursorColor: accent,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: accent.withValues(alpha: 0.06),
+                border: InputBorder.none,
+                focusedBorder: OutlineInputBorder(
+                  borderSide: BorderSide(
+                    color: _inlineError == null ? accent : errorColor,
+                    width: 1.5,
+                  ),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 6,
+                ),
+              ),
+              onChanged: _onInlineChanged,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   KeyEventResult _onInlineKey(FocusNode node, KeyEvent event) {
@@ -5098,7 +5335,8 @@ class _JsonTreeState extends State<JsonTree> {
                   },
                   itemBuilder: (context, index) {
                     final node = nodes[index];
-                    final isEditingRow = _inlineNodeId == node.id;
+                    final isEditingRow =
+                        _inlineNodeId == node.id && !_expandedInlineEditor;
                     final isRowSelected = controller.isRowVisuallySelected(
                       node,
                     );
@@ -5429,87 +5667,18 @@ class _JsonTreeState extends State<JsonTree> {
           defaultSearchBar;
     }
 
-    Widget? toolbar;
-    if (widget.showToolbar) {
-      toolbar = ListenableBuilder(
-        // NOTE: _activeId is deliberately not merged: it can change during
-        // the tree build itself (_ensureActiveVisible), and marking this
-        // sibling ListenableBuilder dirty mid-build would throw. Interactive
-        // focus changes mirror into _toolbarFocusId outside build.
-        listenable: _toolbarListenable!,
-        builder: (context, _) {
-          final focusedId = _activeId.value;
-          final focused = focusedId == null
-              ? null
-              : _documentController.document.nodeById(focusedId);
-          final hasSelection =
-              widget.options.enableSelection && controller.hasSelection;
-          final copyLabel = hasSelection
-              ? _strings.copySelectedCount(controller.selectionCount)
-              : _strings.copyJson;
-          final copyEnabled = hasSelection || focused != null;
-          final commands = <JsonEditorCommand>[
-            JsonEditorCommand(
-              id: 'find',
-              label: _strings.find,
-              icon: _style.icons.search,
-              toggle: true,
-              selected: _session.searchVisible,
-              onInvoke: () =>
-                  _session.setSearchVisible(!_session.searchVisible),
-            ),
-            JsonEditorCommand(
-              id: 'copy',
-              label: copyLabel,
-              icon: Icons.copy_rounded,
-              enabled: copyEnabled,
-              copied: _toolbarCopied,
-              onInvoke: !copyEnabled
-                  ? null
-                  : () {
-                      if (hasSelection) {
-                        _copySelection(onSuccess: _showToolbarCopied);
-                      } else if (focused != null) {
-                        _copyValue(focused, onSuccess: _showToolbarCopied);
-                      }
-                    },
-            ),
-            JsonEditorCommand(
-              id: 'expandAll',
-              label: _strings.expandAll,
-              icon: Icons.unfold_more_rounded,
-              onInvoke: _session.expandAll,
-            ),
-            JsonEditorCommand(
-              id: 'collapseAll',
-              label: _strings.collapseAll,
-              icon: Icons.unfold_less_rounded,
-              onInvoke: _session.collapseAll,
-            ),
-          ];
-          final details = JsonEditorToolbarDetails(
-            document: _documentController,
-            readOnly: widget.readOnly,
-            undo: _undo,
-            redo: _redo,
-            canUndo: _canUndoFromSession(),
-            canRedo: _canRedoFromSession(),
-            isDirty: _documentController.isDirty,
-            markClean: _markClean,
-            onSave: jsonEditorSaveHandler(_documentController, widget.onSave),
-            statusMessage: _editStatusMessage,
-            commands: commands,
-            style: _style,
-            strings: _strings,
-            narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
-          );
-          final defaultToolbar = JsonEditorToolbar.fromDetails(details);
-          final builder = widget.toolbarBuilder;
-          if (builder == null) return defaultToolbar;
-          return builder(context, details, defaultToolbar);
-        },
-      );
-    }
+    final isToolbarSelection =
+        widget.options.enableSelection &&
+        widget.showSelectionBar &&
+        widget.showToolbar &&
+        widget.options.selectionBarPlacement ==
+            JsonEditorSelectionBarPlacement.toolbar;
+    final effectiveSelectionPlacement =
+        widget.options.selectionBarPlacement ==
+                JsonEditorSelectionBarPlacement.toolbar &&
+            !widget.showToolbar
+        ? JsonEditorSelectionBarPlacement.docked
+        : widget.options.selectionBarPlacement;
 
     Widget? selectionBar;
     if (widget.options.enableSelection && widget.showSelectionBar) {
@@ -5521,15 +5690,112 @@ class _JsonTreeState extends State<JsonTree> {
         canEditSelection: _canEditSelection,
         onCopySelection: _copySelection,
         onCut: (anchor) => unawaited(_cutNode(anchor)),
-        placement: widget.options.selectionBarPlacement,
+        placement: effectiveSelectionPlacement,
         builder: widget.selectionBarBuilder,
       );
     }
 
+    final editingNode = _nodeForInlineSession();
+
+    Widget? toolbar;
+    if (widget.showToolbar) {
+      toolbar = editingNode != null
+          ? _buildInlineEditToolbar(context, editingNode)
+          : ListenableBuilder(
+              // NOTE: _activeId is deliberately not merged: it can change during
+              // the tree build itself (_ensureActiveVisible), and marking this
+              // sibling ListenableBuilder dirty mid-build would throw. Interactive
+              // focus changes mirror into _toolbarFocusId outside build.
+              listenable: _toolbarListenable!,
+              builder: (context, _) {
+                final hasSelection =
+                    widget.options.enableSelection && controller.hasSelection;
+                if (isToolbarSelection && hasSelection) {
+                  return selectionBar!;
+                }
+                final focusedId = _activeId.value;
+                final focused = focusedId == null
+                    ? null
+                    : _documentController.document.nodeById(focusedId);
+                final showCopyCommand =
+                    !hasSelection || !widget.showSelectionBar;
+                final copyLabel = hasSelection
+                    ? _strings.copySelectedCount(controller.selectionCount)
+                    : _strings.copyJson;
+                final copyEnabled = hasSelection || focused != null;
+                final commands = <JsonEditorCommand>[
+                  JsonEditorCommand(
+                    id: 'find',
+                    label: _strings.find,
+                    icon: _style.icons.search,
+                    toggle: true,
+                    selected: _session.searchVisible,
+                    onInvoke: () =>
+                        _session.setSearchVisible(!_session.searchVisible),
+                  ),
+                  if (showCopyCommand)
+                    JsonEditorCommand(
+                      id: 'copy',
+                      label: copyLabel,
+                      icon: Icons.copy_rounded,
+                      enabled: copyEnabled,
+                      copied: _toolbarCopied,
+                      onInvoke: !copyEnabled
+                          ? null
+                          : () {
+                              if (hasSelection) {
+                                _copySelection(onSuccess: _showToolbarCopied);
+                              } else if (focused != null) {
+                                _copyValue(
+                                  focused,
+                                  onSuccess: _showToolbarCopied,
+                                );
+                              }
+                            },
+                    ),
+                  JsonEditorCommand(
+                    id: 'expandAll',
+                    label: _strings.expandAll,
+                    icon: Icons.unfold_more_rounded,
+                    onInvoke: _session.expandAll,
+                  ),
+                  JsonEditorCommand(
+                    id: 'collapseAll',
+                    label: _strings.collapseAll,
+                    icon: Icons.unfold_less_rounded,
+                    onInvoke: _session.collapseAll,
+                  ),
+                ];
+                final details = JsonEditorToolbarDetails(
+                  document: _documentController,
+                  readOnly: widget.readOnly,
+                  undo: _undo,
+                  redo: _redo,
+                  canUndo: _canUndoFromSession(),
+                  canRedo: _canRedoFromSession(),
+                  isDirty: _documentController.isDirty,
+                  markClean: _markClean,
+                  onSave: jsonEditorSaveHandler(
+                    _documentController,
+                    widget.onSave,
+                  ),
+                  statusMessage: _editStatusMessage,
+                  commands: commands,
+                  style: _style,
+                  strings: _strings,
+                  narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
+                );
+                final defaultToolbar = JsonEditorToolbar.fromDetails(details);
+                final builder = widget.toolbarBuilder;
+                if (builder == null) return defaultToolbar;
+                return builder(context, details, defaultToolbar);
+              },
+            );
+    }
+
     final isFloatingSelectionBar =
         selectionBar != null &&
-        widget.options.selectionBarPlacement ==
-            JsonEditorSelectionBarPlacement.floating;
+        effectiveSelectionPlacement == JsonEditorSelectionBarPlacement.floating;
     final Widget viewportContent = ColoredBox(
       color: background,
       child: Material(type: MaterialType.transparency, child: tree),
@@ -5606,8 +5872,19 @@ class _JsonTreeState extends State<JsonTree> {
               style: _style,
               strings: _strings,
             ),
+          if (_expandedInlineEditor && editingNode != null) ...[
+            _buildExpandedInlineEditor(context, editingNode),
+            if (_inlineError != null)
+              JsonEditorNotice(
+                key: const ValueKey('jsonTreeExpandedError'),
+                message: _inlineError!,
+                severity: JsonEditorNoticeSeverity.error,
+                style: _style,
+                strings: _strings,
+              ),
+          ],
           Expanded(key: const ValueKey('jsonTreeViewport'), child: content),
-          if (!isFloatingSelectionBar) ?selectionBar,
+          if (!isFloatingSelectionBar && !isToolbarSelection) ?selectionBar,
           ?footer,
         ],
       ),
