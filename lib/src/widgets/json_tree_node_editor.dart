@@ -686,7 +686,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
               if (JsonEditorDateTime.tryParse(_valueController.text)
                   case final dateTime?)
                 JsonEditorIconButton(
-                  icon: Icons.event_rounded,
+                  icon: _style.icons.dateTimePicker,
                   tooltip: edit.pickDateTime,
                   style: _style,
                   onPressed: () => _pickDateTime(dateTime),

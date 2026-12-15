@@ -2840,7 +2840,7 @@ class _JsonTableState extends State<JsonTable> {
                                       key: const ValueKey(
                                         'jsonTableEditDateTimePicker',
                                       ),
-                                      icon: Icons.event_rounded,
+                                      icon: style.icons.dateTimePicker,
                                       tooltip: strings.edit.pickDateTime,
                                       size: barSize,
                                       onPressed: () => unawaited(
@@ -5351,7 +5351,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               case final dateTime?)
             JsonEditorMenuItem(
               label: edit.pickDateTime,
-              icon: Icons.event_rounded,
+              icon: icons.dateTimePicker,
               onInvoke: () =>
                   unawaited(widget.onPickCellDateTime(cell, dateTime)),
             ),

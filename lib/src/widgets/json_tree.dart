@@ -3926,7 +3926,7 @@ class _JsonTreeState extends State<JsonTree> {
                       case final dateTime?) ...[
                     JsonEditorIconButton(
                       key: const ValueKey('jsonTreeEditDateTimePicker'),
-                      icon: Icons.event_rounded,
+                      icon: style.icons.dateTimePicker,
                       tooltip: strings.edit.pickDateTime,
                       size: barSize,
                       onPressed: () => unawaited(
@@ -4490,7 +4490,7 @@ class _JsonTreeState extends State<JsonTree> {
             case final dateTime?)
           JsonTreeContextMenuItem(
             label: edit.pickDateTime,
-            icon: Icons.event_rounded,
+            icon: icons.dateTimePicker,
             onSelected: () => unawaited(
               _pickValueForNode(node, () => _pickDateTime(dateTime)),
             ),
@@ -4734,7 +4734,7 @@ class _JsonTreeState extends State<JsonTree> {
             items.add(
               JsonTreeContextMenuItem(
                 label: edit.pickDateTime,
-                icon: Icons.event_rounded,
+                icon: icons.dateTimePicker,
                 onSelected: () => unawaited(
                   _pickValueForNode(node, () => _pickDateTime(dateTime)),
                 ),

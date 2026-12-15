@@ -13,9 +13,6 @@ example/.flutter-plugins-dependencies
 example/build/
 example/pubspec.lock
 
-docs/api-stability-plan.md
-docs/
-
 .ruff_cache/
 benchmark/
 example/android/
