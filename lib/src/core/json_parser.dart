@@ -50,6 +50,7 @@ JsonDocument parseJson(
   int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
 }) {
   final nodeLimit = maxNodes;
+  final fromString = input is String;
   Object? data = input;
   if (data is String) {
     data = jsonDecode(data);
@@ -65,7 +66,7 @@ JsonDocument parseJson(
   }
 
   final nodes = <JsonNode>[];
-  final visited = Set<Object?>.identity();
+  final visited = fromString ? null : Set<Object?>.identity();
   final frames = <_Frame>[];
   var maxDepthSeen = 0;
 
@@ -98,7 +99,7 @@ JsonDocument parseJson(
     final guideMask = parentGuideMask | (hasNextSibling ? _bit(depth - 1) : 0);
 
     if (value is Map || value is List) {
-      if (visited.contains(value)) {
+      if (visited != null && visited.contains(value)) {
         add(
           JsonNode(
             id: JsonNodeId(nodes.length),
@@ -114,16 +115,48 @@ JsonDocument parseJson(
         );
         return;
       }
-      visited.add(value);
       final isObject = value is Map;
       final count = isObject ? value.length : (value as List).length;
       final startIndex = nodes.length;
+      final kind = isObject ? JsonNodeKind.object : JsonNodeKind.array;
+      final id = JsonNodeId(startIndex);
+      if (count == 0) {
+        add(
+          JsonNode(
+            id: id,
+            key: key,
+            arrayIndex: arrayIndex,
+            kind: kind,
+            depth: depth,
+            path: path,
+            parentId: parentId,
+            childCount: 0,
+            subtreeEndIndex: startIndex + 1,
+            hasNextSibling: hasNextSibling,
+            ancestorGuideMask: guideMask,
+          ),
+        );
+        add(
+          JsonNode(
+            id: JsonNodeId(nodes.length),
+            kind: JsonNodeKind.closingBracket,
+            depth: depth,
+            path: path,
+            parentId: id,
+            hasNextSibling: hasNextSibling,
+            ancestorGuideMask: guideMask,
+            closesObject: isObject,
+          ),
+        );
+        return;
+      }
+      visited?.add(value);
       add(
         JsonNode(
-          id: JsonNodeId(nodes.length),
+          id: id,
           key: key,
           arrayIndex: arrayIndex,
-          kind: isObject ? JsonNodeKind.object : JsonNodeKind.array,
+          kind: kind,
           depth: depth,
           path: path,
           parentId: parentId,
@@ -138,7 +171,7 @@ JsonDocument parseJson(
           isObject: isObject,
           depth: depth,
           path: path,
-          id: JsonNodeId(startIndex),
+          id: id,
           guideMask: guideMask,
           hasNextSibling: hasNextSibling,
         ),
@@ -152,10 +185,47 @@ JsonDocument parseJson(
         nestedJsonStringMaxLength,
       );
       if (decoded != null) {
+        final decodedIsObject = decoded is Map;
+        final decodedCount = decodedIsObject
+            ? decoded.length
+            : (decoded as List).length;
         final startIndex = nodes.length;
+        final id = JsonNodeId(startIndex);
+        if (decodedCount == 0) {
+          add(
+            JsonNode(
+              id: id,
+              key: key,
+              arrayIndex: arrayIndex,
+              kind: JsonNodeKind.string,
+              value: value,
+              depth: depth,
+              path: path,
+              parentId: parentId,
+              hasNestedJson: true,
+              childCount: 0,
+              subtreeEndIndex: startIndex + 1,
+              hasNextSibling: hasNextSibling,
+              ancestorGuideMask: guideMask,
+            ),
+          );
+          add(
+            JsonNode(
+              id: JsonNodeId(nodes.length),
+              kind: JsonNodeKind.closingBracket,
+              depth: depth,
+              path: path,
+              parentId: id,
+              hasNextSibling: hasNextSibling,
+              ancestorGuideMask: guideMask,
+              hasNestedJson: true,
+            ),
+          );
+          return;
+        }
         add(
           JsonNode(
-            id: JsonNodeId(nodes.length),
+            id: id,
             key: key,
             arrayIndex: arrayIndex,
             kind: JsonNodeKind.string,
@@ -164,9 +234,7 @@ JsonDocument parseJson(
             path: path,
             parentId: parentId,
             hasNestedJson: true,
-            childCount: decoded is Map
-                ? decoded.length
-                : (decoded as List).length,
+            childCount: decodedCount,
             hasNextSibling: hasNextSibling,
             ancestorGuideMask: guideMask,
           ),
@@ -174,11 +242,11 @@ JsonDocument parseJson(
         frames.add(
           _Frame(
             source: decoded,
-            isObject: decoded is Map,
+            isObject: decodedIsObject,
             isNestedString: true,
             depth: depth,
             path: path,
-            id: JsonNodeId(startIndex),
+            id: id,
             guideMask: guideMask,
             hasNextSibling: hasNextSibling,
           ),
@@ -223,24 +291,25 @@ JsonDocument parseJson(
 
   while (frames.isNotEmpty) {
     final frame = frames.last;
-    if (frame.hasNext) {
-      final child = frame.next();
+    if (frame.advance()) {
       final childPath = frame.isObject
-          ? "${frame.path}['${_escapeKey(child.key!)}']"
-          : '${frame.path}[${child.arrayIndex}]';
+          ? "${frame.path}['${_escapeKey(frame.currentKey!)}']"
+          : '${frame.path}[${frame.currentArrayIndex}]';
       pushValue(
-        value: child.value,
-        key: frame.isObject ? child.key : null,
-        arrayIndex: frame.isObject ? null : child.arrayIndex,
+        value: frame.currentValue,
+        key: frame.isObject ? frame.currentKey : null,
+        arrayIndex: frame.isObject ? null : frame.currentArrayIndex,
         depth: frame.depth + 1,
         path: childPath,
         parentId: frame.id,
-        hasNextSibling: child.hasNextSibling,
+        hasNextSibling: frame.currentHasNextSibling,
         parentGuideMask: frame.guideMask,
       );
     } else {
       frames.removeLast();
-      visited.remove(frame.source);
+      if (visited != null && !frame.isNestedString) {
+        visited.remove(frame.source);
+      }
       final endIndex = nodes.length;
       add(
         JsonNode(
@@ -276,15 +345,48 @@ JsonDocument parseJson(
 
 int _bit(int depth) => depth >= 0 && depth < kMaxGuideMaskBits ? 1 << depth : 0;
 
+bool _isJsonWhitespace(int code) =>
+    code == 0x20 || (code >= 0x09 && code <= 0x0D);
+
 /// Decodes [value] as nested JSON when it (trimmed) looks like an object or
 /// array within [maxLength] characters; `null` for anything else, including
 /// invalid JSON and scalar results.
 Object? _tryDecodeNestedJsonString(String value, int maxLength) {
-  if (value.length > maxLength) return null;
-  final trimmed = value.trim();
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+  if (value.length > maxLength || value.isEmpty) return null;
+  var start = 0;
+  final length = value.length;
+  while (start < length && _isJsonWhitespace(value.codeUnitAt(start))) {
+    start++;
+  }
+  if (start >= length) return null;
+  final first = value.codeUnitAt(start);
+  final String candidate;
+  if (first < 0x80) {
+    if (first != 0x7B && first != 0x5B) return null;
+    var end = length - 1;
+    while (end > start && _isJsonWhitespace(value.codeUnitAt(end))) {
+      end--;
+    }
+    final last = value.codeUnitAt(end);
+    if (last < 0x80) {
+      if ((first == 0x7B && last != 0x7D) || (first == 0x5B && last != 0x5D)) {
+        return null;
+      }
+      candidate = (start == 0 && end == length - 1)
+          ? value
+          : value.substring(start, end + 1);
+    } else {
+      final trimmed = value.trim();
+      if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+      candidate = trimmed;
+    }
+  } else {
+    final trimmed = value.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+    candidate = trimmed;
+  }
   try {
-    final decoded = jsonDecode(trimmed);
+    final decoded = jsonDecode(candidate);
     return (decoded is Map || decoded is List) ? decoded : null;
   } on FormatException {
     return null;
@@ -333,26 +435,28 @@ class _Frame {
   List? _list;
   int _index = 0;
 
-  bool get hasNext => isObject ? _objectValid : _index < _list!.length;
+  String? currentKey;
+  int? currentArrayIndex;
+  Object? currentValue;
+  bool currentHasNextSibling = false;
 
-  ({String? key, int? arrayIndex, Object? value, bool hasNextSibling}) next() {
+  bool advance() {
     if (isObject) {
+      if (!_objectValid) return false;
       final entry = _objectIterator!.current;
       _objectValid = _objectIterator!.moveNext();
-      return (
-        key: entry.key.toString(),
-        arrayIndex: null,
-        value: entry.value,
-        hasNextSibling: _objectValid,
-      );
+      currentKey = entry.key.toString();
+      currentArrayIndex = null;
+      currentValue = entry.value;
+      currentHasNextSibling = _objectValid;
+      return true;
     }
-    final value = _list![_index];
-    final index = _index++;
-    return (
-      key: null,
-      arrayIndex: index,
-      value: value,
-      hasNextSibling: _index < _list!.length,
-    );
+    final list = _list!;
+    if (_index >= list.length) return false;
+    currentKey = null;
+    currentArrayIndex = _index;
+    currentValue = list[_index++];
+    currentHasNextSibling = _index < list.length;
+    return true;
   }
 }

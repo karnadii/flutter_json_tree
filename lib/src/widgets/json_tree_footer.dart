@@ -151,19 +151,23 @@ class _JsonTreeFooterState extends State<JsonTreeFooter> {
     final node = widget.node;
     final document = widget.session.document;
 
-    final ancestors = <JsonNode>[];
+    final reversedAncestors = <JsonNode>[];
     // A closing bracket represents the end of its parent collection; its own
     // breadcrumb would render as a spurious trailing root segment.
     var current = node != null && node.isClosingBracket
         ? document.parentOf(node)
         : node;
     while (current != null) {
-      ancestors.insert(0, current);
+      reversedAncestors.add(current);
       current = document.parentOf(current);
     }
-    if (ancestors.isEmpty && document.root != null) {
-      ancestors.add(document.root!);
+    if (reversedAncestors.isEmpty && document.root != null) {
+      reversedAncestors.add(document.root!);
     }
+    final ancestors = [
+      for (var i = reversedAncestors.length - 1; i >= 0; i--)
+        reversedAncestors[i],
+    ];
 
     Widget separator = ExcludeSemantics(
       child: Icon(

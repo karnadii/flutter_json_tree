@@ -175,8 +175,7 @@ class JsonTableSession extends ChangeNotifier {
   /// Typed path segments (`String` keys and `int` indices) of the chosen
   /// array from the root (an unmodifiable copy), used to re-resolve the
   /// target after a root replacement, or `null` when no target is chosen.
-  List<Object>? get targetPath =>
-      _targetPath == null ? null : List<Object>.unmodifiable(_targetPath!);
+  List<Object>? get targetPath => _targetPath;
 
   /// Identity of the sort column, or `null` for document order.
   String? get sortIdentity => _sortIdentity;

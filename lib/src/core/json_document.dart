@@ -346,22 +346,31 @@ class JsonDocument {
       }
       final count = node.childCount;
       final available = count <= values.length ? count : values.length;
-      final children = <_JsonValue>[
-        for (var child = 0; child < available; child++) values.removeLast(),
-      ];
+      final remaining = values.length - available;
       if (node.kind == JsonNodeKind.string) {
         // Nested-JSON string: re-serialize its (possibly edited) children
         // back into the string this node stands for.
-        values.add(
-          _JsonValue(node.key, jsonEncode(_nestedContainer(node, children))),
+        final encoded = jsonEncode(
+          _nestedContainerSlice(node, values, remaining),
         );
+        values.length = remaining;
+        values.add(_JsonValue(node.key, encoded));
         continue;
       }
-      final Object container = node.isObject
-          ? <String, Object?>{
-              for (final child in children) child.key ?? '': child.value,
-            }
-          : <Object?>[for (final child in children) child.value];
+      final Object container;
+      if (node.isObject) {
+        final map = <String, Object?>{};
+        for (var k = values.length - 1; k >= remaining; k--) {
+          final child = values[k];
+          map[child.key ?? ''] = child.value;
+        }
+        container = map;
+      } else {
+        container = <Object?>[
+          for (var k = values.length - 1; k >= remaining; k--) values[k].value,
+        ];
+      }
+      values.length = remaining;
       values.add(_JsonValue(node.key, container));
     }
     return values.isEmpty ? null : values.last.value;
@@ -630,7 +639,7 @@ class JsonDocument {
     if (node.id == rootNode.id) {
       return JsonEditResult(
         document: this,
-        edit: JsonSetValueEdit(targetId: id, value: subtreeJsonValue(node)),
+        edit: JsonSetValueEdit(targetId: id, value: null),
         validation: const JsonEditValidationResult.invalid(
           'The root node cannot be extracted.',
           code: JsonEditErrorCode.cannotExtractRoot,
@@ -682,24 +691,28 @@ class JsonDocument {
   @internal
   List<JsonNode> filterRootsForMatches(List<JsonNode> canonicalMatches) {
     final keep = <JsonNodeId>{};
+    final matchedRoots = <JsonNodeId>{};
     for (final match in canonicalMatches) {
+      if (!matchedRoots.add(match.id)) continue;
       var current = match;
-      while (true) {
-        keep.add(current.id);
+      while (keep.add(current.id)) {
         final parentId = current.parentId;
         if (parentId == null) break;
         final parent = nodeById(parentId);
         if (parent == null) break;
         current = parent;
       }
-      for (final node in subtreeOf(match)) {
-        keep.add(node.id);
-      }
     }
     final roots = <JsonNode>[];
     var skipUntil = -1;
     for (final node in _nodes) {
       if (node.flatIndex <= skipUntil || node.isClosingBracket) continue;
+      if (matchedRoots.contains(node.id)) {
+        if (node.isCollection && node.subtreeEndIndex >= node.flatIndex) {
+          skipUntil = node.subtreeEndIndex;
+        }
+        continue;
+      }
       if (keep.contains(node.id)) continue;
       roots.add(node);
       skipUntil = node.isCollection && node.subtreeEndIndex >= node.flatIndex
@@ -878,18 +891,34 @@ void _writeJqSegment(StringBuffer buffer, JsonNode node) {
   }
 }
 
-/// Builds the container a nested-JSON string node re-serializes to, from its
-/// already-converted [children] in document order.
-Object _nestedContainer(JsonNode node, List<_JsonValue> children) {
-  final isObject =
-      nestedStringOriginIsObject(node) ||
-      (node.value is! String && children.any((child) => child.key != null));
-  if (isObject) {
-    return <String, Object?>{
-      for (final child in children) child.key ?? '': child.value,
-    };
+/// Builds the container a nested-JSON string node re-serializes to, from the
+/// converted children in `values[remaining .. values.length - 1]` (stored in
+/// reverse document order).
+Object _nestedContainerSlice(
+  JsonNode node,
+  List<_JsonValue> values,
+  int remaining,
+) {
+  var isObject = nestedStringOriginIsObject(node);
+  if (!isObject && node.value is! String) {
+    for (var k = values.length - 1; k >= remaining; k--) {
+      if (values[k].key != null) {
+        isObject = true;
+        break;
+      }
+    }
   }
-  return <Object?>[for (final child in children) child.value];
+  if (isObject) {
+    final map = <String, Object?>{};
+    for (var k = values.length - 1; k >= remaining; k--) {
+      final child = values[k];
+      map[child.key ?? ''] = child.value;
+    }
+    return map;
+  }
+  return <Object?>[
+    for (var k = values.length - 1; k >= remaining; k--) values[k].value,
+  ];
 }
 
 /// A converted JSON value paired with its object key (if any).

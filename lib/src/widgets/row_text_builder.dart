@@ -85,14 +85,20 @@ void _appendRange(List<InlineSpan> target, List<InlineSpan> source, int from) {
   }
 }
 
-final RegExp _plainAsciiLetters = RegExp(r'^[A-Za-z]+$');
-
 /// Whether [s] contains only ASCII letters, and at least one character.
 ///
 /// Such unquoted keys carry no boundary neutrals, so BiDi resolution keeps
 /// them contiguous with the separator without an explicit isolate.
-bool _isPlainAsciiLetters(String s) =>
-    s.isNotEmpty && _plainAsciiLetters.hasMatch(s);
+bool _isPlainAsciiLetters(String s) {
+  if (s.isEmpty) return false;
+  for (var i = 0; i < s.length; i++) {
+    final code = s.codeUnitAt(i);
+    if (!((code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A))) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /// Builds the rich text spans for a single row, including search highlighting
 /// and validated URL link recognizers.
@@ -129,7 +135,7 @@ List<InlineSpan> buildRowSpans({
   JsonEditorValueDisplay? valueDisplay,
   TextDirection textDirection = TextDirection.ltr,
   Color? errorDecorationColor,
-}) => buildRowSpansDetailed(
+}) => _buildRowSpansImpl(
   node: node,
   style: style,
   format: format,
@@ -144,6 +150,7 @@ List<InlineSpan> buildRowSpans({
   valueDisplay: valueDisplay,
   textDirection: textDirection,
   errorDecorationColor: errorDecorationColor,
+  collectSplitSpans: false,
 ).spans;
 
 /// Builds the row spans together with their key/separator/value splits.
@@ -172,7 +179,52 @@ RowSpanDetails buildRowSpansDetailed({
   Color? focusFill,
   Color? focusUnderlineColor,
   Color? errorDecorationColor,
+}) => _buildRowSpansImpl(
+  node: node,
+  style: style,
+  format: format,
+  strings: strings,
+  isExpanded: isExpanded,
+  searchRegExp: searchRegExp,
+  matchColor: matchColor,
+  matchTextColor: matchTextColor,
+  linkUrl: linkUrl,
+  linkRecognizer: linkRecognizer,
+  leadingValueSpan: leadingValueSpan,
+  valueDisplay: valueDisplay,
+  textDirection: textDirection,
+  hoveredField: hoveredField,
+  hoverFill: hoverFill,
+  focusedField: focusedField,
+  focusFill: focusFill,
+  focusUnderlineColor: focusUnderlineColor,
+  errorDecorationColor: errorDecorationColor,
+  collectSplitSpans: true,
+);
+
+RowSpanDetails _buildRowSpansImpl({
+  required JsonNode node,
+  required JsonEditorStyle style,
+  JsonTreeFormat format = JsonTreeFormat.defaults,
+  required JsonEditorStrings strings,
+  required bool isExpanded,
+  required RegExp? searchRegExp,
+  required Color matchColor,
+  Color? matchTextColor,
+  String? linkUrl,
+  TapGestureRecognizer? linkRecognizer,
+  InlineSpan? leadingValueSpan,
+  JsonEditorValueDisplay? valueDisplay,
+  TextDirection textDirection = TextDirection.ltr,
+  JsonTreeEditField? hoveredField,
+  Color? hoverFill,
+  JsonTreeEditField? focusedField,
+  Color? focusFill,
+  Color? focusUnderlineColor,
+  Color? errorDecorationColor,
+  required bool collectSplitSpans,
 }) {
+  final isolate = textDirection == TextDirection.rtl;
   final bracket = style.bracketTextStyle;
   final segments = <_RowSegment>[];
 
@@ -242,7 +294,7 @@ RowSpanDetails buildRowSpansDetailed({
       _RowSegment(
         text: keyText,
         style: effectiveKeyStyle,
-        isolateBidi: !_isPlainAsciiLetters(keyText),
+        isolateBidi: isolate && !_isPlainAsciiLetters(keyText),
       ),
     );
   }
@@ -369,18 +421,37 @@ RowSpanDetails buildRowSpansDetailed({
   }
 
   // Search offsets are computed against the marker-free text so queries that
-  // span segment boundaries keep matching at exact character offsets.
-  final fullText = segments.map((segment) => segment.text).join();
-  final scanLength = math.min(fullText.length, kMaxHighlightChars);
-  final matches = searchRegExp == null
-      ? const <RegExpMatch>[]
-      : searchRegExp.allMatches(fullText.substring(0, scanLength)).toList();
+  // span segment boundaries keep matching at exact character offsets. Avoid
+  // concatenating segments when no search is active, and cap concatenation
+  // at kMaxHighlightChars when searching.
+  final List<RegExpMatch> matches;
+  if (searchRegExp == null) {
+    matches = const <RegExpMatch>[];
+  } else {
+    final buf = StringBuffer();
+    var remaining = kMaxHighlightChars;
+    for (final segment in segments) {
+      if (remaining <= 0) break;
+      final t = segment.text;
+      if (t.length <= remaining) {
+        buf.write(t);
+        remaining -= t.length;
+      } else {
+        buf.write(t.substring(0, remaining));
+        remaining = 0;
+      }
+    }
+    matches = buf.isEmpty
+        ? const <RegExpMatch>[]
+        : searchRegExp.allMatches(buf.toString()).toList();
+  }
 
-  final isolate = textDirection == TextDirection.rtl;
   final spans = <InlineSpan>[];
-  final keySpans = <InlineSpan>[];
-  final separatorSpans = <InlineSpan>[];
-  final valueSpans = <InlineSpan>[];
+  final keySpans = collectSplitSpans ? <InlineSpan>[] : const <InlineSpan>[];
+  final separatorSpans = collectSplitSpans
+      ? <InlineSpan>[]
+      : const <InlineSpan>[];
+  final valueSpans = collectSplitSpans ? <InlineSpan>[] : const <InlineSpan>[];
   var keyPrefixEndOffset = 0;
   var valueStarted = false;
   var segmentStart = 0;
@@ -404,56 +475,69 @@ RowSpanDetails buildRowSpansDetailed({
       final wrapsBidi = isolate && segment.isolateBidi;
       if (wrapsBidi) spans.add(TextSpan(text: '\u2068', style: segment.style));
       final segmentEnd = segmentStart + segment.text.length;
-      final ranges = <({int start, int end})>[];
-      for (final match in matches) {
-        if (match.start == match.end) continue;
-        final from = math.max(segmentStart, match.start);
-        final to = math.min(segmentEnd, match.end);
-        if (to > from) {
-          ranges.add((start: from - segmentStart, end: to - segmentStart));
+      if (matches.isEmpty) {
+        spans.add(_span(segment, segment.text));
+      } else {
+        final ranges = <({int start, int end})>[];
+        for (final match in matches) {
+          if (match.start == match.end) continue;
+          final from = math.max(segmentStart, match.start);
+          final to = math.min(segmentEnd, match.end);
+          if (to > from) {
+            ranges.add((start: from - segmentStart, end: to - segmentStart));
+          }
         }
-      }
-      ranges.sort((a, b) => a.start.compareTo(b.start));
+        if (ranges.length > 1) {
+          ranges.sort((a, b) => a.start.compareTo(b.start));
+        }
 
-      var cursor = 0;
-      for (final range in ranges) {
-        if (range.start < cursor || range.start > segment.text.length) {
-          continue;
-        }
-        if (range.start > cursor) {
+        var cursor = 0;
+        for (final range in ranges) {
+          if (range.start < cursor || range.start > segment.text.length) {
+            continue;
+          }
+          if (range.start > cursor) {
+            spans.add(
+              _span(segment, segment.text.substring(cursor, range.start)),
+            );
+          }
           spans.add(
-            _span(segment, segment.text.substring(cursor, range.start)),
+            _span(
+              segment,
+              segment.text.substring(range.start, range.end),
+              highlight: true,
+              matchColor: matchColor,
+              matchTextColor: matchTextColor,
+            ),
+          );
+          cursor = range.end;
+        }
+        if (cursor < segment.text.length) {
+          spans.add(
+            _span(
+              segment,
+              cursor == 0 ? segment.text : segment.text.substring(cursor),
+            ),
           );
         }
-        spans.add(
-          _span(
-            segment,
-            segment.text.substring(range.start, range.end),
-            highlight: true,
-            matchColor: matchColor,
-            matchTextColor: matchTextColor,
-          ),
-        );
-        cursor = range.end;
-      }
-      if (cursor < segment.text.length) {
-        spans.add(_span(segment, segment.text.substring(cursor)));
       }
       if (wrapsBidi) spans.add(TextSpan(text: '\u2069', style: segment.style));
       if (trailing != null) spans.add(trailing);
       segmentStart = segmentEnd;
     }
-    if (segment.isValue) {
-      if (!valueStarted) {
-        valueStarted = true;
-        keyPrefixEndOffset = segmentOffset;
+    if (collectSplitSpans) {
+      if (segment.isValue) {
+        if (!valueStarted) {
+          valueStarted = true;
+          keyPrefixEndOffset = segmentOffset;
+        }
+        _appendRange(valueSpans, spans, firstSpan);
+      } else if (segment.isSeparator) {
+        _appendRange(separatorSpans, spans, firstSpan);
+        _appendRange(keySpans, spans, firstSpan);
+      } else {
+        _appendRange(keySpans, spans, firstSpan);
       }
-      _appendRange(valueSpans, spans, firstSpan);
-    } else if (segment.isSeparator) {
-      _appendRange(separatorSpans, spans, firstSpan);
-      _appendRange(keySpans, spans, firstSpan);
-    } else {
-      _appendRange(keySpans, spans, firstSpan);
     }
   }
   return RowSpanDetails(

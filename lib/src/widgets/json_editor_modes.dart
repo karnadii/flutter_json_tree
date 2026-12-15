@@ -87,13 +87,25 @@ class JsonModeToggle extends StatefulWidget {
 class _JsonModeToggleState extends State<JsonModeToggle> {
   JsonCodeSession? _codeSession;
   bool _sessionCheckScheduled = false;
+  JsonEditorMode? _lastMode;
+  bool _lastDiverged = false;
 
   JsonEditorController? get _controller => widget._controller;
 
+  void _syncSnapshot() {
+    _lastMode = _controller?.mode;
+    _lastDiverged = _codeSession?.isDiverged ?? false;
+  }
+
   void _handleControllerChange() {
     if (!mounted) return;
-    setState(() {});
     _maybeSubscribeToCodeSession();
+    final nextMode = _controller?.mode;
+    final nextDiverged = _codeSession?.isDiverged ?? false;
+    if (nextMode == _lastMode && nextDiverged == _lastDiverged) return;
+    _lastMode = nextMode;
+    _lastDiverged = nextDiverged;
+    setState(() {});
   }
 
   /// Subscribes to the editor's code session without creating it: when it
@@ -116,7 +128,15 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
       if (!mounted) return;
       final before = _codeSession;
       _maybeSubscribeToCodeSession();
-      if (!identical(before, _codeSession) && mounted) setState(() {});
+      if (!identical(before, _codeSession) && mounted) {
+        final nextMode = _controller?.mode;
+        final nextDiverged = _codeSession?.isDiverged ?? false;
+        if (nextMode != _lastMode || nextDiverged != _lastDiverged) {
+          _lastMode = nextMode;
+          _lastDiverged = nextDiverged;
+          setState(() {});
+        }
+      }
     });
   }
 
@@ -125,6 +145,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
     super.initState();
     _controller?.modeListenable.addListener(_handleControllerChange);
     _maybeSubscribeToCodeSession();
+    _syncSnapshot();
   }
 
   @override
@@ -139,6 +160,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
       _controller?.modeListenable.addListener(_handleControllerChange);
     }
     _maybeSubscribeToCodeSession();
+    _syncSnapshot();
   }
 
   @override

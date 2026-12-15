@@ -80,16 +80,46 @@ class JsonNode {
     required this.depth,
     required this.path,
     this.parentId,
-    this.hasNestedJson = false,
-    this.rangeStart,
-    this.rangeEnd,
-    this.rangeLabel,
+    bool hasNestedJson = false,
     this.childCount = 0,
     this.subtreeEndIndex = -1,
-    this.hasNextSibling = false,
+    bool hasNextSibling = false,
     this.ancestorGuideMask = 0,
-    this.closesObject = false,
-  }) : _flatIndex = flatIndex; // ignore: prefer_initializing_formals
+    bool closesObject = false,
+  }) : _flatIndex = flatIndex, // ignore: prefer_initializing_formals
+       _flags =
+           (hasNestedJson ? _flagHasNestedJson : 0) |
+           (hasNextSibling ? _flagHasNextSibling : 0) |
+           (closesObject ? _flagClosesObject : 0);
+
+  /// Creates a synthetic chunked-range row for view-level slice folding.
+  @internal
+  const factory JsonNode.rangeChunk({
+    required JsonNodeId id,
+    int? flatIndex,
+    String? key,
+    int? arrayIndex,
+    required JsonNodeKind kind,
+    Object? value,
+    required int depth,
+    required String path,
+    JsonNodeId? parentId,
+    bool hasNestedJson,
+    required int rangeStart,
+    required int rangeEnd,
+    required String rangeLabel,
+    int childCount,
+    int subtreeEndIndex,
+    bool hasNextSibling,
+    int ancestorGuideMask,
+    bool closesObject,
+  }) = _JsonRangeChunkNode;
+
+  static const int _flagHasNestedJson = 1 << 0;
+  static const int _flagHasNextSibling = 1 << 1;
+  static const int _flagClosesObject = 1 << 2;
+
+  final int _flags;
 
   /// The object property name, or `null` for array elements and non-child rows.
   final String? key;
@@ -120,7 +150,7 @@ class JsonNode {
   /// closing-bracket row of such a node also carries this flag (its
   /// [closeBracket] is empty). Encoding re-serializes the children, so
   /// edits inside a nested string are reflected in copied JSON.
-  final bool hasNestedJson;
+  bool get hasNestedJson => (_flags & _flagHasNestedJson) != 0;
 
   /// First child index this synthetic range row stands for, or `null` for
   /// real document nodes.
@@ -130,15 +160,15 @@ class JsonNode {
   /// the chunk size shows one row per slice instead of every child. Range
   /// rows have negative ids, never appear in a document, and expand
   /// by slice rather than by document subtree.
-  final int? rangeStart;
+  int? get rangeStart => null;
 
   /// Last child index (inclusive) this synthetic range row stands for, or
   /// `null` for real document nodes.
-  final int? rangeEnd;
+  int? get rangeEnd => null;
 
   /// Human-readable slice label such as `[0 … 99]`, or `null` for real
   /// document nodes.
-  final String? rangeLabel;
+  String? get rangeLabel => null;
 
   /// Whether this is a synthetic chunked-range row (see [rangeStart]).
   bool get isRangeChunk => rangeStart != null;
@@ -154,7 +184,7 @@ class JsonNode {
 
   /// Whether this node has a following sibling inside its parent.
   @internal
-  final bool hasNextSibling;
+  bool get hasNextSibling => (_flags & _flagHasNextSibling) != 0;
 
   /// Internal bitmask of ancestor guide continuation flags (depths 0..29).
   @internal
@@ -195,7 +225,7 @@ class JsonNode {
 
   /// Whether a closing-bracket row closes an object rather than an array.
   @internal
-  final bool closesObject;
+  bool get closesObject => (_flags & _flagClosesObject) != 0;
 
   /// The opening bracket for a collection, or an empty string otherwise.
   String get openBracket => isObject ? '{' : (isArray ? '[' : '');
@@ -240,29 +270,68 @@ class JsonNode {
     int? ancestorGuideMask,
     bool? closesObject,
   }) {
+    final nextId = id ?? this.id;
+    final nextFlatIndex = flatIndex ?? this.flatIndex;
+    final nextKey = identical(key, _unset) ? this.key : key as String?;
+    final nextArrayIndex = identical(arrayIndex, _unset)
+        ? this.arrayIndex
+        : arrayIndex as int?;
+    final nextKind = kind ?? this.kind;
+    final nextValue = identical(value, _unset) ? this.value : value;
+    final nextDepth = depth ?? this.depth;
+    final nextPath = path ?? this.path;
+    final nextParentId = identical(parentId, _unset)
+        ? this.parentId
+        : parentId as JsonNodeId?;
+    final nextHasNestedJson = hasNestedJson ?? this.hasNestedJson;
+    final nextChildCount = childCount ?? this.childCount;
+    final nextSubtreeEndIndex = subtreeEndIndex ?? this.subtreeEndIndex;
+    final nextHasNextSibling = hasNextSibling ?? this.hasNextSibling;
+    final nextAncestorGuideMask = ancestorGuideMask ?? this.ancestorGuideMask;
+    final nextClosesObject = closesObject ?? this.closesObject;
+    final nextRangeStart = rangeStart ?? this.rangeStart;
+    final nextRangeEnd = rangeEnd ?? this.rangeEnd;
+    final nextRangeLabel = rangeLabel ?? this.rangeLabel;
+    if (nextRangeStart != null &&
+        nextRangeEnd != null &&
+        nextRangeLabel != null) {
+      return JsonNode.rangeChunk(
+        id: nextId,
+        flatIndex: nextFlatIndex,
+        key: nextKey,
+        arrayIndex: nextArrayIndex,
+        kind: nextKind,
+        value: nextValue,
+        depth: nextDepth,
+        path: nextPath,
+        parentId: nextParentId,
+        hasNestedJson: nextHasNestedJson,
+        rangeStart: nextRangeStart,
+        rangeEnd: nextRangeEnd,
+        rangeLabel: nextRangeLabel,
+        childCount: nextChildCount,
+        subtreeEndIndex: nextSubtreeEndIndex,
+        hasNextSibling: nextHasNextSibling,
+        ancestorGuideMask: nextAncestorGuideMask,
+        closesObject: nextClosesObject,
+      );
+    }
     return JsonNode(
-      id: id ?? this.id,
-      flatIndex: flatIndex ?? this.flatIndex,
-      key: identical(key, _unset) ? this.key : key as String?,
-      arrayIndex: identical(arrayIndex, _unset)
-          ? this.arrayIndex
-          : arrayIndex as int?,
-      kind: kind ?? this.kind,
-      value: identical(value, _unset) ? this.value : value,
-      depth: depth ?? this.depth,
-      path: path ?? this.path,
-      parentId: identical(parentId, _unset)
-          ? this.parentId
-          : parentId as JsonNodeId?,
-      hasNestedJson: hasNestedJson ?? this.hasNestedJson,
-      rangeStart: rangeStart ?? this.rangeStart,
-      rangeEnd: rangeEnd ?? this.rangeEnd,
-      rangeLabel: rangeLabel ?? this.rangeLabel,
-      childCount: childCount ?? this.childCount,
-      subtreeEndIndex: subtreeEndIndex ?? this.subtreeEndIndex,
-      hasNextSibling: hasNextSibling ?? this.hasNextSibling,
-      ancestorGuideMask: ancestorGuideMask ?? this.ancestorGuideMask,
-      closesObject: closesObject ?? this.closesObject,
+      id: nextId,
+      flatIndex: nextFlatIndex,
+      key: nextKey,
+      arrayIndex: nextArrayIndex,
+      kind: nextKind,
+      value: nextValue,
+      depth: nextDepth,
+      path: nextPath,
+      parentId: nextParentId,
+      hasNestedJson: nextHasNestedJson,
+      childCount: nextChildCount,
+      subtreeEndIndex: nextSubtreeEndIndex,
+      hasNextSibling: nextHasNextSibling,
+      ancestorGuideMask: nextAncestorGuideMask,
+      closesObject: nextClosesObject,
     );
   }
 
@@ -271,6 +340,39 @@ class JsonNode {
 
   static int _bit(int depth) =>
       depth >= 0 && depth < kMaxGuideMaskBits ? 1 << depth : 0;
+}
+
+@immutable
+final class _JsonRangeChunkNode extends JsonNode {
+  const _JsonRangeChunkNode({
+    required super.id,
+    super.flatIndex,
+    super.key,
+    super.arrayIndex,
+    required super.kind,
+    super.value,
+    required super.depth,
+    required super.path,
+    super.parentId,
+    super.hasNestedJson,
+    required this.rangeStart,
+    required this.rangeEnd,
+    required this.rangeLabel,
+    super.childCount,
+    super.subtreeEndIndex,
+    super.hasNextSibling,
+    super.ancestorGuideMask,
+    super.closesObject,
+  });
+
+  @override
+  final int rangeStart;
+
+  @override
+  final int rangeEnd;
+
+  @override
+  final String rangeLabel;
 }
 
 /// Whether a nested-JSON string node ([JsonNode.hasNestedJson]) originated
@@ -282,9 +384,20 @@ class JsonNode {
 bool nestedStringOriginIsObject(JsonNode node) {
   final value = node.value;
   if (value is String) {
-    final trimmed = value.trimLeft();
-    if (trimmed.startsWith('{')) return true;
-    if (trimmed.startsWith('[')) return false;
+    for (var i = 0; i < value.length; i++) {
+      final code = value.codeUnitAt(i);
+      if (code == 0x20 || code == 0x09 || code == 0x0A || code == 0x0D) {
+        continue;
+      }
+      if (code == 0x7B) return true;
+      if (code == 0x5B) return false;
+      if (code >= 0x80) {
+        final trimmed = value.trimLeft();
+        if (trimmed.startsWith('{')) return true;
+        if (trimmed.startsWith('[')) return false;
+      }
+      return false;
+    }
   }
   return false;
 }

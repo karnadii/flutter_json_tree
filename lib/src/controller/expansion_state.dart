@@ -137,6 +137,18 @@ class ExpansionState {
     }
   }
 
+  /// Replaces the current collapsed set from a saved set of collapsed ids,
+  /// ignoring any id that is no longer a valid collection in the document.
+  void restoreCollapsedIds(Set<JsonNodeId> collapsedIds) {
+    _collapsed.clear();
+    for (final id in collapsedIds) {
+      final node = _document.nodeById(id);
+      if (node != null && node.isCollection) {
+        _collapsed.add(id);
+      }
+    }
+  }
+
   /// Captures the current expansion state of every collection.
   Map<JsonNodeId, bool> snapshot() => {
     for (final node in _document.nodes)

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph, RenderProxyBox;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart';
 
 import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
@@ -118,6 +120,8 @@ class JsonTreeRow extends StatefulWidget {
     this.horizontalController,
     this.viewportWidth,
     this.rowWidth,
+    this.activeTransition,
+    this.activeIdListenable,
   });
 
   /// The row's node.
@@ -377,6 +381,18 @@ class JsonTreeRow extends StatefulWidget {
   /// Total horizontal content width for positioning pinned row actions.
   final double? rowWidth;
 
+  /// Optional targeted transition notifier for roving-tabindex focus moves.
+  ///
+  /// When provided by `JsonTree`, focus moves rebuild only the two rows whose
+  /// active state flipped rather than the whole tree.
+  @internal
+  final ValueListenable<({JsonNodeId? prev, JsonNodeId? next})?>?
+  activeTransition;
+
+  /// Optional source of truth for the current roving-tabindex active node id.
+  @internal
+  final ValueListenable<JsonNodeId?>? activeIdListenable;
+
   @override
   State<JsonTreeRow> createState() => _JsonTreeRowState();
 }
@@ -435,11 +451,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   // Manual double-tap detection: InkWell.onDoubleTap would delay every single
   // tap by the double-tap timeout, so taps stay immediate and the second tap is
   // recognized here instead.
-  // Allocated lazily and only in editable rows: read-only rows never need it
-  // for double-tap hit testing or the empty-string affordance.
-  GlobalKey? _rowTextKey;
-  GlobalKey? get _textKey =>
-      widget.readOnly ? null : (_rowTextKey ??= GlobalKey());
+  // Populated via a lightweight Builder only on editable rows: read-only rows
+  // never need it for double-tap hit testing or the empty-string affordance,
+  // avoiding per-row GlobalKey registrations in BuildOwner.
+  BuildContext? _rowTextContext;
   JsonNodeId? _lastTapNodeId;
   int _lastTapMicros = 0;
   Offset? _lastTapPosition;
@@ -449,21 +464,46 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   JsonTreeEditField? _focusedField;
   int _keyPrefixEndOffset = 0;
 
+  static const int _semanticValueMaxChars = 512;
+  static final List<List<bool>> _allTrueGuideCache = List<List<bool>>.generate(
+    65,
+    (d) => List<bool>.filled(d, true),
+  );
+
+  bool get _resolvedIsActive => widget.activeIdListenable != null
+      ? widget.activeIdListenable!.value == widget.node.id
+      : widget.isActive;
+
+  void _onActiveTransition() {
+    final change = widget.activeTransition?.value;
+    if (change == null || !mounted) return;
+    final id = widget.node.id;
+    if (id == change.prev || id == change.next) {
+      setState(() {});
+    }
+  }
+
   @override
   bool get wantKeepAlive => widget.isEditingRow;
 
   @override
   void initState() {
     super.initState();
+    widget.activeTransition?.addListener(_onActiveTransition);
     _syncLink();
   }
 
   @override
   void didUpdateWidget(covariant JsonTreeRow old) {
     super.didUpdateWidget(old);
+    if (widget.activeTransition != old.activeTransition) {
+      old.activeTransition?.removeListener(_onActiveTransition);
+      widget.activeTransition?.addListener(_onActiveTransition);
+    }
     if (old.node.id != widget.node.id) {
       _hideValueTooltip();
       _focusedField = null;
+      _availableTextWidth = null;
     }
     if (old.isEditingRow != widget.isEditingRow) {
       _lastTapNodeId = null;
@@ -495,6 +535,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   @override
   void dispose() {
+    widget.activeTransition?.removeListener(_onActiveTransition);
+    _rowTextContext = null;
     final focusNode = widget.focusNode;
     if (!widget.isSticky && focusNode != null) {
       widget.onRowDisposed?.call(widget.node.id, focusNode);
@@ -821,7 +863,19 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         for (final d in problems)
           if (isSquiggled(d)) d.message,
       ].join('\n');
-      final available = _availableTextWidth;
+      var available = _availableTextWidth;
+      if (available == null) {
+        final box = context.findRenderObject();
+        if (box is RenderBox && box.hasSize) {
+          final iconSize = widget.fontSize * 1.4;
+          final leading =
+              widget.node.depth * widget.style.metrics.indentWidth +
+              widget.style.metrics.horizontalPadding +
+              iconSize +
+              8;
+          available = math.max(0.0, box.size.width - leading);
+        }
+      }
       final fullValue = _fullValueText();
       final truncatedText =
           fullValue != null &&
@@ -967,7 +1021,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     );
   }
 
-  String _semanticLabel() {
+  String _semanticLabel(List<JsonSchemaDiagnostic> diagnostics) {
     final node = widget.node;
     final strings = widget.strings;
     final parts = <String>[];
@@ -986,7 +1040,12 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.circularReference:
         parts.add(strings.circularReference);
       case JsonNodeKind.string:
-        parts.add('"${node.value}"');
+        final s = node.value as String;
+        if (s.length > _semanticValueMaxChars) {
+          parts.add('"${s.substring(0, _semanticValueMaxChars)}…"');
+        } else {
+          parts.add('"$s"');
+        }
       case JsonNodeKind.number:
       case JsonNodeKind.boolean:
       case JsonNodeKind.nullValue:
@@ -1005,10 +1064,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.closingBracket:
         parts.add('${strings.closingBracket} ${node.closeBracket}');
     }
-    if (!widget.isSticky) {
-      for (final diagnostic in widget.session.diagnosticsForNode(node)) {
-        parts.add(diagnostic.message);
-      }
+    for (final diagnostic in diagnostics) {
+      parts.add(diagnostic.message);
     }
     return parts.join(', ');
   }
@@ -1055,19 +1112,18 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       // In code-guide layout every expanded ancestor scope encloses this row;
       // when closing brackets are shown every expanded ancestor also closes
       // strictly below this row.
-      return List<bool>.filled(node.depth, true);
+      return node.depth < _allTrueGuideCache.length
+          ? _allTrueGuideCache[node.depth]
+          : List<bool>.filled(node.depth, true);
     }
     return widget.session.treeGuideFlagsAt(widget.visibleIndex);
   }
 
-  Color _guideColor(BuildContext context) {
+  Color _guideColor(Color rowSurface) {
     if (!widget.style.guides.visible) return Colors.transparent;
     if (widget.style.guides.color != null) return widget.style.guides.color!;
     final base = widget.style.palette.bracket;
-    final surface =
-        widget.style.palette.background ??
-        Theme.of(context).colorScheme.surface;
-    final dark = relativeLuminance(surface) < 0.2;
+    final dark = relativeLuminance(rowSurface) < 0.2;
     return base.withValues(alpha: dark ? 0.35 : 0.5);
   }
 
@@ -1165,6 +1221,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     super.build(context);
     final node = widget.node;
     final scheme = Theme.of(context).colorScheme;
+    final rowTextDirection = Directionality.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final selectionExtent = JsonEditorChromeMetrics.selectionExtentFor(
       widget.style.metrics,
     );
@@ -1175,37 +1233,40 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final diagnostics = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
         : widget.session.diagnosticsForNode(node);
-    // Leaf-value problems squiggle the value token; everything else (missing
-    // required keys, size limits, misplaced items) gets the trailing badge.
-    final isLeafValue =
-        node.kind == JsonNodeKind.string ||
-        node.kind == JsonNodeKind.number ||
-        node.kind == JsonNodeKind.boolean ||
-        node.kind == JsonNodeKind.nullValue;
-    final squiggleDiagnostics = [
-      for (final d in diagnostics)
-        if (isLeafValue && _leafDiagnosticCodes.contains(d.code)) d,
-    ];
-    final badgeDiagnostics = [
-      for (final d in diagnostics)
-        if (!isLeafValue || !_leafDiagnosticCodes.contains(d.code)) d,
-    ];
-    final hasDiagnosticError = badgeDiagnostics.any(
-      (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
-    );
     final rowBg = widget.style.palette.background ?? scheme.surface;
-    final isDark =
-        ThemeData.estimateBrightnessForColor(rowBg) == Brightness.dark;
-    final warningColor = isDark
-        ? const Color(0xFFFBBF24)
-        : const Color(0xFFB45309);
     final errorColor = widget.style.palette.error ?? scheme.error;
-    final hasSquiggleError = squiggleDiagnostics.any(
-      (d) => d.severity == JsonSchemaDiagnosticSeverity.error,
-    );
-    final Color? squiggleColor = squiggleDiagnostics.isEmpty
-        ? null
-        : (hasSquiggleError ? errorColor : warningColor);
+    Color warningColor = const Color(0xFFB45309);
+    var hasDiagnosticError = false;
+    Color? squiggleColor;
+    var badgeDiagnosticsEmpty = true;
+    if (diagnostics.isNotEmpty) {
+      final isDark =
+          ThemeData.estimateBrightnessForColor(rowBg) == Brightness.dark;
+      if (isDark) warningColor = const Color(0xFFFBBF24);
+      final isLeafValue =
+          node.kind == JsonNodeKind.string ||
+          node.kind == JsonNodeKind.number ||
+          node.kind == JsonNodeKind.boolean ||
+          node.kind == JsonNodeKind.nullValue;
+      var hasSquiggle = false;
+      var hasSquiggleError = false;
+      for (final d in diagnostics) {
+        if (isLeafValue && _leafDiagnosticCodes.contains(d.code)) {
+          hasSquiggle = true;
+          if (d.severity == JsonSchemaDiagnosticSeverity.error) {
+            hasSquiggleError = true;
+          }
+        } else {
+          badgeDiagnosticsEmpty = false;
+          if (d.severity == JsonSchemaDiagnosticSeverity.error) {
+            hasDiagnosticError = true;
+          }
+        }
+      }
+      if (hasSquiggle) {
+        squiggleColor = hasSquiggleError ? errorColor : warningColor;
+      }
+    }
     final contentGap = widget.style.metrics.verticalPadding <= 0 ? 2.0 : 4.0;
     final iconSize = widget.fontSize * 1.4;
     final matchColor = widget.isCurrentMatch
@@ -1232,15 +1293,39 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         widget.style.palette.foreground ??
         widget.style.palette.bracket;
 
-    final TextDirection rowTextDirection = Directionality.of(context);
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
     final hoverColor =
         widget.style.palette.hoverFill ?? foreground.withValues(alpha: 0.05);
     final tokenHoverFill = foreground.withValues(alpha: 0.10);
-    final RowSpanDetails? spanDetails = widget.readOnly
-        ? null
-        : buildRowSpansDetailed(
+    final editingInlineRequested =
+        widget.isEditingRow &&
+        widget.inlineController != null &&
+        widget.inlineFocusNode != null;
+    final Widget? customContent = widget.rowBuilder?.call(
+      context,
+      node,
+      JsonTreeRowData(
+        node: node,
+        isExpanded: expanded,
+        isCurrentMatch: widget.isCurrentMatch,
+        isSelected: isSelected,
+        isPartiallySelected: isPartiallySelected,
+        hasKeyboardFocus: _hasKeyboardFocus,
+        isHovered: _isHovered,
+        hasSearchQuery: widget.session.hasSearchQuery,
+        searchRegExp: widget.session.searchRegExp,
+        matchColor: matchColor,
+        matchTextColor: matchTextColor,
+        style: widget.style,
+        strings: widget.strings,
+        valueDisplay: valueDisplay,
+      ),
+    );
+    final needDefaultSpans =
+        editingInlineRequested || customContent == null || !widget.readOnly;
+    final RowSpanDetails? spanDetails = !widget.readOnly && needDefaultSpans
+        ? buildRowSpansDetailed(
             node: node,
             style: widget.style,
             format: widget.format,
@@ -1264,50 +1349,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             focusFill: widget.style.palette.focusRing.withValues(alpha: 0.22),
             focusUnderlineColor: widget.style.palette.focusRing,
             errorDecorationColor: squiggleColor,
-          );
+          )
+        : null;
     _keyPrefixEndOffset = spanDetails?.keyPrefixEndOffset ?? 0;
-    final List<InlineSpan> rowSpans =
-        spanDetails?.spans ??
-        buildRowSpans(
-          node: node,
-          style: widget.style,
-          format: widget.format,
-          strings: widget.strings,
-          isExpanded: expanded,
-          searchRegExp: widget.session.searchRegExp,
-          matchColor: matchColor,
-          matchTextColor: matchTextColor,
-          linkUrl: _currentLinkUrl,
-          linkRecognizer: _linkRecognizer,
-          valueDisplay: valueDisplay,
-          textDirection: rowTextDirection,
-          errorDecorationColor: squiggleColor,
-        );
-    final Widget? customContent = widget.rowBuilder?.call(
-      context,
-      node,
-      JsonTreeRowData(
-        node: node,
-        isExpanded: expanded,
-        isCurrentMatch: widget.isCurrentMatch,
-        isSelected: isSelected,
-        isPartiallySelected: isPartiallySelected,
-        hasKeyboardFocus: _hasKeyboardFocus,
-        isHovered: _isHovered,
-        hasSearchQuery: widget.session.hasSearchQuery,
-        searchRegExp: widget.session.searchRegExp,
-        matchColor: matchColor,
-        matchTextColor: matchTextColor,
-        style: widget.style,
-        strings: widget.strings,
-        valueDisplay: valueDisplay,
-      ),
-    );
-    final bool editing =
-        widget.isEditingRow &&
-        widget.inlineController != null &&
-        widget.inlineFocusNode != null &&
-        spanDetails != null;
+    final bool editing = editingInlineRequested && spanDetails != null;
     final Widget rowContent;
     if (editing) {
       rowContent = JsonTreeInlineEditor(
@@ -1332,22 +1377,200 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     } else if (spanDetails != null && _showsEmptyStringAffordance(node)) {
       rowContent = _buildEmptyStringAffordance(spanDetails.keySpans);
     } else {
-      rowContent = Text.rich(
-        TextSpan(children: rowSpans),
-        key: _textKey,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
+      final List<InlineSpan> rowSpans =
+          spanDetails?.spans ??
+          buildRowSpans(
+            node: node,
+            style: widget.style,
+            format: widget.format,
+            strings: widget.strings,
+            isExpanded: expanded,
+            searchRegExp: widget.session.searchRegExp,
+            matchColor: matchColor,
+            matchTextColor: matchTextColor,
+            linkUrl: _currentLinkUrl,
+            linkRecognizer: _linkRecognizer,
+            valueDisplay: valueDisplay,
+            textDirection: rowTextDirection,
+            errorDecorationColor: squiggleColor,
+          );
+      if (widget.readOnly) {
+        _rowTextContext = null;
+        rowContent = Text.rich(
+          TextSpan(children: rowSpans),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      } else {
+        rowContent = Builder(
+          builder: (textContext) {
+            _rowTextContext = textContext;
+            return Text.rich(
+              TextSpan(children: rowSpans),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+          },
+        );
+      }
     }
-    // Capture the text area's available width for the hover truncation check.
-    // Only the cheap constraint read happens per build; the text measurement
-    // itself runs once per hovered row after the tooltip delay.
-    final Widget content = widget.allowValueTooltip
+    // Mount the hover-truncation width probe and OverlayPortal lazily only while
+    // hovered or displaying a tooltip so unhovered scroll rows pay zero overhead.
+    final Widget content =
+        !editing &&
+            widget.allowValueTooltip &&
+            (_isHovered || _tooltipMessage != null)
         ? _MaxWidthProbe(
             onLayout: _recordAvailableTextWidth,
             child: _buildTooltipAnchor(context, rowContent),
           )
         : rowContent;
+
+    final Widget interactiveTextArea =
+        !widget.readOnly &&
+            !widget.isEditingRow &&
+            !node.isClosingBracket &&
+            widget.onEdit != null
+        ? MouseRegion(
+            cursor:
+                _hoveredField == JsonTreeEditField.value &&
+                    node.kind == JsonNodeKind.boolean
+                ? SystemMouseCursors.click
+                : (_hoveredField != null
+                      ? SystemMouseCursors.text
+                      : MouseCursor.defer),
+            onHover: (event) {
+              final hit = _hitTestHoverField(event.position);
+              final JsonTreeEditField? next;
+              if (hit == JsonTreeEditField.key) {
+                next = node.key != null ? JsonTreeEditField.key : null;
+              } else if (hit == JsonTreeEditField.value) {
+                next = !node.isCollection ? JsonTreeEditField.value : null;
+              } else {
+                next = null;
+              }
+              if (next != _hoveredField) {
+                setState(() => _hoveredField = next);
+              }
+            },
+            onExit: (_) {
+              if (_hoveredField != null) {
+                setState(() => _hoveredField = null);
+              }
+            },
+            child: content,
+          )
+        : content;
+
+    final chevron = _buildChevron(
+      expanded,
+      iconSize,
+      rtl: rowTextDirection == TextDirection.rtl,
+      disableAnimations: disableAnimations,
+    );
+    final Widget leadingChevron = widget.enableTextSelection
+        ? SelectionContainer.disabled(child: chevron)
+        : chevron;
+    final Widget? leadingCheckbox =
+        hasCheckbox && !node.isClosingBracket && !node.isRangeChunk
+        ? (widget.enableTextSelection
+              ? SelectionContainer.disabled(
+                  child: _buildCheckbox(
+                    selectionExtent: selectionExtent,
+                    isSelected: isSelected,
+                    isPartiallySelected: isPartiallySelected,
+                    inactiveColor: checkboxInactiveColor,
+                  ),
+                )
+              : _buildCheckbox(
+                  selectionExtent: selectionExtent,
+                  isSelected: isSelected,
+                  isPartiallySelected: isPartiallySelected,
+                  inactiveColor: checkboxInactiveColor,
+                ))
+        : null;
+
+    final Widget middleContent;
+    if (!badgeDiagnosticsEmpty && !widget.isEditingRow) {
+      middleContent = Row(
+        children: [
+          Flexible(child: interactiveTextArea),
+          const SizedBox(width: 6),
+          MouseRegion(
+            onEnter: (event) {
+              _badgeHovered = true;
+              _hoverPosition = event.position;
+              _hideValueTooltip();
+              _scheduleValueTooltip(event.position);
+            },
+            onExit: (_) {
+              _badgeHovered = false;
+              _hideValueTooltip();
+              final position = _hoverPosition;
+              if (_isHovered && position != null) {
+                _scheduleValueTooltip(position);
+              }
+            },
+            child: Icon(
+              hasDiagnosticError
+                  ? widget.style.icons.error
+                  : widget.style.icons.warning,
+              size: iconSize * 0.9,
+              color: hasDiagnosticError ? errorColor : warningColor,
+            ),
+          ),
+        ],
+      );
+    } else if (widget.readOnly && customContent == null) {
+      middleContent = interactiveTextArea;
+    } else {
+      middleContent = Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: interactiveTextArea,
+      );
+    }
+
+    final Widget paddedRow = Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: node.depth * widget.style.metrics.indentWidth + leadingOffset,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          leadingChevron,
+          if (leadingCheckbox != null) ...[
+            SizedBox(width: contentGap),
+            leadingCheckbox,
+          ],
+          SizedBox(width: contentGap),
+          Expanded(child: middleContent),
+        ],
+      ),
+    );
+
+    final showGuides =
+        widget.style.guides.visible &&
+        (node.depth > 0 || node.isClosingBracket);
+    final Widget guidedRow = showGuides
+        ? CustomPaint(
+            painter: IndentGuidePainter(
+              depth: node.depth,
+              indentWidth: widget.style.metrics.indentWidth,
+              leadingOffset: leadingOffset,
+              iconSize: iconSize,
+              guideContinues: _guideFlags(),
+              isClosingBracket: node.isClosingBracket,
+              pattern: widget.style.guides.pattern,
+              layout: widget.style.guides.layout,
+              hasChevron: node.isCollection,
+              color: _guideColor(rowBg),
+              width: widget.style.guides.width,
+              textDirection: rowTextDirection,
+              rowOffset: widget.visibleIndex * widget.rowHeight,
+            ),
+            child: paddedRow,
+          )
+        : paddedRow;
 
     final body = MouseRegion(
       cursor: widget.isEditingRow || widget.isSticky
@@ -1360,144 +1583,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         fit: StackFit.expand,
         alignment: AlignmentDirectional.centerStart,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: CustomPaint(
-                  painter: IndentGuidePainter(
-                    depth: node.depth,
-                    indentWidth: widget.style.metrics.indentWidth,
-                    leadingOffset: leadingOffset,
-                    iconSize: iconSize,
-                    guideContinues: _guideFlags(),
-                    isClosingBracket: node.isClosingBracket,
-                    pattern: widget.style.guides.pattern,
-                    layout: widget.style.guides.layout,
-                    hasChevron: node.isCollection,
-                    color: _guideColor(context),
-                    width: widget.style.guides.width,
-                    textDirection: Directionality.of(context),
-                    rowOffset: widget.visibleIndex * widget.rowHeight,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      start:
-                          node.depth * widget.style.metrics.indentWidth +
-                          leadingOffset,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        SelectionContainer.disabled(
-                          child: _buildChevron(expanded, iconSize),
-                        ),
-                        if (hasCheckbox &&
-                            !node.isClosingBracket &&
-                            !node.isRangeChunk) ...[
-                          SizedBox(width: contentGap),
-                          SelectionContainer.disabled(
-                            child: _buildCheckbox(
-                              selectionExtent: selectionExtent,
-                              isSelected: isSelected,
-                              isPartiallySelected: isPartiallySelected,
-                              inactiveColor: checkboxInactiveColor,
-                            ),
-                          ),
-                        ],
-                        SizedBox(width: contentGap),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child:
-                                    !widget.readOnly &&
-                                        !widget.isEditingRow &&
-                                        !node.isClosingBracket &&
-                                        widget.onEdit != null
-                                    ? MouseRegion(
-                                        cursor:
-                                            _hoveredField ==
-                                                    JsonTreeEditField.value &&
-                                                node.kind ==
-                                                    JsonNodeKind.boolean
-                                            ? SystemMouseCursors.click
-                                            : (_hoveredField != null
-                                                  ? SystemMouseCursors.text
-                                                  : MouseCursor.defer),
-                                        onHover: (event) {
-                                          final hit = _hitTestHoverField(
-                                            event.position,
-                                          );
-                                          final JsonTreeEditField? next;
-                                          if (hit == JsonTreeEditField.key) {
-                                            next = node.key != null
-                                                ? JsonTreeEditField.key
-                                                : null;
-                                          } else if (hit ==
-                                              JsonTreeEditField.value) {
-                                            next = !node.isCollection
-                                                ? JsonTreeEditField.value
-                                                : null;
-                                          } else {
-                                            next = null;
-                                          }
-                                          if (next != _hoveredField) {
-                                            setState(
-                                              () => _hoveredField = next,
-                                            );
-                                          }
-                                        },
-                                        onExit: (_) {
-                                          if (_hoveredField != null) {
-                                            setState(
-                                              () => _hoveredField = null,
-                                            );
-                                          }
-                                        },
-                                        child: content,
-                                      )
-                                    : content,
-                              ),
-                              if (badgeDiagnostics.isNotEmpty &&
-                                  !widget.isEditingRow) ...[
-                                const SizedBox(width: 6),
-                                MouseRegion(
-                                  onEnter: (event) {
-                                    _badgeHovered = true;
-                                    _hoverPosition = event.position;
-                                    _hideValueTooltip();
-                                    _scheduleValueTooltip(event.position);
-                                  },
-                                  onExit: (_) {
-                                    _badgeHovered = false;
-                                    _hideValueTooltip();
-                                    final position = _hoverPosition;
-                                    if (_isHovered && position != null) {
-                                      _scheduleValueTooltip(position);
-                                    }
-                                  },
-                                  child: Icon(
-                                    hasDiagnosticError
-                                        ? widget.style.icons.error
-                                        : widget.style.icons.warning,
-                                    size: iconSize * 0.9,
-                                    color: hasDiagnosticError
-                                        ? errorColor
-                                        : warningColor,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          guidedRow,
           if (showRowActions &&
               (!node.isClosingBracket ||
                   (!widget.readOnly && widget.onInsert != null)))
@@ -1532,7 +1618,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
               showBorder: !hasCheckbox && !showRowFocusRing,
               mergeTop: widget.mergeSelectionTop,
               mergeBottom: widget.mergeSelectionBottom,
-              textDirection: Directionality.of(context),
+              textDirection: rowTextDirection,
             ),
           ),
         )
@@ -1553,7 +1639,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       body,
     ];
 
-    final ring = showRowFocusRing
+    final BoxDecoration? ring = showRowFocusRing
         ? BoxDecoration(
             border: Border.all(color: widget.style.palette.focusRing, width: 2),
             borderRadius: BorderRadius.circular(4),
@@ -1568,10 +1654,15 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           )
         : null;
 
-    final surface = DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: ring ?? const BoxDecoration(),
-      child: Stack(fit: StackFit.expand, children: decorated),
+    final Widget surface = Stack(
+      fit: StackFit.expand,
+      children: [
+        ...decorated,
+        if (ring != null)
+          Positioned.fill(
+            child: IgnorePointer(child: DecoratedBox(decoration: ring)),
+          ),
+      ],
     );
 
     if (widget.isSticky) {
@@ -1593,7 +1684,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       height: widget.rowHeight,
       child: Focus(
         focusNode: widget.focusNode,
-        canRequestFocus: widget.isActive,
+        canRequestFocus: _resolvedIsActive,
         onKeyEvent: _onKey,
         onFocusChange: (hasFocus) {
           setState(() {
@@ -1609,7 +1700,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           selected: widget.enableSelection && !node.isClosingBracket
               ? isSelected
               : null,
-          label: _semanticLabel(),
+          label: _semanticLabel(diagnostics),
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             if (!node.isClosingBracket)
               CustomSemanticsAction(
@@ -1691,7 +1782,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
     final muted = foreground.withValues(alpha: 0.45);
-    return Text.rich(
+    final spansWidget = Text.rich(
       TextSpan(
         children: [
           ...keySpans,
@@ -1717,15 +1808,22 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           ),
         ],
       ),
-      key: _textKey,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
+    );
+    return Builder(
+      builder: (textContext) {
+        _rowTextContext = textContext;
+        return spansWidget;
+      },
     );
   }
 
   JsonTreeEditField? _hitTestHoverField(Offset globalPosition) {
     if (widget.rowBuilder != null) return null;
-    final renderObject = _rowTextKey?.currentContext?.findRenderObject();
+    final ctx = _rowTextContext;
+    if (ctx == null || !ctx.mounted) return null;
+    final renderObject = ctx.findRenderObject();
     if (renderObject is! RenderParagraph) return null;
     final local = renderObject.globalToLocal(globalPosition);
     if (local.dx < 0 || local.dx > renderObject.size.width) return null;
@@ -1745,7 +1843,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     if (widget.rowBuilder != null || _keyPrefixEndOffset <= 0) {
       return JsonTreeEditField.value;
     }
-    final renderObject = _rowTextKey?.currentContext?.findRenderObject();
+    final ctx = _rowTextContext;
+    if (ctx == null || !ctx.mounted) return JsonTreeEditField.value;
+    final renderObject = ctx.findRenderObject();
     if (renderObject is! RenderParagraph) return JsonTreeEditField.value;
     final position = renderObject.getPositionForOffset(
       renderObject.globalToLocal(globalPosition),
@@ -1840,15 +1940,19 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     widget.onNodeTap?.call(node);
   }
 
-  Widget _buildChevron(bool expanded, double iconSize) {
+  Widget _buildChevron(
+    bool expanded,
+    double iconSize, {
+    required bool rtl,
+    required bool disableAnimations,
+  }) {
     if (!widget.node.isCollection) return SizedBox(width: iconSize);
     final color = widget.style.palette.bracket.withValues(alpha: 0.7);
     final Widget icon;
     if (widget.style.icons.expanded == Icons.expand_more &&
         widget.style.icons.collapsed == Icons.chevron_right) {
-      final rtl = Directionality.of(context) == TextDirection.rtl;
       final turns = expanded ? (rtl ? -0.25 : 0.25) : 0.0;
-      final duration = MediaQuery.disableAnimationsOf(context)
+      final duration = disableAnimations
           ? Duration.zero
           : widget.style.expandAnimationDuration;
       icon = AnimatedRotation(
@@ -1881,37 +1985,44 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     required bool isPartiallySelected,
     required Color inactiveColor,
   }) {
-    return SizedBox(
-      width: selectionExtent,
-      height: selectionExtent,
-      child: IconButton(
-        padding: EdgeInsets.zero,
-        style: const ButtonStyle(
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        constraints: BoxConstraints.tightFor(
-          width: selectionExtent,
-          height: selectionExtent,
-        ),
-        icon: Icon(
-          isSelected
-              ? widget.style.icons.checkboxChecked
-              : isPartiallySelected
-              ? widget.style.icons.checkboxIndeterminate
-              : widget.style.icons.checkboxUnchecked,
-          size: JsonEditorChromeMetrics.checkboxIconSizeFor(
-            scaledFontSize: widget.fontSize,
-            selectionExtent: selectionExtent,
+    final label = isSelected ? widget.strings.deselect : widget.strings.select;
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        checked: isSelected,
+        label: label,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: () => widget.onToggleSelection(
+              widget.node,
+              range: HardwareKeyboard.instance.isShiftPressed,
+              replace: false,
+            ),
+            child: SizedBox(
+              width: selectionExtent,
+              height: selectionExtent,
+              child: Center(
+                child: Icon(
+                  isSelected
+                      ? widget.style.icons.checkboxChecked
+                      : isPartiallySelected
+                      ? widget.style.icons.checkboxIndeterminate
+                      : widget.style.icons.checkboxUnchecked,
+                  size: JsonEditorChromeMetrics.checkboxIconSizeFor(
+                    scaledFontSize: widget.fontSize,
+                    selectionExtent: selectionExtent,
+                  ),
+                  color: isSelected || isPartiallySelected
+                      ? widget.style.palette.focusRing
+                      : inactiveColor,
+                ),
+              ),
+            ),
           ),
-          color: isSelected || isPartiallySelected
-              ? widget.style.palette.focusRing
-              : inactiveColor,
-        ),
-        tooltip: isSelected ? widget.strings.deselect : widget.strings.select,
-        onPressed: () => widget.onToggleSelection(
-          widget.node,
-          range: HardwareKeyboard.instance.isShiftPressed,
-          replace: false,
         ),
       ),
     );

@@ -4,9 +4,16 @@ import 'chrome_metrics.dart';
 import 'color_contrast.dart';
 import 'json_tree_style.dart';
 
+final Expando<({JsonEditorStyle style, ThemeData theme})> _materialThemeCache =
+    Expando<({JsonEditorStyle style, ThemeData theme})>();
+
 /// Material controls used inside a tree share its resolved palette.
 ThemeData jsonEditorMaterialTheme(BuildContext context, JsonEditorStyle style) {
   final base = Theme.of(context);
+  final cached = _materialThemeCache[base];
+  if (cached != null && cached.style == style) {
+    return cached.theme;
+  }
   final palette = style.palette;
   final chrome = JsonEditorChromeMetrics.from(style.metrics);
   final surface = palette.background ?? base.colorScheme.surface;
@@ -42,7 +49,7 @@ ThemeData jsonEditorMaterialTheme(BuildContext context, JsonEditorStyle style) {
     surfaceTint: Colors.transparent,
     error: palette.error ?? base.colorScheme.error,
   );
-  return base.copyWith(
+  final resolved = base.copyWith(
     colorScheme: scheme,
     canvasColor: surface,
     scaffoldBackgroundColor: surface,
@@ -84,4 +91,6 @@ ThemeData jsonEditorMaterialTheme(BuildContext context, JsonEditorStyle style) {
       selectionHandleColor: accent,
     ),
   );
+  _materialThemeCache[base] = (style: style, theme: resolved);
+  return resolved;
 }

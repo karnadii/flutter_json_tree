@@ -345,8 +345,10 @@ class JsonCodeSession extends ChangeNotifier {
   ///
   /// Each entry keeps only its changed range (see [_TypingEdit]); the redo
   /// stack holds edits that were undone, newest last.
+  static const int _kMaxUndoRetainedChars = 8 * 1024 * 1024;
   final List<_TypingEdit> _undoStack = <_TypingEdit>[];
   final List<_TypingEdit> _redoStack = <_TypingEdit>[];
+  int _undoRetainedChars = 0;
 
   String _searchQuery = '';
   JsonSearchOptions _searchOptions = JsonSearchOptions.defaults;
@@ -874,22 +876,27 @@ class JsonCodeSession extends ChangeNotifier {
     int? changedStart,
     int? changedEnd,
   }) {
-    _undoStack.add(
-      _TypingEdit.between(
-        before,
-        after,
-        changedStart: changedStart,
-        changedEnd: changedEnd,
-      ),
+    final edit = _TypingEdit.between(
+      before,
+      after,
+      changedStart: changedStart,
+      changedEnd: changedEnd,
     );
-    if (_undoStack.length > 200) _undoStack.removeAt(0);
+    _undoStack.add(edit);
+    _undoRetainedChars += edit.retainedLength;
+    while (_undoStack.length > 200 ||
+        (_undoStack.length > 1 &&
+            _undoRetainedChars > _kMaxUndoRetainedChars)) {
+      _undoRetainedChars -= _undoStack.removeAt(0).retainedLength;
+    }
     _redoStack.clear();
   }
 
-  /// Restores the value before the most recent typing edit. Returns `null`
-  /// when nothing can be undone or the buffer no longer matches the recorded
-  /// edit (the history is then discarded instead of corrupting the text).
-  TextEditingValue? undoTypingTo(TextEditingValue current) {
+  /// Restores the value before the most recent typing edit together with its
+  /// replaced range hint in [current], or `null` when unavailable.
+  @internal
+  ({TextEditingValue value, int changedStart, int changedEnd})?
+  undoTypingWithHint(TextEditingValue current) {
     if (_undoStack.isEmpty) return null;
     final edit = _undoStack.last;
     if (!edit.matchesAfter(current)) {
@@ -897,16 +904,29 @@ class JsonCodeSession extends ChangeNotifier {
       return null;
     }
     _undoStack.removeLast();
+    _undoRetainedChars -= edit.retainedLength;
     _redoStack.add(edit);
     final value = edit.undo(current);
     _draft = value;
     notifyListeners();
-    return value;
+    return (
+      value: value,
+      changedStart: edit.start,
+      changedEnd: edit.start + edit.inserted.length,
+    );
   }
 
-  /// Restores the value after the most recently undone typing edit. Returns
-  /// `null` when nothing can be redone or the buffer no longer matches.
-  TextEditingValue? redoTypingTo(TextEditingValue current) {
+  /// Restores the value before the most recent typing edit. Returns `null`
+  /// when nothing can be undone or the buffer no longer matches the recorded
+  /// edit (the history is then discarded instead of corrupting the text).
+  TextEditingValue? undoTypingTo(TextEditingValue current) =>
+      undoTypingWithHint(current)?.value;
+
+  /// Restores the value after the most recently undone typing edit together
+  /// with its replaced range hint in [current], or `null` when unavailable.
+  @internal
+  ({TextEditingValue value, int changedStart, int changedEnd})?
+  redoTypingWithHint(TextEditingValue current) {
     if (_redoStack.isEmpty) return null;
     final edit = _redoStack.last;
     if (!edit.matchesBefore(current)) {
@@ -915,15 +935,30 @@ class JsonCodeSession extends ChangeNotifier {
     }
     _redoStack.removeLast();
     _undoStack.add(edit);
+    _undoRetainedChars += edit.retainedLength;
+    while (_undoStack.length > 1 &&
+        _undoRetainedChars > _kMaxUndoRetainedChars) {
+      _undoRetainedChars -= _undoStack.removeAt(0).retainedLength;
+    }
     final value = edit.redo(current);
     _draft = value;
     notifyListeners();
-    return value;
+    return (
+      value: value,
+      changedStart: edit.start,
+      changedEnd: edit.start + edit.removed.length,
+    );
   }
+
+  /// Restores the value after the most recently undone typing edit. Returns
+  /// `null` when nothing can be redone or the buffer no longer matches.
+  TextEditingValue? redoTypingTo(TextEditingValue current) =>
+      redoTypingWithHint(current)?.value;
 
   /// Drops local typing history (after Apply, Revert, or a new baseline).
   void clearTypingHistory() {
     _undoStack.clear();
+    _undoRetainedChars = 0;
     _redoStack.clear();
   }
 
@@ -945,6 +980,7 @@ class JsonCodeSession extends ChangeNotifier {
     required String? error,
     required Iterable<int> collapsedFolds,
     required double scrollOffset,
+    bool? knownValid,
   }) {
     _applyDraftSnapshot(
       value,
@@ -956,6 +992,7 @@ class JsonCodeSession extends ChangeNotifier {
       error: error,
       collapsedFolds: collapsedFolds,
       scrollOffset: scrollOffset,
+      knownValid: knownValid,
     );
     notifyListeners();
   }
@@ -975,6 +1012,7 @@ class JsonCodeSession extends ChangeNotifier {
     required String? error,
     required Iterable<int> collapsedFolds,
     required double scrollOffset,
+    bool? knownValid,
   }) => _applyDraftSnapshot(
     value,
     baseline: baseline,
@@ -985,6 +1023,7 @@ class JsonCodeSession extends ChangeNotifier {
     error: error,
     collapsedFolds: collapsedFolds,
     scrollOffset: scrollOffset,
+    knownValid: knownValid,
   );
 
   void _applyDraftSnapshot(
@@ -997,6 +1036,7 @@ class JsonCodeSession extends ChangeNotifier {
     required String? error,
     required Iterable<int> collapsedFolds,
     required double scrollOffset,
+    bool? knownValid,
   }) {
     _draft = value;
     _baselineDocument = baseline;
@@ -1005,6 +1045,10 @@ class JsonCodeSession extends ChangeNotifier {
     _baselineDocumentOwner = baselineDocumentOwner;
     _isDiverged = diverged;
     _errorMessage = error;
+    if (knownValid != null) {
+      _validText = value.text;
+      _validResult = knownValid;
+    }
     _collapsedFolds
       ..clear()
       ..addAll(collapsedFolds);
@@ -1042,6 +1086,10 @@ class JsonCodeSession extends ChangeNotifier {
     _collapsedFolds.clear();
     _scrollOffset = 0;
     clearTypingHistory();
+    _indexedCaretText = null;
+    _caretLineStarts = null;
+    _validText = null;
+    _validResult = null;
     _searchMatches = const [];
     _searchMatchesSnapshot = null;
     _currentSearchMatchIndex = -1;

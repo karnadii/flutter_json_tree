@@ -8,6 +8,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_chrome_button.dart';
+import 'chrome/json_chrome_measure.dart';
 import 'chrome/json_editor_menu.dart';
 
 /// A single toolbar action: label, icon, availability, and invocation.
@@ -289,24 +290,19 @@ class JsonEditorToolbar extends StatelessWidget {
       32.0,
       chrome.buttonExtent + resolvedPadding.vertical,
     );
+    final textDirection = Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
 
-    double measureLabel(String text, {double? fontSize}) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
+    double measureLabel(String text, {double? fontSize}) =>
+        measureChromeTextWidth(
+          text,
+          TextStyle(
             fontSize: fontSize ?? chrome.fontSize,
             fontWeight: FontWeight.w500,
           ),
-        ),
-        textDirection: Directionality.of(context),
-        textScaler: textScaler,
-      )..layout();
-      final width = painter.width;
-      painter.dispose();
-      return width;
-    }
+          textDirection,
+          textScaler,
+        );
 
     double labeledWidth(JsonEditorCommand command) {
       var labelWidth = measureLabel(command.label);
@@ -365,31 +361,37 @@ class JsonEditorToolbar extends StatelessWidget {
               ];
               final modeWidth = _estimateWidgets(modeActions);
               final trailingWidth = _estimateWidgets(trailing);
-              final dirtyLabeledWidth = resolvedDirty
-                  ? 7 +
-                        6 +
-                        16 +
-                        measureLabel(
-                          strings.edit.unsavedChanges,
-                          fontSize: chrome.secondaryFontSize,
-                        )
-                  : 0.0;
-              var labeledTotal =
-                  historyWidth + modeWidth + trailingWidth + dirtyLabeledWidth;
-              for (var i = 0; i < commands.length; i++) {
-                if (i > 0) labeledTotal += gap;
-                labeledTotal += labeledWidth(commands[i]);
+              final bool labeledStage;
+              if (available < narrowLayoutBreakpoint * scale) {
+                labeledStage = false;
+              } else {
+                final dirtyLabeledWidth = resolvedDirty
+                    ? 7 +
+                          6 +
+                          16 +
+                          measureLabel(
+                            strings.edit.unsavedChanges,
+                            fontSize: chrome.secondaryFontSize,
+                          )
+                    : 0.0;
+                var labeledTotal =
+                    historyWidth +
+                    modeWidth +
+                    trailingWidth +
+                    dirtyLabeledWidth;
+                for (var i = 0; i < commands.length; i++) {
+                  if (i > 0) labeledTotal += gap;
+                  labeledTotal += labeledWidth(commands[i]);
+                }
+                if (modeActions.isNotEmpty && commands.isNotEmpty) {
+                  labeledTotal += 11;
+                }
+                if (trailing.isNotEmpty &&
+                    (commands.isNotEmpty || modeActions.isNotEmpty)) {
+                  labeledTotal += gap;
+                }
+                labeledStage = labeledTotal <= available;
               }
-              if (modeActions.isNotEmpty && commands.isNotEmpty) {
-                labeledTotal += 11;
-              }
-              if (trailing.isNotEmpty &&
-                  (commands.isNotEmpty || modeActions.isNotEmpty)) {
-                labeledTotal += gap;
-              }
-              final labeledStage =
-                  available >= narrowLayoutBreakpoint * scale &&
-                  labeledTotal <= available;
 
               final visibleUnpinned = List<JsonEditorCommand>.of(unpinned);
               final overflowed = <JsonEditorCommand>[];

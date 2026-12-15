@@ -26,6 +26,26 @@ class JsonTreeStickyParent {
   final double top;
 }
 
+/// Returns whether two sticky-parent lists have identical pinned nodes and tops.
+@internal
+bool sameStickyParents(
+  List<JsonTreeStickyParent> a,
+  List<JsonTreeStickyParent> b,
+) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final ea = a[i];
+    final eb = b[i];
+    if (ea.node.id != eb.node.id ||
+        ea.visibleIndex != eb.visibleIndex ||
+        ea.top != eb.top) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Returns the number of visible collection ancestors of [node], capped at
 /// [maxParents].
 ///
@@ -80,10 +100,10 @@ List<JsonTreeStickyParent> computeStickyParents({
   // ancestry depends on how many rows are pinned, so iterate to a fixed
   // point (bounded by maxParents + 1 rounds; on oscillation keep the longer
   // chain so no header is left hidden under the overlay).
-  var kept = const <JsonNode>[];
+  var kept = const <({JsonNode node, int visibleIndex})>[];
   for (var round = 0; round <= maxParents; round++) {
     final target = math.min(firstVisible + kept.length, nodes.length - 1);
-    final ancestors = _visibleAncestors(controller, nodes[target]);
+    final ancestors = _visibleAncestors(controller, nodes[target], target);
     final next = ancestors.length > maxParents
         ? ancestors.sublist(0, maxParents)
         : ancestors;
@@ -100,8 +120,9 @@ List<JsonTreeStickyParent> computeStickyParents({
   // ancestors is innermost-first; pin the kept entries outermost-first so
   // rows stack downward.
   for (var slot = 0; slot < kept.length; slot++) {
-    final node = kept[kept.length - 1 - slot];
-    final visibleIndex = controller.visibleIndexOf(node);
+    final item = kept[kept.length - 1 - slot];
+    final node = item.node;
+    final visibleIndex = item.visibleIndex;
     final lastVisible = controller.lastVisibleIndexOfSubtree(node);
     // The pinned row starts sliding up once the collection's last visible row
     // approaches the pinned slot, and is fully gone one row later.
@@ -123,13 +144,23 @@ List<JsonTreeStickyParent> computeStickyParents({
   return entries;
 }
 
-/// Visible collection ancestors of [node], innermost first.
-List<JsonNode> _visibleAncestors(JsonTreeEngine controller, JsonNode node) {
-  final ancestors = <JsonNode>[];
+/// Visible collection ancestors of [node], innermost first, pairing each
+/// ancestor with its index in the visible list.
+List<({JsonNode node, int visibleIndex})> _visibleAncestors(
+  JsonTreeEngine controller,
+  JsonNode node,
+  int targetVisibleIndex,
+) {
+  final ancestors = <({JsonNode node, int visibleIndex})>[];
+  var bound = targetVisibleIndex;
   var parent = controller.document.parentOf(node);
   while (parent != null) {
-    if (parent.isCollection && controller.visibleIndexOf(parent) >= 0) {
-      ancestors.add(parent);
+    if (parent.isCollection) {
+      final vis = controller.visibleIndexOfBefore(parent, bound);
+      if (vis >= 0) {
+        ancestors.add((node: parent, visibleIndex: vis));
+        bound = vis;
+      }
     }
     parent = controller.document.parentOf(parent);
   }

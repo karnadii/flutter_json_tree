@@ -86,6 +86,7 @@ class _JsonEditorViewportState extends State<JsonEditorViewport> {
     delegate: SliverChildBuilderDelegate(
       (context, index) => widget.buildRow(context, start + index),
       childCount: end - start,
+      addAutomaticKeepAlives: false,
     ),
   );
 
@@ -99,6 +100,7 @@ class _JsonEditorViewportState extends State<JsonEditorViewport> {
         padding: EdgeInsets.only(bottom: widget.rowHeight),
         itemExtent: widget.rowHeight,
         itemCount: widget.count,
+        addAutomaticKeepAlives: false,
         itemBuilder: widget.buildRow,
       );
     }

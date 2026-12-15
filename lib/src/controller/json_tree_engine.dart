@@ -693,10 +693,17 @@ class JsonTreeEngine extends ChangeNotifier {
         node.childCount > size;
   }
 
-  /// Builds a synthetic range row for [slice] of [parent].
-  JsonNode _makeChunkNode(JsonNode parent, List<JsonNode> slice, int start) {
-    final end = start + slice.length - 1;
-    return JsonNode(
+  /// Builds a synthetic range row for the slice `[start .. start + count - 1]`
+  /// of [parent].
+  JsonNode _makeChunkNode(
+    JsonNode parent,
+    JsonNode firstChild,
+    JsonNode lastChild,
+    int start,
+    int count,
+  ) {
+    final end = start + count - 1;
+    return JsonNode.rangeChunk(
       // Negative, document-independent ids: chunk rows never collide with
       // real node ids and fail `nodeById` lookups by construction.
       id: JsonNodeId(-1 - (parent.id.index * 1000003 + start)),
@@ -706,12 +713,12 @@ class JsonTreeEngine extends ChangeNotifier {
       depth: parent.depth + 1,
       path: parent.path,
       parentId: parent.id,
-      childCount: slice.length,
-      subtreeEndIndex: slice.last.isCollection
-          ? slice.last.subtreeEndIndex
-          : slice.last.flatIndex,
-      hasNextSibling: slice.last.hasNextSibling,
-      ancestorGuideMask: slice.first.ancestorGuideMask,
+      childCount: count,
+      subtreeEndIndex: lastChild.isCollection
+          ? lastChild.subtreeEndIndex
+          : lastChild.flatIndex,
+      hasNextSibling: lastChild.hasNextSibling,
+      ancestorGuideMask: firstChild.ancestorGuideMask,
       rangeStart: start,
       rangeEnd: end,
       rangeLabel: _strings.chunkRangeLabel(
@@ -756,21 +763,6 @@ class JsonTreeEngine extends ChangeNotifier {
       }
       visible.add(node);
       if (node.isRangeChunk) {
-        if (_isChunkExpanded(node)) {
-          final parent = node.parentId == null
-              ? null
-              : _document.nodeById(node.parentId!);
-          if (parent != null) {
-            final slice = _document
-                .childrenOf(parent)
-                .skip(node.rangeStart!)
-                .take(node.childCount)
-                .toList();
-            for (var i = slice.length - 1; i >= 0; i--) {
-              stack.add((node: slice[i], exit: false));
-            }
-          }
-        }
         continue;
       }
       if (!node.isCollection || _expansion.isCollapsed(node)) continue;
@@ -789,14 +781,19 @@ class JsonTreeEngine extends ChangeNotifier {
           final sliceEnd = start + size > children.length
               ? children.length
               : start + size;
-          stack.add((
-            node: _makeChunkNode(
-              node,
-              children.sublist(start, sliceEnd),
-              start,
-            ),
-            exit: false,
-          ));
+          final chunk = _makeChunkNode(
+            node,
+            children[start],
+            children[sliceEnd - 1],
+            start,
+            sliceEnd - start,
+          );
+          if (_expandedChunks.contains(_chunkKey(node.id, start))) {
+            for (var j = sliceEnd - 1; j >= start; j--) {
+              stack.add((node: children[j], exit: false));
+            }
+          }
+          stack.add((node: chunk, exit: false));
         }
       }
     }
@@ -807,29 +804,37 @@ class JsonTreeEngine extends ChangeNotifier {
   }
 
   /// Expands every chunk slice on the path to [node] so it becomes visible.
-  void _expandChunksOnPath(JsonNode node) {
+  bool _expandChunksOnPath(JsonNode node) {
     final size = _chunkSize;
-    if (size == null) return;
+    if (size == null) return false;
+    var changed = false;
     var child = node;
     var parent = _document.parentOf(child);
     while (parent != null) {
       if (_isChunkable(parent)) {
-        var ordinal = 0;
-        var found = false;
-        for (final candidate in _document.childrenOf(parent)) {
-          if (identical(candidate, child)) {
-            found = true;
-            break;
+        if (parent.isArray && child.arrayIndex != null) {
+          final key = _chunkKey(parent.id, (child.arrayIndex! ~/ size) * size);
+          if (_expandedChunks.add(key)) changed = true;
+        } else {
+          var ordinal = 0;
+          var found = false;
+          for (final candidate in _document.childrenOf(parent)) {
+            if (identical(candidate, child)) {
+              found = true;
+              break;
+            }
+            ordinal++;
           }
-          ordinal++;
-        }
-        if (found) {
-          _expandedChunks.add(_chunkKey(parent.id, (ordinal ~/ size) * size));
+          if (found) {
+            final key = _chunkKey(parent.id, (ordinal ~/ size) * size);
+            if (_expandedChunks.add(key)) changed = true;
+          }
         }
       }
       child = parent;
       parent = _document.parentOf(parent);
     }
+    return changed;
   }
 
   void _updateMatchesAndPaths() {
@@ -864,6 +869,23 @@ class JsonTreeEngine extends ChangeNotifier {
     return low < _visibleNodes.length && identical(_visibleNodes[low], node)
         ? low
         : -1;
+  }
+
+  /// Resolves [node]'s visible index strictly before [maxExclusive].
+  ///
+  /// Uses binary search outside chunked mode and scans backwards from
+  /// [maxExclusive] in chunked mode so sticky-ancestor lookups inspect nearby
+  /// preceding rows instead of scanning from index 0.
+  @internal
+  int visibleIndexOfBefore(JsonNode node, int maxExclusive) {
+    if (_chunkSize == null) return visibleIndexOf(node);
+    final limit = maxExclusive < _visibleNodes.length
+        ? maxExclusive
+        : _visibleNodes.length;
+    for (var i = limit - 1; i >= 0; i--) {
+      if (identical(_visibleNodes[i], node)) return i;
+    }
+    return -1;
   }
 
   /// Index in [visibleNodes] of the last visible row inside [node]'s subtree.
@@ -1006,36 +1028,41 @@ class JsonTreeEngine extends ChangeNotifier {
     if (visibleIndex < 0) return false;
 
     if (!expanded) {
-      var from = visibleIndex + 1;
-      while (from < _visibleNodes.length &&
-          _visibleNodes[from].flatIndex <= end) {
-        from++;
-      }
+      final from = lastVisibleIndexOfSubtree(node) + 1;
       if (from > visibleIndex + 1) {
         _visibleNodes.removeRange(visibleIndex + 1, from);
       }
     } else {
       final descendants = <JsonNode>[];
-      final collapsedDepths = <int>[];
-      for (var i = start + 1; i <= end; i++) {
-        final candidate = _document.nodes[i];
-        final isVisible = collapsedDepths.isEmpty;
-        if (isVisible && !_isHiddenBracket(candidate)) {
+      final nodes = _document.nodes;
+      var i = start + 1;
+      while (i <= end) {
+        final candidate = nodes[i];
+        if (!_isHiddenBracket(candidate)) {
           descendants.add(candidate);
         }
         if (candidate.isCollection && _expansion.isCollapsed(candidate)) {
-          collapsedDepths.add(candidate.depth);
-        } else if (candidate.isClosingBracket &&
-            collapsedDepths.isNotEmpty &&
-            collapsedDepths.last == candidate.depth) {
-          collapsedDepths.removeLast();
+          final subEnd = candidate.subtreeEndIndex;
+          if (subEnd >= i && subEnd <= end) {
+            i = subEnd + 1;
+            continue;
+          }
+          final collapsedDepth = candidate.depth;
+          i++;
+          while (i <= end && nodes[i].depth > collapsedDepth) {
+            i++;
+          }
+          continue;
         }
+        i++;
       }
       _visibleNodes.insertAll(visibleIndex + 1, descendants);
     }
     _visibleNodesView = null;
-    _search.recomputeVisibleMatches(_visibleNodes);
-    _matchIndicesView = null;
+    if (_search.isFiltered) {
+      _search.recomputeVisibleMatches(_visibleNodes);
+      _matchIndicesView = null;
+    }
     return true;
   }
 
@@ -1089,9 +1116,16 @@ class JsonTreeEngine extends ChangeNotifier {
 
   void _setSubtree(JsonNode root, bool expanded) {
     if (!_isCurrentNode(root)) return;
+    final wasCollapsed = _expansion.isCollapsed(root);
     _expansion.setSubtree(root, expanded);
     _expansionVersion.value++;
     if (_search.isFiltered) _search.invalidateCollectionCache();
+    if (_canSplice &&
+        (!expanded || wasCollapsed) &&
+        _trySplice(root, expanded)) {
+      notifyListeners();
+      return;
+    }
     _updateVisibleNodes();
     notifyListeners();
   }
@@ -1123,12 +1157,27 @@ class JsonTreeEngine extends ChangeNotifier {
   /// mode), the search is cleared and expansion restored first.
   void revealNode(JsonNode node) {
     if (!_isCurrentNode(node)) return;
+    var clearedSearch = false;
     if (_search.isFiltered && visibleIndexOf(node) < 0) {
-      clearSearch();
+      _searchDebounce?.cancel();
+      _searchDebounce = null;
+      final shouldRestore = _search.clearFilter();
+      if (shouldRestore) _restoreSavedExpansion();
+      clearedSearch = true;
     }
-    expandAncestors(node);
-    _expandChunksOnPath(node);
-    _updateVisibleNodes();
+    final changedAncestors = _expansion.expandAncestors(node);
+    final changedChunks = _expandChunksOnPath(node);
+    if (clearedSearch ||
+        changedAncestors ||
+        changedChunks ||
+        visibleIndexOf(node) < 0) {
+      if (changedAncestors || changedChunks || clearedSearch) {
+        _expansionVersion.value++;
+      }
+      if (clearedSearch) _searchVersion.value++;
+      if (_search.isFiltered) _search.invalidateCollectionCache();
+      _updateVisibleNodes();
+    }
     _reveal.value = node.id;
     _revealVersion.value++;
     notifyListeners();
@@ -1372,6 +1421,9 @@ class JsonTreeEngine extends ChangeNotifier {
   set filterToMatches(bool value) {
     if (_search.filterToMatches == value) return;
     _search.filterToMatches = value;
+    if (value && _search.isFiltered) {
+      _search.ensureMatchPaths(_document, isExpanded: isExpanded);
+    }
     _updateVisibleNodes();
     _searchVersion.value++;
     notifyListeners();
@@ -1418,7 +1470,7 @@ class JsonTreeEngine extends ChangeNotifier {
   void search(String query, {JsonSearchOptions? options}) {
     _searchDebounce?.cancel();
     _searchDebounce = null;
-    _search.captureExpansion(_document, isExpanded);
+    _search.captureCollapsedIds(_expansion.collapsedIds);
     _search.filter(query, options: options);
     if (query.isEmpty) {
       _restoreSavedExpansion();
@@ -1430,10 +1482,7 @@ class JsonTreeEngine extends ChangeNotifier {
   }
 
   void _restoreSavedExpansion() {
-    _search.restoreExpansion((id, expanded) {
-      final node = _document.nodeById(id);
-      if (node != null) _expansion.setExpanded(node, expanded);
-    });
+    _search.restoreCollapsedIds(_expansion.restoreCollapsedIds);
   }
 
   /// Moves to the next visible match.

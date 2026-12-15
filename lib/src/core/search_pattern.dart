@@ -37,11 +37,12 @@ SearchPattern compileSearchPattern(
     );
   }
   var pattern = options.regex ? query : RegExp.escape(query);
-  // Validate the raw pattern first. Wrapping an invalid pattern such as `[`
-  // in a non-capturing group can turn it into a syntactically valid pattern,
-  // which would hide the user's error.
+  // Validate the raw pattern first when regex + wholeWord might turn an
+  // invalid pattern such as `[` into a valid wrapped group. When !wholeWord,
+  // one compilation covers both syntax validation and the final RegExp.
+  final RegExp rawCompiled;
   try {
-    RegExp(
+    rawCompiled = RegExp(
       pattern,
       caseSensitive: options.caseSensitive,
       unicode: true,
@@ -50,18 +51,22 @@ SearchPattern compileSearchPattern(
   } on FormatException catch (error) {
     return SearchPattern(error: error.message);
   }
-  if (options.wholeWord && pattern.isNotEmpty) {
+  final needsWrap = options.wholeWord && pattern.isNotEmpty;
+  if (needsWrap) {
     // Unicode-aware boundaries: letters, digits, and underscore are word
     // characters regardless of script. Applied to every pattern (including
     // regex patterns such as \d+) so "a123b" is not a whole-word match.
     pattern = '(?<![\\p{L}\\p{N}_])(?:$pattern)(?![\\p{L}\\p{N}_])';
   }
-  if (hasNestedQuantifiedGroup(pattern)) {
+  if (options.regex && hasNestedQuantifiedGroup(pattern)) {
     return const SearchPattern(
       error:
           'Regex pattern contains a quantified group with a nested '
           'quantifier and was rejected.',
     );
+  }
+  if (!needsWrap) {
+    return SearchPattern(regExp: rawCompiled);
   }
   try {
     return SearchPattern(
@@ -83,32 +88,34 @@ SearchPattern compileSearchPattern(
 /// by Code and Table.
 @internal
 String expandRegexReplacement(Match match, String replacement) {
+  if (!replacement.contains(r'$')) return replacement;
   final buffer = StringBuffer();
-  for (var i = 0; i < replacement.length; i++) {
-    final char = replacement[i];
-    if (char != r'$' || i + 1 >= replacement.length) {
-      buffer.write(char);
+  final len = replacement.length;
+  for (var i = 0; i < len; i++) {
+    final code = replacement.codeUnitAt(i);
+    if (code != 0x24 || i + 1 >= len) {
+      buffer.writeCharCode(code);
       continue;
     }
-    final next = replacement[i + 1];
-    if (next == r'$') {
+    final nextCode = replacement.codeUnitAt(i + 1);
+    if (nextCode == 0x24) {
       buffer.write(r'$');
       i++;
-    } else if (next == '&' || next == '0') {
+    } else if (nextCode == 0x26 || nextCode == 0x30) {
       buffer.write(match[0] ?? '');
       i++;
-    } else if (next.codeUnitAt(0) >= 0x31 && next.codeUnitAt(0) <= 0x39) {
-      final group = int.parse(next);
+    } else if (nextCode >= 0x31 && nextCode <= 0x39) {
+      final group = nextCode - 0x30;
       if (group <= match.groupCount) {
         buffer.write(match.group(group) ?? '');
       } else {
         // Out-of-range capture references stay literal instead of throwing.
         buffer.write(r'$');
-        buffer.write(next);
+        buffer.writeCharCode(nextCode);
       }
       i++;
     } else {
-      buffer.write(char);
+      buffer.writeCharCode(code);
     }
   }
   return buffer.toString();

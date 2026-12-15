@@ -255,11 +255,12 @@ class IndentGuidePainter extends CustomPainter {
       hasChevron != old.hasChevron ||
       width != old.width ||
       textDirection != old.textDirection ||
-      rowOffset != old.rowOffset ||
+      (pattern != JsonEditorGuidePattern.solid && rowOffset != old.rowOffset) ||
       isClosingBracket != old.isClosingBracket ||
       !_sameFlags(guideContinues, old.guideContinues);
 
   static bool _sameFlags(List<bool> a, List<bool> b) {
+    if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

@@ -182,10 +182,16 @@ class JsonDocumentCore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces [_schema] without revalidating immediately, for callers about to
+  /// install a fresh document load that will run validation once.
+  @internal
+  void setSchemaWithoutRevalidate(Object? value) {
+    _schema = value;
+  }
+
   /// Problems found by validating the current document against [schema],
   /// in document order. Empty when no schema is set.
-  List<JsonSchemaDiagnostic> get diagnostics =>
-      List<JsonSchemaDiagnostic>.unmodifiable(_diagnostics);
+  List<JsonSchemaDiagnostic> get diagnostics => _diagnostics;
 
   /// Whether [diagnostics] contains at least one entry.
   bool get hasDiagnostics => _diagnostics.isNotEmpty;
@@ -198,9 +204,7 @@ class JsonDocumentCore extends ChangeNotifier {
 
   /// Diagnostics attached to [node] (empty for clean nodes).
   List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
-      List<JsonSchemaDiagnostic>.unmodifiable(
-        _diagnosticsByNode[node.id] ?? const [],
-      );
+      _diagnosticsByNode[node.id] ?? const <JsonSchemaDiagnostic>[];
 
   /// The effective schema applying to [node], or `null` when no schema is
   /// set or the path crosses a combinator. Used for editor suggestions.
@@ -217,7 +221,8 @@ class JsonDocumentCore extends ChangeNotifier {
       return;
     }
     _schemaValidationCount++;
-    _diagnostics = validateJsonSchema(_document, schema);
+    final validated = validateJsonSchema(_document, schema);
+    _diagnostics = List<JsonSchemaDiagnostic>.unmodifiable(validated);
     final byNode = <JsonNodeId, List<JsonSchemaDiagnostic>>{};
     var errors = 0;
     var warnings = 0;
@@ -232,7 +237,14 @@ class JsonDocumentCore extends ChangeNotifier {
         (byNode[nodeId] ??= []).add(diagnostic);
       }
     }
-    _diagnosticsByNode = byNode;
+    if (byNode.isEmpty) {
+      _diagnosticsByNode = const {};
+    } else {
+      _diagnosticsByNode = <JsonNodeId, List<JsonSchemaDiagnostic>>{
+        for (final entry in byNode.entries)
+          entry.key: List<JsonSchemaDiagnostic>.unmodifiable(entry.value),
+      };
+    }
     _errorCount = errors;
     _warningCount = warnings;
   }
@@ -602,10 +614,7 @@ class JsonDocumentCore extends ChangeNotifier {
     if (node.id == rootNode.id) {
       return JsonEditResult(
         document: _document,
-        edit: JsonSetValueEdit(
-          targetId: id,
-          value: _document.subtreeJsonValue(node),
-        ),
+        edit: JsonSetValueEdit(targetId: id, value: null),
         validation: const JsonEditValidationResult.invalid(
           'The root node cannot be extracted.',
           code: JsonEditErrorCode.cannotExtractRoot,

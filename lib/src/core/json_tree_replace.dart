@@ -278,18 +278,20 @@ Object? _coercePrimitive(JsonNodeKind kind, String text) {
   String replacement, {
   required bool regex,
 }) {
+  final iterator = pattern.allMatches(source).iterator;
+  if (!iterator.moveNext()) return (text: source, count: 0);
   var count = 0;
   var last = 0;
   final buffer = StringBuffer();
-  for (final match in pattern.allMatches(source)) {
+  do {
+    final match = iterator.current;
     buffer.write(source.substring(last, match.start));
     buffer.write(
       regex ? expandRegexReplacement(match, replacement) : replacement,
     );
     last = match.end;
     count++;
-  }
-  if (count == 0) return (text: source, count: 0);
+  } while (iterator.moveNext());
   buffer.write(source.substring(last));
   return (text: buffer.toString(), count: count);
 }

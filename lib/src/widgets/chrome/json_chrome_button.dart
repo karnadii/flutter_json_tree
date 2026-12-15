@@ -5,6 +5,7 @@ import '../../theme/chrome_metrics.dart';
 import '../../theme/color_contrast.dart';
 import '../../theme/json_tree_style.dart';
 import '../../theme/json_tree_theme.dart';
+import 'json_chrome_measure.dart';
 
 /// Visual variant of a [JsonEditorChromeButton].
 enum JsonEditorChromeButtonVariant {
@@ -110,11 +111,12 @@ class JsonEditorChromeButton extends StatelessWidget {
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final errorColor = style.palette.error ?? scheme.error;
     final accent = style.palette.focusRing;
-    final onAccent =
-        contrastRatio(Colors.white, accent) >=
-            contrastRatio(Colors.black, accent)
-        ? Colors.white
-        : Colors.black;
+    final onAccent = variant == JsonEditorChromeButtonVariant.primary
+        ? (contrastRatio(Colors.white, accent) >=
+                  contrastRatio(Colors.black, accent)
+              ? Colors.white
+              : Colors.black)
+        : foreground;
     final enabled = onPressed != null;
     final effectiveIcon = copied && copiedIcon != null ? copiedIcon : icon;
     final effectiveLabel = copied && copiedLabel != null ? copiedLabel : label;
@@ -186,7 +188,14 @@ class JsonEditorChromeButton extends StatelessWidget {
       minimumSize: WidgetStatePropertyAll(
         iconOnly
             ? Size.square(effectiveExtent)
-            : Size(_reservedWidth(context, chrome, textStyle), effectiveExtent),
+            : Size(
+                (copiedLabel == null &&
+                        child == null &&
+                        variant != JsonEditorChromeButtonVariant.toggle)
+                    ? 0
+                    : _reservedWidth(context, chrome, textStyle),
+                effectiveExtent,
+              ),
       ),
       padding: WidgetStatePropertyAll(
         iconOnly
@@ -353,14 +362,12 @@ class JsonEditorChromeButton extends StatelessWidget {
     if (iconOnly) return extent ?? chrome.buttonExtent;
     double labelWidth(String? value) {
       if (value == null) return 0;
-      final painter = TextPainter(
-        text: TextSpan(text: value, style: textStyle),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      final result = painter.width;
-      painter.dispose();
-      return result;
+      return measureChromeTextWidth(
+        value,
+        textStyle,
+        Directionality.of(context),
+        MediaQuery.textScalerOf(context),
+      );
     }
 
     var labelPart = labelWidth(label);

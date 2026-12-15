@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
@@ -335,8 +336,14 @@ class _JsonTreeState extends State<JsonTree> {
 
   final Map<JsonNodeId, FocusNode> _focusNodes = {};
   final ValueNotifier<JsonNodeId?> _activeId = ValueNotifier<JsonNodeId?>(null);
+  final ValueNotifier<({JsonNodeId? prev, JsonNodeId? next})?>
+  _activeTransition = ValueNotifier(null);
+  final ValueNotifier<JsonNodeId?> _toolbarFocusId = ValueNotifier<JsonNodeId?>(
+    null,
+  );
   final ValueNotifier<JsonNodeId?> _footerId = ValueNotifier<JsonNodeId?>(null);
   final ValueNotifier<double> _stickyOffset = ValueNotifier<double>(0);
+  Listenable? _toolbarListenable;
   late final FocusNode _searchFocus = FocusNode(
     debugLabel: 'JsonTreeSearch',
     onKeyEvent: _onSearchFocusKey,
@@ -461,6 +468,7 @@ class _JsonTreeState extends State<JsonTree> {
       if (_bound) {
         _sessionState?.unregisterHeadlessHandlers();
         _detachControllerListeners();
+        _toolbarListenable = null;
         widget.transitionGuardSink?.call(null);
         _resetInlineSession(clearText: false);
         _resetFocusState();
@@ -503,6 +511,12 @@ class _JsonTreeState extends State<JsonTree> {
       _maybeApplyInitialDepth();
       _lastDocument = _controller.document;
       _lastLoadGeneration = _controller.loadGeneration;
+      _toolbarListenable = Listenable.merge([
+        _controller.documentListenable,
+        _documentController.documentListenable,
+        _controller.selectionListenable,
+        _toolbarFocusId,
+      ]);
       _attachControllerListeners();
       _scheduleAdoptEditingTarget();
       _syncPresentationSoon();
@@ -582,6 +596,8 @@ class _JsonTreeState extends State<JsonTree> {
     _pendingFocusId = null;
     _lastScrolledMatchId = null;
     _activeId.value = null;
+    _activeTransition.value = null;
+    _toolbarFocusId.value = null;
     _footerId.value = null;
   }
 
@@ -697,6 +713,8 @@ class _JsonTreeState extends State<JsonTree> {
     if (_ownsScrollController) _scrollController.dispose();
     if (_ownsHorizontalController) _horizontalController.dispose();
     _activeId.dispose();
+    _activeTransition.dispose();
+    _toolbarFocusId.dispose();
     _footerId.dispose();
     _stickyOffset.dispose();
     _searchFocus.dispose();
@@ -756,6 +774,19 @@ class _JsonTreeState extends State<JsonTree> {
     node.dispose();
   }
 
+  void _setActiveFocus(JsonNodeId? id) {
+    final prev = _activeId.value;
+    if (prev == id && _footerId.value == id && _toolbarFocusId.value == id) {
+      return;
+    }
+    _activeId.value = id;
+    _footerId.value = id;
+    _toolbarFocusId.value = id;
+    if (prev != id) {
+      _activeTransition.value = (prev: prev, next: id);
+    }
+  }
+
   void _focusVisibleIndex(
     int index, {
     bool alignTop = false,
@@ -766,12 +797,9 @@ class _JsonTreeState extends State<JsonTree> {
     final id = nodes[index].id;
     _scrollToIndex(index, alignTop: alignTop);
     final focusNode = _focusNodeFor(id);
-    setState(() {
-      _activeId.value = id;
-      _footerId.value = id;
-    });
+    _setActiveFocus(id);
     if (!requestFocus) return;
-    if (focusNode.canRequestFocus) {
+    if (focusNode.canRequestFocus && focusNode.context != null) {
       focusNode.requestFocus();
     } else {
       _pendingFocusId = id;
@@ -1738,14 +1766,6 @@ class _JsonTreeState extends State<JsonTree> {
     return _canEditAction(node, JsonEditAction.editValue);
   }
 
-  VoidCallback? _rowEditAction(JsonNode node) {
-    if (!_isRowEditable(node)) return null;
-    return () => _beginEdit(
-      node,
-      node.isCollection ? JsonTreeEditField.key : JsonTreeEditField.value,
-    );
-  }
-
   /// Whether the tree viewport is narrower than
   /// [JsonTree.narrowLayoutBreakpoint].
   bool get _isNarrowViewport =>
@@ -1844,15 +1864,6 @@ class _JsonTreeState extends State<JsonTree> {
         bottomSheet: presentation == _NodeEditorPresentation.bottomSheet,
       ),
     );
-  }
-
-  VoidCallback? _rowInsertAction(JsonNode node) {
-    if (node.isCollection || node.isClosingBracket) {
-      if (!_canEditAction(node, JsonEditAction.insertInside)) return null;
-      return () => _insertNode(node, inside: true);
-    }
-    if (!_canEditAction(node, JsonEditAction.insertAfter)) return null;
-    return () => _insertNode(node);
   }
 
   // ---------------------------------------------------------------------
@@ -2228,10 +2239,7 @@ class _JsonTreeState extends State<JsonTree> {
     // Claim the roving index synchronously so other post-frame focus
     // restoration skips its fallback, then focus once the rebuild has made
     // the target row focusable.
-    setState(() {
-      _activeId.value = target;
-      _footerId.value = target;
-    });
+    _setActiveFocus(target);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _activeId.value != target) return;
       final current = controller.document.nodeById(target);
@@ -2912,7 +2920,9 @@ class _JsonTreeState extends State<JsonTree> {
     _inlineValidationTimer?.cancel();
     _inlineValidationTimer = null;
     final local = _localInlineError();
-    setState(() => _inlineError = local);
+    if (local != _inlineError) {
+      setState(() => _inlineError = local);
+    }
     if (local != null) return;
     _inlineValidationTimer = Timer(
       const Duration(milliseconds: 150),
@@ -3975,103 +3985,31 @@ class _JsonTreeState extends State<JsonTree> {
     required double viewportWidth,
     required double rowWidth,
   }) {
+    final topPadding =
+        widget.options.padding?.resolve(Directionality.of(context)).top ?? 0.0;
     return ExcludeSemantics(
-      child: ValueListenableBuilder<double>(
-        valueListenable: _stickyOffset,
-        builder: (context, offset, _) {
-          final topPadding =
-              widget.options.padding?.resolve(Directionality.of(context)).top ??
-              0.0;
-          final entries = computeStickyParents(
-            controller: controller,
-            scrollOffset: offset,
+      child: RepaintBoundary(
+        child: _StickyParentsOverlay(
+          stickyOffset: _stickyOffset,
+          controller: controller,
+          rowHeight: rowHeight,
+          scaledFontSize: scaledFontSize,
+          currentVisibleMatch: currentVisibleMatch,
+          viewportWidth: viewportWidth,
+          rowWidth: rowWidth,
+          topPadding: topPadding,
+          maxStickyParents: widget.options.maxStickyParents,
+          style: _style,
+          rowBuilder: (context, entry) => _buildStickyRow(
+            context,
+            entry,
             rowHeight: rowHeight,
-            maxParents: widget.options.maxStickyParents,
-            topPadding: topPadding,
-          );
-          if (entries.isEmpty) return const SizedBox.shrink();
-          final scheme = Theme.of(context).colorScheme;
-          final background = _style.palette.background ?? scheme.surface;
-          final foreground =
-              _style.palette.foreground ?? _style.palette.bracket;
-          final height = math.max(0.0, entries.last.top + rowHeight);
-          if (height <= 0) return const SizedBox.shrink();
-          final slots = <Widget>[];
-          for (var i = 0; i < entries.length; i++) {
-            final entry = entries[i];
-            // A pushed row tucks underneath the row above it: clip it at that
-            // row's bottom edge so transparent rows never paint over each
-            // other's text.
-            final clipTop = i == 0
-                ? 0.0
-                : math.max(0.0, entries[i - 1].top + rowHeight);
-            final slotBottom = entry.top + rowHeight;
-            final visibleHeight = slotBottom - clipTop;
-            if (visibleHeight <= 0) continue;
-            slots.add(
-              PositionedDirectional(
-                top: clipTop,
-                start: 0,
-                end: 0,
-                height: visibleHeight,
-                child: ClipRect(
-                  child: Stack(
-                    clipBehavior: Clip.hardEdge,
-                    children: [
-                      PositionedDirectional(
-                        top: entry.top - clipTop,
-                        start: 0,
-                        end: 0,
-                        height: rowHeight,
-                        child: _buildStickyRow(
-                          context,
-                          entry,
-                          rowHeight: rowHeight,
-                          scaledFontSize: scaledFontSize,
-                          currentVisibleMatch: currentVisibleMatch,
-                          viewportWidth: viewportWidth,
-                          rowWidth: rowWidth,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: SizedBox(
-              key: const ValueKey('jsonTreeStickyParents'),
-              height: height,
-              child: ClipRect(
-                child: Stack(
-                  children: [
-                    Positioned.fill(child: ColoredBox(color: background)),
-                    for (final slot in slots) slot,
-                    PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      bottom: 0,
-                      height: 1,
-                      child: ColoredBox(
-                        color: foreground.withValues(alpha: 0.14),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+            scaledFontSize: scaledFontSize,
+            currentVisibleMatch: currentVisibleMatch,
+            viewportWidth: viewportWidth,
+            rowWidth: rowWidth,
+          ),
+        ),
       ),
     );
   }
@@ -4274,6 +4212,13 @@ class _JsonTreeState extends State<JsonTree> {
                   padding: widget.options.padding,
                   itemExtent: rowHeight,
                   itemCount: nodes.length,
+                  findChildIndexCallback: (key) {
+                    if (key is! ValueKey<JsonNodeId>) return null;
+                    final node = controller.document.nodeById(key.value);
+                    if (node == null) return null;
+                    final idx = controller.visibleIndexOf(node);
+                    return idx >= 0 ? idx : null;
+                  },
                   itemBuilder: (context, index) {
                     final node = nodes[index];
                     final isEditingRow = _inlineNodeId == node.id;
@@ -4288,11 +4233,78 @@ class _JsonTreeState extends State<JsonTree> {
                         isRowSelected &&
                         index + 1 < nodes.length &&
                         controller.isRowVisuallySelected(nodes[index + 1]);
+                    final readOnly = widget.readOnly;
+                    var isEditable = false;
+                    var canEditKey = false;
+                    var canEditValue = false;
+                    VoidCallback? onEdit;
+                    VoidCallback? onInsert;
+                    VoidCallback? onDuplicate;
+                    VoidCallback? onRemove;
+                    ValueChanged<JsonNode>? onToggleBoolean;
+                    if (!readOnly) {
+                      final isSpecial =
+                          node.isClosingBracket ||
+                          node.isCircularReference ||
+                          node.isRangeChunk;
+                      if (!node.isRangeChunk && !node.isClosingBracket) {
+                        final parent = controller.document.parentOf(node);
+                        final gate = widget.options.canEdit;
+                        if (node.key != null && _isObjectLikeForEdit(parent)) {
+                          canEditKey =
+                              gate?.call(node, JsonEditAction.editKey) ?? true;
+                        }
+                        canEditValue =
+                            gate?.call(node, JsonEditAction.editValue) ?? true;
+                        isEditable =
+                            !isSpecial &&
+                            (node.isCollection ? canEditKey : canEditValue);
+                        if (isEditable) {
+                          onEdit = () => _beginEdit(
+                            node,
+                            node.isCollection
+                                ? JsonTreeEditField.key
+                                : JsonTreeEditField.value,
+                          );
+                        }
+                        if (node.isCollection) {
+                          if (gate?.call(node, JsonEditAction.insertInside) ??
+                              true) {
+                            onInsert = () => _insertNode(node, inside: true);
+                          }
+                        } else if (node.depth > 0) {
+                          if (gate?.call(node, JsonEditAction.insertAfter) ??
+                              true) {
+                            onInsert = () => _insertNode(node);
+                          }
+                        }
+                        if (node.depth > 0) {
+                          if (gate?.call(node, JsonEditAction.duplicate) ??
+                              true) {
+                            onDuplicate = () => _duplicateNode(node);
+                          }
+                          if (gate?.call(node, JsonEditAction.remove) ?? true) {
+                            onRemove = () => _removeNode(node);
+                          }
+                        }
+                        if (canEditValue) {
+                          onToggleBoolean = _toggleBoolean;
+                        }
+                      } else if (node.isClosingBracket) {
+                        final gate = widget.options.canEdit;
+                        if (gate?.call(node, JsonEditAction.insertInside) ??
+                            true) {
+                          onInsert = () => _insertNode(node, inside: true);
+                        }
+                      }
+                    }
                     return JsonTreeRow(
                       key: ValueKey(node.id),
                       node: node,
                       visibleIndex: index,
                       isActive: _activeId.value == node.id,
+                      activeTransition: _activeTransition,
+                      activeIdListenable: _activeId,
                       isCurrentMatch: index == currentVisible,
                       isContextMenuTarget: _menuNode?.id == node.id,
                       showFocusRing: _keyboardNavigationActive,
@@ -4313,12 +4325,7 @@ class _JsonTreeState extends State<JsonTree> {
                         // footer: the search field may now own focus and must
                         // keep it.
                         if (id == null) return;
-                        if (_activeId.value != id || _footerId.value != id) {
-                          setState(() {
-                            _activeId.value = id;
-                            _footerId.value = id;
-                          });
-                        }
+                        _setActiveFocus(id);
                         // A tap calls focusNode.requestFocus() immediately
                         // after this callback, before the rebuild makes the row
                         // focusable. Mark the node focusable now so that
@@ -4364,30 +4371,20 @@ class _JsonTreeState extends State<JsonTree> {
                       rowActionsVisibility: widget.options.rowActionsVisibility,
                       selectOnRowTap: widget.options.selectOnRowTap,
                       enableTextSelection: widget.options.enableTextSelection,
-                      readOnly: widget.readOnly,
+                      readOnly: readOnly,
                       enableEditShortcuts: widget.options.enableEditShortcuts,
-                      isEditable: _isRowEditable(node),
-                      canEditKey: _canEditAction(node, JsonEditAction.editKey),
-                      canEditValue: _canEditAction(
-                        node,
-                        JsonEditAction.editValue,
-                      ),
+                      isEditable: isEditable,
+                      canEditKey: canEditKey,
+                      canEditValue: canEditValue,
                       narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
-                      onEdit: _rowEditAction(node),
-                      onInsert: _rowInsertAction(node),
-                      onMore:
-                          !widget.readOnly && widget.options.enableContextMenu
+                      onEdit: onEdit,
+                      onInsert: onInsert,
+                      onMore: !readOnly && widget.options.enableContextMenu
                           ? (position) => _showContextMenu(node, position)
                           : null,
-                      onDuplicate:
-                          _canEditAction(node, JsonEditAction.duplicate)
-                          ? () => _duplicateNode(node)
-                          : null,
-                      onRemove: _canEditAction(node, JsonEditAction.remove)
-                          ? () => _removeNode(node)
-                          : null,
-                      onEditKey:
-                          widget.readOnly || !widget.options.enableEditShortcuts
+                      onDuplicate: onDuplicate,
+                      onRemove: onRemove,
+                      onEditKey: readOnly || !widget.options.enableEditShortcuts
                           ? null
                           : _onEditKey,
                       onDismissContextMenu: () {
@@ -4410,10 +4407,7 @@ class _JsonTreeState extends State<JsonTree> {
                       onInlineChanged: _onInlineChanged,
                       onInlineSubmitted: _commitInlineSession,
                       onBeginInlineEdit: _beginEdit,
-                      onToggleBoolean:
-                          _canEditAction(node, JsonEditAction.editValue)
-                          ? _toggleBoolean
-                          : null,
+                      onToggleBoolean: onToggleBoolean,
                       horizontalController: _horizontalController,
                       viewportWidth: boundedWidth,
                       rowWidth: rowWidth,
@@ -4460,22 +4454,24 @@ class _JsonTreeState extends State<JsonTree> {
                 end: widget.showScrollbar ? 12 : 2,
                 width: 8,
                 child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: ScrollbarMatchPainter(
-                      matchIndices: matches,
-                      totalNodes: nodes.length,
-                      markerColor:
-                          (_style.palette.matchFill ??
-                                  Theme.of(context)
-                                      .colorScheme
-                                      .primaryContainer)
-                              .withValues(alpha: 0.8),
-                      activeMatchIndex: currentVisible >= 0
-                          ? currentVisible
-                          : null,
-                      activeMarkerColor:
-                          _style.palette.currentMatchFill ??
-                          _style.palette.focusRing,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: ScrollbarMatchPainter(
+                        matchIndices: matches,
+                        totalNodes: nodes.length,
+                        markerColor:
+                            (_style.palette.matchFill ??
+                                    Theme.of(context)
+                                        .colorScheme
+                                        .primaryContainer)
+                                .withValues(alpha: 0.8),
+                        activeMatchIndex: currentVisible >= 0
+                            ? currentVisible
+                            : null,
+                        activeMarkerColor:
+                            _style.palette.currentMatchFill ??
+                            _style.palette.focusRing,
+                      ),
                     ),
                   ),
                 ),
@@ -4550,13 +4546,9 @@ class _JsonTreeState extends State<JsonTree> {
       toolbar = ListenableBuilder(
         // NOTE: _activeId is deliberately not merged: it can change during
         // the tree build itself (_ensureActiveVisible), and marking this
-        // sibling ListenableBuilder dirty mid-build would throw. Focus
-        // changes already setState the whole tree, which rebuilds this.
-        listenable: Listenable.merge([
-          controller.documentListenable,
-          _documentController.documentListenable,
-          controller.selectionListenable,
-        ]),
+        // sibling ListenableBuilder dirty mid-build would throw. Interactive
+        // focus changes mirror into _toolbarFocusId outside build.
+        listenable: _toolbarListenable!,
         builder: (context, _) {
           final focusedId = _activeId.value;
           final focused = focusedId == null
@@ -4675,6 +4667,7 @@ class _JsonTreeState extends State<JsonTree> {
             onCutSelection: cutSelection,
             onRemoveSelection: removeSelection,
             placement: widget.options.selectionBarPlacement,
+            listenToSelection: false,
           );
           final builder = widget.selectionBarBuilder;
           if (builder == null) return defaultSelectionBar;
@@ -5070,7 +5063,7 @@ int _rowTextLength(
     length += node.key!.length + (format.quoteKeys ? 2 : 0);
     length += format.keyValueSeparator.length;
   } else if (node.arrayIndex != null && format.showArrayIndices) {
-    length += '[${node.arrayIndex}]'.length;
+    length += _intCharCount(node.arrayIndex!) + 2;
     length += format.keyValueSeparator.length;
   } else if (node.depth == 0 && !node.isClosingBracket) {
     final configured = format.rootLabel;
@@ -5089,9 +5082,16 @@ int _rowTextLength(
       length += (node.value as String).length + 2;
       if (node.hasNestedJson) length += 1 + strings.nestedJsonBadge.length;
     case JsonNodeKind.number:
+      final numValue = node.value;
+      if (numValue is int) {
+        length += _intCharCount(numValue);
+      } else {
+        length += '$numValue'.length;
+      }
     case JsonNodeKind.boolean:
+      length += (node.value == true ? 4 : 5);
     case JsonNodeKind.nullValue:
-      length += '${node.value}'.length;
+      length += 4;
     case JsonNodeKind.object:
     case JsonNodeKind.array:
       length += node.openBracket.length;
@@ -5099,6 +5099,164 @@ int _rowTextLength(
       if (format.showBrackets) length += node.closeBracket.length;
   }
   return length;
+}
+
+int _intCharCount(int value) {
+  var count = value < 0 ? 1 : 0;
+  var n = value < 0 ? -value : value;
+  do {
+    count++;
+    n ~/= 10;
+  } while (n != 0);
+  return count;
+}
+
+class _StickyParentsOverlay extends StatefulWidget {
+  const _StickyParentsOverlay({
+    required this.stickyOffset,
+    required this.controller,
+    required this.rowHeight,
+    required this.scaledFontSize,
+    required this.currentVisibleMatch,
+    required this.viewportWidth,
+    required this.rowWidth,
+    required this.topPadding,
+    required this.maxStickyParents,
+    required this.style,
+    required this.rowBuilder,
+  });
+
+  final ValueListenable<double> stickyOffset;
+  final JsonTreeEngine controller;
+  final double rowHeight;
+  final double scaledFontSize;
+  final int currentVisibleMatch;
+  final double viewportWidth;
+  final double rowWidth;
+  final double topPadding;
+  final int maxStickyParents;
+  final JsonEditorStyle style;
+  final Widget Function(BuildContext, JsonTreeStickyParent) rowBuilder;
+
+  @override
+  State<_StickyParentsOverlay> createState() => _StickyParentsOverlayState();
+}
+
+class _StickyParentsOverlayState extends State<_StickyParentsOverlay> {
+  late List<JsonTreeStickyParent> _entries = _compute();
+
+  List<JsonTreeStickyParent> _compute() => computeStickyParents(
+    controller: widget.controller,
+    scrollOffset: widget.stickyOffset.value,
+    rowHeight: widget.rowHeight,
+    maxParents: widget.maxStickyParents,
+    topPadding: widget.topPadding,
+  );
+
+  void _onOffsetChanged() {
+    final next = _compute();
+    if (sameStickyParents(_entries, next)) return;
+    setState(() => _entries = next);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.stickyOffset.addListener(_onOffsetChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StickyParentsOverlay old) {
+    super.didUpdateWidget(old);
+    if (widget.stickyOffset != old.stickyOffset) {
+      old.stickyOffset.removeListener(_onOffsetChanged);
+      widget.stickyOffset.addListener(_onOffsetChanged);
+    }
+    _entries = _compute();
+  }
+
+  @override
+  void dispose() {
+    widget.stickyOffset.removeListener(_onOffsetChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = _entries;
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final background = widget.style.palette.background ?? scheme.surface;
+    final foreground =
+        widget.style.palette.foreground ?? widget.style.palette.bracket;
+    final height = math.max(0.0, entries.last.top + widget.rowHeight);
+    if (height <= 0) return const SizedBox.shrink();
+    final slots = <Widget>[];
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
+      // A pushed row tucks underneath the row above it: clip it at that
+      // row's bottom edge so transparent rows never paint over each
+      // other's text.
+      final clipTop = i == 0
+          ? 0.0
+          : math.max(0.0, entries[i - 1].top + widget.rowHeight);
+      final slotBottom = entry.top + widget.rowHeight;
+      final visibleHeight = slotBottom - clipTop;
+      if (visibleHeight <= 0) continue;
+      slots.add(
+        PositionedDirectional(
+          top: clipTop,
+          start: 0,
+          end: 0,
+          height: visibleHeight,
+          child: ClipRect(
+            child: Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                PositionedDirectional(
+                  top: entry.top - clipTop,
+                  start: 0,
+                  end: 0,
+                  height: widget.rowHeight,
+                  child: widget.rowBuilder(context, entry),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: SizedBox(
+        key: const ValueKey('jsonTreeStickyParents'),
+        height: height,
+        child: ClipRect(
+          child: Stack(
+            children: [
+              Positioned.fill(child: ColoredBox(color: background)),
+              for (final slot in slots) slot,
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                bottom: 0,
+                height: 1,
+                child: ColoredBox(color: foreground.withValues(alpha: 0.14)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// How the node editor is presented for one edit.

@@ -210,10 +210,29 @@ class SelectionState {
 
   /// Selects all data nodes in [nodes].
   void selectAll(Iterable<JsonNode> nodes) {
+    var prevFlat = -1;
+    var coveredUntil = -1;
+    var fallback = false;
+    final bulk = _selected.isEmpty;
     for (final node in nodes) {
       if (node.isClosingBracket) continue;
+      if (!fallback && !node.isRangeChunk && node.flatIndex > prevFlat) {
+        prevFlat = node.flatIndex;
+        if (node.flatIndex <= coveredUntil) continue;
+        if (bulk) {
+          _selected.add(node.id);
+        } else {
+          set(node, true);
+        }
+        if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
+          coveredUntil = node.subtreeEndIndex;
+        }
+        continue;
+      }
+      fallback = true;
       set(node, true);
     }
+    if (bulk && _selected.isNotEmpty) _partialAncestors = null;
   }
 
   /// Records [node] as the anchor for a subsequent shift-range selection.
@@ -231,6 +250,8 @@ class SelectionState {
     JsonNode target,
     List<JsonNode> visibleNodes, {
     bool replace = false,
+    int? anchorIndex,
+    int? targetIndex,
   }) {
     if (target.isClosingBracket) return 0;
     final before = replace ? Set<JsonNodeId>.of(_selected) : null;
@@ -245,12 +266,27 @@ class SelectionState {
       return replace ? (_sameSet(before!, _selected) ? 0 : 1) : (added ? 1 : 0);
     }
 
-    var start = -1;
-    var end = -1;
-    for (var i = 0; i < visibleNodes.length; i++) {
-      final node = visibleNodes[i];
-      if (node.id == anchor) start = i;
-      if (node.id == target.id) end = i;
+    var start =
+        (anchorIndex != null &&
+            anchorIndex >= 0 &&
+            anchorIndex < visibleNodes.length &&
+            visibleNodes[anchorIndex].id == anchor)
+        ? anchorIndex
+        : -1;
+    var end =
+        (targetIndex != null &&
+            targetIndex >= 0 &&
+            targetIndex < visibleNodes.length &&
+            visibleNodes[targetIndex].id == target.id)
+        ? targetIndex
+        : -1;
+    if (start < 0 || end < 0) {
+      for (var i = 0; i < visibleNodes.length; i++) {
+        final node = visibleNodes[i];
+        if (node.id == anchor) start = i;
+        if (node.id == target.id) end = i;
+        if (start >= 0 && end >= 0) break;
+      }
     }
     if (start < 0 || end < 0) {
       if (replace) {
@@ -267,14 +303,93 @@ class SelectionState {
     }
     final from = start < end ? start : end;
     final to = start < end ? end : start;
-    var changed = 0;
+
+    final candidateRoots = <JsonNode>[];
+    final collectionIntervals = <({int start, int end})>[];
+    var prevFlat = -1;
+    var coveredUntil = -1;
+    var usedFastRange = true;
     for (var i = from; i <= to; i++) {
       final node = visibleNodes[i];
       if (node.isClosingBracket) continue;
-      if (set(node, true)) changed++;
+      if (node.isRangeChunk || node.flatIndex <= prevFlat) {
+        usedFastRange = false;
+        break;
+      }
+      prevFlat = node.flatIndex;
+      if (node.flatIndex <= coveredUntil) continue;
+      candidateRoots.add(node);
+      if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
+        coveredUntil = node.subtreeEndIndex;
+        collectionIntervals.add((
+          start: node.flatIndex,
+          end: node.subtreeEndIndex,
+        ));
+      }
+    }
+
+    if (!usedFastRange) {
+      var changed = 0;
+      for (var i = from; i <= to; i++) {
+        final node = visibleNodes[i];
+        if (node.isClosingBracket) continue;
+        if (set(node, true)) changed++;
+      }
+      if (replace) return _sameSet(before!, _selected) ? 0 : 1;
+      return changed;
+    }
+
+    if (candidateRoots.isEmpty) {
+      return replace ? (_sameSet(before!, _selected) ? 0 : 1) : 0;
+    }
+
+    if (_selected.isEmpty) {
+      for (final root in candidateRoots) {
+        _selected.add(root.id);
+      }
+      _partialAncestors = null;
+      return replace
+          ? (_sameSet(before!, _selected) ? 0 : 1)
+          : candidateRoots.length;
+    }
+
+    // Remove existing selections inside any newly selected collections in one pass.
+    if (collectionIntervals.isNotEmpty) {
+      _selected.removeWhere((id) {
+        final index = _document.nodeById(id)?.flatIndex;
+        return index != null && _strictlyInsideAny(collectionIntervals, index);
+      });
+    }
+    var changed = 0;
+    for (final root in candidateRoots) {
+      if (!isSelected(root) && _selected.add(root.id)) {
+        changed++;
+      }
+    }
+    if (changed > 0 || collectionIntervals.isNotEmpty) {
+      _partialAncestors = null;
     }
     if (replace) return _sameSet(before!, _selected) ? 0 : 1;
     return changed;
+  }
+
+  static bool _strictlyInsideAny(
+    List<({int start, int end})> intervals,
+    int flatIndex,
+  ) {
+    var lo = 0;
+    var hi = intervals.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (intervals[mid].start < flatIndex) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo == 0) return false;
+    final candidate = intervals[lo - 1];
+    return flatIndex > candidate.start && flatIndex < candidate.end;
   }
 
   static bool _sameSet(Set<JsonNodeId> a, Set<JsonNodeId> b) =>

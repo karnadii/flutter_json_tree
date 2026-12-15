@@ -25,6 +25,7 @@ class _CodeLines {
 
   List<int>? _visibleCache;
   List<int>? _sortedCollapsedCache;
+  List<_Fold>? _topLevelCollapsedCache;
   int? _longestVisibleCache;
   int? _longestVisibleLine;
 
@@ -89,7 +90,7 @@ class _CodeLines {
   /// mounted Code buffer is its only owner, and rebasing in place keeps a
   /// keystroke from copying every line start and fold.
   _CodeLines updated(String next, {int? changedStart, int? changedEnd}) {
-    if (next == source) return this;
+    if (identical(next, source) || next == source) return this;
     final old = source;
     final int head;
     final int removedEnd;
@@ -137,36 +138,54 @@ class _CodeLines {
       return _CodeLines(next)..retainFolds(this);
     }
     // Decide before mutating: the fallback retains folds from this index.
-    var unsafe = false;
-    folds.forEach((line, fold) {
-      if (unsafe || removedEnd == head) return;
-      if (fold.end <= head ||
-          fold.start >= removedEnd ||
-          (fold.start <= head && fold.end >= removedEnd)) {
-        return;
+    if (removedEnd != head) {
+      var unsafe = false;
+      folds.forEach((line, fold) {
+        if (unsafe) return;
+        if (fold.end <= head ||
+            fold.start >= removedEnd ||
+            (fold.start <= head && fold.end >= removedEnd)) {
+          return;
+        }
+        unsafe = true;
+      });
+      if (unsafe) {
+        JsonCodePerfCounters.fullIndexScans++;
+        return _CodeLines(next)..retainFolds(this);
       }
-      unsafe = true;
-    });
-    if (unsafe) {
-      JsonCodePerfCounters.fullIndexScans++;
-      return _CodeLines(next)..retainFolds(this);
     }
-    for (var i = firstShift; i < starts.length; i++) {
-      starts[i] += delta;
-      JsonCodePerfCounters.suffixOffsetUpdates++;
-    }
-    folds.forEach((line, fold) {
-      if (removedEnd == head) {
-        // Pure insertion at [head]: before the fold shifts it whole, inside
-        // it (boundaries included) only moves the closer.
-        if (head < fold.start) {
+    if (delta != 0) {
+      for (var i = firstShift; i < starts.length; i++) {
+        starts[i] += delta;
+        JsonCodePerfCounters.suffixOffsetUpdates++;
+      }
+      folds.forEach((line, fold) {
+        if (removedEnd == head) {
+          // Pure insertion at [head]: before the fold shifts it whole, inside
+          // it (boundaries included) only moves the closer.
+          if (head < fold.start) {
+            folds[line] = (
+              start: fold.start + delta,
+              end: fold.end + delta,
+              lastLine: fold.lastLine,
+            );
+            JsonCodePerfCounters.suffixOffsetUpdates += 2;
+          } else if (head <= fold.end) {
+            folds[line] = (
+              start: fold.start,
+              end: fold.end + delta,
+              lastLine: fold.lastLine,
+            );
+            JsonCodePerfCounters.suffixOffsetUpdates++;
+          }
+        } else if (fold.start >= removedEnd) {
           folds[line] = (
             start: fold.start + delta,
             end: fold.end + delta,
             lastLine: fold.lastLine,
           );
           JsonCodePerfCounters.suffixOffsetUpdates += 2;
-        } else if (head <= fold.end) {
+        } else if (fold.start <= head && fold.end >= removedEnd) {
           folds[line] = (
             start: fold.start,
             end: fold.end + delta,
@@ -174,22 +193,8 @@ class _CodeLines {
           );
           JsonCodePerfCounters.suffixOffsetUpdates++;
         }
-      } else if (fold.start >= removedEnd) {
-        folds[line] = (
-          start: fold.start + delta,
-          end: fold.end + delta,
-          lastLine: fold.lastLine,
-        );
-        JsonCodePerfCounters.suffixOffsetUpdates += 2;
-      } else if (fold.start <= head && fold.end >= removedEnd) {
-        folds[line] = (
-          start: fold.start,
-          end: fold.end + delta,
-          lastLine: fold.lastLine,
-        );
-        JsonCodePerfCounters.suffixOffsetUpdates++;
-      }
-    });
+      });
+    }
     source = next;
     _carryDerived(head: head, insertedEnd: insertedEnd);
     JsonCodePerfCounters.incrementalIndexUpdates++;
@@ -260,6 +265,7 @@ class _CodeLines {
   void _invalidateDerived() {
     _visibleCache = null;
     _sortedCollapsedCache = null;
+    _topLevelCollapsedCache = null;
     _longestVisibleCache = null;
     _longestVisibleLine = null;
   }
@@ -321,6 +327,11 @@ class _CodeLines {
   /// Direct indexing when nothing is folded; binary search otherwise.
   int displayIndexOf(int line) =>
       _collapsed.isEmpty ? line : _displayIndexOf(visible, line);
+
+  /// Source line index for display row [displayIndex] without materializing
+  /// [visible] when nothing is folded.
+  int visibleLineAt(int displayIndex) =>
+      _collapsed.isEmpty ? displayIndex : visible[displayIndex];
 
   List<int> get visible {
     final cached = _visibleCache;
@@ -418,6 +429,21 @@ class _CodeLines {
     return _sortedCollapsedCache = _collapsed.toList()..sort();
   }
 
+  List<_Fold> _topLevelCollapsed() {
+    final cached = _topLevelCollapsedCache;
+    if (cached != null) return cached;
+    final sorted = _sortedCollapsed();
+    final top = <_Fold>[];
+    var maxEnd = -1;
+    for (final line in sorted) {
+      final fold = folds[line]!;
+      if (fold.end <= maxEnd) continue;
+      top.add(fold);
+      if (fold.end > maxEnd) maxEnd = fold.end;
+    }
+    return _topLevelCollapsedCache = top;
+  }
+
   /// Display text for source range `[start, end)`, built without
   /// materializing the whole draft.
   ///
@@ -428,13 +454,13 @@ class _CodeLines {
     final from = start.clamp(0, source.length);
     final to = end.clamp(from, source.length);
     if (_collapsed.isEmpty || from == to) return source.substring(from, to);
-    final sorted = _sortedCollapsed();
-    // First fold that can still intersect [from, to).
+    final top = _topLevelCollapsed();
+    // First disjoint top-level fold ending after [from].
     var lo = 0;
-    var hi = sorted.length;
+    var hi = top.length;
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
-      if (folds[sorted[mid]]!.end <= from) {
+      if (top[mid].end <= from) {
         lo = mid + 1;
       } else {
         hi = mid;
@@ -442,8 +468,8 @@ class _CodeLines {
     }
     final output = StringBuffer();
     var cursor = from;
-    for (var i = lo; i < sorted.length; i++) {
-      final fold = folds[sorted[i]]!;
+    for (var i = lo; i < top.length; i++) {
+      final fold = top[i];
       if (fold.start >= to) break;
       if (cursor < fold.start) {
         final visibleEnd = math.min(fold.start, to);
@@ -485,7 +511,7 @@ class _CodeLines {
       final delta = source.length - old.length;
       if (fold.end >= head && fold.start <= old.length - tail) continue;
       final shift = fold.end < head ? 0 : delta;
-      final next = lineAt(fold.start + shift - 1);
+      final next = lineAt((fold.start + shift - 1).clamp(0, source.length));
       final candidate = folds[next];
       if (candidate != null &&
           candidate.start == fold.start + shift &&
@@ -548,6 +574,7 @@ List<InlineSpan> _applyMatchHighlights(
   final palette = theme.palette;
   final result = <InlineSpan>[];
   var offset = 0;
+  var r = 0;
   for (final span in spans) {
     if (span is! TextSpan || span.text == null) {
       result.add(span);
@@ -558,37 +585,59 @@ List<InlineSpan> _applyMatchHighlights(
     final spanStart = offset;
     final spanEnd = offset + text.length;
     offset = spanEnd;
+    while (r < ranges.length &&
+        (ranges[r].end <= spanStart || ranges[r].start >= ranges[r].end)) {
+      r++;
+    }
+    if (r >= ranges.length || ranges[r].start >= spanEnd) {
+      result.add(span);
+      continue;
+    }
     var cursor = spanStart;
-    for (final range in ranges) {
-      final segStart = math.max(cursor, range.start);
-      final segEnd = math.min(spanEnd, range.end);
-      if (segStart >= segEnd || range.start >= range.end) continue;
-      if (segStart > cursor) {
-        result.add(
-          TextSpan(
-            text: text.substring(cursor - spanStart, segStart - spanStart),
-            style: span.style,
-          ),
-        );
+    var i = r;
+    while (i < ranges.length && ranges[i].start < spanEnd) {
+      final range = ranges[i];
+      if (range.start < range.end) {
+        final segStart = math.max(cursor, range.start);
+        final segEnd = math.min(spanEnd, range.end);
+        if (segStart < segEnd) {
+          if (segStart > cursor) {
+            result.add(
+              TextSpan(
+                text: text.substring(cursor - spanStart, segStart - spanStart),
+                style: span.style,
+              ),
+            );
+          }
+          result.add(
+            TextSpan(
+              text: text.substring(segStart - spanStart, segEnd - spanStart),
+              style: (span.style ?? const TextStyle()).copyWith(
+                backgroundColor: range.current
+                    ? palette.currentMatchFill ?? palette.matchFill
+                    : palette.matchFill,
+                color: range.current
+                    ? palette.currentMatchText ?? palette.matchText
+                    : palette.matchText,
+              ),
+            ),
+          );
+          cursor = segEnd;
+        }
       }
-      result.add(
-        TextSpan(
-          text: text.substring(segStart - spanStart, segEnd - spanStart),
-          style: (span.style ?? const TextStyle()).copyWith(
-            backgroundColor: range.current
-                ? palette.currentMatchFill ?? palette.matchFill
-                : palette.matchFill,
-            color: range.current
-                ? palette.currentMatchText ?? palette.matchText
-                : palette.matchText,
-          ),
-        ),
-      );
-      cursor = segEnd;
+      if (range.end <= spanEnd) {
+        i++;
+        r = i;
+      } else {
+        break;
+      }
     }
     if (cursor < spanEnd) {
       result.add(
-        TextSpan(text: text.substring(cursor - spanStart), style: span.style),
+        TextSpan(
+          text: cursor == spanStart ? text : text.substring(cursor - spanStart),
+          style: span.style,
+        ),
       );
     }
   }
@@ -610,7 +659,7 @@ List<_MatchRange> _viewerLineRanges(
 }) {
   if (matches.isEmpty) return const [];
   final lineStart = lines.starts[line];
-  final collapsed = lines.collapsed.contains(line);
+  final collapsed = lines.isCollapsed(line);
   final _Fold? fold = collapsed ? lines.folds[line] : null;
   final logicalLength = lines.lineTextLength(line);
   final logicalStart = from.clamp(0, logicalLength);
@@ -695,7 +744,7 @@ class _CodeBuffer extends TextEditingController {
 
   @override
   set value(TextEditingValue next) {
-    if (next.text != text) {
+    if (!identical(next.text, text) && next.text != text) {
       final hint = _pendingHint;
       if (hint == null) _lastHint = null;
       lines = JsonCodePerfCounters.time(
@@ -736,6 +785,11 @@ class _CodeBuffer extends TextEditingController {
   }) {
     final before = text;
     final after = next.text;
+    if (identical(before, after)) {
+      _lastHint = null;
+      value = next;
+      return;
+    }
     final removed = end - start;
     final inserted = after.length - (before.length - removed);
     final limit = math.min(removed, inserted);
@@ -758,7 +812,7 @@ class _CodeBuffer extends TextEditingController {
     _lastHint = (
       start: start + prefix,
       end: end - suffix,
-      insertedEnd: after.length - suffix,
+      insertedEnd: insertedEnd - suffix,
     );
     try {
       value = next;
@@ -795,6 +849,37 @@ class _WindowBuffer extends TextEditingController {
   /// Search-match ranges in window offsets, highlighted over the colors.
   List<_MatchRange> matchRanges = const [];
 
+  String? _hlText;
+  JsonEditorStyle? _hlTheme;
+  List<InlineSpan>? _hlSpans;
+
+  String? _spanText;
+  JsonEditorStyle? _spanTheme;
+  TextStyle? _spanBaseStyle;
+  List<_MatchRange> _spanMatches = const [];
+  TextSpan? _cachedSpan;
+
+  List<InlineSpan> _highlightCached(String source) {
+    final cached = _hlSpans;
+    if (cached != null && identical(source, _hlText) && theme == _hlTheme) {
+      return cached;
+    }
+    final built = _highlight(source, theme);
+    _hlText = source;
+    _hlTheme = theme;
+    _hlSpans = built;
+    return built;
+  }
+
+  static bool _sameRanges(List<_MatchRange> a, List<_MatchRange> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -818,13 +903,27 @@ class _WindowBuffer extends TextEditingController {
         ],
       );
     }
-    final spans = _highlight(displayed, theme);
-    return TextSpan(
+    final cachedSpan = _cachedSpan;
+    if (cachedSpan != null &&
+        identical(displayed, _spanText) &&
+        theme == _spanTheme &&
+        style == _spanBaseStyle &&
+        _sameRanges(matchRanges, _spanMatches)) {
+      return cachedSpan;
+    }
+    final spans = _highlightCached(displayed);
+    final built = TextSpan(
       style: style,
       children: matchRanges.isEmpty
           ? spans
           : _applyMatchHighlights(spans, matchRanges, theme),
     );
+    _spanText = displayed;
+    _spanTheme = theme;
+    _spanBaseStyle = style;
+    _spanMatches = matchRanges.isEmpty ? const [] : List.of(matchRanges);
+    _cachedSpan = built;
+    return built;
   }
 }
 
@@ -854,6 +953,7 @@ List<InlineSpan> _applyBackground(
   if (ranges.isEmpty) return spans;
   final result = <InlineSpan>[];
   var offset = 0;
+  var r = 0;
   for (final span in spans) {
     if (span is! TextSpan || span.text == null) {
       result.add(span);
@@ -864,32 +964,54 @@ List<InlineSpan> _applyBackground(
     final spanStart = offset;
     final spanEnd = offset + text.length;
     offset = spanEnd;
+    while (r < ranges.length &&
+        (ranges[r].end <= spanStart || ranges[r].start >= ranges[r].end)) {
+      r++;
+    }
+    if (r >= ranges.length || ranges[r].start >= spanEnd) {
+      result.add(span);
+      continue;
+    }
     var cursor = spanStart;
-    for (final range in ranges) {
-      final segStart = math.max(cursor, range.start);
-      final segEnd = math.min(spanEnd, range.end);
-      if (segStart >= segEnd) continue;
-      if (segStart > cursor) {
-        result.add(
-          TextSpan(
-            text: text.substring(cursor - spanStart, segStart - spanStart),
-            style: span.style,
-          ),
-        );
+    var i = r;
+    while (i < ranges.length && ranges[i].start < spanEnd) {
+      final range = ranges[i];
+      if (range.start < range.end) {
+        final segStart = math.max(cursor, range.start);
+        final segEnd = math.min(spanEnd, range.end);
+        if (segStart < segEnd) {
+          if (segStart > cursor) {
+            result.add(
+              TextSpan(
+                text: text.substring(cursor - spanStart, segStart - spanStart),
+                style: span.style,
+              ),
+            );
+          }
+          result.add(
+            TextSpan(
+              text: text.substring(segStart - spanStart, segEnd - spanStart),
+              style: (span.style ?? const TextStyle()).copyWith(
+                backgroundColor: color,
+              ),
+            ),
+          );
+          cursor = segEnd;
+        }
       }
-      result.add(
-        TextSpan(
-          text: text.substring(segStart - spanStart, segEnd - spanStart),
-          style: (span.style ?? const TextStyle()).copyWith(
-            backgroundColor: color,
-          ),
-        ),
-      );
-      cursor = segEnd;
+      if (range.end <= spanEnd) {
+        i++;
+        r = i;
+      } else {
+        break;
+      }
     }
     if (cursor < spanEnd) {
       result.add(
-        TextSpan(text: text.substring(cursor - spanStart), style: span.style),
+        TextSpan(
+          text: cursor == spanStart ? text : text.substring(cursor - spanStart),
+          style: span.style,
+        ),
       );
     }
   }
@@ -940,8 +1062,7 @@ bool _codeLineIsBlank(String source, int start, int end, int scanLimit) {
 
 /// Builds guide segments for [displayLines] (source line indices in display
 /// order) aligned with actual leading whitespace. [textX] is the x of the
-/// first text column; [firstDisplayIndex] is the display index of the first
-/// entry, used to phase-align dashes across rows.
+/// first text column.
 List<_CodeGuideSegment> _codeGuideSegments(
   _CodeLines lines,
   List<int> displayLines, {
@@ -949,7 +1070,6 @@ List<_CodeGuideSegment> _codeGuideSegments(
   required double advance,
   required int indentSpaces,
   required double textX,
-  int firstDisplayIndex = 0,
 }) {
   final indentPx = indentSpaces * advance;
   final segments = <_CodeGuideSegment>[];
@@ -962,7 +1082,8 @@ List<_CodeGuideSegment> _codeGuideSegments(
         _codeLineIsBlank(lines.source, start, end, levels * indentSpaces + 1)) {
       levels--;
     }
-    final top = (firstDisplayIndex + d) * lineHeight;
+    if (levels == 0) continue;
+    final top = d * lineHeight;
     for (var level = 1; level <= levels; level++) {
       segments.add((
         x: textX + (level - 0.5) * indentPx,
@@ -981,6 +1102,7 @@ class _CodeGuidePainter extends CustomPainter {
     required this.pattern,
     required this.color,
     required this.width,
+    this.phaseOffset = 0.0,
   });
 
   /// Segments in canvas coordinates.
@@ -995,6 +1117,9 @@ class _CodeGuidePainter extends CustomPainter {
   /// Stroke width.
   final double width;
 
+  /// Vertical phase offset in pixels so dashed guides align across rows.
+  final double phaseOffset;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (color == Colors.transparent || segments.isEmpty) return;
@@ -1004,6 +1129,7 @@ class _CodeGuidePainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     final dashHeight = pattern == JsonEditorGuidePattern.dotted ? 1.0 : 4.0;
     final dashSpace = pattern == JsonEditorGuidePattern.dotted ? 2.0 : 3.0;
+    final period = dashHeight + dashSpace;
     for (final segment in segments) {
       final x = segment.x;
       if (x < 0 || x > size.width) continue;
@@ -1016,8 +1142,7 @@ class _CodeGuidePainter extends CustomPainter {
         );
         continue;
       }
-      final period = dashHeight + dashSpace;
-      final phase = period <= 0 ? 0.0 : segment.top % period;
+      final phase = period <= 0 ? 0.0 : (segment.top + phaseOffset) % period;
       var y = segment.top - phase;
       while (y < segment.bottom) {
         final from = y < segment.top ? segment.top : y;
@@ -1035,6 +1160,7 @@ class _CodeGuidePainter extends CustomPainter {
       pattern != oldDelegate.pattern ||
       color != oldDelegate.color ||
       width != oldDelegate.width ||
+      phaseOffset != oldDelegate.phaseOffset ||
       !identical(segments, oldDelegate.segments);
 }
 

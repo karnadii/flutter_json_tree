@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'package:meta/meta.dart';
 import '../controller/json_document_controller.dart';
 import '../controller/json_table_session.dart';
 import '../core/json_document_change.dart';
+import '../core/json_encoder.dart' show encodeJsonArray;
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 
@@ -63,6 +65,9 @@ const int _kTableMaxFlattenDepth = 32;
 /// Viewport width below which row actions collapse to the more-actions
 /// button, matching tree rows.
 const double _kTableNarrowBreakpoint = 520;
+
+/// Column count above which horizontal column virtualization engages.
+const int _kTableVirtualizeColumnsThreshold = 12;
 
 /// Table presentation of an array of objects.
 ///
@@ -308,6 +313,12 @@ class _TableColumn {
   final String identity;
 }
 
+/// Trie node indexing column segment paths to displayed column indices.
+class _ColumnTrieNode {
+  int columnIndex = -1;
+  Map<Object, _ColumnTrieNode>? children;
+}
+
 /// Memoized result of one table derivation pass (target, columns, sorted
 /// and displayed rows). Recomputed only when a derivation input changes;
 /// see `_ensureDerived`.
@@ -317,8 +328,10 @@ class _TableDerived {
     required this.target,
     required this.rows,
     required this.columns,
+    required this.displayTrie,
     required this.hiddenCount,
     required this.displayedRows,
+    required this.matchedCells,
   });
 
   /// All tabulable arrays in the document (empty = unavailable).
@@ -333,11 +346,17 @@ class _TableDerived {
   /// Displayed columns (capped at `maxColumns`).
   final List<_TableColumn> columns;
 
+  /// Prefix trie indexing [columns] by path segments.
+  final _ColumnTrieNode displayTrie;
+
   /// Number of columns hidden by the cap.
   final int hiddenCount;
 
   /// Rows to display: sorted order, optionally filtered to matches.
   final List<JsonNode> displayedRows;
+
+  /// Matched column identities per row for the current search results.
+  final Map<JsonNodeId, Set<String>>? matchedCells;
 }
 
 class _JsonTableState extends State<JsonTable> {
@@ -367,6 +386,14 @@ class _JsonTableState extends State<JsonTable> {
   double _lastRowHeight = _kTableRowHeight;
   double _lastColumnWidth = 160;
   double _lastIndexWidth = _kTableIndexWidth;
+  double _lastViewportWidth = 0;
+
+  final ValueNotifier<int> _viewRevision = ValueNotifier<int>(0);
+  final ValueNotifier<int> _colRangeTick = ValueNotifier<int>(0);
+  ({int start, int end}) _lastNotifiedColRange = (start: 0, end: 0);
+  Listenable? _paneListenable;
+  bool _notifyingDerived = false;
+  final List<_TableWalkFrame> _walkStack = <_TableWalkFrame>[];
 
   late JsonTableSession _session;
   bool _ownsSession = true;
@@ -397,6 +424,9 @@ class _JsonTableState extends State<JsonTable> {
     _toolbarCopyTimer?.cancel();
     _selectionCopyTimer?.cancel();
     _statusCopyTimer?.cancel();
+    _tableHScroll.removeListener(_onHorizontalScroll);
+    _viewRevision.dispose();
+    _colRangeTick.dispose();
     _session.unregisterHeadlessHandlers();
     _session.removeListener(_onSessionChanged);
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
@@ -427,6 +457,50 @@ class _JsonTableState extends State<JsonTable> {
     if (widget.showSearchBar) _session.setSearchVisibleSilently(true);
     _searchText = TextEditingController(text: _session.searchQuery);
     _replaceText = TextEditingController();
+    _tableHScroll.addListener(_onHorizontalScroll);
+  }
+
+  ({int start, int end}) _computeVisibleCols(
+    double viewportWidth,
+    double indexWidth,
+    double columnWidth,
+    int colCount,
+  ) {
+    if (colCount <= 0) return (start: 0, end: 0);
+    if (colCount <= _kTableVirtualizeColumnsThreshold) {
+      return (start: 0, end: colCount);
+    }
+    final hOffset = _tableHScroll.hasClients ? _tableHScroll.offset : 0.0;
+    const overscan = 2;
+    final visibleStartPx = math.max(0.0, hOffset - indexWidth);
+    final visibleEndPx = math.max(0.0, hOffset + viewportWidth - indexWidth);
+    final first = ((visibleStartPx / columnWidth).floor() - overscan).clamp(
+      0,
+      colCount,
+    );
+    final last = ((visibleEndPx / columnWidth).ceil() + overscan).clamp(
+      first,
+      colCount,
+    );
+    return (start: first, end: last);
+  }
+
+  void _onHorizontalScroll() {
+    if (!mounted ||
+        _lastColumns.length <= _kTableVirtualizeColumnsThreshold ||
+        _lastViewportWidth <= 0) {
+      return;
+    }
+    final next = _computeVisibleCols(
+      _lastViewportWidth,
+      _lastIndexWidth,
+      _lastColumnWidth,
+      _lastColumns.length,
+    );
+    if (next != _lastNotifiedColRange) {
+      _lastNotifiedColRange = next;
+      _colRangeTick.value++;
+    }
   }
 
   @override
@@ -453,7 +527,7 @@ class _JsonTableState extends State<JsonTable> {
       final visible = widget.showSearchBar;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        setState(() => _session.setSearchVisible(visible));
+        _session.setSearchVisible(visible);
         widget.onSearchVisibilityChanged?.call(visible);
       });
     }
@@ -531,6 +605,7 @@ class _JsonTableState extends State<JsonTable> {
   List<_TableColumn>? _stageDisplayColumnSource;
   int _stageDisplayMaxColumns = -1;
   List<_TableColumn>? _stageDisplayColumns;
+  _ColumnTrieNode? _stageDisplayColumnTrie;
 
   List<JsonNode>? _stageSortRows;
   List<_TableColumn>? _stageSortColumns;
@@ -543,7 +618,12 @@ class _JsonTableState extends State<JsonTable> {
   String _stageMatchQuery = '';
   JsonSearchOptions? _stageMatchOptions;
   String? _stageMatchScope;
-  ({List<JsonTableSearchMatch> matches, String? error})? _stageMatches;
+  ({
+    List<JsonTableSearchMatch> matches,
+    Map<JsonNodeId, Set<String>>? matchedCells,
+    String? error,
+  })?
+  _stageMatches;
 
   int _matchComputationCount = 0;
   int _columnDiscoveryCount = 0;
@@ -598,8 +678,9 @@ class _JsonTableState extends State<JsonTable> {
   /// selection-only notifications memoize to a no-op. Silent session
   /// writes inside the derivation never notify, so this cannot recurse.
   void _onSessionChanged() {
-    if (!mounted || _document == null) return;
-    _ensureDerived(_doc.document);
+    if (!mounted || _notifyingDerived) return;
+    if (_document != null) _ensureDerived(_doc.document);
+    _viewRevision.value++;
   }
 
   /// Returns the derived snapshot for [document], recomputing only when a
@@ -702,8 +783,10 @@ class _JsonTableState extends State<JsonTable> {
         target: null,
         rows: const [],
         columns: const [],
+        displayTrie: _ColumnTrieNode(),
         hiddenCount: 0,
         displayedRows: const [],
+        matchedCells: null,
       );
       _derived = derived;
       _storeDerivedKey(document);
@@ -723,13 +806,18 @@ class _JsonTableState extends State<JsonTable> {
     }
     final rows = _stagedRows(document, target);
     final allColumns = _stagedDiscoveredColumns(document, rows);
-    final columns = _stagedDisplayColumns(allColumns);
+    final (columns, displayTrie) = _stagedDisplayColumns(allColumns);
     final hiddenCount = allColumns.length - columns.length;
     final sortedRows = _stagedSortedRows(document, rows, allColumns);
     // Table search: matches are computed over every row in displayed
     // (sorted) order, then stored silently in the session so they
     // recompute after edits, undo, sorting, and scope changes.
-    final searchResult = _stagedTableMatches(document, sortedRows, columns);
+    final searchResult = _stagedTableMatches(
+      document,
+      sortedRows,
+      columns,
+      displayTrie,
+    );
     _session.updateSearchMatchesSilently(
       searchResult.matches,
       searchResult.error,
@@ -785,8 +873,10 @@ class _JsonTableState extends State<JsonTable> {
       target: target,
       rows: rows,
       columns: columns,
+      displayTrie: displayTrie,
       hiddenCount: hiddenCount,
       displayedRows: displayedRows,
+      matchedCells: searchResult.matchedCells,
     );
     _derived = derived;
     _storeDerivedKey(document);
@@ -811,7 +901,12 @@ class _JsonTableState extends State<JsonTable> {
       if (!mounted || pending == null || !identical(pending, _session)) {
         return;
       }
-      pending.notifyDerivedChanged();
+      _notifyingDerived = true;
+      try {
+        pending.notifyDerivedChanged();
+      } finally {
+        _notifyingDerived = false;
+      }
     });
   }
 
@@ -841,6 +936,11 @@ class _JsonTableState extends State<JsonTable> {
     _listenedDocument = document;
     _document = document;
     document.documentListenable.addListener(_onDocumentChanged);
+    _paneListenable = Listenable.merge([
+      document.documentListenable,
+      document.metadataListenable,
+      _viewRevision,
+    ]);
     _lastDocument = document.document;
     _lastLoadGeneration = document.loadGeneration;
     if (swapped) {
@@ -883,9 +983,23 @@ class _JsonTableState extends State<JsonTable> {
     }
   }
 
+  static bool _allChildrenObjects(List<JsonNode> nodes, JsonNode parent) {
+    if (!parent.isCollection) return false;
+    var index = parent.flatIndex + 1;
+    final end = math.min(parent.subtreeEndIndex, nodes.length);
+    while (index < end) {
+      final child = nodes[index];
+      if (!child.isObject) return false;
+      index = child.isCollection && child.subtreeEndIndex >= index
+          ? child.subtreeEndIndex + 1
+          : index + 1;
+    }
+    return true;
+  }
+
   List<JsonNode> _targets(JsonDocument document) {
-    bool canTabulate(JsonNode n) =>
-        n.isArray && document.childrenOf(n).every((child) => child.isObject);
+    final nodes = document.nodes;
+    bool canTabulate(JsonNode n) => n.isArray && _allChildrenObjects(nodes, n);
     final explicitPath = widget.options.targetPath;
     if (explicitPath != null) {
       final node = document.nodeAtPath(explicitPath);
@@ -895,7 +1009,10 @@ class _JsonTableState extends State<JsonTable> {
     if (root == null) return [];
     if (canTabulate(root)) return [root];
     if (!root.isObject) return [];
-    return document.nodes.where(canTabulate).toList();
+    return [
+      for (final node in nodes)
+        if (canTabulate(node)) node,
+    ];
   }
 
   /// Resolves the active array target with stable anchors.
@@ -981,15 +1098,13 @@ class _JsonTableState extends State<JsonTable> {
 
   void _cycleSort(String identity) {
     if (!_leaveCell()) return;
-    setState(() {
-      if (_sortIdentity != identity) {
-        _session.setSort(identity: identity, ascending: true);
-      } else if (_sortAscending) {
-        _session.setSort(identity: identity, ascending: false);
-      } else {
-        _session.setSort(identity: null, ascending: true);
-      }
-    });
+    if (_sortIdentity != identity) {
+      _session.setSort(identity: identity, ascending: true);
+    } else if (_sortAscending) {
+      _session.setSort(identity: identity, ascending: false);
+    } else {
+      _session.setSort(identity: null, ascending: true);
+    }
   }
 
   /// Validates the cell draft once for a guarded mode transition.
@@ -1324,11 +1439,7 @@ class _JsonTableState extends State<JsonTable> {
     return ColoredBox(
       color: style.palette.background ?? Colors.transparent,
       child: ListenableBuilder(
-        listenable: Listenable.merge([
-          _doc.documentListenable,
-          _doc.metadataListenable,
-          _session,
-        ]),
+        listenable: _paneListenable!,
         builder: (context, _) {
           final document = _doc.document;
           if (document.root == null) {
@@ -1645,18 +1756,44 @@ class _JsonTableState extends State<JsonTable> {
                   : 0.0;
               final totalWidth =
                   indexWidth + columnWidth * columnCount + actionWidth;
-              final searchMatches = _session.searchMatches;
-              final currentSearchMatch = _session.currentSearchMatch;
-              Map<JsonNodeId, Set<String>>? matchedCells;
-              if (searchMatches.isNotEmpty) {
-                matchedCells = <JsonNodeId, Set<String>>{};
-                for (final match in searchMatches) {
-                  (matchedCells[match.rowId] ??= <String>{}).add(
-                    match.columnIdentity,
-                  );
+              _lastViewportWidth = viewportWidth;
+              _lastNotifiedColRange = _computeVisibleCols(
+                viewportWidth,
+                indexWidth,
+                columnWidth,
+                columns.length,
+              );
+              ({int start, int end}) currentColRange() {
+                final raw = _lastNotifiedColRange;
+                final start = raw.start.clamp(0, columns.length);
+                final end = raw.end.clamp(start, columns.length);
+                return (start: start, end: end);
+              }
+
+              final editingIdentity = editing?.identity;
+              int? editingColumnIndex;
+              if (editingIdentity != null) {
+                for (var i = 0; i < columns.length; i++) {
+                  if (columns[i].identity == editingIdentity) {
+                    editingColumnIndex = i;
+                    break;
+                  }
                 }
               }
+              final matchedCells = derived.matchedCells;
+              final currentSearchMatch = _session.currentSearchMatch;
               final activeRowId = _session.activeRowId;
+              final rowTheme = _TableRowThemeData.from(
+                scheme: Theme.of(context).colorScheme,
+                textScaler: MediaQuery.textScalerOf(context),
+                scaledBaseFont: scaledFont,
+                style: style,
+                foreground: foreground,
+                muted: muted,
+                borderColor: borderColor,
+                cellTextStyle: cellTextStyle,
+                activeColor: accent,
+              );
               return JsonEditorViewport(
                 key: ValueKey(target.id),
                 width: totalWidth,
@@ -1706,14 +1843,51 @@ class _JsonTableState extends State<JsonTable> {
                             )
                           : null,
                     ),
-                    for (final column in columns)
-                      Tooltip(
-                        message: column.label,
-                        waitDuration: const Duration(milliseconds: 500),
-                        child: headerCell(
-                          column.label,
-                          sorted: _sortIdentity == column.identity,
-                          onTap: () => _cycleSort(column.identity),
+                    if (columns.length <= _kTableVirtualizeColumnsThreshold)
+                      for (var i = 0; i < columns.length; i++)
+                        Tooltip(
+                          message: columns[i].label,
+                          waitDuration: const Duration(milliseconds: 500),
+                          child: headerCell(
+                            columns[i].label,
+                            sorted: _sortIdentity == columns[i].identity,
+                            onTap: () => _cycleSort(columns[i].identity),
+                          ),
+                        )
+                    else
+                      SizedBox(
+                        width: columns.length * columnWidth,
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: _colRangeTick,
+                          builder: (context, _, _) {
+                            final range = currentColRange();
+                            final start = range.start;
+                            final end = range.end;
+                            return Row(
+                              children: [
+                                if (start > 0)
+                                  SizedBox(width: start * columnWidth),
+                                for (var i = start; i < end; i++)
+                                  Tooltip(
+                                    message: columns[i].label,
+                                    waitDuration: const Duration(
+                                      milliseconds: 500,
+                                    ),
+                                    child: headerCell(
+                                      columns[i].label,
+                                      sorted:
+                                          _sortIdentity == columns[i].identity,
+                                      onTap: () =>
+                                          _cycleSort(columns[i].identity),
+                                    ),
+                                  ),
+                                if (end < columns.length)
+                                  SizedBox(
+                                    width: (columns.length - end) * columnWidth,
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     if (hiddenCount > 0) headerCell('+$hiddenCount'),
@@ -1723,7 +1897,14 @@ class _JsonTableState extends State<JsonTable> {
                 ),
                 buildRow: (context, index) {
                   final row = displayedRows[index];
-                  final cells = _cellsForRow(document, row);
+                  final cells = List<JsonNode?>.filled(columns.length, null);
+                  _fillRowCells(
+                    document,
+                    row,
+                    derived.displayTrie,
+                    cells,
+                    widget.options.flattenNested,
+                  );
                   return _JsonTreeTableRow(
                     key: ValueKey('jsonTableRow-${row.id.index}'),
                     rowNode: row,
@@ -1741,10 +1922,12 @@ class _JsonTableState extends State<JsonTable> {
                         _canEditCell(row, column, cell),
                     canAct: (action) => _allowed(row, action),
                     cellTextStyle: cellTextStyle,
-                    borderColor: borderColor,
-                    editingColumn: row.id == _editingRowId
-                        ? editing?.identity
+                    rowTheme: rowTheme,
+                    editingColumnIndex: row.id == _editingRowId
+                        ? editingColumnIndex
                         : null,
+                    colRangeTick: _colRangeTick,
+                    visibleColRange: currentColRange,
                     editor: _expandedEditor ? null : editor,
                     activeColor: accent,
                     showRowActions: widget.options.showRowActions,
@@ -1970,7 +2153,7 @@ class _JsonTableState extends State<JsonTable> {
                             scope: JsonEditorMenuAnchor(
                               alignment: AlignmentDirectional.topStart,
                               style: style,
-                              items: [
+                              itemsBuilder: (context) => [
                                 JsonEditorMenuItem(
                                   label: strings.tableSearchAllColumns,
                                   selected:
@@ -1981,9 +2164,9 @@ class _JsonTableState extends State<JsonTable> {
                                             _session.searchColumnIdentity,
                                       ),
                                   onInvoke: () {
-                                    _session.setSearchColumn(null);
-                                    _noticeMessage = null;
-                                    setState(() {});
+                                    _clearNoticeAndMutate(
+                                      () => _session.setSearchColumn(null),
+                                    );
                                     _revealTableMatch();
                                   },
                                 ),
@@ -1994,9 +2177,11 @@ class _JsonTableState extends State<JsonTable> {
                                         column.identity ==
                                         _session.searchColumnIdentity,
                                     onInvoke: () {
-                                      _session.setSearchColumn(column.identity);
-                                      _noticeMessage = null;
-                                      setState(() {});
+                                      _clearNoticeAndMutate(
+                                        () => _session.setSearchColumn(
+                                          column.identity,
+                                        ),
+                                      );
                                       _revealTableMatch();
                                     },
                                   ),
@@ -2022,10 +2207,8 @@ class _JsonTableState extends State<JsonTable> {
                               },
                             ),
                             filterToMatches: _session.filterMatchingRows,
-                            onFilterToMatchesChanged: (value) {
-                              _session.setFilterMatchingRows(value);
-                              setState(() {});
-                            },
+                            onFilterToMatchesChanged: (value) =>
+                                _session.setFilterMatchingRows(value),
                             trailing: [
                               if (hiddenCount > 0)
                                 Text(
@@ -2242,20 +2425,54 @@ class _JsonTableState extends State<JsonTable> {
   /// Computes matches over all displayed rows in sorted order, then
   /// column order. Headers, missing cells, collection summaries, and
   /// columns hidden by `maxColumns` are excluded.
-  ({List<JsonTableSearchMatch> matches, String? error}) _computeTableMatches(
+  ({
+    List<JsonTableSearchMatch> matches,
+    Map<JsonNodeId, Set<String>>? matchedCells,
+    String? error,
+  })
+  _computeTableMatches(
     JsonDocument document,
     List<JsonNode> sortedRows,
     List<_TableColumn> columns,
+    _ColumnTrieNode displayTrie,
   ) {
     final query = _session.searchQuery;
-    if (query.isEmpty) return (matches: const [], error: null);
-    final compiled = compileSearchPattern(
-      query,
-      _session.searchOptions,
-      dotAll: true,
-    );
-    final pattern = compiled.regExp;
-    if (pattern == null) return (matches: const [], error: compiled.error);
+    if (query.isEmpty) {
+      return (matches: const [], matchedCells: null, error: null);
+    }
+    final options = _session.searchOptions;
+    final literal = !options.regex && !options.wholeWord;
+    final caseSensitiveLiteral = literal && options.caseSensitive;
+    final asciiPattern = literal && !options.caseSensitive
+        ? AsciiCaseInsensitivePattern.tryCompile(query)
+        : null;
+    RegExp? lazyPattern;
+    String? patternError;
+    if (!literal || (!options.caseSensitive && asciiPattern == null)) {
+      final compiled = compileSearchPattern(query, options, dotAll: true);
+      lazyPattern = compiled.regExp;
+      if (lazyPattern == null) {
+        return (matches: const [], matchedCells: null, error: compiled.error);
+      }
+    }
+
+    bool matchesText(String text) {
+      if (caseSensitiveLiteral) return text.contains(query);
+      if (asciiPattern != null) {
+        final asciiHit = asciiPattern.hasMatch(text);
+        if (asciiHit != null) return asciiHit;
+      }
+      var pattern = lazyPattern;
+      if (pattern == null) {
+        final compiled = compileSearchPattern(query, options, dotAll: true);
+        pattern = compiled.regExp;
+        patternError ??= compiled.error;
+        if (pattern == null) return false;
+        lazyPattern = pattern;
+      }
+      return pattern.hasMatch(text);
+    }
+
     final scopeIdentity = _session.searchColumnIdentity;
     _TableColumn? scopeColumn;
     if (scopeIdentity != null) {
@@ -2267,6 +2484,15 @@ class _JsonTableState extends State<JsonTable> {
       }
     }
     final matches = <JsonTableSearchMatch>[];
+    Map<JsonNodeId, Set<String>>? matchedCells;
+    void recordMatch(JsonNodeId rowId, String columnIdentity) {
+      matches.add(
+        JsonTableSearchMatch(rowId: rowId, columnIdentity: columnIdentity),
+      );
+      ((matchedCells ??= <JsonNodeId, Set<String>>{})[rowId] ??= <String>{})
+          .add(columnIdentity);
+    }
+
     if (scopeColumn != null) {
       // Scoped search inspects only the scoped cell. Resolve its segment path
       // per row instead of flattening every leaf into a map, so the work is
@@ -2278,34 +2504,43 @@ class _JsonTableState extends State<JsonTable> {
         if (cell == null || cell.isCollection || cell.isCircularReference) {
           continue;
         }
-        if (pattern.hasMatch(_cellValueText(cell))) {
-          matches.add(
-            JsonTableSearchMatch(rowId: row.id, columnIdentity: identity),
-          );
+        if (matchesText(_cellValueText(cell))) {
+          recordMatch(row.id, identity);
         }
       }
-      return (matches: matches, error: null);
+      return (
+        matches: matches,
+        matchedCells: matchedCells,
+        error: patternError,
+      );
     }
     // Unscoped (or a scope column no longer displayed): every displayed
-    // column, with one leaf walk per row shared by all of them.
+    // column, with one trie-pruned leaf walk per row filling a reused list.
+    final cells = List<JsonNode?>.filled(columns.length, null);
+    final flatten = widget.options.flattenNested;
     for (final row in sortedRows) {
-      final cells = _cellsForRow(document, row);
-      for (final column in columns) {
-        final cell = cells[column.identity];
+      _fillRowCells(document, row, displayTrie, cells, flatten);
+      for (var i = 0; i < columns.length; i++) {
+        final cell = cells[i];
         if (cell == null || cell.isCollection || cell.isCircularReference) {
           continue;
         }
-        if (pattern.hasMatch(_cellValueText(cell))) {
-          matches.add(
-            JsonTableSearchMatch(
-              rowId: row.id,
-              columnIdentity: column.identity,
-            ),
-          );
+        if (matchesText(_cellValueText(cell))) {
+          recordMatch(row.id, columns[i].identity);
         }
       }
     }
-    return (matches: matches, error: null);
+    return (matches: matches, matchedCells: matchedCells, error: patternError);
+  }
+
+  void _clearNoticeAndMutate(void Function() mutateSession) {
+    final hadNotice = _noticeMessage != null;
+    _noticeMessage = null;
+    final rev = _viewRevision.value;
+    mutateSession();
+    if (hadNotice && _viewRevision.value == rev) {
+      _viewRevision.value++;
+    }
   }
 
   /// Opens the Table Find panel (committing/discarding a cell edit first
@@ -2313,10 +2548,11 @@ class _JsonTableState extends State<JsonTable> {
   void _openTableFind({bool replace = false}) {
     if (!_leaveCell()) return;
     final wasVisible = _session.searchVisible;
+    final rev = _viewRevision.value;
     _session.setSearchVisible(true);
     if (replace && !widget.readOnly) _replaceExpanded = true;
     if (!wasVisible) widget.onSearchVisibilityChanged?.call(true);
-    setState(() {});
+    if (_viewRevision.value == rev) _viewRevision.value++;
     _focusTableFindField();
   }
 
@@ -2338,40 +2574,35 @@ class _JsonTableState extends State<JsonTable> {
   /// Closes the Find panel, clearing the query (and thus any row filter).
   void _closeTableFind() {
     if (!_session.searchVisible) return;
+    final rev = _viewRevision.value;
     _session.setSearchVisible(false);
     _session.setSearchQuery('');
     _searchText.clear();
     _replaceExpanded = false;
     _noticeMessage = null;
     widget.onSearchVisibilityChanged?.call(false);
-    setState(() {});
+    if (_viewRevision.value == rev) _viewRevision.value++;
     _searchFocus.unfocus();
     if (_editingColumn == null) _cellFocus.unfocus();
   }
 
   void _onTableFindQuery(String query) {
-    _session.setSearchQuery(query);
-    _noticeMessage = null;
-    setState(() {});
+    _clearNoticeAndMutate(() => _session.setSearchQuery(query));
     _revealTableMatch();
   }
 
   void _onTableFindOptions(JsonSearchOptions options) {
-    _session.setSearchOptions(options);
-    _noticeMessage = null;
-    setState(() {});
+    _clearNoticeAndMutate(() => _session.setSearchOptions(options));
     _revealTableMatch();
   }
 
   void _nextTableMatch() {
     _session.nextSearchMatch();
-    setState(() {});
     _revealTableMatch();
   }
 
   void _previousTableMatch() {
     _session.previousSearchMatch();
-    setState(() {});
     _revealTableMatch();
   }
 
@@ -2407,15 +2638,20 @@ class _JsonTableState extends State<JsonTable> {
 
   /// Resolves a search [match] against the current document.
   ({JsonNode row, _TableColumn column, JsonNode? cell})? _resolveTableMatch(
-    JsonTableSearchMatch match,
-  ) {
+    JsonTableSearchMatch match, {
+    Map<String, _TableColumn>? columnByIdentity,
+  }) {
     final document = _doc.document;
     final row = document.nodeById(match.rowId);
     _TableColumn? column;
-    for (final candidate in _lastColumns) {
-      if (candidate.identity == match.columnIdentity) {
-        column = candidate;
-        break;
+    if (columnByIdentity != null) {
+      column = columnByIdentity[match.columnIdentity];
+    } else {
+      for (final candidate in _lastColumns) {
+        if (candidate.identity == match.columnIdentity) {
+          column = candidate;
+          break;
+        }
       }
     }
     if (row == null || column == null) return null;
@@ -2434,21 +2670,36 @@ class _JsonTableState extends State<JsonTable> {
   /// One cell's replacement plan: substituted text, typed value, count.
   ({Object? value, int count})? _planTableReplacement(
     JsonNode cell,
-    String replacement,
-  ) {
+    String replacement, {
+    RegExp? compiledPattern,
+    JsonEditorStrings? strings,
+  }) {
     final original = _cellValueText(cell);
-    final substituted = replaceAllTextMatches(
-      original,
-      _session.searchQuery,
-      replacement,
-      _session.searchOptions,
-    );
+    final options = _session.searchOptions;
+    final ({String text, int count}) substituted;
+    if (compiledPattern != null) {
+      final result = replaceAllWithPattern(
+        original,
+        compiledPattern,
+        replacement,
+        regex: options.regex,
+      );
+      substituted = (text: result.text, count: result.count);
+    } else {
+      final result = replaceAllTextMatches(
+        original,
+        _session.searchQuery,
+        replacement,
+        options,
+      );
+      substituted = (text: result.text, count: result.count);
+    }
     if (substituted.count == 0 || substituted.text == original) return null;
     final parsed = parseJsonInlineValue(
       text: substituted.text,
       node: cell,
       typing: widget.options.valueTyping,
-      strings: _resolveStrings(context),
+      strings: strings ?? _resolveStrings(context),
     );
     if (!parsed.isValid) return null;
     return (value: parsed.value, count: substituted.count);
@@ -2540,10 +2791,35 @@ class _JsonTableState extends State<JsonTable> {
         JsonTableEditFailure.noSearchMatch,
       );
     }
+    final query = _session.searchQuery;
+    if (query.isEmpty) {
+      return const JsonTableEditResult.failure(
+        JsonTableEditFailure.noSearchMatch,
+      );
+    }
+    final compiled = compileSearchPattern(
+      query,
+      _session.searchOptions,
+      dotAll: true,
+    );
+    final compiledPattern = compiled.regExp;
+    if (compiledPattern == null) {
+      return JsonTableEditResult.failure(
+        JsonTableEditFailure.rejected,
+        message: compiled.error,
+      );
+    }
+    final strings = _resolveStrings(context);
+    final columnByIdentity = <String, _TableColumn>{
+      for (final column in _lastColumns) column.identity: column,
+    };
     final edits = <JsonEdit>[];
     var total = 0;
     for (final match in snapshot) {
-      final resolved = _resolveTableMatch(match);
+      final resolved = _resolveTableMatch(
+        match,
+        columnByIdentity: columnByIdentity,
+      );
       if (resolved == null) {
         return const JsonTableEditResult.failure(
           JsonTableEditFailure.noSearchMatch,
@@ -2561,7 +2837,12 @@ class _JsonTableState extends State<JsonTable> {
           message: _noticeMessage,
         );
       }
-      final plan = _planTableReplacement(cell, replacement);
+      final plan = _planTableReplacement(
+        cell,
+        replacement,
+        compiledPattern: compiledPattern,
+        strings: strings,
+      );
       if (plan == null) {
         _rejectTableReplace(rowNumber, resolved.column.label);
         return JsonTableEditResult.failure(
@@ -2580,7 +2861,10 @@ class _JsonTableState extends State<JsonTable> {
     final result = _doc.applyEdits(edits);
     if (!result.applied) {
       widget.onEditRejected?.call(result);
-      final first = _resolveTableMatch(snapshot.first);
+      final first = _resolveTableMatch(
+        snapshot.first,
+        columnByIdentity: columnByIdentity,
+      );
       if (first != null) {
         _rejectTableReplace(
           (first.row.arrayIndex ?? 0) + 1,
@@ -2607,38 +2891,37 @@ class _JsonTableState extends State<JsonTable> {
   /// in displayed order.
   void _onRowCheckboxChanged(JsonNode row, bool shift) {
     if (!widget.options.enableRowSelection) return;
-    _noticeMessage = null;
-    if (shift && _session.selectionAnchorId != null) {
-      final anchorIndex = _lastDisplayedRows.indexWhere(
-        (r) => r.id == _session.selectionAnchorId,
-      );
-      final rowIndex = _lastDisplayedRows.indexWhere((r) => r.id == row.id);
-      if (anchorIndex >= 0 && rowIndex >= 0) {
-        final lo = math.min(anchorIndex, rowIndex);
-        final hi = math.max(anchorIndex, rowIndex);
-        _session.selectRows([
-          for (var i = lo; i <= hi; i++) _lastDisplayedRows[i].id,
-        ]);
-        setState(() {});
-        return;
+    _clearNoticeAndMutate(() {
+      if (shift && _session.selectionAnchorId != null) {
+        final anchorIndex = _lastDisplayedRows.indexWhere(
+          (r) => r.id == _session.selectionAnchorId,
+        );
+        final rowIndex = _lastDisplayedRows.indexWhere((r) => r.id == row.id);
+        if (anchorIndex >= 0 && rowIndex >= 0) {
+          final lo = math.min(anchorIndex, rowIndex);
+          final hi = math.max(anchorIndex, rowIndex);
+          _session.selectRows([
+            for (var i = lo; i <= hi; i++) _lastDisplayedRows[i].id,
+          ]);
+          return;
+        }
       }
-    }
-    _session.toggleRowSelection(row.id);
-    setState(() {});
+      _session.toggleRowSelection(row.id);
+    });
   }
 
   /// Header checkbox: selects every filtered (displayed) row, or clears
   /// the selection when every displayed row is already selected.
   void _toggleSelectAllFiltered() {
     if (!widget.options.enableRowSelection) return;
-    _noticeMessage = null;
-    final displayed = _lastDisplayedRows;
-    if (_headerCheckboxAllSelected(displayed)) {
-      _session.clearRowSelection();
-    } else {
-      _session.selectAllDisplayedRows();
-    }
-    setState(() {});
+    _clearNoticeAndMutate(() {
+      final displayed = _lastDisplayedRows;
+      if (_headerCheckboxAllSelected(displayed)) {
+        _session.clearRowSelection();
+      } else {
+        _session.selectAllDisplayedRows();
+      }
+    });
   }
 
   /// Selects every currently displayed row (the headless
@@ -2718,13 +3001,12 @@ class _JsonTableState extends State<JsonTable> {
   String? _effectiveCopyIndent(String? indent) =>
       indent ?? widget.options.copyIndent;
 
-  String _encodeRowsAsArray(List<JsonNode> rows, String? indent) {
-    final document = _doc.document;
-    final values = [for (final row in rows) document.subtreeJsonValue(row)];
-    return indent == null || indent.isEmpty
-        ? jsonEncode(values)
-        : JsonEncoder.withIndent(indent).convert(values);
-  }
+  String _encodeRowsAsArray(List<JsonNode> rows, String? indent) =>
+      encodeJsonArray(
+        _doc.document.nodes,
+        rows,
+        indent: indent == null || indent.isEmpty ? null : indent,
+      );
 
   /// The active displayed row, or `null` (the toolbar Copy fallback).
   JsonNode? _activeDisplayedRow() {
@@ -2877,8 +3159,14 @@ class _JsonTableState extends State<JsonTable> {
     required List<JsonNode> displayedRows,
     required Color foreground,
   }) {
-    final rows = _selectedRowsInDisplayOrder(displayedRows);
-    if (rows.isEmpty) return const SizedBox.shrink();
+    final selected = _session.selectedRowIds;
+    var selectedCount = 0;
+    if (selected.isNotEmpty) {
+      for (final row in displayedRows) {
+        if (selected.contains(row.id)) selectedCount++;
+      }
+    }
+    if (selectedCount == 0) return const SizedBox.shrink();
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final paletteBg = style.palette.background;
     final surface = paletteBg != null && paletteBg.a > 0
@@ -2945,7 +3233,7 @@ class _JsonTableState extends State<JsonTable> {
                         child: Semantics(
                           liveRegion: true,
                           child: Text(
-                            strings.selectedCount(rows.length),
+                            strings.selectedCount(selectedCount),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -2963,10 +3251,7 @@ class _JsonTableState extends State<JsonTable> {
                       action(
                         icon: style.icons.selectAll,
                         label: strings.selectAll,
-                        onPressed: () {
-                          _session.selectAllDisplayedRows();
-                          setState(() {});
-                        },
+                        onPressed: () => _session.selectAllDisplayedRows(),
                       ),
                       const SizedBox(width: 2),
                       action(
@@ -2998,11 +3283,9 @@ class _JsonTableState extends State<JsonTable> {
                         tooltip: strings.clearSelection,
                         iconOnly: true,
                         style: style,
-                        onPressed: () {
-                          _noticeMessage = null;
-                          _session.clearRowSelection();
-                          setState(() {});
-                        },
+                        onPressed: () => _clearNoticeAndMutate(
+                          () => _session.clearRowSelection(),
+                        ),
                       ),
                     ],
                   ),
@@ -3026,23 +3309,18 @@ class _JsonTableState extends State<JsonTable> {
         : defaultBar;
     final builder = widget.selectionBarBuilder;
     if (builder == null) return builtBar;
+    final rows = _selectedRowsInDisplayOrder(displayedRows);
     return builder(
       context,
       JsonTableSelectionBarDetails(
         session: _session,
-        selectionCount: rows.length,
+        selectionCount: selectedCount,
         displayedRows: List<JsonNode>.unmodifiable(displayedRows),
         selectedRows: List<JsonNode>.unmodifiable(rows),
         copySelection: () => unawaited(_copySelectedRows()),
-        selectAll: () {
-          _session.selectAllDisplayedRows();
-          setState(() {});
-        },
-        clearSelection: () {
-          _noticeMessage = null;
-          _session.clearRowSelection();
-          setState(() {});
-        },
+        selectAll: () => _session.selectAllDisplayedRows(),
+        clearSelection: () =>
+            _clearNoticeAndMutate(() => _session.clearRowSelection()),
         duplicateSelection: editable ? _session.duplicateSelectedRows : null,
         removeSelection: editable ? _session.removeSelectedRows : null,
         placement: placement,
@@ -3100,7 +3378,8 @@ class _JsonTableState extends State<JsonTable> {
     required List<JsonNode> rows,
     required List<JsonNode> displayedRows,
   }) {
-    final targetPath = document.formatPath(target);
+    final targetPath =
+        _session.formattedTargetPath ?? document.formatPath(target);
     final filtered = displayedRows.length != rows.length;
     void copyPath() {
       unawaited(_copyPath(target));
@@ -3191,7 +3470,7 @@ class _JsonTableState extends State<JsonTable> {
       child: JsonEditorMenuAnchor(
         alignment: AlignmentDirectional.topStart,
         style: style,
-        items: [
+        itemsBuilder: (context) => [
           for (final node in targets)
             JsonEditorMenuItem(
               label: labelFor(node),
@@ -3245,12 +3524,16 @@ class _JsonTableState extends State<JsonTable> {
     required List<JsonNode> displayedRows,
   }) {
     final doc = _doc;
-    final selectedRows = _session.hasRowSelection
-        ? _selectedRowsInDisplayOrder(displayedRows)
-        : const <JsonNode>[];
+    var selectedCount = 0;
+    if (_session.hasRowSelection) {
+      final selected = _session.selectedRowIds;
+      for (final row in displayedRows) {
+        if (selected.contains(row.id)) selectedCount++;
+      }
+    }
     JsonNode? activeRow;
     final activeId = _session.activeRowId;
-    if (selectedRows.isEmpty && activeId != null) {
+    if (selectedCount == 0 && activeId != null) {
       for (final row in displayedRows) {
         if (row.id == activeId) {
           activeRow = row;
@@ -3258,9 +3541,9 @@ class _JsonTableState extends State<JsonTable> {
         }
       }
     }
-    final hasSelection = selectedRows.isNotEmpty;
+    final hasSelection = selectedCount > 0;
     final copyLabel = hasSelection
-        ? strings.copySelectedCount(selectedRows.length)
+        ? strings.copySelectedCount(selectedCount)
         : strings.copyRow;
     final copyEnabled = hasSelection || activeRow != null;
     final commands = <JsonEditorCommand>[
@@ -3367,6 +3650,7 @@ class _JsonTableState extends State<JsonTable> {
     _stageDiscoveredColumns = null;
     _stageDisplayColumnSource = null;
     _stageDisplayColumns = null;
+    _stageDisplayColumnTrie = null;
     _stageSortRows = null;
     _stageSortColumns = null;
     _stageSortIdentity = null;
@@ -3402,7 +3686,18 @@ class _JsonTableState extends State<JsonTable> {
     _stageTargetId = target.id;
     _stageTargetPath = _session.targetPath;
     _rowExtractionCount++;
-    return _stageRows = document.childrenOf(target).toList();
+    final nodes = document.nodes;
+    final rows = <JsonNode>[];
+    var index = target.flatIndex + 1;
+    final end = math.min(target.subtreeEndIndex, nodes.length);
+    while (index < end) {
+      final child = nodes[index];
+      rows.add(child);
+      index = child.isCollection && child.subtreeEndIndex >= index
+          ? child.subtreeEndIndex + 1
+          : index + 1;
+    }
+    return _stageRows = rows;
   }
 
   /// Discovered columns, reused while the source rows and flattening are
@@ -3423,20 +3718,27 @@ class _JsonTableState extends State<JsonTable> {
     return _stageDiscoveredColumns = _collectColumns(document, rows);
   }
 
-  /// Columns after the [JsonTableOptions.maxColumns] cap.
-  List<_TableColumn> _stagedDisplayColumns(List<_TableColumn> all) {
+  /// Columns after the [JsonTableOptions.maxColumns] cap, paired with
+  /// their segment prefix trie.
+  (List<_TableColumn>, _ColumnTrieNode) _stagedDisplayColumns(
+    List<_TableColumn> all,
+  ) {
     final maxColumns = widget.options.maxColumns;
     final cached = _stageDisplayColumns;
+    final cachedTrie = _stageDisplayColumnTrie;
     if (cached != null &&
+        cachedTrie != null &&
         identical(_stageDisplayColumnSource, all) &&
         _stageDisplayMaxColumns == maxColumns) {
-      return cached;
+      return (cached, cachedTrie);
     }
     _stageDisplayColumnSource = all;
     _stageDisplayMaxColumns = maxColumns;
-    return _stageDisplayColumns = all.length > maxColumns
-        ? all.sublist(0, maxColumns)
-        : all;
+    final display = all.length > maxColumns ? all.sublist(0, maxColumns) : all;
+    final trie = _buildColumnTrie(display);
+    _stageDisplayColumns = display;
+    _stageDisplayColumnTrie = trie;
+    return (display, trie);
   }
 
   /// Sorted rows, reused while rows, columns, and sort inputs are unchanged.
@@ -3466,10 +3768,16 @@ class _JsonTableState extends State<JsonTable> {
 
   /// Search result, reused while rows, columns, query, options, and scope
   /// are unchanged (a filter-only toggle reuses it without rescanning).
-  ({List<JsonTableSearchMatch> matches, String? error}) _stagedTableMatches(
+  ({
+    List<JsonTableSearchMatch> matches,
+    Map<JsonNodeId, Set<String>>? matchedCells,
+    String? error,
+  })
+  _stagedTableMatches(
     JsonDocument document,
     List<JsonNode> sortedRows,
     List<_TableColumn> columns,
+    _ColumnTrieNode displayTrie,
   ) {
     final cached = _stageMatches;
     if (cached != null &&
@@ -3486,7 +3794,27 @@ class _JsonTableState extends State<JsonTable> {
     _stageMatchOptions = _session.searchOptions;
     _stageMatchScope = _session.searchColumnIdentity;
     if (_session.searchQuery.isNotEmpty) _matchComputationCount++;
-    return _stageMatches = _computeTableMatches(document, sortedRows, columns);
+    return _stageMatches = _computeTableMatches(
+      document,
+      sortedRows,
+      columns,
+      displayTrie,
+    );
+  }
+
+  static final RegExp _labelNeedsQuoting = RegExp(r'[.\[\]]');
+
+  static _ColumnTrieNode _buildColumnTrie(List<_TableColumn> columns) {
+    final root = _ColumnTrieNode();
+    for (var i = 0; i < columns.length; i++) {
+      var node = root;
+      for (final segment in columns[i].segments) {
+        final children = node.children ??= <Object, _ColumnTrieNode>{};
+        node = children.putIfAbsent(segment, _ColumnTrieNode.new);
+      }
+      node.columnIndex = i;
+    }
+    return root;
   }
 
   List<_TableColumn> _collectColumns(
@@ -3494,35 +3822,142 @@ class _JsonTableState extends State<JsonTable> {
     List<JsonNode> rows,
   ) {
     final ordered = <_TableColumn>[];
-    final seen = <String>{};
+    final rootTrie = _ColumnTrieNode();
+    final flatten = widget.options.flattenNested;
+    final nodes = document.nodes;
+    final segments = <Object>[];
+    final stack = <_TableWalkFrame>[];
     for (final row in rows) {
-      _walkLeaves(document, row, widget.options.flattenNested, (
-        node,
-        segments,
-      ) {
-        if (segments.isEmpty) return;
-        final identity = _identityForSegments(segments);
-        if (seen.add(identity)) {
-          ordered.add(
-            _TableColumn(
-              List<Object>.of(segments),
-              _labelFor(segments),
-              identity,
+      if (!row.isCollection || row.isCircularReference || row.childCount == 0) {
+        continue;
+      }
+      stack.add(
+        _TableWalkFrame(
+          index: row.flatIndex + 1,
+          end: math.min(row.subtreeEndIndex, nodes.length),
+          depth: 1,
+          trie: rootTrie,
+          hasSegment: false,
+        ),
+      );
+      while (stack.isNotEmpty) {
+        final frame = stack.last;
+        if (frame.index >= frame.end) {
+          stack.removeLast();
+          if (frame.hasSegment) segments.removeLast();
+          continue;
+        }
+        final idx = frame.index;
+        final child = nodes[idx];
+        frame.index = child.isCollection && child.subtreeEndIndex >= idx
+            ? child.subtreeEndIndex + 1
+            : idx + 1;
+        final segment = child.key ?? child.arrayIndex;
+        if (segment == null) continue;
+        final children = frame.trie.children ??= <Object, _ColumnTrieNode>{};
+        final childTrie = children.putIfAbsent(segment, _ColumnTrieNode.new);
+        final isLeaf =
+            !child.isCollection ||
+            child.isCircularReference ||
+            child.childCount == 0 ||
+            frame.depth >= _kTableMaxFlattenDepth ||
+            !flatten;
+        if (isLeaf) {
+          if (childTrie.columnIndex < 0) {
+            childTrie.columnIndex = ordered.length;
+            segments.add(segment);
+            ordered.add(
+              _TableColumn(
+                List<Object>.of(segments),
+                _labelFor(segments),
+                _identityForSegments(segments),
+              ),
+            );
+            segments.removeLast();
+          }
+        } else {
+          segments.add(segment);
+          stack.add(
+            _TableWalkFrame(
+              index: child.flatIndex + 1,
+              end: math.min(child.subtreeEndIndex, nodes.length),
+              depth: frame.depth + 1,
+              trie: childTrie,
+              hasSegment: true,
             ),
           );
         }
-      });
+      }
     }
     return ordered;
   }
 
-  Map<String, JsonNode> _cellsForRow(JsonDocument document, JsonNode row) {
-    final cells = <String, JsonNode>{};
-    _walkLeaves(document, row, widget.options.flattenNested, (node, segments) {
-      if (segments.isEmpty) return;
-      cells[_identityForSegments(segments)] = node;
-    });
-    return cells;
+  void _fillRowCells(
+    JsonDocument document,
+    JsonNode row,
+    _ColumnTrieNode rootTrie,
+    List<JsonNode?> out,
+    bool flatten,
+  ) {
+    out.fillRange(0, out.length, null);
+    if (!row.isCollection ||
+        row.isCircularReference ||
+        row.childCount == 0 ||
+        rootTrie.children == null) {
+      return;
+    }
+    final nodes = document.nodes;
+    final stack = _walkStack..clear();
+    try {
+      stack.add(
+        _TableWalkFrame(
+          index: row.flatIndex + 1,
+          end: math.min(row.subtreeEndIndex, nodes.length),
+          depth: 1,
+          trie: rootTrie,
+          hasSegment: false,
+        ),
+      );
+      while (stack.isNotEmpty) {
+        final frame = stack.last;
+        if (frame.index >= frame.end) {
+          stack.removeLast();
+          continue;
+        }
+        final idx = frame.index;
+        final child = nodes[idx];
+        frame.index = child.isCollection && child.subtreeEndIndex >= idx
+            ? child.subtreeEndIndex + 1
+            : idx + 1;
+        final segment = child.key ?? child.arrayIndex;
+        if (segment == null) continue;
+        final nextTrie = frame.trie.children?[segment];
+        if (nextTrie == null) continue;
+        final isLeaf =
+            !child.isCollection ||
+            child.isCircularReference ||
+            child.childCount == 0 ||
+            frame.depth >= _kTableMaxFlattenDepth ||
+            !flatten;
+        if (isLeaf) {
+          if (nextTrie.columnIndex >= 0) {
+            out[nextTrie.columnIndex] = child;
+          }
+        } else if (nextTrie.children != null) {
+          stack.add(
+            _TableWalkFrame(
+              index: child.flatIndex + 1,
+              end: math.min(child.subtreeEndIndex, nodes.length),
+              depth: frame.depth + 1,
+              trie: nextTrie,
+              hasSegment: false,
+            ),
+          );
+        }
+      }
+    } finally {
+      stack.clear();
+    }
   }
 
   List<JsonNode> _sortedRows(
@@ -3533,49 +3968,27 @@ class _JsonTableState extends State<JsonTable> {
     final identity = _sortIdentity;
     final column = identity == null ? null : columnByIdentity[identity];
     if (column == null) return rows;
-    final sorted = [...rows];
-    final values = <JsonNodeId, Object?>{};
-    for (final row in rows) {
-      final cell = _resolveSegments(document, row, column.segments);
-      values[row.id] = cell == null ? null : document.subtreeJsonValue(cell);
-    }
-    int cellCompare(JsonNode a, JsonNode b) {
-      final result = _compareJsonValues(values[a.id], values[b.id]);
-      if (result == 0) return a.flatIndex.compareTo(b.flatIndex);
+    final entries = <({JsonNode row, Object? key})>[
+      for (final row in rows)
+        () {
+          final cell = _resolveSegments(document, row, column.segments);
+          final Object? key;
+          if (cell == null) {
+            key = null;
+          } else if (!cell.isCollection && !cell.isCircularReference) {
+            key = cell.value;
+          } else {
+            key = document.subtreeJsonValue(cell);
+          }
+          return (row: row, key: key);
+        }(),
+    ];
+    entries.sort((a, b) {
+      final result = _compareJsonValues(a.key, b.key);
+      if (result == 0) return a.row.flatIndex.compareTo(b.row.flatIndex);
       return _sortAscending ? result : -result;
-    }
-
-    sorted.sort(cellCompare);
-    return sorted;
-  }
-
-  /// Visits every leaf under [root] with its path segments from [root].
-  ///
-  /// With flattening, collections expand up to [_kTableMaxFlattenDepth].
-  /// Empty collections and circular references
-  /// are leaves. Without, only [root]'s direct children are leaves.
-  static void _walkLeaves(
-    JsonDocument document,
-    JsonNode root,
-    bool flatten,
-    void Function(JsonNode node, List<Object> segments) visit,
-  ) {
-    final stack = [(root, <Object>[])];
-    while (stack.isNotEmpty) {
-      final (node, prefix) = stack.removeLast();
-      if (!node.isCollection ||
-          node.isCircularReference ||
-          node.childCount == 0 ||
-          prefix.length >= _kTableMaxFlattenDepth ||
-          (!flatten && prefix.isNotEmpty)) {
-        visit(node, prefix);
-        continue;
-      }
-      for (final child in document.childrenOf(node).toList().reversed) {
-        final segment = child.key ?? child.arrayIndex;
-        if (segment != null) stack.add((child, [...prefix, segment]));
-      }
-    }
+    });
+    return [for (final entry in entries) entry.row];
   }
 
   static String _identityForSegments(List<Object> segments) =>
@@ -3587,7 +4000,7 @@ class _JsonTableState extends State<JsonTable> {
       if (segment is int) {
         buffer.write('[$segment]');
       } else if ((segment as String).isEmpty ||
-          segment.contains(RegExp(r'[.\[\]]'))) {
+          segment.contains(_labelNeedsQuoting)) {
         buffer.write('[${jsonEncode(segment)}]');
       } else {
         if (buffer.isNotEmpty) buffer.write('.');
@@ -3603,12 +4016,19 @@ class _JsonTableState extends State<JsonTable> {
     Object segment,
   ) {
     if (!parent.isCollection) return null;
-    for (final child in document.childrenOf(parent)) {
+    final nodes = document.nodes;
+    var index = parent.flatIndex + 1;
+    final end = math.min(parent.subtreeEndIndex, nodes.length);
+    while (index < end) {
+      final child = nodes[index];
       if (segment is String
           ? child.key == segment
           : child.arrayIndex == segment) {
         return child;
       }
+      index = child.isCollection && child.subtreeEndIndex >= index
+          ? child.subtreeEndIndex + 1
+          : index + 1;
     }
     return null;
   }
@@ -3628,6 +4048,168 @@ class _JsonTableState extends State<JsonTable> {
   }
 }
 
+/// Iterative stack frame for [_JsonTableState._collectColumns] and
+/// [_JsonTableState._fillRowCells].
+class _TableWalkFrame {
+  _TableWalkFrame({
+    required this.index,
+    required this.end,
+    required this.depth,
+    required this.trie,
+    required this.hasSegment,
+  });
+
+  int index;
+  final int end;
+  final int depth;
+  final _ColumnTrieNode trie;
+  final bool hasSegment;
+}
+
+/// Row and cell styles, scalers, and decorations shared by every visible
+/// [_JsonTreeTableRow] during a single grid build pass.
+class _TableRowThemeData {
+  const _TableRowThemeData({
+    required this.scheme,
+    required this.textScaler,
+    required this.scaledBaseFont,
+    required this.foreground,
+    required this.muted,
+    required this.baseBg,
+    required this.hoverColor,
+    required this.numberStyle,
+    required this.indexTextStyle,
+    required this.missingEditableStyle,
+    required this.missingReadOnlyStyle,
+    required this.hiddenCountStyle,
+    required this.defaultCellDecoration,
+    required this.matchCellDecoration,
+    required this.activeMatchCellDecoration,
+    required this.editingCellDecoration,
+    required this.collectionDecoration,
+    required this.indexCellDecoration,
+    required this.rowPlainDecoration,
+    required this.rowAlternateDecoration,
+    required this.rowSelectedDecoration,
+    required this.rowActiveDecoration,
+    required this.rowHoverDecoration,
+  });
+
+  factory _TableRowThemeData.from({
+    required ColorScheme scheme,
+    required TextScaler textScaler,
+    required double scaledBaseFont,
+    required JsonEditorStyle style,
+    required Color foreground,
+    required Color muted,
+    required Color borderColor,
+    required TextStyle cellTextStyle,
+    required Color activeColor,
+  }) {
+    final paletteBg = style.palette.background;
+    final baseBg = (paletteBg != null && paletteBg.a > 0)
+        ? paletteBg
+        : scheme.surface;
+    final hoverColor =
+        style.palette.hoverFill ?? foreground.withValues(alpha: 0.05);
+    final defaultBorder = BorderDirectional(
+      end: BorderSide(color: borderColor),
+    );
+    final matchFillColor = style.palette.matchFill ?? scheme.primaryContainer;
+    final currentMatchFillColor =
+        style.palette.currentMatchFill ?? activeColor.withValues(alpha: 0.25);
+    final rowBottomBorder = Border(bottom: BorderSide(color: borderColor));
+    return _TableRowThemeData(
+      scheme: scheme,
+      textScaler: textScaler,
+      scaledBaseFont: scaledBaseFont,
+      foreground: foreground,
+      muted: muted,
+      baseBg: baseBg,
+      hoverColor: hoverColor,
+      numberStyle: style.numberTextStyle.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+      indexTextStyle: cellTextStyle.copyWith(
+        color: muted,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+      missingEditableStyle: cellTextStyle.copyWith(
+        color: cellTextStyle.color?.withValues(alpha: 0.45),
+      ),
+      missingReadOnlyStyle: cellTextStyle.copyWith(
+        color: cellTextStyle.color?.withValues(alpha: 0.35),
+      ),
+      hiddenCountStyle: TextStyle(color: muted),
+      defaultCellDecoration: BoxDecoration(border: defaultBorder),
+      matchCellDecoration: BoxDecoration(
+        color: matchFillColor.withValues(alpha: 0.22),
+        border: defaultBorder,
+      ),
+      activeMatchCellDecoration: BoxDecoration(
+        color: currentMatchFillColor.withValues(alpha: 0.35),
+        border: Border.all(color: activeColor, width: 1.5),
+      ),
+      editingCellDecoration: BoxDecoration(
+        color: activeColor.withValues(alpha: 0.12),
+        border: Border.all(color: activeColor, width: 1.5),
+      ),
+      collectionDecoration: BoxDecoration(
+        color: foreground.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      indexCellDecoration: BoxDecoration(
+        color: foreground.withValues(alpha: 0.035),
+        border: defaultBorder,
+      ),
+      rowPlainDecoration: BoxDecoration(
+        color: Colors.transparent,
+        border: rowBottomBorder,
+      ),
+      rowAlternateDecoration: BoxDecoration(
+        color: foreground.withValues(alpha: 0.028),
+        border: rowBottomBorder,
+      ),
+      rowSelectedDecoration: BoxDecoration(
+        color: Color.alphaBlend(style.palette.selectionFill, baseBg),
+        border: rowBottomBorder,
+      ),
+      rowActiveDecoration: BoxDecoration(
+        color: Color.alphaBlend(activeColor.withValues(alpha: 0.07), baseBg),
+        border: rowBottomBorder,
+      ),
+      rowHoverDecoration: BoxDecoration(
+        color: Color.alphaBlend(hoverColor, baseBg),
+        border: rowBottomBorder,
+      ),
+    );
+  }
+
+  final ColorScheme scheme;
+  final TextScaler textScaler;
+  final double scaledBaseFont;
+  final Color foreground;
+  final Color muted;
+  final Color baseBg;
+  final Color hoverColor;
+  final TextStyle numberStyle;
+  final TextStyle indexTextStyle;
+  final TextStyle missingEditableStyle;
+  final TextStyle missingReadOnlyStyle;
+  final TextStyle hiddenCountStyle;
+  final BoxDecoration defaultCellDecoration;
+  final BoxDecoration matchCellDecoration;
+  final BoxDecoration activeMatchCellDecoration;
+  final BoxDecoration editingCellDecoration;
+  final BoxDecoration collectionDecoration;
+  final BoxDecoration indexCellDecoration;
+  final BoxDecoration rowPlainDecoration;
+  final BoxDecoration rowAlternateDecoration;
+  final BoxDecoration rowSelectedDecoration;
+  final BoxDecoration rowActiveDecoration;
+  final BoxDecoration rowHoverDecoration;
+}
+
 /// One table row with a reserved trailing action area.
 class _JsonTreeTableRow extends StatefulWidget {
   const _JsonTreeTableRow({
@@ -3641,8 +4223,10 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.readOnly,
     required this.columnWidth,
     required this.cellTextStyle,
-    required this.borderColor,
-    required this.editingColumn,
+    required this.rowTheme,
+    required this.editingColumnIndex,
+    required this.colRangeTick,
+    required this.visibleColRange,
     required this.editor,
     required this.activeColor,
     required this.showRowActions,
@@ -3674,15 +4258,17 @@ class _JsonTreeTableRow extends StatefulWidget {
 
   final JsonNode rowNode;
   final List<_TableColumn> columns;
-  final Map<String, JsonNode> cells;
+  final List<JsonNode?> cells;
   final int hiddenCount;
   final JsonEditorStyle style;
   final JsonEditorStrings strings;
   final bool readOnly;
   final double columnWidth;
   final TextStyle cellTextStyle;
-  final Color borderColor;
-  final String? editingColumn;
+  final _TableRowThemeData rowTheme;
+  final int? editingColumnIndex;
+  final ValueListenable<int> colRangeTick;
+  final ({int start, int end}) Function() visibleColRange;
   final Widget Function()? editor;
   final Color activeColor;
   final bool showRowActions;
@@ -3734,19 +4320,22 @@ class _JsonTreeTableRow extends StatefulWidget {
 class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
   bool _hovered = false;
   bool _focused = false;
-  final _actionKey = GlobalKey();
-  final _indexKey = GlobalKey();
   String? _copiedKind;
   Timer? _copyTimer;
 
   static const _feedbackDuration = Duration(milliseconds: 1500);
 
-  bool get _editingThisRow => widget.editingColumn != null;
+  bool get _editingThisRow => widget.editingColumnIndex != null;
 
-  bool get _hasEditableCell => widget.columns.any((column) {
-    final cell = widget.cells[column.identity];
-    return cell != null && widget.canEditCell(column, cell);
-  });
+  bool get _hasEditableCell {
+    final columns = widget.columns;
+    final cells = widget.cells;
+    for (var i = 0; i < columns.length; i++) {
+      final cell = cells[i];
+      if (cell != null && widget.canEditCell(columns[i], cell)) return true;
+    }
+    return false;
+  }
 
   bool get _showActions =>
       widget.showRowActions &&
@@ -3791,7 +4380,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
   }
 
   Future<void> _showMoreMenu({
-    bool fromIndex = false,
+    required BuildContext anchorContext,
     bool touchKind = false,
   }) async {
     final row = widget.rowNode;
@@ -3805,8 +4394,8 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       await _showActionSheet(row);
       return;
     }
-    final anchor = (fromIndex ? _indexKey : _actionKey).currentContext
-        ?.findRenderObject();
+    if (!anchorContext.mounted) return;
+    final anchor = anchorContext.findRenderObject();
     if (anchor is! RenderBox || !anchor.hasSize) return;
     final overlay =
         Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
@@ -3943,66 +4532,144 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     );
   }
 
-  Widget _buildActions(ColorScheme scheme) {
-    final style = widget.style;
-    final paletteBg = style.palette.background;
-    final baseBg = paletteBg != null && paletteBg.a > 0
-        ? paletteBg
-        : scheme.surface;
-    final foreground = style.palette.foreground ?? style.palette.bracket;
-    final hoverColor =
-        style.palette.hoverFill ?? foreground.withValues(alpha: 0.05);
+  Widget _buildActions() {
+    final rowTheme = widget.rowTheme;
     final effectiveBg = _hovered
-        ? Color.alphaBlend(hoverColor, baseBg)
-        : baseBg;
+        ? Color.alphaBlend(rowTheme.hoverColor, rowTheme.baseBg)
+        : rowTheme.baseBg;
     final editable = !widget.readOnly;
+    final canEditAny = editable && _hasEditableCell;
     final isNarrow = widget.viewportWidth < _kTableNarrowBreakpoint;
     return SelectionContainer.disabled(
-      key: _actionKey,
-      child: JsonTreeRowActions(
-        node: widget.rowNode,
-        style: style,
-        strings: widget.strings,
-        backgroundColor: effectiveBg,
-        height: widget.rowHeight,
-        onCopyValue: _copyValue,
-        onCopyPath: _copyPath,
-        copiedKind: _copiedKind,
-        isEditable: editable && _hasEditableCell,
-        isNarrow: isNarrow,
-        onEdit: editable && _hasEditableCell
-            ? () => widget.onEditFirstCell(widget.rowNode)
-            : null,
-        onInsert: widget.canAct(JsonEditAction.insertAfter)
-            ? () => widget.onInsertRowAfter(widget.rowNode)
-            : null,
-        onMore: editable ? _showMoreMenu : null,
+      child: Builder(
+        builder: (actionContext) => JsonTreeRowActions(
+          node: widget.rowNode,
+          style: widget.style,
+          strings: widget.strings,
+          backgroundColor: effectiveBg,
+          height: widget.rowHeight,
+          onCopyValue: _copyValue,
+          onCopyPath: _copyPath,
+          copiedKind: _copiedKind,
+          isEditable: canEditAny,
+          isNarrow: isNarrow,
+          onEdit: canEditAny
+              ? () => widget.onEditFirstCell(widget.rowNode)
+              : null,
+          onInsert: widget.canAct(JsonEditAction.insertAfter)
+              ? () => widget.onInsertRowAfter(widget.rowNode)
+              : null,
+          onMore: editable
+              ? () => _showMoreMenu(anchorContext: actionContext)
+              : null,
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final style = widget.style;
-    final scheme = Theme.of(context).colorScheme;
+    final rowTheme = widget.rowTheme;
     final row = widget.rowNode;
-    final foreground = style.palette.foreground ?? style.palette.bracket;
-    final muted = foreground.withValues(alpha: 0.6);
-    final hoverColor =
-        style.palette.hoverFill ?? foreground.withValues(alpha: 0.05);
-    final baseBg =
-        (style.palette.background != null && style.palette.background!.a > 0)
-        ? style.palette.background!
-        : scheme.surface;
-    final rowBackground = widget.rowSelected
-        ? Color.alphaBlend(style.palette.selectionFill, baseBg)
+    final rowDecoration = widget.rowSelected
+        ? rowTheme.rowSelectedDecoration
         : widget.isActiveRow && !_editingThisRow
-        ? Color.alphaBlend(widget.activeColor.withValues(alpha: 0.07), baseBg)
+        ? rowTheme.rowActiveDecoration
         : (_hovered || _focused) && !_editingThisRow
-        ? Color.alphaBlend(hoverColor, baseBg)
+        ? rowTheme.rowHoverDecoration
         : widget.alternate
-        ? foreground.withValues(alpha: 0.028)
-        : Colors.transparent;
+        ? rowTheme.rowAlternateDecoration
+        : rowTheme.rowPlainDecoration;
+
+    final colCount = widget.columns.length;
+    Widget buildCellAt(int columnIndex) => _buildCell(
+      columnIndex: columnIndex,
+      column: widget.columns[columnIndex],
+      cell: widget.cells[columnIndex],
+      rowTheme: rowTheme,
+    );
+
+    final Widget indexContent = DecoratedBox(
+      key: const ValueKey('jsonTableRowIndex'),
+      decoration: rowTheme.indexCellDecoration,
+      child: SizedBox(
+        width: widget.indexWidth,
+        height: widget.rowHeight,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (widget.selectionEnabled)
+              SizedBox(
+                width: 36,
+                height: widget.rowHeight,
+                child: Center(
+                  child: Focus(
+                    canRequestFocus: false,
+                    onKeyEvent: (node, event) {
+                      if (event is! KeyDownEvent) {
+                        return KeyEventResult.ignored;
+                      }
+                      final key = event.logicalKey;
+                      if (key == LogicalKeyboardKey.space ||
+                          key == LogicalKeyboardKey.enter) {
+                        widget.onRowCheckboxChanged(
+                          row,
+                          HardwareKeyboard.instance.isShiftPressed,
+                        );
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: Checkbox(
+                      key: ValueKey('jsonTableRowCheckbox-${row.id.index}'),
+                      value: widget.rowSelected,
+                      semanticLabel: widget.strings.selectRowLabel(
+                        (row.arrayIndex ?? 0) + 1,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: (_) => widget.onRowCheckboxChanged(
+                        row,
+                        HardwareKeyboard.instance.isShiftPressed,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Flexible(
+              child: Text(
+                '${(row.arrayIndex ?? 0) + 1}',
+                maxLines: 1,
+                style: rowTheme.indexTextStyle,
+              ),
+            ),
+            if (widget.showRowActions && (_hovered || _focused))
+              Icon(
+                Icons.arrow_drop_down_rounded,
+                size: 16,
+                color: rowTheme.muted,
+                semanticLabel: widget.strings.edit.moreActions,
+              ),
+          ],
+        ),
+      ),
+    );
+    final Widget indexCell = widget.showRowActions && widget.actionsEnabled
+        ? Builder(
+            builder: (indexContext) => MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) => _showMoreMenu(
+                  anchorContext: indexContext,
+                  touchKind: details.kind == PointerDeviceKind.touch,
+                ),
+                child: indexContent,
+              ),
+            ),
+          )
+        : indexContent;
+
     return Focus(
       canRequestFocus: false,
       onFocusChange: (focused) => setState(() => _focused = focused),
@@ -4012,102 +4679,75 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: widget.onRowTap,
-          child: Container(
-            decoration: BoxDecoration(
-              color: rowBackground,
-              border: Border(bottom: BorderSide(color: widget.borderColor)),
-            ),
+          child: DecoratedBox(
+            decoration: rowDecoration,
             child: Row(
               children: [
-                InkWell(
-                  key: _indexKey,
-                  onTapUp: widget.showRowActions && widget.actionsEnabled
-                      ? (details) => _showMoreMenu(
-                          fromIndex: true,
-                          touchKind: details.kind == PointerDeviceKind.touch,
-                        )
-                      : null,
-                  child: Container(
-                    key: const ValueKey('jsonTableRowIndex'),
-                    width: widget.indexWidth,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: foreground.withValues(alpha: 0.035),
-                      border: BorderDirectional(
-                        end: BorderSide(color: widget.borderColor),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (widget.selectionEnabled)
-                          SizedBox(
-                            width: 36,
-                            height: widget.rowHeight,
-                            child: Center(
-                              child: Focus(
-                                canRequestFocus: false,
-                                onKeyEvent: (node, event) {
-                                  if (event is! KeyDownEvent) {
-                                    return KeyEventResult.ignored;
-                                  }
-                                  final key = event.logicalKey;
-                                  if (key == LogicalKeyboardKey.space ||
-                                      key == LogicalKeyboardKey.enter) {
-                                    widget.onRowCheckboxChanged(
-                                      row,
-                                      HardwareKeyboard.instance.isShiftPressed,
-                                    );
-                                    return KeyEventResult.handled;
-                                  }
-                                  return KeyEventResult.ignored;
-                                },
-                                child: Checkbox(
-                                  key: ValueKey(
-                                    'jsonTableRowCheckbox-${row.id.index}',
-                                  ),
-                                  value: widget.rowSelected,
-                                  semanticLabel: widget.strings.selectRowLabel(
-                                    (row.arrayIndex ?? 0) + 1,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  onChanged: (_) => widget.onRowCheckboxChanged(
-                                    row,
-                                    HardwareKeyboard.instance.isShiftPressed,
-                                  ),
+                indexCell,
+                if (colCount <= _kTableVirtualizeColumnsThreshold)
+                  for (var i = 0; i < colCount; i++) buildCellAt(i)
+                else
+                  SizedBox(
+                    width: colCount * widget.columnWidth,
+                    height: widget.rowHeight,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: widget.colRangeTick,
+                      builder: (context, _, _) {
+                        final range = widget.visibleColRange();
+                        final start = range.start.clamp(0, colCount);
+                        final end = range.end.clamp(start, colCount);
+                        final editIdx = widget.editingColumnIndex;
+                        final pinBefore =
+                            editIdx != null && editIdx >= 0 && editIdx < start;
+                        final pinAfter =
+                            editIdx != null &&
+                            editIdx >= end &&
+                            editIdx < colCount;
+                        return Row(
+                          children: [
+                            if (pinBefore) ...[
+                              if (editIdx > 0)
+                                SizedBox(width: editIdx * widget.columnWidth),
+                              buildCellAt(editIdx),
+                              if (start > editIdx + 1)
+                                SizedBox(
+                                  width:
+                                      (start - editIdx - 1) *
+                                      widget.columnWidth,
                                 ),
-                              ),
-                            ),
-                          ),
-                        Flexible(
-                          child: Text(
-                            '${(row.arrayIndex ?? 0) + 1}',
-                            maxLines: 1,
-                            style: widget.cellTextStyle.copyWith(
-                              color: muted,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (widget.showRowActions && (_hovered || _focused))
-                          Icon(
-                            Icons.arrow_drop_down_rounded,
-                            size: 16,
-                            color: muted,
-                            semanticLabel: widget.strings.edit.moreActions,
-                          ),
-                      ],
+                              for (var i = start; i < end; i++) buildCellAt(i),
+                              if (end < colCount)
+                                SizedBox(
+                                  width: (colCount - end) * widget.columnWidth,
+                                ),
+                            ] else if (pinAfter) ...[
+                              if (start > 0)
+                                SizedBox(width: start * widget.columnWidth),
+                              for (var i = start; i < end; i++) buildCellAt(i),
+                              if (editIdx > end)
+                                SizedBox(
+                                  width: (editIdx - end) * widget.columnWidth,
+                                ),
+                              buildCellAt(editIdx),
+                              if (colCount > editIdx + 1)
+                                SizedBox(
+                                  width:
+                                      (colCount - editIdx - 1) *
+                                      widget.columnWidth,
+                                ),
+                            ] else ...[
+                              if (start > 0)
+                                SizedBox(width: start * widget.columnWidth),
+                              for (var i = start; i < end; i++) buildCellAt(i),
+                              if (end < colCount)
+                                SizedBox(
+                                  width: (colCount - end) * widget.columnWidth,
+                                ),
+                            ],
+                          ],
+                        );
+                      },
                     ),
-                  ),
-                ),
-                for (final column in widget.columns)
-                  _buildCell(
-                    column: column,
-                    cell: widget.cells[column.identity],
                   ),
                 if (widget.hiddenCount > 0)
                   SizedBox(
@@ -4115,7 +4755,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                     child: Center(
                       child: Text(
                         '+${widget.hiddenCount}',
-                        style: TextStyle(color: muted),
+                        style: rowTheme.hiddenCountStyle,
                       ),
                     ),
                   ),
@@ -4123,7 +4763,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                   Expanded(
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: _buildActions(scheme),
+                      child: _buildActions(),
                     ),
                   ),
               ],
@@ -4134,184 +4774,166 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     );
   }
 
-  Widget _buildCell({required _TableColumn column, required JsonNode? cell}) {
+  Widget _buildCell({
+    required int columnIndex,
+    required _TableColumn column,
+    required JsonNode? cell,
+    required _TableRowThemeData rowTheme,
+  }) {
     final style = widget.style;
     final strings = widget.strings;
-    final scheme = Theme.of(context).colorScheme;
     final row = widget.rowNode;
-    final isEditing = widget.editingColumn == column.identity;
-    final isActiveMatch = widget.activeMatchColumn == column.identity;
-    final isMatch =
-        isActiveMatch ||
-        (widget.matchedColumns?.contains(column.identity) ?? false);
-    final matchBg = isActiveMatch
-        ? (style.palette.currentMatchFill ??
-              widget.activeColor.withValues(alpha: 0.25))
-        : (style.palette.matchFill ?? scheme.primaryContainer);
-    final decoration = isEditing
-        ? BoxDecoration(
-            color: widget.activeColor.withValues(alpha: 0.12),
-            border: Border.all(color: widget.activeColor, width: 1.5),
-          )
-        : isActiveMatch
-        ? BoxDecoration(
-            color: matchBg.withValues(alpha: 0.35),
-            border: Border.all(color: widget.activeColor, width: 1.5),
-          )
-        : BoxDecoration(
-            color: isMatch ? matchBg.withValues(alpha: 0.22) : null,
-            border: BorderDirectional(
-              end: BorderSide(color: widget.borderColor),
-            ),
-          );
+    final isEditing = widget.editingColumnIndex == columnIndex;
     if (isEditing && widget.editor != null) {
       return SizedBox(
+        key: ValueKey('jsonTableEditCell-${column.identity}'),
         width: widget.columnWidth,
         height: widget.rowHeight,
         child: Center(child: widget.editor!()),
       );
     }
-    final canEdit = widget.canEditCell(column, cell);
+    final isActiveMatch = widget.activeMatchColumn == column.identity;
+    final isMatch =
+        isActiveMatch ||
+        (widget.matchedColumns?.contains(column.identity) ?? false);
+    final decoration = isEditing
+        ? rowTheme.editingCellDecoration
+        : isActiveMatch
+        ? rowTheme.activeMatchCellDecoration
+        : isMatch
+        ? rowTheme.matchCellDecoration
+        : rowTheme.defaultCellDecoration;
+    final canEdit = !widget.readOnly && widget.canEditCell(column, cell);
     final isNumber = cell?.kind == JsonNodeKind.number;
-    Widget content(Widget child) {
-      Widget body = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Align(
-          alignment: isNumber
-              ? AlignmentDirectional.centerEnd
-              : AlignmentDirectional.centerStart,
-          child: child,
-        ),
-      );
-      // Only cells that can start an edit get an ink response (and with it
-      // focus, actions, hover, and tap semantics). Read-only and denied
-      // cells are plain text: a screen of InkWells per scroll frame was
-      // the table's largest build, layout, and semantics cost.
-      if (canEdit && !isEditing) {
-        body = _EditableCell(
-          focusColor: widget.activeColor,
-          onDoubleTap: cell?.kind == JsonNodeKind.boolean
-              ? () => widget.onToggleBoolean(row, column, cell!)
-              : null,
-          onTap: () => widget.onBeginEdit(row, column, cell),
-          child: body,
-        );
-      }
-      return SizedBox(
-        width: widget.columnWidth,
-        child: DecoratedBox(decoration: decoration, child: body),
-      );
-    }
-
+    final Widget cellChild;
     if (cell == null) {
       final showAddHint = canEdit && (_hovered || _focused);
-      return content(
-        Tooltip(
-          message: canEdit ? strings.edit.insert : strings.tableMissing,
-          child: showAddHint
-              ? Icon(
-                  Icons.add_circle_outline_rounded,
-                  size: 16,
-                  color: widget.cellTextStyle.color?.withValues(alpha: 0.65),
-                )
-              : Text(
-                  '—',
-                  style: widget.cellTextStyle.copyWith(
-                    color: widget.cellTextStyle.color?.withValues(
-                      alpha: canEdit ? 0.45 : 0.35,
-                    ),
-                  ),
-                ),
-        ),
+      cellChild = Tooltip(
+        message: canEdit ? strings.edit.insert : strings.tableMissing,
+        child: showAddHint
+            ? Icon(
+                Icons.add_circle_outline_rounded,
+                size: 16,
+                color: widget.cellTextStyle.color?.withValues(alpha: 0.65),
+              )
+            : Text(
+                '—',
+                style: canEdit
+                    ? rowTheme.missingEditableStyle
+                    : rowTheme.missingReadOnlyStyle,
+              ),
       );
-    }
-    final isCollection = cell.isCollection;
-    final String display;
-    final TextStyle displayStyle;
-    if (cell.isCircularReference) {
-      display = strings.circularReference;
-      displayStyle = style.circularReferenceTextStyle;
-    } else if (isCollection) {
-      final label = strings.childrenLabel(
-        isObject: cell.isObject,
-        count: cell.childCount,
-      );
-      display =
-          '${cell.openBracket}… ${cell.childCount} $label${cell.closeBracket}';
-      displayStyle = style.bracketTextStyle;
     } else {
-      final value = cell.value;
-      display = value is String ? (value.isEmpty ? '""' : value) : '$value';
-      displayStyle = switch (cell.kind) {
-        JsonNodeKind.string => style.stringTextStyle,
-        JsonNodeKind.number => style.numberTextStyle.copyWith(
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-        JsonNodeKind.boolean => style.booleanTextStyle,
-        _ => style.nullTextStyle,
-      };
-    }
-    final custom = !cell.isCircularReference
-        ? widget.valueBuilder?.call(
-            context,
-            JsonEditorValueDetails(
-              node: cell,
-              isExpanded: false,
-              defaultText: display,
-              style: style,
-              strings: strings,
-              fontSize: MediaQuery.textScalerOf(context)
-                  .scale(style.metrics.fontSize),
-              rowHeight: widget.rowHeight,
-            ),
-          )
-        : null;
-    Widget text = custom == null
-        ? Text(
-            display,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: displayStyle,
-          )
-        : Text.rich(
-            TextSpan(
-              style: displayStyle.merge(custom.style),
-              children: [
-                ?custom.leading,
-                TextSpan(text: custom.text ?? display),
-                ?custom.trailing,
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
-    if (isCollection && custom == null) {
-      final fg = style.palette.foreground ?? style.palette.bracket;
-      text = DecoratedBox(
-        decoration: BoxDecoration(
-          color: fg.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: text,
-        ),
-      );
-    }
-    final fontSize = MediaQuery.textScalerOf(context)
-        .scale(displayStyle.fontSize ?? style.metrics.fontSize);
-    final mayClip =
-        display.contains('\n') ||
-        display.length * fontSize > widget.columnWidth - 20;
-    return content(
-      mayClip
+      final isCollection = cell.isCollection;
+      final String display;
+      final TextStyle displayStyle;
+      if (cell.isCircularReference) {
+        display = strings.circularReference;
+        displayStyle = style.circularReferenceTextStyle;
+      } else if (isCollection) {
+        final label = strings.childrenLabel(
+          isObject: cell.isObject,
+          count: cell.childCount,
+        );
+        display =
+            '${cell.openBracket}… ${cell.childCount} $label${cell.closeBracket}';
+        displayStyle = style.bracketTextStyle;
+      } else {
+        final value = cell.value;
+        display = value is String ? (value.isEmpty ? '""' : value) : '$value';
+        displayStyle = switch (cell.kind) {
+          JsonNodeKind.string => style.stringTextStyle,
+          JsonNodeKind.number => rowTheme.numberStyle,
+          JsonNodeKind.boolean => style.booleanTextStyle,
+          _ => style.nullTextStyle,
+        };
+      }
+      final custom = !cell.isCircularReference
+          ? widget.valueBuilder?.call(
+              context,
+              JsonEditorValueDetails(
+                node: cell,
+                isExpanded: false,
+                defaultText: display,
+                style: style,
+                strings: strings,
+                fontSize: rowTheme.scaledBaseFont,
+                rowHeight: widget.rowHeight,
+              ),
+            )
+          : null;
+      Widget text = custom == null
+          ? Text(
+              display,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: displayStyle,
+            )
+          : Text.rich(
+              TextSpan(
+                style: displayStyle.merge(custom.style),
+                children: [
+                  ?custom.leading,
+                  TextSpan(text: custom.text ?? display),
+                  ?custom.trailing,
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+      if (isCollection && custom == null) {
+        text = DecoratedBox(
+          decoration: rowTheme.collectionDecoration,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: text,
+          ),
+        );
+      }
+      final rawFont = displayStyle.fontSize;
+      final fontSize = rawFont == null || rawFont == style.metrics.fontSize
+          ? rowTheme.scaledBaseFont
+          : rowTheme.textScaler.scale(rawFont);
+      final mayClip =
+          display.contains('\n') ||
+          display.length * fontSize * 0.62 > widget.columnWidth - 20;
+      cellChild = mayClip
           ? Tooltip(
               message: display,
               waitDuration: const Duration(milliseconds: 450),
               excludeFromSemantics: true,
               child: text,
             )
-          : text,
+          : text;
+    }
+
+    Widget body = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Align(
+        alignment: isNumber
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.centerStart,
+        child: cellChild,
+      ),
+    );
+    // Only cells that can start an edit get an ink response (and with it
+    // focus, actions, hover, and tap semantics). Read-only and denied
+    // cells are plain text: a screen of InkWells per scroll frame was
+    // the table's largest build, layout, and semantics cost.
+    if (canEdit && !isEditing) {
+      body = _EditableCell(
+        focusColor: widget.activeColor,
+        onDoubleTap: cell?.kind == JsonNodeKind.boolean
+            ? () => widget.onToggleBoolean(row, column, cell!)
+            : null,
+        onTap: () => widget.onBeginEdit(row, column, cell),
+        child: body,
+      );
+    }
+    return SizedBox(
+      width: widget.columnWidth,
+      height: widget.rowHeight,
+      child: DecoratedBox(decoration: decoration, child: body),
     );
   }
 }
@@ -4410,48 +5032,101 @@ class _EditableCellState extends State<_EditableCell> {
   }
 }
 
+class _CompareFrame {
+  _CompareFrame.list(this.aList, this.bList)
+    : isMap = false,
+      aMap = null,
+      bMap = null,
+      aKeys = null,
+      bKeys = null,
+      shared = aList!.length < bList!.length ? aList.length : bList.length;
+
+  _CompareFrame.map(this.aMap, this.bMap, this.aKeys, this.bKeys)
+    : isMap = true,
+      aList = null,
+      bList = null,
+      shared = aKeys!.length < bKeys!.length ? aKeys.length : bKeys.length;
+
+  final bool isMap;
+  final List<dynamic>? aList;
+  final List<dynamic>? bList;
+  final Map<dynamic, dynamic>? aMap;
+  final Map<dynamic, dynamic>? bMap;
+  final List<String>? aKeys;
+  final List<String>? bKeys;
+  final int shared;
+  int index = 0;
+}
+
+int _jsonValueRank(Object? v) => switch (v) {
+  null => 0,
+  bool() => 1,
+  num() => 2,
+  String() => 3,
+  List() => 4,
+  Map() => 5,
+  _ => 6,
+};
+
+int? _compareScalarOrRank(Object? a, Object? b) {
+  final ra = _jsonValueRank(a);
+  final rb = _jsonValueRank(b);
+  if (ra != rb) return ra.compareTo(rb);
+  if (ra < 4 || ra == 6) {
+    return switch ((a, b)) {
+      (bool x, bool y) => x == y ? 0 : (x ? 1 : -1),
+      (num x, num y) => x.compareTo(y),
+      (String x, String y) => x.compareTo(y),
+      _ => 0,
+    };
+  }
+  return null;
+}
+
+_CompareFrame _makeCompareFrame(Object? a, Object? b) {
+  if (a is List && b is List) return _CompareFrame.list(a, b);
+  final ma = a as Map<dynamic, dynamic>;
+  final mb = b as Map<dynamic, dynamic>;
+  final aKeys = ma.keys.map((k) => '$k').toList()..sort();
+  final bKeys = mb.keys.map((k) => '$k').toList()..sort();
+  return _CompareFrame.map(ma, mb, aKeys, bKeys);
+}
+
 /// Canonical JSON ordering for table sort compares (mirrors sort edits).
 int _compareJsonValues(Object? a, Object? b) {
-  int rank(Object? v) => switch (v) {
-    null => 0,
-    bool() => 1,
-    num() => 2,
-    String() => 3,
-    List() => 4,
-    Map() => 5,
-    _ => 6,
-  };
-  final ra = rank(a);
-  final rb = rank(b);
-  if (ra != rb) return ra.compareTo(rb);
-  return switch ((a, b)) {
-    (bool x, bool y) => x == y ? 0 : (x ? 1 : -1),
-    (num x, num y) => x.compareTo(y),
-    (String x, String y) => x.compareTo(y),
-    (List x, List y) => _compareLists(x, y),
-    (Map x, Map y) => _compareMaps(x, y),
-    _ => 0,
-  };
-}
-
-int _compareLists(List<dynamic> a, List<dynamic> b) {
-  final shared = a.length < b.length ? a.length : b.length;
-  for (var i = 0; i < shared; i++) {
-    final result = _compareJsonValues(a[i], b[i]);
-    if (result != 0) return result;
+  final top = _compareScalarOrRank(a, b);
+  if (top != null) return top;
+  final stack = <_CompareFrame>[_makeCompareFrame(a, b)];
+  while (stack.isNotEmpty) {
+    final frame = stack.last;
+    if (frame.index >= frame.shared) {
+      final lenDiff = frame.isMap
+          ? frame.aKeys!.length.compareTo(frame.bKeys!.length)
+          : frame.aList!.length.compareTo(frame.bList!.length);
+      if (lenDiff != 0) return lenDiff;
+      stack.removeLast();
+      continue;
+    }
+    final i = frame.index++;
+    final Object? va;
+    final Object? vb;
+    if (frame.isMap) {
+      final ka = frame.aKeys![i];
+      final kb = frame.bKeys![i];
+      final byKey = ka.compareTo(kb);
+      if (byKey != 0) return byKey;
+      va = frame.aMap![ka];
+      vb = frame.bMap![kb];
+    } else {
+      va = frame.aList![i];
+      vb = frame.bList![i];
+    }
+    final diff = _compareScalarOrRank(va, vb);
+    if (diff != null) {
+      if (diff != 0) return diff;
+    } else {
+      stack.add(_makeCompareFrame(va, vb));
+    }
   }
-  return a.length.compareTo(b.length);
-}
-
-int _compareMaps(Map<dynamic, dynamic> a, Map<dynamic, dynamic> b) {
-  final aKeys = a.keys.map((k) => '$k').toList()..sort();
-  final bKeys = b.keys.map((k) => '$k').toList()..sort();
-  final shared = aKeys.length < bKeys.length ? aKeys.length : bKeys.length;
-  for (var i = 0; i < shared; i++) {
-    final byKey = aKeys[i].compareTo(bKeys[i]);
-    if (byKey != 0) return byKey;
-    final result = _compareJsonValues(a[aKeys[i]], b[bKeys[i]]);
-    if (result != 0) return result;
-  }
-  return aKeys.length.compareTo(bKeys.length);
+  return 0;
 }

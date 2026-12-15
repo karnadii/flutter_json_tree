@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:meta/meta.dart';
 
 import 'json_search_options.dart';
@@ -36,6 +38,147 @@ class JsonTextMatch {
 SearchPattern _compile(String query, JsonSearchOptions options) =>
     compileSearchPattern(query, options, dotAll: true);
 
+/// Precompiled linear-time O(n + m) case-insensitive ASCII literal matcher
+/// using Knuth-Morris-Pratt (KMP) prefix tables, with zero lowercase-string
+/// allocation.
+///
+/// Queries or sources containing non-ASCII code units (`>= 0x80`) yield `null`
+/// so callers fall back to `RegExp(..., unicode: true)` for Unicode case
+/// folding.
+@internal
+final class AsciiCaseInsensitivePattern {
+  AsciiCaseInsensitivePattern._(this._queryLower, this._lps);
+
+  static const int _kNoMatch = -1;
+  static const int _kNonAscii = -2;
+
+  final Uint8List _queryLower;
+  final Int32List? _lps;
+
+  /// Compiles [query] for repeated ASCII case-insensitive searches, or returns
+  /// `null` when [query] is empty or contains non-ASCII code units (`>= 0x80`).
+  static AsciiCaseInsensitivePattern? tryCompile(String query) {
+    final qLen = query.length;
+    if (qLen == 0) return null;
+    final lower = Uint8List(qLen);
+    for (var i = 0; i < qLen; i++) {
+      final c = query.codeUnitAt(i);
+      if (c >= 0x80) return null;
+      lower[i] = (c >= 0x41 && c <= 0x5A) ? c + 32 : c;
+    }
+    Int32List? lps;
+    if (qLen > 1) {
+      final table = Int32List(qLen);
+      var len = 0;
+      var i = 1;
+      while (i < qLen) {
+        if (lower[i] == lower[len]) {
+          len++;
+          table[i] = len;
+          i++;
+        } else if (len != 0) {
+          len = table[len - 1];
+        } else {
+          table[i] = 0;
+          i++;
+        }
+      }
+      lps = table;
+    }
+    return AsciiCaseInsensitivePattern._(lower, lps);
+  }
+
+  /// Returns `true` if [source] contains at least one match, `false` if all
+  /// code units are ASCII and none match, or `null` if a non-ASCII code unit
+  /// (`>= 0x80`) is encountered before any match.
+  bool? hasMatch(String source) {
+    final hit = _indexOf(source, 0);
+    if (hit == _kNonAscii) return null;
+    return hit >= 0;
+  }
+
+  /// Finds all non-overlapping matches in [source], or returns `null` if any
+  /// code unit in [source] is non-ASCII (`>= 0x80`).
+  List<JsonTextMatch>? findAll(String source) {
+    final first = _indexOf(source, 0);
+    if (first == _kNonAscii) return null;
+    if (first == _kNoMatch) return const [];
+    final qLen = _queryLower.length;
+    final matches = <JsonTextMatch>[JsonTextMatch(first, first + qLen)];
+    var offset = first + qLen;
+    while (true) {
+      final hit = _indexOf(source, offset);
+      if (hit == _kNonAscii) return null;
+      if (hit == _kNoMatch) return matches;
+      matches.add(JsonTextMatch(hit, hit + qLen));
+      offset = hit + qLen;
+    }
+  }
+
+  int _indexOf(String source, int start) {
+    final sLen = source.length;
+    final qLen = _queryLower.length;
+    if (sLen - start < qLen) {
+      for (var i = start; i < sLen; i++) {
+        if (source.codeUnitAt(i) >= 0x80) return _kNonAscii;
+      }
+      return _kNoMatch;
+    }
+    if (qLen == 1) {
+      final target = _queryLower[0];
+      for (var i = start; i < sLen; i++) {
+        final raw = source.codeUnitAt(i);
+        if (raw >= 0x80) return _kNonAscii;
+        final c = (raw >= 0x41 && raw <= 0x5A) ? raw + 32 : raw;
+        if (c == target) return i;
+      }
+      return _kNoMatch;
+    }
+    final lps = _lps!;
+    var i = start;
+    var j = 0;
+    while (i < sLen) {
+      final raw = source.codeUnitAt(i);
+      if (raw >= 0x80) return _kNonAscii;
+      final c = (raw >= 0x41 && raw <= 0x5A) ? raw + 32 : raw;
+      if (c == _queryLower[j]) {
+        i++;
+        j++;
+        if (j == qLen) return i - qLen;
+      } else if (j != 0) {
+        while (true) {
+          j = lps[j - 1];
+          if (c == _queryLower[j]) {
+            i++;
+            j++;
+            break;
+          }
+          if (j == 0) {
+            i++;
+            break;
+          }
+        }
+      } else {
+        i++;
+      }
+    }
+    return _kNoMatch;
+  }
+}
+
+/// Literal case-insensitive ASCII search without regex or lowercase-string
+/// allocation. Returns `null` when either [source] or [query] contains
+/// non-ASCII code units (`>= 0x80`) so Unicode case folding falls back to
+/// `RegExp(..., unicode: true)`.
+@internal
+List<JsonTextMatch>? tryFindAsciiCaseInsensitiveLiteralMatches(
+  String source,
+  String query,
+) {
+  if (query.isEmpty) return const [];
+  return AsciiCaseInsensitivePattern.tryCompile(query)?.findAll(source);
+}
+
 /// Finds every match of [query] in [source] with [options].
 ///
 /// Matching follows the tree search rules (case sensitivity, Unicode-aware
@@ -49,6 +192,27 @@ SearchPattern _compile(String query, JsonSearchOptions options) =>
   JsonSearchOptions options,
 ) {
   if (query.isEmpty) return (matches: const [], error: null);
+  if (!options.regex && !options.wholeWord) {
+    if (options.caseSensitive) {
+      final matches = <JsonTextMatch>[];
+      final step = query.length;
+      var offset = 0;
+      while (true) {
+        final hit = source.indexOf(query, offset);
+        if (hit < 0) break;
+        matches.add(JsonTextMatch(hit, hit + step));
+        offset = hit + step;
+      }
+      return (matches: matches, error: null);
+    }
+    final asciiMatches = tryFindAsciiCaseInsensitiveLiteralMatches(
+      source,
+      query,
+    );
+    if (asciiMatches != null) {
+      return (matches: asciiMatches, error: null);
+    }
+  }
   final compiled = _compile(query, options);
   final pattern = compiled.regExp;
   if (pattern == null) return (matches: const [], error: compiled.error);
@@ -59,6 +223,45 @@ SearchPattern _compile(String query, JsonSearchOptions options) =>
     ],
     error: null,
   );
+}
+
+/// Replaces all matches of an already-compiled [pattern] in [source] in a
+/// single snapshot pass without recompiling per cell.
+@internal
+({
+  String text,
+  int count,
+  List<({int start, int end, int replacementLength})> replacements,
+})
+replaceAllWithPattern(
+  String source,
+  RegExp pattern,
+  String replacement, {
+  required bool regex,
+}) {
+  final buffer = StringBuffer();
+  final replacements = <({int start, int end, int replacementLength})>[];
+  var last = 0;
+  var count = 0;
+  for (final match in pattern.allMatches(source)) {
+    buffer.write(source.substring(last, match.start));
+    final expanded = regex
+        ? expandRegexReplacement(match, replacement)
+        : replacement;
+    buffer.write(expanded);
+    replacements.add((
+      start: match.start,
+      end: match.end,
+      replacementLength: expanded.length,
+    ));
+    last = match.end;
+    count++;
+  }
+  if (count == 0) {
+    return (text: source, count: 0, replacements: const []);
+  }
+  buffer.write(source.substring(last));
+  return (text: buffer.toString(), count: count, replacements: replacements);
 }
 
 /// Replaces every match of [query] in [source] from one snapshot.
@@ -98,33 +301,17 @@ replaceAllTextMatches(
       replacements: const [],
     );
   }
-  final buffer = StringBuffer();
-  final replacements = <({int start, int end, int replacementLength})>[];
-  var last = 0;
-  var count = 0;
-  for (final match in pattern.allMatches(source)) {
-    buffer.write(source.substring(last, match.start));
-    final expanded = options.regex
-        ? expandRegexReplacement(match, replacement)
-        : replacement;
-    buffer.write(expanded);
-    replacements.add((
-      start: match.start,
-      end: match.end,
-      replacementLength: expanded.length,
-    ));
-    last = match.end;
-    count++;
-  }
-  if (count == 0) {
-    return (text: source, count: 0, error: null, replacements: const []);
-  }
-  buffer.write(source.substring(last));
+  final result = replaceAllWithPattern(
+    source,
+    pattern,
+    replacement,
+    regex: options.regex,
+  );
   return (
-    text: buffer.toString(),
-    count: count,
+    text: result.text,
+    count: result.count,
     error: null,
-    replacements: replacements,
+    replacements: result.replacements,
   );
 }
 
@@ -167,9 +354,27 @@ int mapOffsetThroughReplacements(
   String query,
   String replacement,
   JsonSearchOptions options,
-  int index,
-) {
+  int index, {
+  JsonTextMatch? knownMatch,
+}) {
   if (query.isEmpty || index < 0) return null;
+  if (knownMatch != null &&
+      !options.regex &&
+      knownMatch.start >= 0 &&
+      knownMatch.end >= knownMatch.start &&
+      knownMatch.end <= source.length) {
+    final text = source.replaceRange(
+      knownMatch.start,
+      knownMatch.end,
+      replacement,
+    );
+    return (
+      text: text,
+      start: knownMatch.start,
+      end: knownMatch.start + replacement.length,
+      error: null,
+    );
+  }
   final compiled = _compile(query, options);
   final pattern = compiled.regExp;
   if (pattern == null) return null;
@@ -186,10 +391,7 @@ int mapOffsetThroughReplacements(
   final expanded = options.regex
       ? expandRegexReplacement(target, replacement)
       : replacement;
-  final text =
-      source.substring(0, target.start) +
-      expanded +
-      source.substring(target.end);
+  final text = source.replaceRange(target.start, target.end, expanded);
   return (
     text: text,
     start: target.start,

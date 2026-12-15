@@ -11,6 +11,7 @@ import '../theme/color_contrast.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_chrome_button.dart';
+import 'chrome/json_chrome_measure.dart';
 
 /// Runs a replace action from a [JsonFindBar].
 ///
@@ -201,6 +202,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
   late bool _ownsReplaceText;
   late bool _ownsReplaceFocus;
   bool _hasReplaceFocus = false;
+  bool _hasReplaceText = false;
   bool _replaceExpanded = false;
   String? _replaceStatus;
   Timer? _replaceStatusTimer;
@@ -224,6 +226,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
     _focus.addListener(_onFocusChanged);
     _ownsReplaceText = widget.replaceController == null;
     _replace = widget.replaceController ?? TextEditingController();
+    _hasReplaceText = _replace.text.isNotEmpty;
     _replace.addListener(_onReplaceTextChanged);
     _ownsReplaceFocus = widget.replaceFocusNode == null;
     _replaceFocus =
@@ -256,6 +259,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
       if (_ownsReplaceText) _replace.dispose();
       _ownsReplaceText = widget.replaceController == null;
       _replace = widget.replaceController ?? TextEditingController();
+      _hasReplaceText = _replace.text.isNotEmpty;
       _replace.addListener(_onReplaceTextChanged);
     }
     if (widget.replaceFocusNode != old.replaceFocusNode) {
@@ -305,7 +309,10 @@ class _JsonFindBarState extends State<JsonFindBar> {
   }
 
   void _onReplaceTextChanged() {
-    if (mounted) setState(() {});
+    final hasText = _replace.text.isNotEmpty;
+    if (mounted && hasText != _hasReplaceText) {
+      setState(() => _hasReplaceText = hasText);
+    }
   }
 
   void _clear() {
@@ -448,19 +455,18 @@ class _JsonFindBarState extends State<JsonFindBar> {
           if (constraints.maxWidth < widget.narrowLayoutBreakpoint) {
             return true;
           }
-          double measure(String text, TextStyle textStyle) {
-            final painter = TextPainter(
-              text: TextSpan(text: text, style: textStyle),
-              textDirection: Directionality.of(context),
-              textScaler: MediaQuery.textScalerOf(context),
-            )..layout();
-            final width = painter.width;
-            painter.dispose();
-            return width;
-          }
+          final textDirection = Directionality.of(context);
+          final textScaler = MediaQuery.textScalerOf(context);
+          double measure(String text, TextStyle textStyle) =>
+              measureChromeTextWidth(
+                text,
+                textStyle,
+                textDirection,
+                textScaler,
+              );
 
           final barPadding = (widget.padding ?? chrome.barPadding).resolve(
-            Directionality.of(context),
+            textDirection,
           );
           final counterText = !hasQuery
               ? ''
@@ -503,7 +509,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
             minimum += chrome.buttonExtent + 2;
           }
           if (widget.trailing.isNotEmpty) minimum += 160;
-          if (widget.enableReplace) {
+          if (_isReplaceExpanded) {
             final buttonText = TextStyle(
               fontSize: chrome.fontSize,
               fontWeight: FontWeight.w500,
@@ -744,7 +750,6 @@ class _JsonFindBarState extends State<JsonFindBar> {
                         controller: _replace,
                         focusNode: _replaceFocus,
                         cursorColor: accent,
-                        onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           border: InputBorder.none,
                           hintText:
@@ -766,16 +771,13 @@ class _JsonFindBarState extends State<JsonFindBar> {
                       ),
                     ),
                   ),
-                  if (_replace.text.isNotEmpty)
+                  if (_hasReplaceText)
                     JsonEditorChromeButton(
                       icon: style.icons.clearSearch,
                       tooltip: strings.clearSearch,
                       iconOnly: true,
                       extent: chrome.clearButtonExtent,
-                      onPressed: () {
-                        _replace.clear();
-                        setState(() {});
-                      },
+                      onPressed: _replace.clear,
                       style: style,
                     ),
                 ],

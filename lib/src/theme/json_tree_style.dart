@@ -138,49 +138,39 @@ class JsonEditorStyle {
   /// Chevron transition duration.
   final Duration expandAnimationDuration;
 
-  TextStyle _textStyle(Color? color) => TextStyle(
-    fontSize: metrics.fontSize,
-    fontFamily: metrics.fontFamily,
-    color: color,
-    fontFamilyFallback: metrics.fontFamilyFallback,
-  );
-
   /// [TextStyle] for object keys.
-  TextStyle get keyTextStyle => _textStyle(palette.key).merge(tokenStyles.key);
+  TextStyle get keyTextStyle => _ResolvedTokenStyles.of(this).keyTextStyle;
 
   /// [TextStyle] for string values.
   TextStyle get stringTextStyle =>
-      _textStyle(palette.string).merge(tokenStyles.string);
+      _ResolvedTokenStyles.of(this).stringTextStyle;
 
   /// [TextStyle] for clickable URL string values.
-  TextStyle get linkTextStyle =>
-      _textStyle(palette.link ?? palette.string).merge(tokenStyles.link);
+  TextStyle get linkTextStyle => _ResolvedTokenStyles.of(this).linkTextStyle;
 
   /// [TextStyle] for circular reference values.
   TextStyle get circularReferenceTextStyle =>
-      _textStyle(palette.circularReference ?? palette.nullValue)
-          .copyWith(fontStyle: FontStyle.italic)
-          .merge(tokenStyles.circularReference);
+      _ResolvedTokenStyles.of(this).circularReferenceTextStyle;
 
   /// [TextStyle] for number values.
   TextStyle get numberTextStyle =>
-      _textStyle(palette.number).merge(tokenStyles.number);
+      _ResolvedTokenStyles.of(this).numberTextStyle;
 
   /// [TextStyle] for boolean values.
   TextStyle get booleanTextStyle =>
-      _textStyle(palette.boolean).merge(tokenStyles.boolean);
+      _ResolvedTokenStyles.of(this).booleanTextStyle;
 
   /// [TextStyle] for `null` values.
-  TextStyle get nullTextStyle =>
-      _textStyle(palette.nullValue).merge(tokenStyles.nullValue);
+  TextStyle get nullTextStyle => _ResolvedTokenStyles.of(this).nullTextStyle;
 
   /// [TextStyle] for brackets and punctuation.
   TextStyle get bracketTextStyle =>
-      _textStyle(palette.bracket).merge(tokenStyles.bracket);
+      _ResolvedTokenStyles.of(this).bracketTextStyle;
 
   /// Base row text style before token overrides, used to measure row extent.
   @internal
-  TextStyle get measurementTextStyle => _textStyle(null);
+  TextStyle get measurementTextStyle =>
+      _ResolvedTokenStyles.of(this).measurementTextStyle;
 
   /// Returns a copy with selected sub-configurations replaced.
   JsonEditorStyle copyWith({
@@ -253,4 +243,93 @@ class JsonEditorStyle {
     selectionIndicator,
     expandAnimationDuration,
   );
+}
+
+final class _ResolvedTokenStyles {
+  _ResolvedTokenStyles(this.style)
+    : measurementTextStyle = _base(style, null),
+      keyTextStyle = _base(
+        style,
+        style.palette.key,
+      ).merge(style.tokenStyles.key),
+      stringTextStyle = _base(
+        style,
+        style.palette.string,
+      ).merge(style.tokenStyles.string),
+      linkTextStyle = _base(
+        style,
+        style.palette.link ?? style.palette.string,
+      ).merge(style.tokenStyles.link),
+      circularReferenceTextStyle =
+          _base(
+                style,
+                style.palette.circularReference ?? style.palette.nullValue,
+              )
+              .copyWith(fontStyle: FontStyle.italic)
+              .merge(style.tokenStyles.circularReference),
+      numberTextStyle = _base(
+        style,
+        style.palette.number,
+      ).merge(style.tokenStyles.number),
+      booleanTextStyle = _base(
+        style,
+        style.palette.boolean,
+      ).merge(style.tokenStyles.boolean),
+      nullTextStyle = _base(
+        style,
+        style.palette.nullValue,
+      ).merge(style.tokenStyles.nullValue),
+      bracketTextStyle = _base(
+        style,
+        style.palette.bracket,
+      ).merge(style.tokenStyles.bracket);
+
+  final JsonEditorStyle style;
+  final TextStyle measurementTextStyle;
+  final TextStyle keyTextStyle;
+  final TextStyle stringTextStyle;
+  final TextStyle linkTextStyle;
+  final TextStyle circularReferenceTextStyle;
+  final TextStyle numberTextStyle;
+  final TextStyle booleanTextStyle;
+  final TextStyle nullTextStyle;
+  final TextStyle bracketTextStyle;
+
+  static const int _capacity = 4;
+  static final List<_ResolvedTokenStyles> _cache = [];
+
+  static TextStyle _base(JsonEditorStyle style, Color? color) => TextStyle(
+    fontSize: style.metrics.fontSize,
+    fontFamily: style.metrics.fontFamily,
+    color: color,
+    fontFamilyFallback: style.metrics.fontFamilyFallback,
+  );
+
+  static _ResolvedTokenStyles of(JsonEditorStyle style) {
+    for (var i = 0; i < _cache.length; i++) {
+      final entry = _cache[i];
+      if (identical(entry.style, style)) {
+        if (i != 0) _promote(i, entry);
+        return entry;
+      }
+    }
+    for (var i = 0; i < _cache.length; i++) {
+      final entry = _cache[i];
+      if (entry.style == style) {
+        if (i != 0) _promote(i, entry);
+        return entry;
+      }
+    }
+    final created = _ResolvedTokenStyles(style);
+    if (_cache.length >= _capacity) _cache.removeLast();
+    _cache.insert(0, created);
+    return created;
+  }
+
+  static void _promote(int index, _ResolvedTokenStyles entry) {
+    for (var i = index; i > 0; i--) {
+      _cache[i] = _cache[i - 1];
+    }
+    _cache[0] = entry;
+  }
 }

@@ -236,16 +236,21 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       if (widget.onChanged != old.onChanged) {
         _controller.onChanged = widget.onChanged;
       }
-      if (!identical(widget.schema, old.schema)) {
-        _controller.schema = widget.schema;
-      }
-      if (widget.data != old.data ||
+      final schemaChanged = !identical(widget.schema, old.schema);
+      final needsReload =
+          widget.data != old.data ||
           widget.reloadRevision != old.reloadRevision ||
           widget.maxParseDepth != old.maxParseDepth ||
           widget.maxParseNodes != old.maxParseNodes ||
-          widget.parseInIsolate != old.parseInIsolate ||
           widget.parseNestedJsonStrings != old.parseNestedJsonStrings ||
-          widget.nestedJsonStringMaxLength != old.nestedJsonStringMaxLength) {
+          (widget.parseNestedJsonStrings &&
+              widget.nestedJsonStringMaxLength !=
+                  old.nestedJsonStringMaxLength) ||
+          (_isParsing && widget.parseInIsolate != old.parseInIsolate);
+      if (needsReload) {
+        if (schemaChanged) {
+          _controller.core.setSchemaWithoutRevalidate(widget.schema);
+        }
         if (widget.parseInIsolate) {
           setState(() => _isParsing = true);
           _loadAsync();
@@ -271,6 +276,8 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
             });
           }
         }
+      } else if (schemaChanged) {
+        _controller.schema = widget.schema;
       }
     }
   }

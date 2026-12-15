@@ -108,6 +108,7 @@ class ScrollbarMatchPainter extends CustomPainter {
       activeMarkerColor != old.activeMarkerColor;
 
   static bool _same(List<int> a, List<int> b) {
+    if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

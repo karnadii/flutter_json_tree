@@ -96,17 +96,25 @@ class JsonEditorMenuAnchor extends StatefulWidget {
   /// Creates a shared menu anchor.
   const JsonEditorMenuAnchor({
     super.key,
-    required this.items,
+    this.items = const [],
+    this.itemsBuilder,
     required this.childBuilder,
     this.controller,
     this.alignment = AlignmentDirectional.topStart,
     this.style,
     this.onClose,
     this.consumeOutsideTap = false,
-  });
+    this.lazyItems = true,
+  }) : assert(
+         itemsBuilder == null || items.length == 0,
+         'Supply either items or itemsBuilder, not both.',
+       );
 
   /// Menu entries in display order.
   final List<JsonEditorMenuItem> items;
+
+  /// Lazily constructs menu entries only while the menu is open.
+  final List<JsonEditorMenuItem> Function(BuildContext context)? itemsBuilder;
 
   /// Builds the trigger widget with access to the menu [MenuController].
   final Widget Function(BuildContext context, MenuController controller)
@@ -128,6 +136,10 @@ class JsonEditorMenuAnchor extends StatefulWidget {
   /// the widget underneath.
   final bool consumeOutsideTap;
 
+  /// Whether closed menus defer building [MenuAnchor.menuChildren] until opened.
+  @internal
+  final bool lazyItems;
+
   @override
   State<JsonEditorMenuAnchor> createState() => _JsonEditorMenuAnchorState();
 }
@@ -135,14 +147,28 @@ class JsonEditorMenuAnchor extends StatefulWidget {
 class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
   late MenuController _ownedController;
   bool _ownsController = false;
+  bool _isOpen = false;
+  bool _hasShortcuts = false;
 
   MenuController get _controller => widget.controller ?? _ownedController;
+
+  static bool _containsShortcut(List<JsonEditorMenuItem> items) {
+    for (final item in items) {
+      if (item.shortcut != null) return true;
+      if (item.children.isNotEmpty && _containsShortcut(item.children)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
     _ownsController = widget.controller == null;
     _ownedController = MenuController();
+    _hasShortcuts =
+        widget.itemsBuilder == null && _containsShortcut(widget.items);
   }
 
   @override
@@ -150,6 +176,11 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
       _ownsController = widget.controller == null;
+    }
+    if (!identical(widget.items, oldWidget.items) ||
+        widget.itemsBuilder != oldWidget.itemsBuilder) {
+      _hasShortcuts =
+          widget.itemsBuilder == null && _containsShortcut(widget.items);
     }
   }
 
@@ -159,7 +190,29 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     super.dispose();
   }
 
-  MenuStyle _menuStyle(BuildContext context, JsonEditorStyle style) {
+  void _handleOpen() {
+    if (mounted && !_isOpen) setState(() => _isOpen = true);
+  }
+
+  void _handleClose() {
+    widget.onClose?.call();
+    if (!mounted || !_isOpen) return;
+    // MenuAnchor closes before MenuItemButton invokes its post-frame
+    // onPressed callback; wait two frames before tearing down menuChildren.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isOpen && !_controller.isOpen) {
+          setState(() => _isOpen = false);
+        }
+      });
+    });
+  }
+
+  MenuStyle _menuStyle(
+    BuildContext context,
+    JsonEditorStyle style, {
+    required bool measureViewport,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     final baseSurface = style.palette.background ?? scheme.surface;
     final isDark =
@@ -168,6 +221,9 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
         ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
         : baseSurface;
     final foreground = style.palette.foreground ?? style.palette.bracket;
+    final maxHeight = measureViewport
+        ? MediaQuery.sizeOf(context).height - 32
+        : 600.0;
     return MenuStyle(
       backgroundColor: WidgetStatePropertyAll(menuSurface),
       surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -176,9 +232,7 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
         EdgeInsets.symmetric(vertical: 4, horizontal: 4),
       ),
       minimumSize: const WidgetStatePropertyAll(Size.zero),
-      maximumSize: WidgetStatePropertyAll(
-        Size(360, MediaQuery.sizeOf(context).height - 32),
-      ),
+      maximumSize: WidgetStatePropertyAll(Size(360, maxHeight)),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(style.metrics.borderRadius),
@@ -284,7 +338,7 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     );
     if (item.children.isNotEmpty) {
       return SubmenuButton(
-        menuStyle: _menuStyle(context, style),
+        menuStyle: _menuStyle(context, style, measureViewport: _isOpen),
         alignmentOffset: const Offset(2, 0),
         style: buttonStyle,
         leadingIcon: leading,
@@ -307,16 +361,27 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
   @override
   Widget build(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
-    final chrome = JsonEditorChromeMetrics.from(style.metrics);
+    final buildItems = !widget.lazyItems || _isOpen || _hasShortcuts;
+    final List<Widget> menuChildren;
+    if (!buildItems) {
+      menuChildren = const <Widget>[];
+    } else {
+      final chrome = JsonEditorChromeMetrics.from(style.metrics);
+      final resolvedItems = widget.itemsBuilder != null
+          ? widget.itemsBuilder!(context)
+          : widget.items;
+      menuChildren = [
+        for (final item in resolvedItems)
+          _itemWidget(context, item, style, chrome),
+      ];
+    }
     return MenuAnchor(
       controller: _controller,
-      style: _menuStyle(context, style),
+      style: _menuStyle(context, style, measureViewport: _isOpen),
       consumeOutsideTap: widget.consumeOutsideTap,
-      onClose: widget.onClose,
-      menuChildren: [
-        for (final item in widget.items)
-          _itemWidget(context, item, style, chrome),
-      ],
+      onOpen: _handleOpen,
+      onClose: _handleClose,
+      menuChildren: menuChildren,
       builder: (context, controller, child) =>
           widget.childBuilder(context, controller),
     );
@@ -396,6 +461,7 @@ Future<JsonEditorMenuItem?> showJsonEditorPositionedMenu(
               controller: controller,
               style: style,
               consumeOutsideTap: true,
+              lazyItems: false,
               onClose: finishFromClose,
               childBuilder: (context, controller) => const SizedBox.shrink(),
             ),

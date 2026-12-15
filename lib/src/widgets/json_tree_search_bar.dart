@@ -199,6 +199,20 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   String? _replaceStatus;
   Timer? _replaceStatusTimer;
 
+  late String _lastReplaceText;
+  late Listenable _searchListenable;
+
+  Object? _cachedReplaceDocument;
+  String? _cachedReplaceQuery;
+  JsonSearchOptions? _cachedReplaceOptions;
+  String? _cachedReplaceText;
+  JsonTreeReplaceScope? _cachedReplaceScope;
+  JsonEditorCanEdit? _cachedCanEdit;
+  int _cachedMatchIndex = -1;
+  int _cachedVisibleMatchCount = -1;
+  bool _cachedCanReplace = false;
+  bool _cachedCanReplaceAll = false;
+
   @override
   void initState() {
     super.initState();
@@ -210,6 +224,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     _focus = widget.focusNode ?? FocusNode(debugLabel: 'JsonTreeSearchBar');
     _ownsReplaceText = widget.replaceController == null;
     _replace = widget.replaceController ?? TextEditingController();
+    _lastReplaceText = _replace.text;
     _replace.addListener(_onReplaceTextChanged);
     _ownsReplaceFocus = widget.replaceFocusNode == null;
     _replaceFocus =
@@ -218,15 +233,23 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     _replaceExpanded =
         widget.enableReplace &&
         (widget.replaceExpanded ?? widget.initialReplaceExpanded);
-    widget.session.addListener(_onController);
+    _searchListenable = Listenable.merge([
+      widget.session.searchListenable,
+      widget.session.documentListenable,
+    ]);
+    widget.session.searchListenable.addListener(_onController);
   }
 
   @override
   void didUpdateWidget(covariant JsonTreeSearchBar old) {
     super.didUpdateWidget(old);
     if (widget.session != old.session) {
-      old.session.removeListener(_onController);
-      widget.session.addListener(_onController);
+      old.session.searchListenable.removeListener(_onController);
+      widget.session.searchListenable.addListener(_onController);
+      _searchListenable = Listenable.merge([
+        widget.session.searchListenable,
+        widget.session.documentListenable,
+      ]);
       _syncText();
     }
     if (widget.textController != old.textController) {
@@ -246,6 +269,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
       if (_ownsReplaceText) _replace.dispose();
       _ownsReplaceText = widget.replaceController == null;
       _replace = widget.replaceController ?? TextEditingController();
+      _lastReplaceText = _replace.text;
       _replace.addListener(_onReplaceTextChanged);
     }
     if (widget.replaceFocusNode != old.replaceFocusNode) {
@@ -264,7 +288,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   void dispose() {
     _replaceStatusTimer?.cancel();
     _replaceStatusTimer = null;
-    widget.session.removeListener(_onController);
+    widget.session.searchListenable.removeListener(_onController);
     _replace.removeListener(_onReplaceTextChanged);
     if (_ownsText) _text.dispose();
     if (_ownsFocus) _focus.dispose();
@@ -274,6 +298,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
   }
 
   void _onReplaceTextChanged() {
+    final text = _replace.text;
+    if (text == _lastReplaceText) return;
+    _lastReplaceText = text;
     if (mounted) setState(() {});
   }
 
@@ -420,24 +447,56 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.session, _replace]),
+      listenable: _searchListenable,
       builder: (context, _) {
         final session = widget.session;
         final replaceExpanded = _isReplaceExpanded;
-        final canReplace =
-            replaceExpanded &&
-            session.canReplaceCurrent(
-              replacement: _replace.text,
+        final bool canReplace;
+        final bool canReplaceAll;
+        if (!replaceExpanded) {
+          canReplace = false;
+          canReplaceAll = false;
+        } else {
+          final doc = session.document;
+          final query = session.searchQuery;
+          final opts = session.searchOptions;
+          final replaceText = _replace.text;
+          final matchIndex = session.currentMatchIndex;
+          final visibleCount = session.visibleMatchCount;
+          final allKeyChanged =
+              !identical(_cachedReplaceDocument, doc) ||
+              _cachedReplaceQuery != query ||
+              _cachedReplaceOptions != opts ||
+              _cachedReplaceText != replaceText ||
+              _cachedReplaceScope != _replaceScope ||
+              _cachedCanEdit != widget.canEdit;
+          if (allKeyChanged) {
+            _cachedReplaceDocument = doc;
+            _cachedReplaceQuery = query;
+            _cachedReplaceOptions = opts;
+            _cachedReplaceText = replaceText;
+            _cachedReplaceScope = _replaceScope;
+            _cachedCanEdit = widget.canEdit;
+            _cachedCanReplaceAll = session.hasReplaceableMatches(
+              replacement: replaceText,
               scope: _replaceScope,
               canReplace: _canReplace,
             );
-        final canReplaceAll =
-            replaceExpanded &&
-            session.hasReplaceableMatches(
-              replacement: _replace.text,
+          }
+          if (allKeyChanged ||
+              _cachedMatchIndex != matchIndex ||
+              _cachedVisibleMatchCount != visibleCount) {
+            _cachedMatchIndex = matchIndex;
+            _cachedVisibleMatchCount = visibleCount;
+            _cachedCanReplace = session.canReplaceCurrent(
+              replacement: replaceText,
               scope: _replaceScope,
               canReplace: _canReplace,
             );
+          }
+          canReplace = _cachedCanReplace;
+          canReplaceAll = _cachedCanReplaceAll;
+        }
         return JsonFindBar(
           query: session.searchQuery,
           options: session.searchOptions,
