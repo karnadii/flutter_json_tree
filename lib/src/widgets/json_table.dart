@@ -1946,15 +1946,15 @@ class _JsonTableState extends State<JsonTable> {
             ? _doc.document.encodeNode(node)
             : (value == null ? 'null' : '$value'),
       JsonNodeKind.number => switch (value) {
-        num number => number,
-        String text => num.tryParse(text) ?? 0,
-        bool flag => flag ? 1 : 0,
+        final num number => number,
+        final String text => num.tryParse(text) ?? 0,
+        final bool flag => flag ? 1 : 0,
         _ => 0,
       },
       JsonNodeKind.boolean => switch (value) {
-        bool flag => flag,
-        String text => text == 'true',
-        num number => number != 0,
+        final bool flag => flag,
+        final String text => text == 'true',
+        final num number => number != 0,
         _ => false,
       },
       JsonNodeKind.nullValue => null,
@@ -6314,9 +6314,9 @@ int? _compareScalarOrRank(Object? a, Object? b) {
   if (ra != rb) return ra.compareTo(rb);
   if (ra < 4 || ra == 6) {
     return switch ((a, b)) {
-      (bool x, bool y) => x == y ? 0 : (x ? 1 : -1),
-      (num x, num y) => x.compareTo(y),
-      (String x, String y) => x.compareTo(y),
+      (final bool x, final bool y) => x == y ? 0 : (x ? 1 : -1),
+      (final num x, final num y) => x.compareTo(y),
+      (final String x, final String y) => x.compareTo(y),
       _ => 0,
     };
   }

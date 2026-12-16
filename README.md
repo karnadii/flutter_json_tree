@@ -31,7 +31,7 @@ Light and dark themes follow your app theme.
 flutter pub add flutter_json_tree
 ```
 
-Requires Dart `^3.14.0` and Flutter `>=3.50.0`. Widgets need a `MaterialApp` (or `MaterialLocalizations`, `Directionality`, and `Theme` ancestors from `package:material_ui/material_ui.dart`) and a parent with bounded height, such as `Expanded` or a `SizedBox`.
+Requires Dart `^3.13.0` and Flutter `>=3.47.0`. Widgets need a `MaterialApp` (or `MaterialLocalizations`, `Directionality`, and `Theme` ancestors from `package:material_ui/material_ui.dart`) and a parent with bounded height, such as `Expanded` or a `SizedBox`.
 
 Before 1.0, minor releases may include breaking changes. Read the [changelog](CHANGELOG.md), and see the [migration guide](MIGRATION.md) when coming from 0.4.
 

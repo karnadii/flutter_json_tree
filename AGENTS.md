@@ -4,8 +4,8 @@ Standalone guidance for working in `flutter_json_tree` (`https://github.com/karn
 
 ## Requirements
 
-- Dart `^3.14.0`
-- Flutter `>=3.50.0`
+- Dart `^3.13.0`
+- Flutter `>=3.47.0`
 - Widgets rely on `package:material_ui/material_ui.dart` (`MaterialApp` or `MaterialLocalizations`, `Directionality`, and `Theme` ancestors).
 
 ## Verification Commands

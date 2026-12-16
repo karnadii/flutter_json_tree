@@ -3255,15 +3255,15 @@ class _JsonTreeState extends State<JsonTree> {
             ? controller.encodeNode(node)
             : (value == null ? 'null' : '$value'),
       JsonNodeKind.number => switch (value) {
-        num number => number,
-        String text => num.tryParse(text) ?? 0,
-        bool flag => flag ? 1 : 0,
+        final num number => number,
+        final String text => num.tryParse(text) ?? 0,
+        final bool flag => flag ? 1 : 0,
         _ => 0,
       },
       JsonNodeKind.boolean => switch (value) {
-        bool flag => flag,
-        String text => text == 'true',
-        num number => number != 0,
+        final bool flag => flag,
+        final String text => text == 'true',
+        final num number => number != 0,
         _ => false,
       },
       JsonNodeKind.nullValue => null,
