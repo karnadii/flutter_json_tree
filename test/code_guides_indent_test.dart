@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,6 +72,44 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('jsonCodeIndentGuides')), findsWidgets);
     });
+
+    testWidgets(
+      'viewer reindents text and search offsets when options change',
+      (tester) async {
+        final controller = _controller({
+          'outer': {'inner': 1},
+          'target': 2,
+        });
+        addTearDown(controller.dispose);
+        final session = JsonCodeSession(document: controller);
+        addTearDown(session.dispose);
+
+        Widget viewer(int indentSpaces) => _wrap(
+          JsonCode.controlled(
+            document: controller,
+            session: session,
+            options: JsonCodeOptions(indentSpaces: indentSpaces),
+          ),
+        );
+
+        await tester.pumpWidget(viewer(2));
+        session.search('target');
+        await tester.pumpAndSettle();
+        final oldOffset = session.searchMatches.single.start;
+        expect(find.text('  "target": 2'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
+        await tester.pump();
+        expect(find.textContaining('inner'), findsNothing);
+
+        await tester.pumpWidget(viewer(4));
+        await tester.pumpAndSettle();
+        expect(find.text('    "target": 2'), findsOneWidget);
+        expect(find.textContaining('inner'), findsNothing);
+        final newOffset = session.searchMatches.single.start;
+        expect(newOffset, greaterThan(oldOffset));
+        expect(newOffset, session.copyTargetText()!.indexOf('target'));
+      },
+    );
 
     testWidgets('editor paints guides and tolerates incomplete drafts', (
       tester,
@@ -532,6 +571,82 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    for (final readOnly in [true, false]) {
+      testWidgets('guides align with rendered spaces (readOnly: $readOnly)', (
+        tester,
+      ) async {
+        final controller = _controller({
+          'a': {
+            'b': {
+              'c': {'deep': 1},
+            },
+          },
+        });
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _wrap(
+            JsonCode.controlled(
+              document: controller,
+              readOnly: readOnly,
+              options: const JsonCodeOptions(
+                indentSpaces: 2,
+                indentGuideStyle: JsonEditorGuideStyle(
+                  pattern: JsonEditorGuidePattern.solid,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final CustomPaint guides;
+        final RenderBox text;
+        final List<TextBox> boxes;
+        if (readOnly) {
+          final line = find.byWidgetPredicate(
+            (widget) =>
+                widget is RichText &&
+                widget.text.toPlainText().contains('"deep"'),
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(line);
+          text = paragraph;
+          boxes = paragraph.getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: 6),
+          );
+          guides = tester.widget<CustomPaint>(
+            find.descendant(
+              of: find.ancestor(of: line, matching: find.byType(Stack)).first,
+              matching: find.byKey(const ValueKey('jsonCodeIndentGuides')),
+            ),
+          );
+        } else {
+          final editable = tester
+              .state<EditableTextState>(find.byType(EditableText))
+              .renderEditable;
+          final start = _fieldText(tester).indexOf('        "deep"');
+          text = editable;
+          boxes = editable.getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: start + 6),
+          );
+          guides = tester.widget<CustomPaint>(
+            find.byKey(const ValueKey('jsonCodeIndentGuides')),
+          );
+        }
+
+        final guideBox = tester.renderObject<RenderBox>(find.byWidget(guides));
+        final canvas = TestRecordingCanvas();
+        guides.painter!.paint(canvas, guideBox.size);
+        final guideXs = canvas.invocations
+            .where((call) => call.invocation.memberName == #drawLine)
+            .map((call) => call.invocation.positionalArguments.first as Offset)
+            .map((point) => guideBox.localToGlobal(point).dx);
+        final textX = text.localToGlobal(Offset(boxes.last.right, 0)).dx;
+        expect(
+          guideXs.reduce((a, b) => a > b ? a : b),
+          closeTo(textX + 0.5, 0.1),
+        );
+      });
+    }
 
     testWidgets('editor guides stay aligned after horizontal scrolling', (
       tester,

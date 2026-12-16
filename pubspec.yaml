@@ -1,5 +1,5 @@
 name: flutter_json_tree
-version: 0.7.0
+version: 0.7.1
 description: JSON viewer and editor for Flutter with tree, code, and table views over one document, with editing, find & replace, undo/redo, JSONPath, schema validation, and theming.
 repository: https://github.com/karnadii/flutter_json_tree
 issue_tracker: https://github.com/karnadii/flutter_json_tree/issues

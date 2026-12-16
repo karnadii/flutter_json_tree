@@ -545,7 +545,12 @@ List<InlineSpan> _highlightImpl(String text, JsonEditorStyle theme) {
     // style runs even when there is no off-screen line to break at.
     if (spans.length >= 3000) break;
     if (token.start > cursor) {
-      spans.add(TextSpan(text: text.substring(cursor, token.start)));
+      spans.add(
+        TextSpan(
+          text: text.substring(cursor, token.start),
+          style: theme.measurementTextStyle,
+        ),
+      );
     }
     final suffix = token.group(1);
     final end = token.end - (suffix?.length ?? 0);
@@ -563,7 +568,11 @@ List<InlineSpan> _highlightImpl(String text, JsonEditorStyle theme) {
     }
     cursor = token.end;
   }
-  if (cursor < text.length) spans.add(TextSpan(text: text.substring(cursor)));
+  if (cursor < text.length) {
+    spans.add(
+      TextSpan(text: text.substring(cursor), style: theme.measurementTextStyle),
+    );
+  }
   return spans;
 }
 
@@ -618,7 +627,7 @@ List<InlineSpan> _applyMatchHighlights(
           result.add(
             TextSpan(
               text: text.substring(segStart - spanStart, segEnd - spanStart),
-              style: (span.style ?? const TextStyle()).copyWith(
+              style: (span.style ?? theme.measurementTextStyle).copyWith(
                 backgroundColor: range.current
                     ? palette.currentMatchFill ?? palette.matchFill
                     : palette.matchFill,
@@ -903,7 +912,9 @@ class _WindowBuffer extends TextEditingController {
           ..._highlight(composing.textBefore(displayed), theme),
           TextSpan(
             text: composing.textInside(displayed),
-            style: const TextStyle(decoration: TextDecoration.underline),
+            style: theme.measurementTextStyle.copyWith(
+              decoration: TextDecoration.underline,
+            ),
           ),
           ..._highlight(composing.textAfter(displayed), theme),
         ],
@@ -955,6 +966,7 @@ List<InlineSpan> _applyBackground(
   List<InlineSpan> spans,
   List<_MatchRange> ranges,
   Color color,
+  TextStyle fallbackStyle,
 ) {
   if (ranges.isEmpty) return spans;
   final result = <InlineSpan>[];
@@ -997,7 +1009,7 @@ List<InlineSpan> _applyBackground(
           result.add(
             TextSpan(
               text: text.substring(segStart - spanStart, segEnd - spanStart),
-              style: (span.style ?? const TextStyle()).copyWith(
+              style: (span.style ?? fallbackStyle).copyWith(
                 backgroundColor: color,
               ),
             ),
@@ -1111,12 +1123,11 @@ List<_CodeGuideSegment> _codeGuideSegments(
   _CodeLines lines,
   List<int> displayLines, {
   required double lineHeight,
-  required double advance,
+  required double indentWidth,
   required int indentSpaces,
   required double textX,
   _CodeFoldScope? activeScope,
 }) {
-  final indentPx = indentSpaces * advance;
   final segments = <_CodeGuideSegment>[];
   for (var d = 0; d < displayLines.length; d++) {
     final line = displayLines[d];
@@ -1135,7 +1146,7 @@ List<_CodeGuideSegment> _codeGuideSegments(
         line < activeScope.endLine;
     for (var level = 1; level <= levels; level++) {
       segments.add((
-        x: textX + (level - 1) * indentPx + 0.5,
+        x: textX + (level - 1) * indentWidth + 0.5,
         top: top,
         bottom: top + lineHeight,
         active: inActiveLines && level == activeScope.level,

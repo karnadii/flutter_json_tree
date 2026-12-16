@@ -1,3 +1,8 @@
+## 0.7.1
+
+- Align Code indent guides with the rendered spaces in the viewer and editor, including on WebAssembly.
+- Reformat the read-only Code viewer when `indentSpaces` changes, preserving collapsed folds and updating search offsets.
+
 ## 0.7.0
 
 Tree, code, and table presentations of one JSON document over a single document controller and one shared undo history, as standalone panes plus a switchable editor host.

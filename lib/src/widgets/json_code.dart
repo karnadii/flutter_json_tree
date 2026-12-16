@@ -345,12 +345,15 @@ class _JsonCodeState extends State<JsonCode> {
   /// Measured monospace advance from the last build (for guide/search math).
   double _charAdvance = 8;
   JsonDocument? _indexedDocument;
+  int? _indexedViewerIndentSpaces;
   _CodeLines? _viewer;
   double _codeLineHeight = 1;
 
   TextStyle? _metricsBaseStyle;
   TextScaler? _metricsScaler;
   double _metricsAdvance = 8;
+  int? _metricsIndentSpaces;
+  double _metricsIndentWidth = 0;
   double _metricsLineHeight = 16;
   StrutStyle? _metricsStrut;
 
@@ -3472,10 +3475,9 @@ class _JsonCodeState extends State<JsonCode> {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
     final strings = _resolveStrings(context);
     final foreground = style.palette.foreground ?? style.palette.bracket;
-    final baseTextStyle = TextStyle(
-      fontFamily: style.metrics.fontFamily ?? 'monospace',
-      fontFamilyFallback: style.metrics.fontFamilyFallback,
-      fontSize: style.metrics.fontSize,
+    final baseTextStyle = style.measurementTextStyle.copyWith(
+      inherit: false,
+      textBaseline: TextBaseline.alphabetic,
       height: 1.65,
       letterSpacing: 0,
       color: foreground,
@@ -3512,13 +3514,26 @@ class _JsonCodeState extends State<JsonCode> {
                 );
           }
           _window.theme = style;
+          final sameViewerDocument = identical(_indexedDocument, document);
+          final viewerIndentSpaces = widget.options.indentSpaces;
           if (!_editing &&
-              (!identical(_indexedDocument, document) || _viewer == null)) {
+              (!sameViewerDocument ||
+                  _viewer == null ||
+                  _indexedViewerIndentSpaces != viewerIndentSpaces)) {
             final beforeMatches = _session.searchMatches;
             final beforeError = _session.searchError;
             final beforeCurrent = _session.currentSearchMatchIndex;
+            final viewer = _CodeLines(_prettyText);
+            final previous = _viewer;
+            // Reindenting the same document keeps fold opener line numbers.
+            if (sameViewerDocument && previous != null) {
+              for (final line in previous.collapsed) {
+                viewer.collapse(line);
+              }
+            }
             _indexedDocument = document;
-            _viewer = _CodeLines(_prettyText);
+            _indexedViewerIndentSpaces = viewerIndentSpaces;
+            _viewer = viewer;
             _refreshSearchSilently();
             final matchesChanged =
                 !_sameCodeMatches(beforeMatches, _session.searchMatches) ||
@@ -3702,7 +3717,10 @@ class _JsonCodeState extends State<JsonCode> {
   ) {
     final visibleCount = lines.visibleCount;
     final scaler = MediaQuery.textScalerOf(context);
-    if (_metricsBaseStyle != base || _metricsScaler != scaler) {
+    final indentSpaces = widget.options.indentSpaces;
+    if (_metricsBaseStyle != base ||
+        _metricsScaler != scaler ||
+        _metricsIndentSpaces != indentSpaces) {
       final strut = StrutStyle.fromTextStyle(base, forceStrutHeight: true);
       final painter = TextPainter(
         text: TextSpan(text: 'M', style: base),
@@ -3715,6 +3733,14 @@ class _JsonCodeState extends State<JsonCode> {
       _metricsAdvance = painter.width;
       _metricsLineHeight = painter.height;
       _metricsStrut = strut;
+      // A fallback font can give spaces and letters different advances.
+      // Measure the whitespace run used by the syntax-highlighted text.
+      painter.text = TextSpan(text: '${' ' * indentSpaces}M', style: base);
+      painter.layout();
+      _metricsIndentSpaces = indentSpaces;
+      _metricsIndentWidth = painter
+          .getOffsetForCaret(TextPosition(offset: indentSpaces), Rect.zero)
+          .dx;
       painter.dispose();
     }
     final advance = _metricsAdvance;
@@ -3874,10 +3900,12 @@ class _JsonCodeState extends State<JsonCode> {
             ),
           ),
           selectionColor,
+          base,
         );
       }
       Widget text = Text.rich(
-        TextSpan(children: spans, style: base),
+        TextSpan(children: spans),
+        style: base,
         maxLines: 1,
         softWrap: false,
       );
@@ -3931,8 +3959,8 @@ class _JsonCodeState extends State<JsonCode> {
                   lines,
                   [line],
                   lineHeight: lineHeight,
-                  advance: advance,
-                  indentSpaces: widget.options.indentSpaces,
+                  indentWidth: _metricsIndentWidth,
+                  indentSpaces: indentSpaces,
                   textX: gutter + 10,
                   activeScope: activeScope,
                 ),
@@ -4157,8 +4185,8 @@ class _JsonCodeState extends State<JsonCode> {
                                   lines,
                                   windowLines,
                                   lineHeight: lineHeight,
-                                  advance: advance,
-                                  indentSpaces: widget.options.indentSpaces,
+                                  indentWidth: _metricsIndentWidth,
+                                  indentSpaces: indentSpaces,
                                   textX: 0,
                                   activeScope: activeScope,
                                 ),
