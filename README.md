@@ -4,7 +4,7 @@
 [![CI](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-JSON viewer and editor for Flutter. Show one document as a **tree**, **code**, or **table**, edit it with undo/redo, search and replace, query it with JSONPath, and validate it against a JSON Schema.
+An embeddable JSON editor and studio for Flutter. View and edit one document as a **tree**, **code**, or **table** with syntax highlighting, find and replace, undo and redo, JSONPath queries, and JSON Schema validation.
 
 [Live web demo](https://karnadii.github.io/flutter_json_tree/)
 
