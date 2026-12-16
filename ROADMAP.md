@@ -1,8 +1,8 @@
 # Roadmap
 
-Planned work for `flutter_json_tree`, smallest and most self-contained first.
-The long-term goal is a full JSON editor in the spirit of tools like JSON
-Editor Online, built on top of the read-only viewer without slowing it down.
+Planned work for `flutter_json_tree` starts with small, self-contained changes
+and builds toward larger editor features. The goal is an embeddable JSON editor
+and studio that keeps read-only viewing fast.
 
 Before 1.0, minor releases can remove superseded APIs immediately. Each break
 needs a migration example and regression coverage. Patch releases stay
@@ -102,7 +102,7 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Schema-assisted editing (enum suggestions and required-property hints in
   inline and modal editors)
 
-## 0.7.0 — Multi-mode views: standalone panes and a switchable editor (in development)
+## 0.7.0 — Multi-mode views: standalone panes and a switchable editor (shipped)
 
 - ✅ Standalone `JsonTree`, `JsonCode`, and `JsonTable` with a shared
   `JsonEditor` host over one document and one undo history
@@ -112,6 +112,7 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Typed per-pane options (`JsonTreeOptions`, `JsonCodeOptions`,
   `JsonTableOptions`), configurable Code indentation, and draft-conflict
   recovery for stale code drafts
+- ✅ Responsive toolbar More menu for commands that do not fit
 - ✅ Consistent toolbars, buttons, and shortcuts across modes; suppressing
   the toolbar still leaves an accessible Apply/Revert route for code drafts
   (`Ctrl`/`Cmd`+`Enter` plus a compact commit strip)
@@ -131,30 +132,62 @@ Quality-of-life additions on top of 0.4.0.
 
 - ✅ Clean break from 0.4.0 with a published [migration guide](MIGRATION.md)
 
-## 0.8.0 — Consumer trials and Structural Diff view
+## 0.7.1 — Code indentation fixes (shipped)
 
-- ⬜ Trial custom chrome and independent panes over one document in real consumers
+- ✅ Align Code indentation guides with rendered whitespace, including on WebAssembly.
+- ✅ Reformat read-only Code when the indent setting changes, preserving collapsed folds.
 
-### Carried over from 0.7.0
+## 0.8.0 — Shortcuts, showcase controls, and editing polish
 
-- ⬜ Responsive "More" menu overflow in `JsonEditorToolbar`
-- ⬜ Table `Ctrl`/`Cmd`+`A` select-all-rows shortcut
-- ⬜ Table find/replace preview before applying
-- ⬜ Showcase column-width, line-number, and fold controls
-- ⬜ Pure-Dart structural JSON diff engine (added, removed, changed, moved)
-- ⬜ Side-by-side and unified diff viewer widgets with jump-to-next-change
-  navigation
+1. ⬜ Add `Ctrl`/`Cmd`+`A` to select displayed Table rows when focus is on the
+   grid. Keep the text-selection shortcut in search fields and cell editors.
+2. ⬜ Expose the existing Table column-width setting in the showcase.
+3. ⬜ Add showcase controls for Code folding and line numbers.
+4. ⬜ Make long schema enum lists searchable in the value picker.
+5. ⬜ Trial custom chrome and independent panes over one document in real
+   consumer apps. Use the findings to refine the next milestone.
 
-### Additional value pickers
+## 0.9.0 — Editing workflows and large-object navigation
 
-- ⬜ Searchable schema enum picker for longer lists of allowed values
-- ⬜ JSON reference picker that inserts a JSON Pointer or JSONPath to a node
-- ⬜ Duration picker with explicit storage units or ISO 8601 output
-
-## 0.9.0 — Release candidate preparation
-
-- ⬜ Resolve consumer trial findings and keep API churn minimal
+1. ⬜ Add a duration picker with explicit storage units or ISO 8601 output.
+2. ⬜ Preview which Table cells a find-and-replace operation will change before
+   applying it.
+3. ⬜ Add a reference picker that inserts a JSON Pointer or JSONPath to a node.
+4. ⬜ Add optional pagination for large JSON objects in Tree. Start with
+   previous and next controls and a visible property range for each paginated
+   object. Reuse virtualized rows and the existing collection chunking where
+   practical. Search and path reveal should open the page containing the match,
+   and edits and selections should continue to use stable node IDs across
+   page changes.
+5. ⬜ Resolve consumer trial findings and stabilize the public API.
 
 ## 1.0.0 — Stable API commitment
 
-- ⬜ Stable API commitment, verified against unchanged 0.9 consumer code
+- ⬜ Verify that 0.9 consumer code works unchanged before committing to the stable API.
+
+## Later — Optional multiline wrapping
+
+Wrapping is off by default in every pane. Keep the existing fixed-height
+scrolling path for the default layout. Prototype variable-height virtualization
+with bounded measurement around the viewport, and account for height changes
+when available width or text scale changes. Benchmark large documents on desktop
+and WebAssembly with wrapping both off and on. Check scroll frame times, memory
+use, and scroll-position stability during resizing, editing, and search reveal.
+
+1. ⬜ Prototype opt-in wrapping for long Tree values. Evaluate a visible line
+   limit with the existing full-value dialog for longer text. Keep sticky
+   parents and path reveal aligned with the measured row heights.
+2. ⬜ Evaluate opt-in Table cell wrapping after the Tree prototype. Keep cells
+   aligned to a shared row height as columns scroll in and out of view.
+3. ⬜ Evaluate Code soft wrap separately, starting with the read-only viewer.
+   Preserve logical line numbers, fold boundaries, and search offsets across
+   visual wraps. Consider edit-mode wrapping once caret reveal and the bounded
+   editing window work reliably with variable heights.
+
+## Later — Structural diff
+
+1. ⬜ Build a pure-Dart structural JSON diff engine for additions, removals,
+   changes, and moves. Define array matching and ordering before exposing a
+   public API.
+2. ⬜ Build side-by-side and unified diff views with next and previous change
+   navigation once the engine is ready.
