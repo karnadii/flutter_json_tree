@@ -5,6 +5,8 @@
   - Table keeps undo and redo within reach when the document is empty or has no table.
 - **Table from the keyboard**: arrow keys move between editable cells, also to rows and columns that are not on screen. Typing replaces a value, `F2` edits it, and the cell gets the focus back afterwards. `Ctrl`/`Cmd` with `Z`, `C`, `A`, and `D`, `Delete`, and `Escape` do what they do in Tree.
 - **Long lists of allowed values can be searched**: a schema `enum` with more than eight values opens a list with a search field in the inline editor and the edit dialog. Table cells now offer the allowed values too.
+- **One toolbar for every mode**: `JsonEditorController.activeSession` is the pane on screen as a `JsonPaneSession`: undo, redo, search, replace, and copy, without a `switch` over the mode. The three sessions implement it, and their results implement `JsonPaneResult`.
+- **Saving includes what is being typed**: `Ctrl`/`Cmd`+`S` saves when `onSave` is set. It first finishes an open edit or applies the Code draft, and saves nothing when that text is not valid. The Save button does the same. `commitEdits()` on the editor controller and the sessions does this for your own buttons.
 - **Fold everything in Code**: the toolbar has Expand all and Collapse all, and `JsonCodeSession` has `expandAll()` and `collapseAll()`. Collapse all keeps the outermost object or array open.
 - Read-only Code keeps its folds and scroll position when you switch to another view and back, and folds stay when a pane becomes editable.
 - `JsonCodeOptions.showLineNumbers` and `enableFolding` turn off the two parts of the gutter. With both off, the text starts at the edge.

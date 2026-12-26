@@ -24,6 +24,8 @@ export 'src/controller/json_code_session.dart'
 export 'src/controller/json_document_controller.dart'
     show JsonDocumentController;
 export 'src/controller/json_editor_controller.dart' show JsonEditorController;
+export 'src/controller/json_pane_session.dart'
+    show JsonPaneResult, JsonPaneSession;
 export 'src/controller/json_table_session.dart'
     show
         JsonTableColumn,

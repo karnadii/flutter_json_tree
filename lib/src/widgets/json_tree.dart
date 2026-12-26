@@ -59,6 +59,7 @@ import 'json_tree_web_context_menu.dart';
 import 'row_text_builder.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_notice.dart';
+import 'chrome/json_save_shortcut.dart';
 
 /// A Flutter widget for displaying JSON in an expandable, searchable tree.
 ///
@@ -510,6 +511,20 @@ class _JsonTreeState extends State<JsonTree> {
     if (guard != null) {
       _transitionGuardBinding = _transitionGuardSink?.call(guard);
     }
+  }
+
+  /// Commits an open inline edit; `false` keeps it open with its error.
+  bool _commitEdits() => _transitionGuard?.call() ?? true;
+
+  void _saveFromShortcut() {
+    if (_sessionBinding == null || !_commitEdits()) return;
+    final document = _documentController;
+    if (!document.isDirty) return;
+    jsonEditorSaveHandler(
+      document,
+      widget.onSave,
+      commitEdits: _commitEdits,
+    )?.call();
   }
 
   void _scheduleDetachedNotify(JsonTreeSession session) {
@@ -2714,6 +2729,7 @@ class _JsonTreeState extends State<JsonTree> {
       canUndo: _canUndoFromSession,
       canRedo: _canRedoFromSession,
       copyTargetText: _copyTargetTextFromSession,
+      commitEdits: _commitEdits,
     );
   }
 
@@ -5347,26 +5363,31 @@ class _JsonTreeState extends State<JsonTree> {
     // document controller to its tree session in the host builder.
     return Theme(
       data: jsonEditorMaterialTheme(context, _style),
-      child: JsonDocumentHost(
-        document: widget.document,
-        data: widget.data,
-        dataIsSource: widget._dataIsSource,
-        maxParseDepth: widget.maxParseDepth,
-        maxParseNodes: widget.maxParseNodes,
-        parseInIsolate: widget.parseInIsolate,
-        parseNestedJsonStrings: widget.parseNestedJsonStrings,
-        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-        onChanged: widget.onChanged,
-        validator: widget.validator,
-        schema: widget.schema,
-        strings: widget.strings,
-        loadingBuilder: widget.loadingBuilder,
-        errorBuilder: widget.errorBuilder,
-        reloadRevision: _ownedReloadRevision,
-        builder: (context, document) {
-          _bindDocument(document);
-          return _buildThemed(context);
-        },
+      child: JsonSaveShortcut(
+        onSave: widget.onSave == null || widget.readOnly
+            ? null
+            : _saveFromShortcut,
+        child: JsonDocumentHost(
+          document: widget.document,
+          data: widget.data,
+          dataIsSource: widget._dataIsSource,
+          maxParseDepth: widget.maxParseDepth,
+          maxParseNodes: widget.maxParseNodes,
+          parseInIsolate: widget.parseInIsolate,
+          parseNestedJsonStrings: widget.parseNestedJsonStrings,
+          nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+          onChanged: widget.onChanged,
+          validator: widget.validator,
+          schema: widget.schema,
+          strings: widget.strings,
+          loadingBuilder: widget.loadingBuilder,
+          errorBuilder: widget.errorBuilder,
+          reloadRevision: _ownedReloadRevision,
+          builder: (context, document) {
+            _bindDocument(document);
+            return _buildThemed(context);
+          },
+        ),
       ),
     );
   }
@@ -5974,6 +5995,7 @@ class _JsonTreeState extends State<JsonTree> {
                   onSave: jsonEditorSaveHandler(
                     _documentController,
                     widget.onSave,
+                    commitEdits: _commitEdits,
                   ),
                   statusMessage: _editStatusMessage,
                   commands: commands,

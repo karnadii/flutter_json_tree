@@ -4,6 +4,7 @@ import '../widgets/json_editor_modes.dart';
 import 'json_code_session.dart';
 import 'json_editor_transition_binding.dart';
 import 'json_document_controller.dart';
+import 'json_pane_session.dart';
 import 'json_table_session.dart';
 import 'json_tree_session.dart';
 
@@ -64,6 +65,21 @@ final class JsonEditorController extends ChangeNotifier {
   /// The table mode session, created lazily on first access.
   JsonTableSession get tableSession =>
       _tableSession ??= JsonTableSession(document: document);
+
+  /// The session of the current [mode], for controls that work in every mode.
+  JsonPaneSession get activeSession => switch (mode) {
+    JsonEditorMode.tree => treeSession,
+    JsonEditorMode.code => codeSession,
+    JsonEditorMode.table => tableSession,
+  };
+
+  /// Finishes what the user is still typing, in every mode, so [document]
+  /// holds it. See [JsonPaneSession.commitEdits].
+  ///
+  /// Also returns `false` when Code still has a draft that was not applied
+  /// before the user switched to another mode; [hasPendingCodeDraft] tells
+  /// the two apart. Switch to Code to let the user apply or revert it.
+  bool commitEdits() => activeSession.commitEdits() && !hasPendingCodeDraft;
 
   /// Whether the tree session has been created.
   bool get hasTreeSession => _treeSession != null;

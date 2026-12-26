@@ -110,6 +110,8 @@ JsonEditorStyle(
 
 Every built-in bar (toolbar, find bar, selection bar, status bar) can be hidden with `showToolbar`, `showSearchBar`, `showSelectionBar`, and `showStatusBar`, or replaced with a builder such as `toolbarBuilder`. Rows, menus, and value display have builders too (`rowBuilder`, `contextMenuBuilder`, `valueBuilder`). Color swatches and date/time icons can be turned off with `showColorSwatches` and `showDateTimeIcons`, and the gutter of Code with `showLineNumbers` and `enableFolding`.
 
+For a toolbar of your own, `editor.activeSession` is the pane on screen, whatever its mode: undo, redo, search, replace, and copy work the same in all three. Call `editor.commitEdits()` before you save or copy the document yourself. It finishes what the user is still typing, and returns `false` when that text is not valid.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
@@ -124,6 +126,7 @@ Every built-in bar (toolbar, find bar, selection bar, status bar) can be hidden 
 | `Ctrl`/`Cmd` + `F`, `F3` / `Shift`+`F3` | Open search, next or previous match |
 | `Ctrl`/`Cmd` + `A` | Select all visible rows |
 | `Ctrl`/`Cmd` + `Enter` | Apply the code draft |
+| `Ctrl`/`Cmd` + `S` | Save, when `onSave` is set |
 | `Shift` / `Ctrl`/`Cmd` + click | Select a range or toggle a row |
 | `Escape` | Clear search, then selection |
 | `Shift` + `F10` / `Menu` | Open the context menu |

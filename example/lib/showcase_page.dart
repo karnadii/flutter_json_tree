@@ -747,51 +747,6 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
     unawaited(Clipboard.setData(ClipboardData(text: text)));
   }
 
-  void _onFindChanged(String value) {
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.search(value);
-      case JsonEditorMode.code:
-        _code.search(value);
-      case JsonEditorMode.table:
-        _table.search(value);
-    }
-  }
-
-  void _nextMatch() {
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.nextMatch();
-      case JsonEditorMode.code:
-        _code.nextMatch();
-      case JsonEditorMode.table:
-        _table.nextMatch();
-    }
-  }
-
-  void _previousMatch() {
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.previousMatch();
-      case JsonEditorMode.code:
-        _code.previousMatch();
-      case JsonEditorMode.table:
-        _table.previousMatch();
-    }
-  }
-
-  void _replaceAll() {
-    final replacement = _replaceController.text;
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.replaceAll(replacement);
-      case JsonEditorMode.code:
-        _code.replaceAll(replacement);
-      case JsonEditorMode.table:
-        _table.replaceAll(replacement);
-    }
-  }
-
   String _statusLine() {
     switch (_editor.mode) {
       case JsonEditorMode.tree:
@@ -829,29 +784,11 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
     return ListenableBuilder(
       listenable: Listenable.merge([_editor, document, _tree, _code, _table]),
       builder: (context, _) {
-        final (canUndo, canRedo, undo, redo) = switch (_editor.mode) {
-          JsonEditorMode.tree => (
-            _tree.canUndo,
-            _tree.canRedo,
-            _tree.undo,
-            _tree.redo,
-          ),
-          JsonEditorMode.code => (
-            _code.canUndo,
-            _code.canRedo,
-            _code.undo,
-            _code.redo,
-          ),
-          JsonEditorMode.table => (
-            _table.canUndo,
-            _table.canRedo,
-            _table.undo,
-            _table.redo,
-          ),
-        };
+        // Undo, search, and copy are the same in every mode.
+        final pane = _editor.activeSession;
         final actions = <Widget>[
-          _button('Undo', editable && canUndo ? () => undo() : null),
-          _button('Redo', editable && canRedo ? () => redo() : null),
+          _button('Undo', pane.canUndo ? pane.undo : null),
+          _button('Redo', pane.canRedo ? pane.redo : null),
         ];
         switch (_editor.mode) {
           case JsonEditorMode.tree:
@@ -922,18 +859,18 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
                           vertical: 8,
                         ),
                       ),
-                      onChanged: _onFindChanged,
+                      onChanged: pane.search,
                     ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.keyboard_arrow_up, size: 18),
                     tooltip: 'Previous match',
-                    onPressed: _previousMatch,
+                    onPressed: pane.previousMatch,
                   ),
                   IconButton(
                     icon: const Icon(Icons.keyboard_arrow_down, size: 18),
                     tooltip: 'Next match',
-                    onPressed: _nextMatch,
+                    onPressed: pane.nextMatch,
                   ),
                   SizedBox(
                     width: 140,
@@ -951,7 +888,12 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
                       ),
                     ),
                   ),
-                  _button('Replace all', editable ? _replaceAll : null),
+                  _button(
+                    'Replace all',
+                    editable
+                        ? () => pane.replaceAll(_replaceController.text)
+                        : null,
+                  ),
                 ],
               ),
             ),

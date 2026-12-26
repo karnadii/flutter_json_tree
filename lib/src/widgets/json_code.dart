@@ -43,6 +43,7 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
+import 'chrome/json_save_shortcut.dart';
 import 'json_tree_slot_builders.dart';
 
 part 'json_code_editor.dart';
@@ -1617,6 +1618,23 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _text.setAllFolded(folded);
   }
 
+  /// Applies a draft that differs from the document; `false` keeps it, with
+  /// its error.
+  bool _commitEdits() {
+    if (!_editing || _draftSource == null || !_session.isDiverged) return true;
+    return _processDraft().succeeded;
+  }
+
+  void _saveFromShortcut() {
+    if (_sessionBinding == null || !_commitEdits()) return;
+    if (!_doc.isDirty) return;
+    jsonEditorSaveHandler(
+      _doc,
+      widget.onSave,
+      commitEdits: _commitEdits,
+    )?.call();
+  }
+
   void _scheduleDetachedNotify(JsonCodeSession session) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!session.isDisposed) session.notifyPaneStateChanged();
@@ -3163,6 +3181,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       canApply: _canApplyFromSession,
       isStale: _isStaleFromSession,
       setAllFolded: _setAllFolded,
+      commitEdits: _commitEdits,
       canUndo: () => _effectiveCanUndo,
       canRedo: () => _effectiveCanRedo,
     );
@@ -3349,7 +3368,11 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       // differs from the text on screen: Apply or Revert comes first.
       onSave: _editing && (_session.isDiverged || stale)
           ? null
-          : jsonEditorSaveHandler(doc, widget.onSave),
+          : jsonEditorSaveHandler(
+              doc,
+              widget.onSave,
+              commitEdits: _commitEdits,
+            ),
       statusMessage: null,
       commands: commands,
       style: style,
@@ -3578,25 +3601,28 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
     return Theme(
       data: jsonEditorMaterialTheme(context, style),
-      child: JsonDocumentHost(
-        document: widget.document,
-        data: widget.data,
-        dataIsSource: widget._dataIsSource,
-        maxParseDepth: widget.maxParseDepth,
-        maxParseNodes: widget.maxParseNodes,
-        parseInIsolate: widget.parseInIsolate,
-        parseNestedJsonStrings: widget.parseNestedJsonStrings,
-        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-        onChanged: widget.onChanged,
-        validator: widget.validator,
-        schema: widget.schema,
-        strings: widget.strings,
-        loadingBuilder: widget.loadingBuilder,
-        errorBuilder: widget.errorBuilder,
-        builder: (context, document) {
-          _bindDocument(document);
-          return _buildThemed(context);
-        },
+      child: JsonSaveShortcut(
+        onSave: widget.onSave == null || _locked ? null : _saveFromShortcut,
+        child: JsonDocumentHost(
+          document: widget.document,
+          data: widget.data,
+          dataIsSource: widget._dataIsSource,
+          maxParseDepth: widget.maxParseDepth,
+          maxParseNodes: widget.maxParseNodes,
+          parseInIsolate: widget.parseInIsolate,
+          parseNestedJsonStrings: widget.parseNestedJsonStrings,
+          nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+          onChanged: widget.onChanged,
+          validator: widget.validator,
+          schema: widget.schema,
+          strings: widget.strings,
+          loadingBuilder: widget.loadingBuilder,
+          errorBuilder: widget.errorBuilder,
+          builder: (context, document) {
+            _bindDocument(document);
+            return _buildThemed(context);
+          },
+        ),
       ),
     );
   }

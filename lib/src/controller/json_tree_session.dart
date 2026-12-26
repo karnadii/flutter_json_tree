@@ -12,6 +12,7 @@ import '../l10n/json_tree_strings.dart';
 import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
+import 'json_pane_session.dart';
 import 'json_tree_editing_target.dart';
 import 'json_tree_engine.dart';
 
@@ -61,7 +62,7 @@ enum JsonTreeEditFailure {
 /// preserves the applied or rejected document edit, and [replaceResult]
 /// carries the detailed replacement counts and skips for replace commands.
 @immutable
-final class JsonTreeEditResult {
+final class JsonTreeEditResult implements JsonPaneResult {
   /// A successful command affecting [count] nodes or occurrences.
   const JsonTreeEditResult.success({
     this.count = 0,
@@ -79,15 +80,18 @@ final class JsonTreeEditResult {
        count = 0;
 
   /// Whether the command succeeded.
+  @override
   final bool succeeded;
 
   /// Why the command failed, or `null` on success.
   final JsonTreeEditFailure? failure;
 
   /// Number of affected nodes or substituted occurrences (`0` on failure).
+  @override
   final int count;
 
   /// The document edit result, applied or rejected, or `null`.
+  @override
   final JsonEditResult? editResult;
 
   /// Detailed replacement counts and skips for replace commands, or `null`.
@@ -144,7 +148,8 @@ final class JsonTreeEditResult {
 /// UI with a `ListenableBuilder`; the built-in bars call the same
 /// methods. Focus- and gate-dependent actions delegate to handlers the
 /// mounted pane registers (see [isMounted]).
-final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
+final class JsonTreeSession extends ChangeNotifier
+    implements JsonPaneSession, JsonBoundSession {
   /// Creates a session bound to [document].
   ///
   /// The session layers its (initially empty) view state over the document
@@ -180,6 +185,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   bool get isDisposed => _disposed;
 
   /// The document controller this session is bound to.
+  @override
   JsonDocumentController get documentController => _documentController;
 
   /// The internal tree engine backing this session.
@@ -232,6 +238,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   bool Function()? _canUndoHandler;
   bool Function()? _canRedoHandler;
   String? Function()? _copyTargetTextHandler;
+  bool Function()? _commitEditsHandler;
   bool _searchVisibleFallback = false;
 
   /// Registers the mounted pane's headless handlers and returns the
@@ -270,6 +277,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
     required bool Function() canUndo,
     required bool Function() canRedo,
     required String? Function() copyTargetText,
+    required bool Function() commitEdits,
   }) {
     if (_disposed) {
       throw StateError('This JsonTreeSession has been disposed.');
@@ -292,6 +300,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
     _copyTargetTextHandler = copyTargetText;
+    _commitEditsHandler = commitEdits;
     late final JsonPaneBinding binding;
     binding = JsonPaneBinding(() {
       if (!identical(_activeBinding, binding)) return;
@@ -308,12 +317,14 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
       _replaceCurrentHandler = null;
       _replaceAllHandler = null;
       _copyTargetTextHandler = null;
+      _commitEditsHandler = null;
     });
     _activeBinding = binding;
     return binding;
   }
 
   /// Whether a `JsonTree` pane is currently mounted for this session.
+  @override
   bool get isMounted => _focusedNodeHandler != null;
 
   /// Node currently focused in the tree (the status-bar breadcrumb
@@ -330,6 +341,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   /// Shortcut handling still works when the bar is hidden; this tracks
   /// the mounted pane's visibility, falling back to the last
   /// [setSearchVisible] value while unmounted.
+  @override
   bool get searchVisible =>
       _searchVisibleHandler?.call() ?? _searchVisibleFallback;
 
@@ -338,6 +350,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   /// Delegates to the mounted pane (which also clears the search when
   /// hiding); while unmounted, only the [searchVisible] fallback state
   /// is recorded.
+  @override
   void setSearchVisible(bool visible) {
     final handler = _setSearchVisibleHandler;
     if (handler != null) {
@@ -366,20 +379,27 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
       _removeSelectedHandler?.call() ??
       const JsonTreeEditResult.failure(JsonTreeEditFailure.notMounted);
 
+  /// Commits an open inline edit; `false` when its value is not accepted.
+  @override
+  bool commitEdits() => _commitEditsHandler?.call() ?? true;
+
   /// Whether document history can be undone through this pane.
   ///
   /// `false` when no pane is mounted, the pane is read-only, a `canEdit`
   /// node gate is active (history cannot authorize every affected node),
   /// or the shared history has no undo step.
+  @override
   bool get canUndo => _canUndoHandler?.call() ?? false;
 
   /// Whether document history can be redone through this pane.
+  @override
   bool get canRedo => _canRedoHandler?.call() ?? false;
 
   /// Undoes the last shared document edit through this pane.
   ///
   /// Fails with `notMounted`, `readOnly`, `permissionRestricted`, or
   /// `nothingToUndo` without changing the document.
+  @override
   JsonTreeEditResult undo() =>
       _undoHandler?.call(redo: false) ??
       const JsonTreeEditResult.failure(JsonTreeEditFailure.notMounted);
@@ -388,6 +408,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   ///
   /// Fails with `notMounted`, `readOnly`, `permissionRestricted`, or
   /// `nothingToRedo` without changing the document.
+  @override
   JsonTreeEditResult redo() =>
       _undoHandler?.call(redo: true) ??
       const JsonTreeEditResult.failure(JsonTreeEditFailure.notMounted);
@@ -410,6 +431,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   /// indent, chunk slices encoded as their slice, primitive values
   /// rendered raw). Without one it falls back to [encodeSelection] /
   /// [encodeFocusedNode] using the pane's default indent.
+  @override
   String? copyTargetText() {
     final handler = _copyTargetTextHandler;
     if (handler != null) return handler();
@@ -717,19 +739,23 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   // ---------------------------------------------------------------------
 
   /// Current search query.
+  @override
   String get searchQuery => _engine.searchQuery;
 
   /// Active regular expression, or `null`.
   RegExp? get searchRegExp => _engine.searchRegExp;
 
   /// Current search options.
+  @override
   JsonSearchOptions get searchOptions => _engine.searchOptions;
 
   /// Updates search options, re-applying the active query.
+  @override
   void setSearchOptions(JsonSearchOptions options) =>
       _engine.searchOptions = options;
 
   /// Invalid regular-expression error, or `null`.
+  @override
   String? get searchError => _engine.searchError;
 
   /// Whether a search query is active.
@@ -747,10 +773,12 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   void setFilterToMatches(bool value) => _engine.filterToMatches = value;
 
   /// Number of rows that match the search.
+  @override
   int get searchMatchCount => _engine.visibleMatchCount;
 
   /// Index of the active match among [visibleMatchIndices], or `-1` when
   /// there is no active match.
+  @override
   int get currentSearchMatchIndex => _engine.currentMatchIndex;
 
   /// The old name of [searchMatchCount].
@@ -776,24 +804,29 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   }) => _engine.searchDebounced(query, delay: delay, options: options);
 
   /// Applies a search query immediately.
+  @override
   void search(String query, {JsonSearchOptions? options}) =>
       _engine.search(query, options: options);
 
   /// Moves to the next visible match, wrapping once. Returns `false` when
   /// there is no match.
+  @override
   bool nextMatch() => _engine.nextMatch();
 
   /// Moves to the previous visible match, wrapping once. Returns `false`
   /// when there is no match.
+  @override
   bool previousMatch() => _engine.previousMatch();
 
   /// Clears the active search.
+  @override
   void clearSearch() => _engine.clearSearch();
 
   /// Replaces the active search match and advances to the next one.
   ///
   /// Records one undo step through the bound document controller. See the
   /// document controller's editing methods for validation semantics.
+  @override
   JsonTreeEditResult replaceCurrent(
     String replacement, {
     JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
@@ -805,6 +838,7 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
 
   /// Replaces every eligible match in the presented document as one undo
   /// step.
+  @override
   JsonTreeEditResult replaceAll(
     String replacement, {
     JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,

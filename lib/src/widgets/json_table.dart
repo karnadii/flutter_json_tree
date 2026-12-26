@@ -49,6 +49,7 @@ import 'json_editor_value_display.dart';
 import 'row_actions.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_empty_document.dart';
+import 'chrome/json_save_shortcut.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
@@ -547,6 +548,19 @@ class _JsonTableState extends State<JsonTable> {
     if (guard != null) {
       _transitionGuardBinding = _transitionGuardSink?.call(guard);
     }
+  }
+
+  /// Commits an open cell; `false` keeps it open with its error.
+  bool _commitEdits() => _transitionGuard?.call() ?? true;
+
+  void _saveFromShortcut() {
+    if (_sessionBinding == null || !_commitEdits()) return;
+    if (!_doc.isDirty) return;
+    jsonEditorSaveHandler(
+      _doc,
+      widget.onSave,
+      commitEdits: _commitEdits,
+    )?.call();
   }
 
   void _scheduleDetachedNotify(JsonTableSession session) {
@@ -2137,25 +2151,30 @@ class _JsonTableState extends State<JsonTable> {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
     return Theme(
       data: jsonEditorMaterialTheme(context, style),
-      child: JsonDocumentHost(
-        document: widget.document,
-        data: widget.data,
-        dataIsSource: widget._dataIsSource,
-        maxParseDepth: widget.maxParseDepth,
-        maxParseNodes: widget.maxParseNodes,
-        parseInIsolate: widget.parseInIsolate,
-        parseNestedJsonStrings: widget.parseNestedJsonStrings,
-        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-        onChanged: widget.onChanged,
-        validator: widget.validator,
-        schema: widget.schema,
-        strings: widget.strings,
-        loadingBuilder: widget.loadingBuilder,
-        errorBuilder: widget.errorBuilder,
-        builder: (context, document) {
-          _bindDocument(document);
-          return _buildThemed(context);
-        },
+      child: JsonSaveShortcut(
+        onSave: widget.onSave == null || widget.readOnly
+            ? null
+            : _saveFromShortcut,
+        child: JsonDocumentHost(
+          document: widget.document,
+          data: widget.data,
+          dataIsSource: widget._dataIsSource,
+          maxParseDepth: widget.maxParseDepth,
+          maxParseNodes: widget.maxParseNodes,
+          parseInIsolate: widget.parseInIsolate,
+          parseNestedJsonStrings: widget.parseNestedJsonStrings,
+          nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+          onChanged: widget.onChanged,
+          validator: widget.validator,
+          schema: widget.schema,
+          strings: widget.strings,
+          loadingBuilder: widget.loadingBuilder,
+          errorBuilder: widget.errorBuilder,
+          builder: (context, document) {
+            _bindDocument(document);
+            return _buildThemed(context);
+          },
+        ),
       ),
     );
   }
@@ -4110,6 +4129,7 @@ class _JsonTableState extends State<JsonTable> {
       encodeSelection: _encodeSelectedRowsFromSession,
       encodeActiveRow: _encodeActiveRowFromSession,
       copyTargetText: _copyTargetTextFromSession,
+      commitEdits: _commitEdits,
       selectTarget: _selectTargetFromSession,
       replaceCurrent: _replaceCurrentFromSession,
       replaceAll: _replaceAllFromSession,
@@ -4802,7 +4822,11 @@ class _JsonTableState extends State<JsonTable> {
       canRedo: _canRedoFromSession(),
       isDirty: doc.isDirty,
       markClean: doc.markClean,
-      onSave: jsonEditorSaveHandler(doc, widget.onSave),
+      onSave: jsonEditorSaveHandler(
+        doc,
+        widget.onSave,
+        commitEdits: _commitEdits,
+      ),
       statusMessage: status,
       commands: commands,
       style: style,

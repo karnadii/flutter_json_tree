@@ -12,6 +12,7 @@ import '../core/text_search.dart';
 import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
+import 'json_pane_session.dart';
 
 /// Why a headless Code draft action (see [JsonCodeSession.apply] and
 /// friends) did not run.
@@ -77,7 +78,7 @@ enum JsonCodeDraftFailure {
 /// the validator's rejection message); [editResult] carries the rejected
 /// [JsonEditResult] when the document controller refused the edit.
 @immutable
-final class JsonCodeDraftResult {
+final class JsonCodeDraftResult implements JsonPaneResult {
   /// A successful action. [editResult] is set for Apply/Replace-with-draft
   /// commits and `null` for local draft actions (Revert, Format, Minify).
   const JsonCodeDraftResult.success({
@@ -96,18 +97,21 @@ final class JsonCodeDraftResult {
   }) : succeeded = false;
 
   /// Whether the action succeeded.
+  @override
   final bool succeeded;
 
   /// Why the action failed, or `null` on success.
   final JsonCodeDraftFailure? failure;
 
   /// Replacements applied or single edit steps performed (`0` otherwise).
+  @override
   final int count;
 
   /// Localized detail for [failure], when available.
   final String? message;
 
   /// The document edit result for Apply commits and rejections, or `null`.
+  @override
   final JsonEditResult? editResult;
 
   @override
@@ -302,7 +306,8 @@ class _TypingEdit {
 /// built-in bars call the same methods. Without a mounted pane the
 /// actions are no-ops returning a [JsonCodeDraftFailure.notMounted]
 /// failure (see [isMounted]).
-final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
+final class JsonCodeSession extends ChangeNotifier
+    implements JsonPaneSession, JsonBoundSession {
   /// Creates a session bound to [document] for life.
   ///
   /// The session adopts [document]'s load generation changes (a fresh load
@@ -323,6 +328,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   JsonPaneBinding? _activeBinding;
 
   /// The document controller this session is bound to.
+  @override
   JsonDocumentController get documentController => _documentController;
 
   /// Whether this session has been disposed.
@@ -465,12 +471,15 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   int get searchComputationCount => _searchComputationCount;
 
   /// Current Code search query (per pane; never shared with tree search).
+  @override
   String get searchQuery => _searchQuery;
 
   /// Current Code search options.
+  @override
   JsonSearchOptions get searchOptions => _searchOptions;
 
   /// Invalid-pattern message for the current search, or `null`.
+  @override
   String? get searchError => _searchError.isEmpty ? null : _searchError;
 
   /// Matches of [searchQuery] in the current source, as UTF-16 offsets.
@@ -480,9 +489,11 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
       List<JsonTextMatch>.unmodifiable(_searchMatches);
 
   /// Number of current matches.
+  @override
   int get searchMatchCount => _searchMatches.length;
 
   /// Index of the active match, or `-1` when there is none.
+  @override
   int get currentSearchMatchIndex => _currentSearchMatchIndex;
 
   /// The active match, or `null` when there is none.
@@ -493,9 +504,11 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
       : null;
 
   /// Whether the Find panel is shown for this pane.
+  @override
   bool get searchVisible => _searchVisible;
 
   /// Sets Find-panel visibility and notifies listeners on change.
+  @override
   void setSearchVisible(bool visible) {
     if (_searchVisible == visible) return;
     _searchVisible = visible;
@@ -512,6 +525,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
 
   /// Applies search [query] (and optionally [options]) immediately against
   /// the live draft source, notifying listeners on change.
+  @override
   void search(String query, {JsonSearchOptions? options}) {
     final nextOptions = options ?? _searchOptions;
     if (query == _searchQuery && nextOptions == _searchOptions) return;
@@ -525,6 +539,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
 
   /// Replaces the search options, preserving the query and recomputing
   /// matches immediately against the live draft source.
+  @override
   void setSearchOptions(JsonSearchOptions options) {
     if (options == _searchOptions) return;
     updateSearch(
@@ -537,6 +552,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
 
   /// Clears the search query, matches and active match index, preserving
   /// [searchOptions].
+  @override
   void clearSearch() {
     if (_searchQuery.isEmpty &&
         _searchMatches.isEmpty &&
@@ -621,6 +637,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
 
   /// Moves to the next match, wrapping once. Returns `false` when there is
   /// no match.
+  @override
   bool nextMatch() {
     if (_searchMatches.isEmpty) return false;
     final next = (_currentSearchMatchIndex + 1) % _searchMatches.length;
@@ -633,6 +650,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
 
   /// Moves to the previous match, wrapping once. Returns `false` when there
   /// is no match.
+  @override
   bool previousMatch() {
     if (_searchMatches.isEmpty) return false;
     final previous = _currentSearchMatchIndex <= 0
@@ -697,6 +715,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   bool Function()? _canApplyHandler;
   bool Function()? _isStaleHandler;
   void Function(bool folded)? _setAllFoldedHandler;
+  bool Function()? _commitEditsHandler;
 
   /// Registers the mounted pane's headless handlers and returns the
   /// idempotent release handle for that binding.
@@ -723,6 +742,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     required bool Function() canApply,
     required bool Function() isStale,
     required void Function(bool folded) setAllFolded,
+    required bool Function() commitEdits,
   }) {
     if (_disposed) {
       throw StateError('This JsonCodeSession has been disposed.');
@@ -749,6 +769,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     _canApplyHandler = canApply;
     _isStaleHandler = isStale;
     _setAllFoldedHandler = setAllFolded;
+    _commitEditsHandler = commitEdits;
     late final JsonPaneBinding binding;
     binding = JsonPaneBinding(() {
       if (!identical(_activeBinding, binding)) return;
@@ -769,6 +790,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
       _canApplyHandler = null;
       _isStaleHandler = null;
       _setAllFoldedHandler = null;
+      _commitEditsHandler = null;
     });
     _activeBinding = binding;
     return binding;
@@ -778,6 +800,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   ///
   /// [apply] and friends are no-ops returning
   /// [JsonCodeDraftFailure.notMounted] while this is `false`.
+  @override
   bool get isMounted => _activeBinding != null;
 
   /// Applies the current draft as one undoable document edit.
@@ -841,6 +864,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   /// control's result semantics: success with [JsonCodeDraftResult.count]
   /// `1` when replaced or `0` when nothing matched; failures carry a
   /// [JsonCodeDraftFailure] reason.
+  @override
   JsonCodeDraftResult replaceCurrent(String replacement) =>
       _replaceCurrentHandler?.call(replacement) ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
@@ -851,6 +875,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   /// Success with [JsonCodeDraftResult.count] equal to the number of
   /// replacements (`0` when nothing matched); failures carry a
   /// [JsonCodeDraftFailure] reason.
+  @override
   JsonCodeDraftResult replaceAll(String replacement) =>
       _replaceAllHandler?.call(replacement) ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
@@ -860,14 +885,17 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   /// Draft typing history is available while the draft diverges; document
   /// history is offered only while a pristine draft is current. `false`
   /// when no pane is mounted or editing is restricted.
+  @override
   bool get canUndo => _canUndoHandler?.call() ?? false;
 
   /// Whether [redo] or [redoTyping] can act right now.
+  @override
   bool get canRedo => _canRedoHandler?.call() ?? false;
 
   /// Undoes the draft typing stack first, falling back to document history
   /// only while the draft is pristine and current. Never mixes the two in
   /// one call.
+  @override
   JsonCodeDraftResult undo() =>
       _undoHandler?.call(typingOnly: false) ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
@@ -879,6 +907,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
 
   /// Redoes the draft typing stack first, falling back to document history
   /// only while the draft is pristine and current.
+  @override
   JsonCodeDraftResult redo() =>
       _redoHandler?.call(typingOnly: false) ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
@@ -887,6 +916,13 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   JsonCodeDraftResult redoTyping() =>
       _redoHandler?.call(typingOnly: true) ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Applies the draft when it differs from the document; `false` when that
+  /// fails, or when it differs and no pane is mounted.
+  ///
+  /// Unlike [apply], a draft without changes counts as success.
+  @override
+  bool commitEdits() => _commitEditsHandler?.call() ?? !isDiverged;
 
   /// Folds every object and array inside the document (the toolbar's
   /// Collapse all). Does nothing when no pane is mounted or
@@ -901,6 +937,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   /// is mounted and no draft exists.
   ///
   /// Code copy text is never reformatted.
+  @override
   String? copyTargetText() => _copyTextHandler?.call() ?? _draft?.text;
 
   /// Whether the built-in Apply action is currently enabled: a mounted,

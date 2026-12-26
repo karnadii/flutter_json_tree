@@ -6,6 +6,7 @@ import '../core/json_search_options.dart';
 import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
+import 'json_pane_session.dart';
 
 /// Typed identity of a column within the active Table target.
 ///
@@ -273,7 +274,7 @@ enum JsonTableEditFailure {
 /// is `0`, and [message] carries the localized detail the mounted pane
 /// surfaced in its notice strip when there is one.
 @immutable
-final class JsonTableEditResult {
+final class JsonTableEditResult implements JsonPaneResult {
   /// A successful action affecting [count] occurrences/rows.
   const JsonTableEditResult.success({
     this.count = 0,
@@ -291,12 +292,14 @@ final class JsonTableEditResult {
   }) : succeeded = false;
 
   /// Whether the action succeeded.
+  @override
   final bool succeeded;
 
   /// Why the action failed, or `null` on success.
   final JsonTableEditFailure? failure;
 
   /// Number of replaced occurrences or affected rows (`0` on failure).
+  @override
   final int count;
 
   /// Localized detail for [failure], when available.
@@ -304,6 +307,7 @@ final class JsonTableEditResult {
 
   /// The document edit result for applied batches and rejections, or
   /// `null`.
+  @override
   final JsonEditResult? editResult;
 
   @override
@@ -358,7 +362,7 @@ final class JsonTableEditResult {
 /// actions return a [JsonTableEditFailure.notMounted] failure (see
 /// [isMounted]).
 final class JsonTableSession extends ChangeNotifier
-    implements JsonBoundSession {
+    implements JsonPaneSession, JsonBoundSession {
   /// Creates a session bound to [document] for life.
   ///
   /// The session adopts [document]'s load generation changes (a fresh load
@@ -379,6 +383,7 @@ final class JsonTableSession extends ChangeNotifier
   JsonPaneBinding? _activeBinding;
 
   /// The document controller this session is bound to.
+  @override
   JsonDocumentController get documentController => _documentController;
 
   /// Whether this session has been disposed.
@@ -599,12 +604,15 @@ final class JsonTableSession extends ChangeNotifier
   int _currentSearchMatchIndex = -1;
 
   /// Whether a `JsonTable` pane is currently mounted for this session.
+  @override
   bool get isMounted => _activeBinding != null;
 
   /// Current Table search query (per pane; never shared with tree/code).
+  @override
   String get searchQuery => _searchQuery;
 
   /// Current Table search options.
+  @override
   JsonSearchOptions get searchOptions => _searchOptions;
 
   /// Search scope column ID, or `null` for all displayed columns.
@@ -614,9 +622,11 @@ final class JsonTableSession extends ChangeNotifier
   bool get filterToMatches => _filterToMatches;
 
   /// Whether the Find panel is shown for this pane.
+  @override
   bool get searchVisible => _searchVisible;
 
   /// Invalid-pattern message for the current search, or `null`.
+  @override
   String? get searchError => _searchError.isEmpty ? null : _searchError;
 
   /// Current matches in displayed-row-then-column order.
@@ -624,9 +634,11 @@ final class JsonTableSession extends ChangeNotifier
       List<JsonTableSearchMatch>.unmodifiable(_searchMatches);
 
   /// Number of current matches.
+  @override
   int get searchMatchCount => _searchMatches.length;
 
   /// Index of the active match, or `-1` when there is none.
+  @override
   int get currentSearchMatchIndex => _currentSearchMatchIndex;
 
   /// The active match, or `null` when there is none.
@@ -641,6 +653,7 @@ final class JsonTableSession extends ChangeNotifier
   ///
   /// The mounted pane rederives matches synchronously; the active match
   /// resets to the first match on a query or option change.
+  @override
   void search(String query, {JsonSearchOptions? options}) {
     final optionsChanged = options != null && options != _searchOptions;
     if (query == _searchQuery && !optionsChanged) return;
@@ -652,6 +665,7 @@ final class JsonTableSession extends ChangeNotifier
 
   /// Sets the search options, preserving the current query, and notifies
   /// listeners on change.
+  @override
   void setSearchOptions(JsonSearchOptions options) {
     if (_searchOptions == options) return;
     _searchOptions = options;
@@ -681,6 +695,7 @@ final class JsonTableSession extends ChangeNotifier
 
   /// Clears the search query, matches, and active match index while keeping
   /// the current search options and scope.
+  @override
   void clearSearch() {
     final changed =
         _searchQuery.isNotEmpty ||
@@ -703,6 +718,7 @@ final class JsonTableSession extends ChangeNotifier
   }
 
   /// Sets Find-panel visibility and notifies listeners on change.
+  @override
   void setSearchVisible(bool visible) {
     if (_searchVisible == visible) return;
     _searchVisible = visible;
@@ -751,6 +767,7 @@ final class JsonTableSession extends ChangeNotifier
   /// Moves to the next match (wrapping once) and notifies listeners.
   ///
   /// Returns `false` when there is no match; otherwise `true`.
+  @override
   bool nextMatch() {
     if (_searchMatches.isEmpty) return false;
     final next = (_currentSearchMatchIndex + 1) % _searchMatches.length;
@@ -764,6 +781,7 @@ final class JsonTableSession extends ChangeNotifier
   /// Moves to the previous match (wrapping once) and notifies listeners.
   ///
   /// Returns `false` when there is no match; otherwise `true`.
+  @override
   bool previousMatch() {
     if (_searchMatches.isEmpty) return false;
     final previous = _currentSearchMatchIndex <= 0
@@ -958,6 +976,7 @@ final class JsonTableSession extends ChangeNotifier
   String? Function({String? indent})? _encodeSelectedRowsHandler;
   String? Function({String? indent})? _encodeActiveRowHandler;
   String? Function()? _copyTargetTextHandler;
+  bool Function()? _commitEditsHandler;
   JsonTableTargetResult Function(List<Object> path)? _selectTargetHandler;
   JsonTableEditResult Function(String)? _replaceCurrentHandler;
   JsonTableEditResult Function(String)? _replaceAllHandler;
@@ -980,6 +999,7 @@ final class JsonTableSession extends ChangeNotifier
     required String? Function({String? indent}) encodeSelection,
     required String? Function({String? indent}) encodeActiveRow,
     required String? Function() copyTargetText,
+    required bool Function() commitEdits,
     required JsonTableTargetResult Function(List<Object> path) selectTarget,
     required JsonTableEditResult Function(String) replaceCurrent,
     required JsonTableEditResult Function(String) replaceAll,
@@ -1002,6 +1022,7 @@ final class JsonTableSession extends ChangeNotifier
     _encodeSelectedRowsHandler = encodeSelection;
     _encodeActiveRowHandler = encodeActiveRow;
     _copyTargetTextHandler = copyTargetText;
+    _commitEditsHandler = commitEdits;
     _selectTargetHandler = selectTarget;
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
@@ -1018,6 +1039,7 @@ final class JsonTableSession extends ChangeNotifier
       _encodeSelectedRowsHandler = null;
       _encodeActiveRowHandler = null;
       _copyTargetTextHandler = null;
+      _commitEditsHandler = null;
       _selectTargetHandler = null;
       _replaceCurrentHandler = null;
       _replaceAllHandler = null;
@@ -1052,6 +1074,7 @@ final class JsonTableSession extends ChangeNotifier
   /// The text the built-in toolbar Copy copies: [encodeSelection]
   /// when any displayed rows are selected, else [encodeActiveRow],
   /// else `null` (Copy disabled — never a document-order fallback).
+  @override
   String? copyTargetText() => _copyTargetTextHandler?.call();
 
   /// Replaces the active search match's cell as one atomic edit and
@@ -1061,6 +1084,7 @@ final class JsonTableSession extends ChangeNotifier
   /// `canEdit`, and value-typing checks: a denied, stale, or invalid
   /// cell changes nothing and surfaces through the result (and the
   /// mounted pane's notice strip).
+  @override
   JsonTableEditResult replaceCurrent(String replacement) =>
       _replaceCurrentHandler?.call(replacement) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
@@ -1070,6 +1094,7 @@ final class JsonTableSession extends ChangeNotifier
   /// This is the find bar's Replace all action: every cell is checked
   /// against a snapshot first, so any denied/invalid cell rolls the
   /// whole batch back.
+  @override
   JsonTableEditResult replaceAll(String replacement) =>
       _replaceAllHandler?.call(replacement) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
@@ -1124,20 +1149,28 @@ final class JsonTableSession extends ChangeNotifier
   JsonTableEditResult removeSelectedRows() => removeSelected();
 
   /// Whether document history can be undone through this pane.
+  @override
   bool get canUndo => _canUndoHandler?.call() ?? false;
 
   /// Whether document history can be redone through this pane.
+  @override
   bool get canRedo => _canRedoHandler?.call() ?? false;
+
+  /// Commits an open cell; `false` when its value is not accepted.
+  @override
+  bool commitEdits() => _commitEditsHandler?.call() ?? true;
 
   /// Undoes the last shared document edit through this pane.
   ///
   /// Fails with `notMounted`, `readOnly`, `permissionRestricted`,
   /// `nothingToUndo`, or `cellEditOpen` without changing the document.
+  @override
   JsonTableEditResult undo() =>
       _undoHandler?.call(redo: false) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
 
   /// Redoes the last undone shared document edit through this pane.
+  @override
   JsonTableEditResult redo() =>
       _undoHandler?.call(redo: true) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);

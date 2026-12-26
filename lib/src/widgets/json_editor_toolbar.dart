@@ -15,7 +15,11 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
 
-/// Persists the document when the user presses the built-in Save button.
+/// Persists the document when the user presses the built-in Save button, or
+/// `Ctrl`+`S` (`Cmd`+`S`).
+///
+/// Whatever the user is still typing is committed first. When that is not
+/// possible, the pane shows why and nothing is saved.
 ///
 /// Receives the immutable document snapshot being saved. When the returned
 /// future (if any) completes normally and the document has not changed in
@@ -29,10 +33,12 @@ typedef JsonEditorSaveCallback = FutureOr<void> Function(JsonDocument document);
 @internal
 VoidCallback? jsonEditorSaveHandler(
   JsonDocumentController document,
-  JsonEditorSaveCallback? onSave,
-) {
+  JsonEditorSaveCallback? onSave, {
+  required bool Function() commitEdits,
+}) {
   if (onSave == null) return null;
   return () => unawaited(() async {
+    if (!commitEdits()) return;
     final snapshot = document.document;
     await onSave(snapshot);
     if (identical(document.document, snapshot)) document.markClean();
