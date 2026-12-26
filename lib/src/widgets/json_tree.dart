@@ -213,6 +213,10 @@ class JsonTree extends StatefulWidget {
   ///
   /// Only used by the default constructor, which owns its controllers. A
   /// controlled tree gets its data from the supplied document controller.
+  ///
+  /// Rebuilding with an equal value, or with the document `onChanged` last
+  /// reported, keeps the user's edits, undo history, and expansion. To start
+  /// over from the original data, change the widget's [key].
   final Object? data;
 
   /// Whether [data] holds encoded JSON source rather than a decoded value.

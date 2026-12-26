@@ -20,7 +20,7 @@ import '../core/json_duplicate_key.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_encoder.dart';
-import '../core/json_number.dart';
+import '../core/json_equality.dart';
 import '../core/json_search_options.dart';
 import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
@@ -201,6 +201,10 @@ class JsonCode extends StatefulWidget {
        schema = null;
 
   /// JSON data to display (owned constructor only).
+  ///
+  /// Rebuilding with an equal value, or with the document `onChanged` last
+  /// reported, keeps the user's edits and undo history. To start over from the
+  /// original data, change the widget's [key].
   final Object? data;
 
   /// Whether [data] holds encoded JSON source rather than a decoded value.
@@ -1821,48 +1825,6 @@ class _JsonCodeState extends State<JsonCode> {
     return true;
   }
 
-  /// Whether two decoded JSON values encode to the same compact JSON text.
-  ///
-  /// Equivalent to `jsonEncode(a) == jsonEncode(b)` for values produced by
-  /// `jsonDecode`, without materializing either encoding: object entries are
-  /// compared in insertion order, and numbers as written, so `1`, `1.0`, and
-  /// `1.00` all differ. Iterative (two explicit stacks), so a deep or large
-  /// draft never recurses.
-  static bool _sameJsonValue(Object? a, Object? b) {
-    final left = <Object?>[a];
-    final right = <Object?>[b];
-    while (left.isNotEmpty) {
-      final x = left.removeLast();
-      final y = right.removeLast();
-      if (x is Map) {
-        if (y is! Map || x.length != y.length) return false;
-        final xKeys = x.keys.iterator;
-        final yKeys = y.keys.iterator;
-        while (xKeys.moveNext()) {
-          if (!yKeys.moveNext() || xKeys.current != yKeys.current) {
-            return false;
-          }
-          left.add(x[xKeys.current]);
-          right.add(y[xKeys.current]);
-        }
-        continue;
-      }
-      if (x is List) {
-        if (y is! List || x.length != y.length) return false;
-        // Push in reverse so children are compared in document order: the
-        // first difference is then found near its source position instead of
-        // at the end of the document.
-        for (var i = x.length - 1; i >= 0; i--) {
-          left.add(x[i]);
-          right.add(y[i]);
-        }
-        continue;
-      }
-      if (!sameExactScalar(x, y)) return false;
-    }
-    return true;
-  }
-
   @override
   void deactivate() {
     super.deactivate();
@@ -2040,7 +2002,7 @@ class _JsonCodeState extends State<JsonCode> {
           syntax.valid &&
           JsonCodePerfCounters.time(
             'pristineCompare',
-            () => _sameJsonValue(syntax.value, _baselineValueFor(source)),
+            () => sameJsonValue(syntax.value, _baselineValueFor(source)),
           );
     }
     _pristineCache = (
@@ -2173,7 +2135,7 @@ class _JsonCodeState extends State<JsonCode> {
         JsonCodeDraftFailure.noDocumentRoot,
       );
     }
-    if (_sameJsonValue(decoded, _baselineValueFor(doc.document))) {
+    if (sameJsonValue(decoded, _baselineValueFor(doc.document))) {
       _cancel();
       return const JsonCodeDraftResult.success();
     }

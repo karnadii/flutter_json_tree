@@ -9,6 +9,7 @@ import '../core/json_duplicate_key.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_equality.dart';
 import '../core/json_node.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
@@ -357,12 +358,17 @@ class JsonDocumentCore extends ChangeNotifier {
   /// count; both are remembered as the defaults for later edits. A parse
   /// failure changes nothing: the current document, generation, and any
   /// provisional insert all stay as they were.
+  ///
+  /// With [keepSame], source that parses to exactly the current document also
+  /// changes nothing, so history and view state survive a host echoing an
+  /// edited document back.
   void load(
     String source, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _installParsed(
     JsonDocument.parse(
       source,
@@ -373,6 +379,7 @@ class JsonDocumentCore extends ChangeNotifier {
     ),
     maxDepth,
     maxNodes,
+    keepSame: keepSame,
   );
 
   /// Wraps an already decoded [value] synchronously and installs the document.
@@ -384,6 +391,7 @@ class JsonDocumentCore extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _installParsed(
     JsonDocument.fromValue(
       value,
@@ -394,11 +402,18 @@ class JsonDocumentCore extends ChangeNotifier {
     ),
     maxDepth,
     maxNodes,
+    keepSame: keepSame,
   );
 
-  void _installParsed(JsonDocument document, int maxDepth, int maxNodes) {
+  void _installParsed(
+    JsonDocument document,
+    int maxDepth,
+    int maxNodes, {
+    required bool keepSame,
+  }) {
     _maxDepth = maxDepth;
     _maxNodes = maxNodes;
+    if (keepSame && sameJsonDocument(document, _document)) return;
     _discardProvisionals();
     _installFreshLoad(document);
   }
@@ -415,6 +430,7 @@ class JsonDocumentCore extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _loadAsync(
     source,
     isSource: true,
@@ -422,6 +438,7 @@ class JsonDocumentCore extends ChangeNotifier {
     maxNodes: maxNodes,
     parseNestedJsonStrings: parseNestedJsonStrings,
     nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+    keepSame: keepSame,
   );
 
   /// Wraps an already decoded [value] on a background isolate (main thread on
@@ -435,6 +452,7 @@ class JsonDocumentCore extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _loadAsync(
     value,
     isSource: false,
@@ -442,6 +460,7 @@ class JsonDocumentCore extends ChangeNotifier {
     maxNodes: maxNodes,
     parseNestedJsonStrings: parseNestedJsonStrings,
     nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+    keepSame: keepSame,
   );
 
   Future<void> _loadAsync(
@@ -451,6 +470,7 @@ class JsonDocumentCore extends ChangeNotifier {
     required int maxNodes,
     required bool parseNestedJsonStrings,
     required int nestedJsonStringMaxLength,
+    required bool keepSame,
   }) async {
     final generation = ++_loadRequestGeneration;
     final JsonDocument document;
@@ -479,10 +499,7 @@ class JsonDocumentCore extends ChangeNotifier {
       );
     }
     if (generation != _loadRequestGeneration) return;
-    _maxDepth = maxDepth;
-    _maxNodes = maxNodes;
-    _discardProvisionals();
-    _installFreshLoad(document);
+    _installParsed(document, maxDepth, maxNodes, keepSame: keepSame);
   }
 
   /// Runs this core's validator before the per-call [override].

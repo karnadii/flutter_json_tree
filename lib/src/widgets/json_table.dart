@@ -257,6 +257,10 @@ class JsonTable extends StatefulWidget {
        schema = null;
 
   /// JSON data to display (owned constructor only).
+  ///
+  /// Rebuilding with an equal value, or with the document `onChanged` last
+  /// reported, keeps the user's edits and undo history. To start over from the
+  /// original data, change the widget's [key].
   final Object? data;
 
   /// Whether [data] holds encoded JSON source rather than a decoded value.

@@ -7,6 +7,7 @@ import '../controller/json_document_controller.dart';
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_equality.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../l10n/json_tree_strings.dart';
@@ -132,39 +133,55 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     super.initState();
     _setup();
     if (_ownsController && widget.data != null) {
-      if (!widget.parseInIsolate) {
-        try {
-          _controller.setDocument(_parse(widget.data!));
-        } catch (error, stackTrace) {
-          _error = error;
-          _errorStackTrace = stackTrace;
-        }
-      } else {
+      if (widget.parseInIsolate) {
         _isParsing = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _loadAsync();
         });
+      } else {
+        _loadSync();
       }
     }
   }
 
-  JsonDocument _parse(Object? data) {
-    if (widget.dataIsSource) {
-      return JsonDocument.parse(
-        data! as String,
-        maxDepth: widget.maxParseDepth,
-        maxNodes: widget.maxParseNodes,
-        parseNestedJsonStrings: widget.parseNestedJsonStrings,
-        nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-      );
+  /// Loads the widget's data on this frame.
+  ///
+  /// With [keepSame], data that equals the current document keeps it along
+  /// with its history and view state.
+  void _loadSync({bool keepSame = false}) {
+    _loadGeneration++;
+    _isParsing = false;
+    _error = null;
+    _errorStackTrace = null;
+    final data = widget.data;
+    final core = _controller.core;
+    try {
+      if (data == null) {
+        core.setDocument(JsonDocument.empty());
+      } else if (widget.dataIsSource) {
+        core.load(
+          data as String,
+          maxDepth: widget.maxParseDepth,
+          maxNodes: widget.maxParseNodes,
+          parseNestedJsonStrings: widget.parseNestedJsonStrings,
+          nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+          keepSame: keepSame,
+        );
+      } else {
+        core.loadValue(
+          data,
+          maxDepth: widget.maxParseDepth,
+          maxNodes: widget.maxParseNodes,
+          parseNestedJsonStrings: widget.parseNestedJsonStrings,
+          nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+          keepSame: keepSame,
+        );
+      }
+    } catch (error, stackTrace) {
+      core.setDocument(JsonDocument.empty());
+      _error = error;
+      _errorStackTrace = stackTrace;
     }
-    return JsonDocument.fromValue(
-      data,
-      maxDepth: widget.maxParseDepth,
-      maxNodes: widget.maxParseNodes,
-      parseNestedJsonStrings: widget.parseNestedJsonStrings,
-      nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
-    );
   }
 
   void _setup() {
@@ -182,7 +199,8 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     }
   }
 
-  Future<void> _loadAsync() async {
+  /// Like [_loadSync], parsing on a background isolate.
+  Future<void> _loadAsync({bool keepSame = false}) async {
     final generation = ++_loadGeneration;
     final data = widget.data;
     if (data == null) {
@@ -206,20 +224,22 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
         nestedMax: widget.nestedJsonStringMaxLength,
       );
       if (widget.dataIsSource) {
-        await _controller.loadAsync(
+        await _controller.core.loadAsync(
           data as String,
           maxDepth: options.maxDepth,
           maxNodes: options.maxNodes,
           parseNestedJsonStrings: options.nested,
           nestedJsonStringMaxLength: options.nestedMax,
+          keepSame: keepSame,
         );
       } else {
-        await _controller.loadValueAsync(
+        await _controller.core.loadValueAsync(
           data,
           maxDepth: options.maxDepth,
           maxNodes: options.maxNodes,
           parseNestedJsonStrings: options.nested,
           nestedJsonStringMaxLength: options.nestedMax,
+          keepSame: keepSame,
         );
       }
       if (!mounted || generation != _loadGeneration) return;
@@ -252,16 +272,11 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       _errorStackTrace = null;
       _setup();
       if (_ownsController && widget.data != null) {
-        if (!widget.parseInIsolate) {
-          try {
-            _controller.setDocument(_parse(widget.data!));
-          } catch (error, stackTrace) {
-            _error = error;
-            _errorStackTrace = stackTrace;
-          }
-        } else {
+        if (widget.parseInIsolate) {
           _isParsing = true;
           _loadAsync();
+        } else {
+          _loadSync();
         }
       }
       return;
@@ -273,9 +288,10 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       if (widget.onChanged != old.onChanged) {
         _controller.onChanged = widget.onChanged;
       }
-      final schemaChanged = !identical(widget.schema, old.schema);
-      final needsReload =
-          widget.data != old.data ||
+      final schemaChanged =
+          !identical(widget.schema, old.schema) &&
+          !_sameValue(widget.schema, old.schema);
+      final optionsChanged =
           widget.dataIsSource != old.dataIsSource ||
           widget.reloadRevision != old.reloadRevision ||
           widget.maxParseDepth != old.maxParseDepth ||
@@ -285,38 +301,37 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
               widget.nestedJsonStringMaxLength !=
                   old.nestedJsonStringMaxLength) ||
           (_isParsing && widget.parseInIsolate != old.parseInIsolate);
-      if (needsReload) {
+      if (optionsChanged || _dataChanged(old)) {
         if (schemaChanged) {
           _controller.core.setSchemaWithoutRevalidate(widget.schema);
         }
+        // A parent often rebuilds with the document it got from onChanged.
+        final keepSame = !optionsChanged && !schemaChanged;
         if (widget.parseInIsolate) {
-          setState(() => _isParsing = true);
-          _loadAsync();
+          _isParsing = true;
+          _loadAsync(keepSame: keepSame);
         } else {
-          _loadGeneration++;
-          try {
-            _controller.setDocument(
-              widget.data == null ? JsonDocument.empty() : _parse(widget.data!),
-            );
-            setState(() {
-              _isParsing = false;
-              _error = null;
-              _errorStackTrace = null;
-            });
-          } catch (error, stackTrace) {
-            _controller.setDocument(JsonDocument.empty());
-            setState(() {
-              _isParsing = false;
-              _error = error;
-              _errorStackTrace = stackTrace;
-            });
-          }
+          _loadSync(keepSame: keepSame);
         }
       } else if (schemaChanged) {
         _controller.schema = widget.schema;
       }
     }
   }
+
+  /// Whether the parent supplied different data, not just a new instance.
+  ///
+  /// `JsonTree(data: {'a': 1})` builds a new map on every parent rebuild.
+  /// Reloading an equal one would throw away the user's edits.
+  bool _dataChanged(JsonDocumentHost old) {
+    final data = widget.data;
+    if (data == old.data) return false;
+    if (data == null || old.data == null) return true;
+    return !_sameValue(data, old.data);
+  }
+
+  bool _sameValue(Object? a, Object? b) =>
+      sameJsonValue(a, b, maxValues: widget.maxParseNodes);
 
   @override
   void dispose() {
