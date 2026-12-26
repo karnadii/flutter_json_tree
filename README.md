@@ -105,10 +105,13 @@ Every built-in bar (toolbar, find bar, selection bar, status bar) can be hidden 
 
 | Shortcut | Action |
 | --- | --- |
-| `Up` / `Down` / `Home` / `End` | Move focus across rows |
-| `Right` / `Left` | Expand or collapse, or move to child or parent |
-| `Enter` / `Space` | Toggle the focused collection |
+| Arrow keys | Move across rows in Tree and cells in Table |
+| `Right` / `Left` in Tree | Expand or collapse, or move to child or parent |
+| `Enter` / `Space` | Toggle the focused collection, or edit the focused cell |
+| `F2`, or typing in a Table cell | Edit the value, or replace it |
+| `Ctrl`/`Cmd` + `Z` / `Shift` + `Z` | Undo / redo |
 | `Ctrl`/`Cmd` + `C` | Copy the focused value or selection |
+| `Ctrl`/`Cmd` + `D`, `Delete` | Duplicate or remove the selection, or the focused row in Tree |
 | `Ctrl`/`Cmd` + `F`, `F3` / `Shift`+`F3` | Open search, next or previous match |
 | `Ctrl`/`Cmd` + `A` | Select all visible rows |
 | `Ctrl`/`Cmd` + `Enter` | Apply the code draft |

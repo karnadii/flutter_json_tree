@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,6 +36,19 @@ JsonDocumentController _controller(Object? data) =>
 Finder _rowCheckbox(int rowIndex) =>
     find.byKey(ValueKey('jsonTableRowCheckbox-$rowIndex'));
 
+Future<void> _pressSelectAll(
+  WidgetTester tester,
+  LogicalKeyboardKey modifier,
+) async {
+  await tester.sendKeyDownEvent(modifier);
+  try {
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+  } finally {
+    await tester.sendKeyUpEvent(modifier);
+  }
+  await tester.pumpAndSettle();
+}
+
 void _mockClipboard(List<String> writes) {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -50,6 +65,205 @@ void _mockClipboard(List<String> writes) {
 
 void main() {
   group('Phase 7: Table row selection', () {
+    for (final modifier in [
+      LogicalKeyboardKey.control,
+      LogicalKeyboardKey.meta,
+    ]) {
+      testWidgets(
+        '${modifier.keyLabel}+A selects only sorted filtered grid rows with chrome hidden',
+        (tester) async {
+          final controller = _controller([
+            {'name': 'keep-b'},
+            {'name': 'skip'},
+            {'name': 'keep-a'},
+          ]);
+          final session = JsonTableSession(document: controller);
+          addTearDown(() {
+            session.dispose();
+            controller.dispose();
+          });
+          await tester.pumpWidget(
+            _wrap(
+              tester,
+              JsonTable.controlled(
+                document: controller,
+                session: session,
+                readOnly: true,
+                showToolbar: false,
+                showSelectionBar: false,
+                enableSearchShortcut: false,
+                options: const JsonTableOptions(enableSelection: true),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('name'));
+          await tester.pumpAndSettle();
+          session.search('keep');
+          session.setFilterToMatches(true);
+          await tester.pumpAndSettle();
+          expect(find.text('skip'), findsNothing);
+          final first = controller.document.nodeAtPath([0])!.id;
+          final second = controller.document.nodeAtPath([2])!.id;
+          final element = tester.element(
+            find
+                .descendant(
+                  of: _rowCheckbox(first.index),
+                  matching: find.byType(CustomPaint),
+                )
+                .first,
+          );
+          Focus.of(element).requestFocus();
+          await tester.pump();
+          await _pressSelectAll(tester, modifier);
+          expect(session.selectedRowIds, {first, second});
+          // Repeated select-all is idempotent, never a toggle or document edit.
+          await _pressSelectAll(tester, modifier);
+          expect(session.selectedRowIds, {first, second});
+          expect(controller.undoCount, 0);
+        },
+      );
+    }
+
+    testWidgets(
+      'clicking a selectable read-only highlight row focuses the grid for Ctrl+A',
+      (tester) async {
+        final controller = _controller([
+          {'name': 'Ada'},
+          {'name': 'Bob'},
+        ]);
+        final session = JsonTableSession(document: controller);
+        addTearDown(() {
+          session.dispose();
+          controller.dispose();
+        });
+        await tester.pumpWidget(
+          _wrap(
+            tester,
+            JsonTable.controlled(
+              document: controller,
+              session: session,
+              readOnly: true,
+              style: const JsonEditorStyle(
+                selectionIndicator: JsonEditorSelectionIndicator.highlight,
+              ),
+              options: const JsonTableOptions(
+                enableSelection: true,
+                selectOnRowTap: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ada'));
+        await tester.pumpAndSettle();
+        expect(session.selectionCount, 1);
+        await _pressSelectAll(tester, LogicalKeyboardKey.control);
+        expect(session.selectionCount, 2);
+      },
+    );
+
+    testWidgets(
+      'disabled row selection ignores the shortcut on a focused grid cell',
+      (tester) async {
+        final controller = _controller([
+          {'name': 'Ada'},
+          {'name': 'Bob'},
+        ]);
+        final session = JsonTableSession(document: controller);
+        addTearDown(() {
+          session.dispose();
+          controller.dispose();
+        });
+        await tester.pumpWidget(
+          _wrap(
+            tester,
+            JsonTable.controlled(
+              document: controller,
+              session: session,
+              readOnly: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final focus = Focus.of(tester.element(find.text('Ada')));
+        focus.requestFocus();
+        await tester.pump();
+        expect(focus.hasFocus, isTrue);
+        await _pressSelectAll(tester, LogicalKeyboardKey.control);
+        expect(session.selectedRowIds, isEmpty);
+        expect(find.byKey(const ValueKey('jsonTableCellField')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'search, replace and active cell text keep their own Cmd+A selection',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final controller = _controller([
+          {'name': 'Ada'},
+          {'name': 'Bob'},
+        ]);
+        final session = JsonTableSession(document: controller);
+        addTearDown(() {
+          session.dispose();
+          controller.dispose();
+        });
+        await tester.pumpWidget(
+          _wrap(
+            tester,
+            JsonTable.controlled(
+              document: controller,
+              session: session,
+              readOnly: false,
+              options: const JsonTableOptions(enableSelection: true),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Future<void> assertTextSelect(Finder field, String value) async {
+          await tester.enterText(field, value);
+          await tester.pumpAndSettle();
+          final editable = tester.widget<EditableText>(
+            find
+                .descendant(of: field, matching: find.byType(EditableText))
+                .first,
+          );
+          editable.controller.selection = TextSelection.collapsed(
+            offset: value.length,
+          );
+          await tester.pump();
+          await _pressSelectAll(tester, LogicalKeyboardKey.meta);
+          expect(
+            editable.controller.selection,
+            TextSelection(baseOffset: 0, extentOffset: value.length),
+          );
+          expect(session.selectedRowIds, isEmpty);
+        }
+
+        await tester.tap(find.text('Find'));
+        await tester.pumpAndSettle();
+        await assertTextSelect(
+          find.byKey(const ValueKey('jsonFindField')),
+          'Ada',
+        );
+        await tester.tap(find.byTooltip('Toggle replace'));
+        await tester.pumpAndSettle();
+        await assertTextSelect(
+          find.byKey(const ValueKey('jsonFindReplaceField')),
+          'Eve',
+        );
+        await tester.tap(find.text('Bob'));
+        await tester.pumpAndSettle();
+        await assertTextSelect(
+          find.byKey(const ValueKey('jsonTableCellField')),
+          'No change',
+        );
+        expect(controller.document.nodeAtPath([1, 'name'])!.value, 'Bob');
+      },
+    );
+
     testWidgets('selection is disabled by default', (tester) async {
       final controller = _controller([
         {'name': 'Ada'},

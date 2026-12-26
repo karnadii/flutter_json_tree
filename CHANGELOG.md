@@ -3,6 +3,7 @@
 - **Start from nothing**: an editable view of an empty document was a dead end. Tree now offers a new object, a new array, or the JSON on the clipboard (also with `Ctrl`/`Cmd`+`V`), Table offers the clipboard, and Code opens an empty editor. `JsonEditor(readOnly: false)` and `.source(source: '')` start this way.
   - `setRoot(value)` on `JsonDocumentController` and `JsonDocument` makes a value the whole document as one step that can be undone. It is the new `JsonSetRootEdit`; a `switch` over `JsonEdit` without a default case needs one.
   - Table keeps undo and redo within reach when the document is empty or has no table.
+- **Table from the keyboard**: arrow keys move between editable cells, also to rows and columns that are not on screen. Typing replaces a value, `F2` edits it, and the cell gets the focus back afterwards. `Ctrl`/`Cmd` with `Z`, `C`, `A`, and `D`, `Delete`, and `Escape` do what they do in Tree.
 - **One name for one idea**: selection, row actions, search counters, and the mode toggle had different names per view. See the table in the [migration guide](MIGRATION.md#from-07-to-08). Old names keep working until 1.0.0 and show a deprecation warning.
   - `JsonTableOptions.enableRowSelection` is `enableSelection`, and `JsonTreeOptions.showDefaultRowActions` is `showRowActions`.
   - `JsonTableSession` uses the names of `JsonTreeSession`: `hasSelection`, `selectionCount`, `selectAll()`, `clearSelection()`, `duplicateSelected()`, `removeSelected()`, `encodeSelection()`.

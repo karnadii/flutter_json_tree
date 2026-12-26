@@ -471,6 +471,7 @@ class _TableDerived {
 class _JsonTableState extends State<JsonTable> {
   final TextEditingController _cellText = TextEditingController();
   final FocusNode _cellFocus = FocusNode();
+  final FocusNode _gridFocus = FocusNode(debugLabel: 'JsonTable.grid');
   final ScrollController _tableVScroll = ScrollController(
     keepScrollOffset: false,
   );
@@ -662,6 +663,7 @@ class _JsonTableState extends State<JsonTable> {
     _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
     _cellText.dispose();
     _cellFocus.dispose();
+    _gridFocus.dispose();
     _tableVScroll.dispose();
     _tableHScroll.dispose();
     _searchText.dispose();
@@ -1715,6 +1717,14 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   void _resetEdit() {
+    final rowId = _editingRowId;
+    final column = _editingColumn;
+    if (rowId != null &&
+        column != null &&
+        (_cellFocus.hasFocus || _editingInitialValue is bool)) {
+      // The keyboard goes back to where it came from.
+      _focusCell(rowId, column);
+    }
     _noticeMessage = null;
     _setTransitionGuard(null);
     _editingInitialValue = null;
@@ -2450,7 +2460,7 @@ class _JsonTableState extends State<JsonTable> {
             );
           }
 
-          final grid = LayoutBuilder(
+          final gridContent = LayoutBuilder(
             builder: (context, constraints) {
               final viewportWidth = constraints.maxWidth.isFinite
                   ? constraints.maxWidth
@@ -2625,6 +2635,7 @@ class _JsonTableState extends State<JsonTable> {
                     rowActionsVisibility: widget.options.rowActionsVisibility,
                     viewportWidth: viewportWidth,
                     onBeginEdit: _beginEdit,
+                    onCellKey: _onCellKey,
                     onToggleBoolean: _toggleBoolean,
                     valueBuilder:
                         widget.options.valueBuilder == null &&
@@ -2713,17 +2724,28 @@ class _JsonTableState extends State<JsonTable> {
                       if (_session.activeRowId != row.id) {
                         _session.setActiveRow(row.id);
                       }
+                      if (!_gridFocus.hasFocus) _gridFocus.requestFocus();
                     },
                     onRowCheckboxChanged: (row, shift) =>
                         _onRowCheckboxChanged(row, shift),
-                    onRowSelectTap: ({
-                      required bool shift,
-                      required bool replace,
-                    }) => _onRowCheckboxChanged(row, shift, replace: replace),
+                    onRowSelectTap:
+                        ({required bool shift, required bool replace}) {
+                          _onRowCheckboxChanged(row, shift, replace: replace);
+                          // Shortcuts act on the selection just made.
+                          if (!_gridFocus.hasFocus) _gridFocus.requestFocus();
+                        },
                   );
                 },
               );
             },
+          );
+
+          final grid = Focus(
+            focusNode: _gridFocus,
+            skipTraversal: true,
+            includeSemantics: false,
+            onKeyEvent: _onTableGridKey,
+            child: gridContent,
           );
 
           return LayoutBuilder(
@@ -4242,6 +4264,222 @@ class _JsonTableState extends State<JsonTable> {
     );
   }
 
+  /// Shortcuts while the grid or one of its cells has the focus.
+  ///
+  /// Search, replace, and the open cell editor are siblings of the grid, not
+  /// descendants, so their text shortcuts never end up here.
+  KeyEventResult _onTableGridKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // A value builder of the app may contain its own text input.
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused?.widget is EditableText ||
+        focused?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    final command = keyboard.isControlPressed || keyboard.isMetaPressed;
+    final shift = keyboard.isShiftPressed;
+    if (keyboard.isAltPressed) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final apple = switch (Theme.of(context).platform) {
+      TargetPlatform.macOS || TargetPlatform.iOS => true,
+      _ => false,
+    };
+    if (command && key == LogicalKeyboardKey.keyZ) {
+      return _runShortcut(() => _undoFromSession(redo: shift));
+    }
+    if (shift) return KeyEventResult.ignored;
+    if (command && !apple && key == LogicalKeyboardKey.keyY) {
+      return _runShortcut(() => _undoFromSession(redo: true));
+    }
+    if (command && key == LogicalKeyboardKey.keyA) {
+      if (!widget.options.enableSelection) return KeyEventResult.ignored;
+      _session.selectAll();
+      return KeyEventResult.handled;
+    }
+    final selected = _session.hasSelection;
+    if (command && key == LogicalKeyboardKey.keyC) {
+      if (selected) {
+        unawaited(_copySelectionWithFeedback());
+      } else if (_activeDisplayedRow() != null) {
+        unawaited(_copyToolbarTarget());
+      } else {
+        return KeyEventResult.ignored;
+      }
+      return KeyEventResult.handled;
+    }
+    if (!selected) return KeyEventResult.ignored;
+    if (command && key == LogicalKeyboardKey.keyD) {
+      return _runShortcut(_session.duplicateSelected);
+    }
+    if (command) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.delete ||
+        (apple && key == LogicalKeyboardKey.backspace)) {
+      return _runShortcut(_session.removeSelected);
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      _clearNoticeAndMutate(_session.clearSelection);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Runs an editing shortcut, leaving the key to the app in a read-only
+  /// table.
+  KeyEventResult _runShortcut(JsonTableEditResult Function() action) {
+    if (widget.readOnly) return KeyEventResult.ignored;
+    action();
+    return KeyEventResult.handled;
+  }
+
+  /// Keys of a focused cell: arrows move, `F2` or typing edits, and
+  /// `Ctrl`/`Cmd`+`C` copies the cell when no row is selected.
+  KeyEventResult _onCellKey(
+    JsonNode row,
+    _TableColumn column,
+    JsonNode? cell,
+    KeyEvent event,
+  ) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    final command = keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (keyboard.isAltPressed) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (command) {
+      if (key != LogicalKeyboardKey.keyC ||
+          keyboard.isShiftPressed ||
+          event is! KeyDownEvent ||
+          cell == null ||
+          _session.hasSelection) {
+        return KeyEventResult.ignored;
+      }
+      unawaited(_copyValue(cell));
+      return KeyEventResult.handled;
+    }
+    if (!keyboard.isShiftPressed) {
+      final forward = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+      final step = switch (key) {
+        LogicalKeyboardKey.arrowUp => (rows: -1, columns: 0),
+        LogicalKeyboardKey.arrowDown => (rows: 1, columns: 0),
+        LogicalKeyboardKey.arrowLeft => (rows: 0, columns: -forward),
+        LogicalKeyboardKey.arrowRight => (rows: 0, columns: forward),
+        _ => null,
+      };
+      if (step != null) {
+        _moveCellFocus(row, column, rows: step.rows, columns: step.columns);
+        return KeyEventResult.handled;
+      }
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.f2) {
+      _beginEdit(row, column, cell);
+      return KeyEventResult.handled;
+    }
+    // Typing replaces the value, as in a spreadsheet. Booleans have a picker.
+    final character = event.character;
+    if (character == null ||
+        character.trim().isEmpty ||
+        character.codeUnitAt(0) < 0x20 ||
+        character.codeUnitAt(0) == 0x7F ||
+        cell?.kind == JsonNodeKind.boolean) {
+      return KeyEventResult.ignored;
+    }
+    _beginEdit(row, column, cell);
+    if (_editingRowId != row.id ||
+        _editingColumn?.identity != column.identity) {
+      return KeyEventResult.handled;
+    }
+    _cellText.value = TextEditingValue(
+      text: character,
+      selection: TextSelection.collapsed(offset: character.length),
+    );
+    _changed(character);
+    return KeyEventResult.handled;
+  }
+
+  /// Moves the focus to the next editable cell in one direction, scrolling to
+  /// it when it is not on screen.
+  void _moveCellFocus(
+    JsonNode row,
+    _TableColumn column, {
+    required int rows,
+    required int columns,
+  }) {
+    final document = _doc.document;
+    var rowIndex = _lastDisplayedRows.indexWhere((node) => node.id == row.id);
+    var columnIndex = _lastColumns.indexWhere(
+      (candidate) => candidate.identity == column.identity,
+    );
+    if (rowIndex < 0 || columnIndex < 0) return;
+    while (true) {
+      rowIndex += rows;
+      columnIndex += columns;
+      if (rowIndex < 0 ||
+          rowIndex >= _lastDisplayedRows.length ||
+          columnIndex < 0 ||
+          columnIndex >= _lastColumns.length) {
+        return;
+      }
+      final nextRow = _lastDisplayedRows[rowIndex];
+      final nextColumn = _lastColumns[columnIndex];
+      final cell = _resolveSegments(document, nextRow, nextColumn.segments);
+      if (_canEditCell(nextRow, nextColumn, cell)) {
+        _focusCell(nextRow.id, nextColumn);
+        return;
+      }
+    }
+  }
+
+  /// Scrolls the cell of [rowId] and [column] into view and focuses it once
+  /// it is built. Safe to call while building.
+  void _focusCell(JsonNodeId rowId, _TableColumn column) {
+    void focus(Duration _) {
+      final grid = _gridFocus.context;
+      if (!mounted || grid == null || _editingColumn != null) return;
+      void visit(Element element) {
+        if (element is StatefulElement && element.state is _EditableCellState) {
+          final state = element.state as _EditableCellState;
+          if (state.widget.rowId == rowId &&
+              state.widget.columnIdentity == column.identity) {
+            state.focus();
+          }
+          return;
+        }
+        element.visitChildren(visit);
+      }
+
+      (grid as Element).visitChildren(visit);
+    }
+
+    void reveal(ScrollController controller, double start, double extent) {
+      if (!controller.hasClients) return;
+      final position = controller.position;
+      final offset = math.min(
+        start,
+        math.max(position.pixels, start + extent - position.viewportDimension),
+      );
+      controller.jumpTo(
+        offset.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    }
+
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      if (!mounted || _editingColumn != null) return;
+      final row = _lastDisplayedRows.indexWhere((row) => row.id == rowId);
+      final index = _lastColumns.indexWhere(
+        (candidate) => candidate.identity == column.identity,
+      );
+      if (row < 0 || index < 0) return;
+      reveal(_tableVScroll, row * _lastRowHeight, _lastRowHeight);
+      reveal(_tableHScroll, index * _lastColumnWidth, _lastColumnWidth);
+      binding
+        ..addPostFrameCallback(focus)
+        ..ensureVisualUpdate();
+    });
+    binding.ensureVisualUpdate();
+  }
+
   /// Pane-level `Ctrl`/`Cmd`+`F` and replace-shortcut handling.
   KeyEventResult _onTablePaneKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent || !widget.enableSearchShortcut) {
@@ -5134,6 +5372,7 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.canActNode,
     required this.viewportWidth,
     required this.onBeginEdit,
+    required this.onCellKey,
     required this.onToggleBoolean,
     required this.valueBuilder,
     required this.onPickCellColor,
@@ -5194,6 +5433,13 @@ class _JsonTreeTableRow extends StatefulWidget {
   final double viewportWidth;
   final void Function(JsonNode row, _TableColumn column, JsonNode? cell)
   onBeginEdit;
+  final KeyEventResult Function(
+    JsonNode row,
+    _TableColumn column,
+    JsonNode? cell,
+    KeyEvent event,
+  )
+  onCellKey;
   final void Function(JsonNode row, _TableColumn column, JsonNode cell)
   onToggleBoolean;
   final JsonEditorValueBuilder? valueBuilder;
@@ -6185,7 +6431,10 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     // the table's largest build, layout, and semantics cost.
     if (canEdit && !isEditing) {
       body = _EditableCell(
+        rowId: row.id,
+        columnIdentity: column.identity,
         focusColor: widget.activeColor,
+        onKey: (event) => widget.onCellKey(row, column, cell, event),
         onDoubleTap: cell?.kind == JsonNodeKind.boolean
             ? () {
                 if (!_handleSelectionTapIfApplicable()) {
@@ -6217,12 +6466,20 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
 /// the click cursor, and button semantics.
 class _EditableCell extends StatefulWidget {
   const _EditableCell({
+    required this.rowId,
+    required this.columnIdentity,
+    required this.onKey,
     required this.onTap,
     required this.onDoubleTap,
     required this.focusColor,
     required this.child,
   });
 
+  final JsonNodeId rowId;
+  final String columnIdentity;
+
+  /// Handles the keys other than Enter and Space.
+  final KeyEventResult Function(KeyEvent event) onKey;
   final VoidCallback onTap;
   final VoidCallback? onDoubleTap;
   final Color focusColor;
@@ -6236,6 +6493,8 @@ class _EditableCellState extends State<_EditableCell> {
   final FocusNode _focusNode = FocusNode(debugLabel: 'jsonTableCell');
   bool _focused = false;
   bool _focusVisible = false;
+
+  void focus() => _focusNode.requestFocus();
 
   @override
   void dispose() {
@@ -6261,15 +6520,15 @@ class _EditableCellState extends State<_EditableCell> {
         }
       },
       onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
         final key = event.logicalKey;
-        if (key == LogicalKeyboardKey.enter ||
-            key == LogicalKeyboardKey.numpadEnter ||
-            key == LogicalKeyboardKey.space) {
+        if (event is KeyDownEvent &&
+            (key == LogicalKeyboardKey.enter ||
+                key == LogicalKeyboardKey.numpadEnter ||
+                key == LogicalKeyboardKey.space)) {
           widget.onTap();
           return KeyEventResult.handled;
         }
-        return KeyEventResult.ignored;
+        return widget.onKey(event);
       },
       // One semantics node per cell: Focus's own node is folded in here.
       child: Semantics(

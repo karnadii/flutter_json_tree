@@ -151,13 +151,15 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 
 ## 0.8.0 — Consistent names, empty documents, and editing polish
 
-1. ⬜ Give one name to one idea: selection, row actions, search counters, and
+1. ✅ Give one name to one idea: selection, row actions, search counters, and
    the mode toggle are named differently per view today. Old names stay as
    deprecated aliases until 1.0.
-2. ⬜ Start from an empty document in every view: create an object, array, or
+2. ✅ Start from an empty document in every view: create an object, array, or
    value, paste JSON, or type it in Code.
-3. ⬜ Add `Ctrl`/`Cmd`+`A` to select displayed Table rows when focus is on the
-   grid. Keep the text-selection shortcut in search fields and cell editors.
+3. ✅ Add `Ctrl`/`Cmd`+`A` to select displayed Table rows when focus is on the
+   grid, with the other shortcuts of Tree, arrow keys between cells, and typing
+   to replace. Keep the text-selection shortcut in search fields and cell
+   editors.
 4. ⬜ Make long schema enum lists searchable in the value picker.
 5. ⬜ Showcase: Table column width, Code folding and line numbers, and a real
    monospace font on the web.
