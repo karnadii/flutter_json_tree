@@ -18,6 +18,7 @@ Widget _wrap(WidgetTester tester, Widget child) {
       extensions: const [
         JsonEditorTheme(
           style: JsonEditorStyle(
+            metrics: JsonEditorMetrics.defaults,
             selectionIndicator: JsonEditorSelectionIndicator.checkbox,
           ),
         ),

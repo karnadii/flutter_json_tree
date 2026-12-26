@@ -34,6 +34,12 @@ final class JsonEditorPalette {
   });
 
   /// Builds a palette from a Material [ColorScheme], honoring overrides.
+  ///
+  /// Keys use [ColorScheme.primary]. Strings, numbers, and booleans keep the
+  /// hues of [defaults], in a tone for a light or dark background, so a
+  /// value's type is visible in any scheme and never looks like an error.
+  /// Syntax colors move toward [ColorScheme.onSurface] when they would clear
+  /// less than WCAG 4.5:1 against the background.
   factory JsonEditorPalette.fromColorScheme(
     ColorScheme scheme, {
     Color? background,
@@ -58,16 +64,27 @@ final class JsonEditorPalette {
     Color? error,
     Color? circularReference,
   }) {
-    final isDark = scheme.brightness == Brightness.dark;
+    final surface = background ?? scheme.surface;
+    // What the text is really drawn on when the app's surface is translucent.
+    final solid = surface.a == 1
+        ? surface
+        : Color.alphaBlend(
+            surface,
+            scheme.brightness == Brightness.dark ? Colors.black : Colors.white,
+          );
+    final isDark =
+        ThemeData.estimateBrightnessForColor(solid) == Brightness.dark;
+    Color syntax(Color color) =>
+        readableColor(color, on: solid, toward: scheme.onSurface);
     return JsonEditorPalette(
-      background: background ?? scheme.surface,
+      background: surface,
       foreground: foreground ?? scheme.onSurface,
-      key: key ?? scheme.primary,
-      string: string ?? scheme.tertiary,
-      number: number ?? scheme.secondary,
-      boolean: boolean ?? scheme.error,
-      nullValue: nullValue ?? scheme.outline,
-      bracket: bracket ?? scheme.outline,
+      key: key ?? syntax(scheme.primary),
+      string: string ?? syntax(isDark ? _darkString : defaults.string),
+      number: number ?? syntax(isDark ? _darkNumber : defaults.number),
+      boolean: boolean ?? syntax(isDark ? _darkBoolean : defaults.boolean),
+      nullValue: nullValue ?? syntax(scheme.outline),
+      bracket: bracket ?? syntax(scheme.outline),
       actionIcon: actionIcon ?? scheme.onSurfaceVariant,
       matchFill: matchFill ?? scheme.primaryContainer,
       matchText: matchText ?? scheme.onPrimaryContainer,
@@ -267,6 +284,10 @@ final class JsonEditorPalette {
 
   /// Color used for circular reference markers (defaults to [nullValue]).
   final Color? circularReference;
+
+  static const _darkString = Color(0xFF80CBC4);
+  static const _darkNumber = Color(0xFF90CAF9);
+  static const _darkBoolean = Color(0xFFFFB74D);
 
   /// Accessible standalone defaults.
   static const JsonEditorPalette defaults = JsonEditorPalette(

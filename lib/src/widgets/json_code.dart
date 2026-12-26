@@ -3376,41 +3376,36 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             const SizedBox(width: 4),
             Flexible(
               child: JsonEditorStatusBarText(
-                repeatsKey
+                '${repeatsKey
                     ? strings.duplicateKey
                     : valid
                     ? strings.validJson
-                    : strings.invalidJson,
+                    : strings.invalidJson}$problemSuffix',
                 style: style,
                 color: valid && !repeatsKey ? null : problemColor,
               ),
             ),
-            if (problemSuffix.isNotEmpty)
-              Flexible(
-                child: JsonEditorStatusBarText(
-                  problemSuffix,
-                  style: style,
-                  color: problemColor.withValues(alpha: 0.85),
-                ),
-              ),
           ],
         );
         final defaultStatusBar = JsonEditorStatusBar(
           key: const ValueKey('jsonCodeStatusBar'),
           style: style,
           content: [
-            if (caretLine != null) ...[
-              Flexible(
-                child: JsonEditorStatusBarText(
-                  strings.codeLineColumn(line: caretLine, column: caretColumn!),
-                  style: style,
-                ),
-              ),
-              JsonEditorStatusBarSeparator(style: style),
-            ],
-            Flexible(
-              child: problemOffset != null
-                  ? InkWell(
+            Expanded(
+              child: JsonEditorStatusBarItems(
+                children: [
+                  if (caretLine != null) ...[
+                    JsonEditorStatusBarText(
+                      strings.codeLineColumn(
+                        line: caretLine,
+                        column: caretColumn!,
+                      ),
+                      style: style,
+                    ),
+                    JsonEditorStatusBarSeparator(style: style),
+                  ],
+                  if (problemOffset != null)
+                    InkWell(
                       borderRadius: BorderRadius.circular(chrome.buttonRadius),
                       onTap: () => _activateEditorAt(
                         problemOffset.clamp(0, _text.text.length),
@@ -3423,39 +3418,38 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                         child: validityIndicator,
                       ),
                     )
-                  : validityIndicator,
-            ),
-            JsonEditorStatusBarSeparator(style: style),
-            Flexible(
-              child: JsonEditorStatusBarText(
-                strings.codeLineCount(lineCount),
-                style: style,
-              ),
-            ),
-            if (editing && _session.isDiverged) ...[
-              JsonEditorStatusBarSeparator(style: style),
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: accent,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const SizedBox(width: 6, height: 6),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: JsonEditorStatusBarText(
-                        strings.pendingDraft,
-                        style: style,
-                      ),
+                  else
+                    validityIndicator,
+                  JsonEditorStatusBarSeparator(style: style),
+                  JsonEditorStatusBarText(
+                    strings.codeLineCount(lineCount),
+                    style: style,
+                  ),
+                  if (editing && _session.isDiverged) ...[
+                    JsonEditorStatusBarSeparator(style: style),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: accent,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const SizedBox(width: 6, height: 6),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: JsonEditorStatusBarText(
+                            strings.pendingDraft,
+                            style: style,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                ),
+                ],
               ),
-            ],
+            ),
           ],
         );
         final builder = widget.statusBarBuilder;

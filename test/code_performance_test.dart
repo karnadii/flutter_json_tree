@@ -798,7 +798,10 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text(JsonEditorStrings.defaults.invalidJson), findsOneWidget);
+    expect(
+      find.textContaining(JsonEditorStrings.defaults.invalidJson),
+      findsOneWidget,
+    );
     final valid = session.draft!.text.replaceFirst('oops', '1');
     tester.testTextInput.updateEditingValue(
       TextEditingValue(

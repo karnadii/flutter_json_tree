@@ -112,15 +112,14 @@ void main() {
 
     await tester.enterText(field, '{"a": 1,\n "a": 2}');
     await tester.pumpAndSettle();
-    expect(find.text('Duplicate key'), findsOneWidget);
-    expect(find.text(' (Ln 2, Col 2)'), findsOneWidget);
-    await tester.tap(find.text('Duplicate key'));
+    expect(find.text('Duplicate key (Ln 2, Col 2)'), findsOneWidget);
+    await tester.tap(find.text('Duplicate key (Ln 2, Col 2)'));
     await tester.pumpAndSettle();
     expect(editor().controller.selection.extentOffset, 10);
 
     await tester.enterText(field, '{"a": 1,\n "b": 2}');
     await tester.pumpAndSettle();
-    expect(find.text('Duplicate key'), findsNothing);
+    expect(find.textContaining('Duplicate key'), findsNothing);
     expect(find.text('Valid JSON'), findsOneWidget);
   });
 }

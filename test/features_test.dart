@@ -1671,7 +1671,8 @@ void main() {
         ),
       );
       final defaults = await measure(
-        JsonEditorStyle.defaults.copyWith(
+        const JsonEditorStyle(
+          metrics: JsonEditorMetrics.defaults,
           selectionIndicator: JsonEditorSelectionIndicator.checkbox,
         ),
       );

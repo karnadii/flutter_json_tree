@@ -4284,14 +4284,12 @@ class _JsonTableState extends State<JsonTable> {
       style: style,
       content: [
         Expanded(
-          child: Row(
+          child: JsonEditorStatusBarItems(
             children: [
-              Flexible(
-                child: JsonEditorStatusBarText(
-                  targetPath,
-                  style: style,
-                  emphasized: true,
-                ),
+              JsonEditorStatusBarText(
+                targetPath,
+                style: style,
+                emphasized: true,
               ),
               JsonEditorStatusBarSeparator(style: style),
               JsonEditorStatusBarText(

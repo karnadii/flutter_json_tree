@@ -93,7 +93,7 @@ JsonTree(
 );
 ```
 
-Without a `style`, the widgets follow your `ThemeData`. Use `JsonEditorTheme` to apply one style app-wide. View-specific settings go in `JsonTreeOptions`, `JsonCodeOptions`, and `JsonTableOptions`.
+Anything a style leaves out follows your `ThemeData`, platform, and window width, so `JsonEditorStyle(metrics: ...)` alone keeps readable colors in a dark app. Use `JsonEditorTheme` to apply one style app-wide. View-specific settings go in `JsonTreeOptions`, `JsonCodeOptions`, and `JsonTableOptions`.
 
 ## Customizing
 

@@ -846,12 +846,13 @@ class _JsonTreeState extends State<JsonTree> {
       _session.setChunkSizeSilently(widget.options.chunkSize);
       _scheduleSessionStateNotify();
     }
-    if (widget.style != old.style || widget.strings != old.strings) {
+    if (widget.style != old.style ||
+        widget.options.indentWidth != old.options.indentWidth) {
       _resolveStyle();
     }
-    if (widget.strings != old.strings) {
-      // _resolveStyle() may early-return when only strings changed. Defer the
-      // sync so listeners are never notified during build.
+    if (widget.strings != old.strings ||
+        widget.options.format != old.options.format) {
+      // Deferred, so listeners are never notified during build.
       _syncPresentationSoon();
     }
     if (widget.document == null &&
