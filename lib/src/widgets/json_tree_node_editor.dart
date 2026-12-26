@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
@@ -16,6 +18,7 @@ import 'json_value_typing.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
+import 'chrome/json_value_picker.dart';
 
 /// Maximum number of characters a value may have before the inline editor
 /// switches to the modal editor.
@@ -615,6 +618,25 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     final candidates = _enumCandidates();
     if (candidates.isEmpty) return const SizedBox.shrink();
     final muted = textStyle.color!.withValues(alpha: 0.6);
+    if (candidates.length > kJsonValuePickerMenuLimit) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Builder(
+            builder: (context) => JsonEditorButton(
+              key: const ValueKey('jsonTreeNodeEditorEnumButton'),
+              label: _edit.allowedValues,
+              trailingIcon: widget.details.style.icons.expanded,
+              variant: JsonEditorButtonVariant.outline,
+              labelMode: JsonEditorButtonLabelMode.always,
+              style: widget.details.style,
+              onPressed: () => unawaited(_pickEnumValue(context, candidates)),
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(
@@ -641,6 +663,22 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
         ],
       ),
     );
+  }
+
+  Future<void> _pickEnumValue(
+    BuildContext context,
+    List<Object?> candidates,
+  ) async {
+    final box = context.findRenderObject()! as RenderBox;
+    final picked = await showJsonValuePicker(
+      context,
+      anchor: box.localToGlobal(Offset.zero) & box.size,
+      values: candidates,
+      current: candidates.where(_isEnumSelected).firstOrNull,
+      style: widget.details.style,
+      strings: widget.details.strings,
+    );
+    if (picked != null && mounted) _applyEnumValue(picked);
   }
 
   bool _isEnumSelected(Object? candidate) {

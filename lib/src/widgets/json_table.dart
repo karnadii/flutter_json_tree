@@ -54,6 +54,7 @@ import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
+import 'chrome/json_value_picker.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_full_value_dialog.dart';
 
@@ -1741,6 +1742,54 @@ class _JsonTableState extends State<JsonTable> {
 
   void _cancelEdit() => setState(_resetEdit);
 
+  /// Opens the values the schema allows. Picking one ends the edit, as
+  /// picking true or false does.
+  Widget _buildChoicesButton(
+    List<Object> choices,
+    Object? current,
+    JsonEditorStyle style,
+    JsonEditorStrings strings,
+  ) => Builder(
+    builder: (context) => Semantics(
+      button: true,
+      label: strings.edit.allowedValues,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: strings.edit.allowedValues,
+        excludeFromSemantics: true,
+        child: GestureDetector(
+          key: const ValueKey('jsonTableChoices'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () async {
+            final box = context.findRenderObject()! as RenderBox;
+            final rowId = _editingRowId;
+            final column = _editingColumn;
+            final picked = await showJsonValuePicker(
+              context,
+              anchor: box.localToGlobal(Offset.zero) & box.size,
+              values: choices,
+              current: current,
+              style: style,
+              strings: strings,
+            );
+            // The cell may have been left or reloaded behind the list.
+            if (!mounted ||
+                _editingRowId != rowId ||
+                !identical(_editingColumn, column)) {
+              return;
+            }
+            _cellFocus.requestFocus();
+            if (picked == null) return;
+            _cellText.text = jsonPickerValueText(picked);
+            _changed(_cellText.text);
+            _commitEdit();
+          },
+          child: Icon(style.icons.expanded, size: 16),
+        ),
+      ),
+    ),
+  );
+
   void _reject(String message) {
     setState(() => _cellError = message);
     _focusEditor();
@@ -2362,6 +2411,13 @@ class _JsonTableState extends State<JsonTable> {
               ? '${document.formatPath(activeRow)}${editing.label.startsWith('[') ? '' : '.'}${editing.label}'
               : document.formatPath(activeNode);
 
+          final choices = activeNode == null
+              ? const <Object>[]
+              : jsonSchemaChoices(
+                  _doc.schemaForNode(activeNode),
+                  activeNode.kind,
+                );
+
           Widget editor() {
             final errorColor =
                 style.palette.error ?? Theme.of(context).colorScheme.error;
@@ -2451,6 +2507,18 @@ class _JsonTableState extends State<JsonTable> {
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 6,
+                          ),
+                          suffixIcon: choices.isEmpty
+                              ? null
+                              : _buildChoicesButton(
+                                  choices,
+                                  activeNode!.value,
+                                  style,
+                                  strings,
+                                ),
+                          suffixIconConstraints: const BoxConstraints(
+                            minWidth: 26,
+                            minHeight: 24,
                           ),
                         ),
                         onChanged: _changed,

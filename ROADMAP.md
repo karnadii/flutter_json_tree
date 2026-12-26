@@ -160,7 +160,8 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
    grid, with the other shortcuts of Tree, arrow keys between cells, and typing
    to replace. Keep the text-selection shortcut in search fields and cell
    editors.
-4. ⬜ Make long schema enum lists searchable in the value picker.
+4. ✅ Make long schema enum lists searchable in the value picker, and offer them
+   in Table cells.
 5. ⬜ Showcase: Table column width, Code folding and line numbers, and a real
    monospace font on the web.
 6. ⬜ Trial custom chrome and independent panes over one document in a sample

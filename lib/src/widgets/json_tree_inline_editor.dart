@@ -9,7 +9,7 @@ import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
-import 'chrome/json_editor_menu.dart';
+import 'chrome/json_value_picker.dart';
 import 'json_value_typing.dart';
 import 'row_text_builder.dart';
 
@@ -291,17 +291,13 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
             Object? value;
             widget.onEnumMenuOpen?.call(true);
             try {
-              await showJsonEditorPositionedMenu(
+              value = await showJsonValuePicker(
                 context,
-                position: Offset(rect.left, rect.bottom),
+                anchor: rect,
+                values: candidates,
+                current: node.value,
                 style: widget.style,
-                items: [
-                  for (final candidate in candidates)
-                    JsonEditorMenuItem(
-                      label: candidate is String ? candidate : '$candidate',
-                      onInvoke: () => value = candidate,
-                    ),
-                ],
+                strings: widget.strings,
               );
             } finally {
               widget.onEnumMenuOpen?.call(false);
@@ -310,7 +306,7 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
             widget.focusNode.requestFocus();
             final picked = value;
             if (picked == null) return;
-            final text = picked is String ? picked : '$picked';
+            final text = jsonPickerValueText(picked);
             widget.controller.text = text;
             widget.onChanged(text);
           },

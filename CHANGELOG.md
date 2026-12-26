@@ -4,6 +4,7 @@
   - `setRoot(value)` on `JsonDocumentController` and `JsonDocument` makes a value the whole document as one step that can be undone. It is the new `JsonSetRootEdit`; a `switch` over `JsonEdit` without a default case needs one.
   - Table keeps undo and redo within reach when the document is empty or has no table.
 - **Table from the keyboard**: arrow keys move between editable cells, also to rows and columns that are not on screen. Typing replaces a value, `F2` edits it, and the cell gets the focus back afterwards. `Ctrl`/`Cmd` with `Z`, `C`, `A`, and `D`, `Delete`, and `Escape` do what they do in Tree.
+- **Long lists of allowed values can be searched**: a schema `enum` with more than eight values opens a list with a search field in the inline editor and the edit dialog. Table cells now offer the allowed values too.
 - **One name for one idea**: selection, row actions, search counters, and the mode toggle had different names per view. See the table in the [migration guide](MIGRATION.md#from-07-to-08). Old names keep working until 1.0.0 and show a deprecation warning.
   - `JsonTableOptions.enableRowSelection` is `enableSelection`, and `JsonTreeOptions.showDefaultRowActions` is `showRowActions`.
   - `JsonTableSession` uses the names of `JsonTreeSession`: `hasSelection`, `selectionCount`, `selectAll()`, `clearSelection()`, `duplicateSelected()`, `removeSelected()`, `encodeSelection()`.

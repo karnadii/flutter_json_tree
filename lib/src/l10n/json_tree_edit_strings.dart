@@ -113,6 +113,7 @@ class JsonEditorEditStrings {
     this.newArray = 'New array',
     this.pasteJson = 'Paste JSON',
     this.errorClipboardNotJson = 'The clipboard has no valid JSON.',
+    this.findValueHint = 'Find a value',
   });
 
   /// Menu label for editing a node.
@@ -407,6 +408,9 @@ class JsonEditorEditStrings {
   /// Shown when [pasteJson] finds no JSON on the clipboard.
   final String errorClipboardNotJson;
 
+  /// Hint of the search field above a long list of allowed values.
+  final String findValueHint;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -577,6 +581,7 @@ class JsonEditorEditStrings {
     String? newArray,
     String? pasteJson,
     String? errorClipboardNotJson,
+    String? findValueHint,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -691,6 +696,7 @@ class JsonEditorEditStrings {
       pasteJson: pasteJson ?? this.pasteJson,
       errorClipboardNotJson:
           errorClipboardNotJson ?? this.errorClipboardNotJson,
+      findValueHint: findValueHint ?? this.findValueHint,
     );
   }
 
@@ -795,6 +801,7 @@ class JsonEditorEditStrings {
           newArray == other.newArray &&
           pasteJson == other.pasteJson &&
           errorClipboardNotJson == other.errorClipboardNotJson &&
+          findValueHint == other.findValueHint &&
           allowedValues == other.allowedValues;
 
   @override
@@ -896,5 +903,6 @@ class JsonEditorEditStrings {
     newArray,
     pasteJson,
     errorClipboardNotJson,
+    findValueHint,
   ]);
 }
