@@ -607,7 +607,7 @@ void main() {
       session.setExpanded(items, false);
       await pumpFrame(tester);
       watch = Stopwatch()..start();
-      session.filterToMatches = true; // forces a full traversal
+      session.setFilterToMatches(true); // forces a full traversal
       watch.stop();
       summary['collapsedFullTraversalUs'] = watch.elapsedMicroseconds;
       summary['collapsedTraversalVisits'] = session.engine.lastTraversalVisits;

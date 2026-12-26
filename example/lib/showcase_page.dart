@@ -487,7 +487,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     label: const Text('Filter'),
                     selected: _controller.filterToMatches,
                     visualDensity: VisualDensity.compact,
-                    onSelected: (v) => _controller.filterToMatches = v,
+                    onSelected: _controller.setFilterToMatches,
                   ),
                 ],
               ),
