@@ -2832,7 +2832,18 @@ class _JsonTableState extends State<JsonTable> {
             skipTraversal: true,
             includeSemantics: false,
             onKeyEvent: _onTableGridKey,
-            child: gridContent,
+            // A tap beside the cells takes the keyboard focus, so shortcuts
+            // reach this pane and not the one used before.
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              excludeFromSemantics: true,
+              onTap: () {
+                if (_editingColumn == null && !_gridFocus.hasFocus) {
+                  _gridFocus.requestFocus();
+                }
+              },
+              child: gridContent,
+            ),
           );
 
           return LayoutBuilder(
@@ -4778,7 +4789,7 @@ class _JsonTableState extends State<JsonTable> {
           icon: style.icons.search,
           toggle: true,
           selected: _session.searchVisible,
-          onInvoke: _openTableFind,
+          onInvoke: _session.searchVisible ? _closeTableFind : _openTableFind,
         ),
       if (target != null && showCopyCommand)
         JsonEditorCommand(

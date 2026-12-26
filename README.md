@@ -67,6 +67,8 @@ document.dispose();
 
 `JsonDocumentController` owns the document, validated edits, and the undo history. Each pane keeps its own view state in a session (`JsonTreeSession`, `JsonCodeSession`, `JsonTableSession`).
 
+Several editors can show one document, for example a tree beside its code. Give each its own `JsonEditorController` over the same `JsonDocumentController`: edits show up everywhere, while each keeps its own mode, search, and scroll position. The [two-panel sample](example/lib/two_panel_page.dart) does this, and copies between two documents.
+
 ## Search, JSONPath, and copy
 
 ```dart

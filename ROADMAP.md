@@ -164,8 +164,12 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
    in Table cells.
 5. ✅ Showcase: Table column width, Code folding and line numbers, and a real
    monospace font on the web. Code can hide either and fold everything at once.
-6. ⬜ Trial custom chrome and independent panes over one document in a sample
-   two-panel editor. Use the findings to refine the next milestone.
+6. ✅ Trial custom chrome and independent panes over one document in a sample
+   two-panel editor (`example/lib/two_panel_page.dart`). What it showed was
+   missing is part of 0.8.0: one session type for every view, a way to finish
+   open edits before saving or copying, `Ctrl`/`Cmd`+`S`, and keyboard focus
+   that follows a click. The compare view of 0.9.0 gets its place in this
+   sample.
 
 ## 0.9.0 — Repair, compare, and transform
 

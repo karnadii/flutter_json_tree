@@ -15,6 +15,7 @@ import 'package:re_highlight/styles/vs2015.dart';
 
 import 'controls_panel.dart';
 import 'sample_datasets.dart';
+import 'two_panel_page.dart';
 
 /// Demo schema for the Validate toggle. The showcase dataset intentionally
 /// violates it in a few places (missing `email`, low scores) so badges,
@@ -636,6 +637,18 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
               child: Divider(height: 1, thickness: 1),
             ),
             actions: [
+              IconButton(
+                icon: const Icon(Icons.vertical_split_outlined),
+                tooltip: 'Two panels',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => TwoPanelPage(
+                      initialJson: _controllerDocument.encode(),
+                      style: style,
+                    ),
+                  ),
+                ),
+              ),
               IconButton(
                 icon: const Icon(Icons.edit_note_rounded),
                 tooltip: 'Edit Custom JSON',

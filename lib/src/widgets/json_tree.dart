@@ -5181,6 +5181,17 @@ class _JsonTreeState extends State<JsonTree> {
     });
   }
 
+  /// Takes the keyboard focus after a tap beside the rows, so shortcuts reach
+  /// this pane and not the one used before.
+  void _focusPane() {
+    if (!widget.readOnly && controller.isEditing) return;
+    final active = _focusNodes[_activeId.value];
+    final target = active?.context != null
+        ? active
+        : _focusNodes.values.where((node) => node.context != null).firstOrNull;
+    if (target != null && target.canRequestFocus) target.requestFocus();
+  }
+
   KeyEventResult _onTreeKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     // The inline editor owns every key while it is active. A read-only tree
@@ -5940,6 +5951,7 @@ class _JsonTreeState extends State<JsonTree> {
                     ? _strings.copySelectedCount(controller.selectionCount)
                     : _strings.copyJson;
                 final copyEnabled = hasSelection || focused != null;
+                final hasRows = _documentController.document.isNotEmpty;
                 final commands = <JsonEditorCommand>[
                   JsonEditorCommand(
                     id: 'find',
@@ -5947,6 +5959,7 @@ class _JsonTreeState extends State<JsonTree> {
                     icon: _style.icons.search,
                     toggle: true,
                     selected: _session.searchVisible,
+                    enabled: hasRows,
                     onInvoke: () =>
                         _session.setSearchVisible(!_session.searchVisible),
                   ),
@@ -5974,12 +5987,14 @@ class _JsonTreeState extends State<JsonTree> {
                     id: 'expandAll',
                     label: _strings.expandAll,
                     icon: Icons.unfold_more_rounded,
+                    enabled: hasRows,
                     onInvoke: _session.expandAll,
                   ),
                   JsonEditorCommand(
                     id: 'collapseAll',
                     label: _strings.collapseAll,
                     icon: Icons.unfold_less_rounded,
+                    enabled: hasRows,
                     onInvoke: _session.collapseAll,
                   ),
                 ];
@@ -6106,7 +6121,15 @@ class _JsonTreeState extends State<JsonTree> {
                 strings: _strings,
               ),
           ],
-          Expanded(key: const ValueKey('jsonTreeViewport'), child: content),
+          Expanded(
+            key: const ValueKey('jsonTreeViewport'),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              excludeFromSemantics: true,
+              onTap: _focusPane,
+              child: content,
+            ),
+          ),
           if (!isFloatingSelectionBar && !isToolbarSelection) ?selectionBar,
           ?footer,
         ],

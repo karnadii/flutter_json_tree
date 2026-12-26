@@ -7,6 +7,8 @@
 - **Long lists of allowed values can be searched**: a schema `enum` with more than eight values opens a list with a search field in the inline editor and the edit dialog. Table cells now offer the allowed values too.
 - **One toolbar for every mode**: `JsonEditorController.activeSession` is the pane on screen as a `JsonPaneSession`: undo, redo, search, replace, and copy, without a `switch` over the mode. The three sessions implement it, and their results implement `JsonPaneResult`.
 - **Saving includes what is being typed**: `Ctrl`/`Cmd`+`S` saves when `onSave` is set. It first finishes an open edit or applies the Code draft, and saves nothing when that text is not valid. The Save button does the same. `commitEdits()` on the editor controller and the sessions does this for your own buttons.
+- **A click beside the content focuses the view**: shortcuts reached the view used before, or none. In Code, a click below the last line now moves the caret to the end; it used to do nothing, or took the focus away.
+- The Find button of Code and Table closes the find bar it opened, as in Tree. Commands that need rows are off while Tree is empty, and the fold commands while there is nothing to fold.
 - **Fold everything in Code**: the toolbar has Expand all and Collapse all, and `JsonCodeSession` has `expandAll()` and `collapseAll()`. Collapse all keeps the outermost object or array open.
 - Read-only Code keeps its folds and scroll position when you switch to another view and back, and folds stay when a pane becomes editable.
 - `JsonCodeOptions.showLineNumbers` and `enableFolding` turn off the two parts of the gutter. With both off, the text starts at the edge.

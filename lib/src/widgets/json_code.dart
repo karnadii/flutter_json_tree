@@ -1142,6 +1142,16 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// Focuses the editor.
   void _focusEditor() => _focus.requestFocus();
 
+  /// Handles a tap beside the text: the focus comes to this pane, and a tap
+  /// below the last line moves the caret to the end, as in other editors.
+  void _onTapBeside({required bool below}) {
+    if (below && _editing) {
+      _activateEditorAt(_text.text.length);
+    } else {
+      _focusEditor();
+    }
+  }
+
   /// Places the caret at [offset] and focuses the editor there.
   void _activateEditorAt(int offset) {
     final length = _text.text.length;
@@ -3293,7 +3303,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         icon: style.icons.search,
         toggle: true,
         selected: _session.searchVisible,
-        onInvoke: _openFind,
+        onInvoke: _session.searchVisible ? _closeFind : _openFind,
       ),
       JsonEditorCommand(
         id: 'copy',
@@ -3326,6 +3336,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           label: strings.expandAll,
           icon: Icons.unfold_more_rounded,
           iconOnly: true,
+          enabled: _text.lines.folds.isNotEmpty,
           onInvoke: _session.expandAll,
         ),
         JsonEditorCommand(
@@ -3333,6 +3344,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           label: strings.collapseAll,
           icon: Icons.unfold_less_rounded,
           iconOnly: true,
+          enabled: _text.lines.folds.isNotEmpty,
           onInvoke: _session.collapseAll,
         ),
       ],
@@ -4308,26 +4320,35 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           ],
         );
         return withMatchLens(
-          JsonEditorViewport(
-            width: math.max(textWidth + gutter + 10, constraints.maxWidth),
-            horizontalController: _editorHScroll,
-            verticalController: _editorScroll,
-            listKey: const ValueKey('jsonCodeList'),
-            showScrollbar: widget.showScrollbar,
-            thumbVisibility: widget.scrollbarThumbVisibility,
-            rowHeight: lineHeight,
-            count: visibleCount,
-            buildRow: (context, index) => lineRow(index),
-            window: (start: windowFirst, end: windowEnd, child: windowBox),
-            listBoxKey: _listBoxKey,
-            listGestures: {
-              if (_windowed)
-                _CodeMouseRecognizer:
-                    GestureRecognizerFactoryWithHandlers<_CodeMouseRecognizer>(
-                      _CodeMouseRecognizer.new,
-                      _configureMouse,
-                    ),
-            },
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            excludeFromSemantics: true,
+            onTapUp: (details) => _onTapBeside(
+              below:
+                  details.localPosition.dy >
+                  visibleCount * lineHeight -
+                      (_editorScroll.hasClients ? _editorScroll.offset : 0),
+            ),
+            child: JsonEditorViewport(
+              width: math.max(textWidth + gutter + 10, constraints.maxWidth),
+              horizontalController: _editorHScroll,
+              verticalController: _editorScroll,
+              listKey: const ValueKey('jsonCodeList'),
+              showScrollbar: widget.showScrollbar,
+              thumbVisibility: widget.scrollbarThumbVisibility,
+              rowHeight: lineHeight,
+              count: visibleCount,
+              buildRow: (context, index) => lineRow(index),
+              window: (start: windowFirst, end: windowEnd, child: windowBox),
+              listBoxKey: _listBoxKey,
+              listGestures: {
+                if (_windowed)
+                  _CodeMouseRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        _CodeMouseRecognizer
+                      >(_CodeMouseRecognizer.new, _configureMouse),
+              },
+            ),
           ),
         );
       },
