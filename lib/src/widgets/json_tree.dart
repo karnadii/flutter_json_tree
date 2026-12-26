@@ -32,6 +32,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_editor_button.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
@@ -6051,6 +6052,11 @@ class _JsonTreeState extends State<JsonTree> {
         children: [
           ?toolbar,
           ?searchBar,
+          JsonDuplicateKeysNotice(
+            document: _documentController,
+            style: _style,
+            strings: _strings,
+          ),
           if (_noticeMessage != null)
             JsonEditorNotice(
               key: const ValueKey('jsonTreeNotice'),

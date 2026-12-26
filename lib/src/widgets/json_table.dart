@@ -47,6 +47,7 @@ import 'json_tree_slot_builders.dart';
 import 'json_value_typing.dart';
 import 'json_editor_value_display.dart';
 import 'row_actions.dart';
+import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
@@ -3031,6 +3032,11 @@ class _JsonTableState extends State<JsonTable> {
                               defaultSearchBar;
                         },
                       ),
+                    JsonDuplicateKeysNotice(
+                      document: _doc,
+                      style: style,
+                      strings: strings,
+                    ),
                     if (_noticeMessage != null)
                       JsonEditorNotice(
                         key: const ValueKey('jsonTableNotice'),

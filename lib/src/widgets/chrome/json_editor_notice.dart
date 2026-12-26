@@ -68,23 +68,20 @@ class JsonEditorNotice extends StatelessWidget {
         Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
         JsonEditorStrings.defaults;
     final scheme = Theme.of(context).colorScheme;
-    final paletteBg = style.palette.background;
-    final surface = paletteBg != null && paletteBg.a > 0
-        ? paletteBg
-        : scheme.surface;
+    final surface = _surface(context, style);
     final isDark =
         ThemeData.estimateBrightnessForColor(surface) == Brightness.dark;
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final errorColor = style.palette.error ?? scheme.error;
-    final warningColor = isDark
-        ? const Color(0xFFFBBF24)
-        : const Color(0xFFB45309);
     final (icon, severityColor) = switch (severity) {
       JsonEditorNoticeSeverity.info => (
         style.icons.info,
         style.palette.link ?? scheme.primary,
       ),
-      JsonEditorNoticeSeverity.warning => (style.icons.warning, warningColor),
+      JsonEditorNoticeSeverity.warning => (
+        style.icons.warning,
+        warningColor(context, style),
+      ),
       JsonEditorNoticeSeverity.error => (style.icons.error, errorColor),
     };
     final background = Color.alphaBlend(
@@ -150,6 +147,20 @@ class JsonEditorNotice extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Amber used for warnings, readable on the pane's light or dark surface.
+  static Color warningColor(BuildContext context, JsonEditorStyle style) =>
+      ThemeData.estimateBrightnessForColor(_surface(context, style)) ==
+          Brightness.dark
+      ? const Color(0xFFFBBF24)
+      : const Color(0xFFB45309);
+
+  static Color _surface(BuildContext context, JsonEditorStyle style) {
+    final background = style.palette.background;
+    return background != null && background.a > 0
+        ? background
+        : Theme.of(context).colorScheme.surface;
   }
 
   /// Moves [color] toward black or white until it reaches a 4.5:1 contrast

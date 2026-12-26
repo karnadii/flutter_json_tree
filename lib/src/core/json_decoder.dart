@@ -1,19 +1,29 @@
 import 'package:meta/meta.dart';
 
+import 'json_duplicate_key.dart';
 import 'json_number.dart';
+
+/// How many repeated keys one decode reports at most.
+const int _kMaxDuplicateKeys = 100;
 
 /// Decodes JSON [source] like `jsonDecode`, keeping numbers exact.
 ///
 /// The result uses the same types as `jsonDecode` (growable lists and
 /// insertion-ordered `Map<String, dynamic>`), except that a number a [num]
 /// cannot write back unchanged becomes a [JsonNumber]. Later duplicates of an
-/// object key replace earlier ones, as in `jsonDecode`.
+/// object key replace earlier ones, as in `jsonDecode`; up to the first 100
+/// are added to [duplicateKeys] in source order.
 ///
 /// Decoding is iterative, so nesting depth never consumes the call stack.
 /// Malformed input throws a [FormatException] with [source] and the offset of
 /// the problem.
 @internal
-Object? decodeJson(String source) => _JsonDecoder(source).decode();
+Object? decodeJson(String source, {List<JsonDuplicateKey>? duplicateKeys}) {
+  final decoder = _JsonDecoder(source);
+  final value = decoder.decode();
+  if (duplicateKeys != null) decoder.reportDuplicates(duplicateKeys);
+  return value;
+}
 
 /// Pending container state: the container being filled and, for an object,
 /// the key its next value belongs to.
@@ -24,6 +34,7 @@ class _Container {
   final Map<String, dynamic>? map;
   final List<dynamic>? list;
   String key = '';
+  int keyOffset = 0;
 
   Object get value => map ?? list!;
 }
@@ -34,6 +45,7 @@ class _JsonDecoder {
   final String source;
   final int length;
   int position = 0;
+  final List<({List<Object> path, int offset})> _duplicates = [];
 
   Object? decode() {
     final stack = <_Container>[];
@@ -76,7 +88,9 @@ class _JsonDecoder {
         final container = stack.last;
         final map = container.map;
         if (map != null) {
+          final count = map.length;
           map[container.key] = value;
+          if (map.length == count) _addDuplicate(stack);
         } else {
           container.list!.add(value);
         }
@@ -91,6 +105,46 @@ class _JsonDecoder {
         stack.removeLast();
         value = container.value;
       }
+    }
+  }
+
+  /// Records the key just written to the innermost container of [stack].
+  void _addDuplicate(List<_Container> stack) {
+    if (_duplicates.length >= _kMaxDuplicateKeys) return;
+    _duplicates.add((
+      path: List.unmodifiable([
+        for (final container in stack)
+          if (container.map != null) container.key else container.list!.length,
+      ]),
+      offset: stack.last.keyOffset,
+    ));
+  }
+
+  /// Adds the recorded duplicates to [target] with their line and column.
+  void reportDuplicates(List<JsonDuplicateKey> target) {
+    if (_duplicates.isEmpty) return;
+    // A key inside a repeated property's value finishes first, so the record
+    // order is not the source order.
+    _duplicates.sort((a, b) => a.offset.compareTo(b.offset));
+    var line = 1;
+    var lineStart = 0;
+    for (final (:path, :offset) in _duplicates) {
+      for (
+        var next = source.indexOf('\n', lineStart);
+        next >= 0 && next < offset;
+        next = source.indexOf('\n', lineStart)
+      ) {
+        line++;
+        lineStart = next + 1;
+      }
+      target.add(
+        JsonDuplicateKey(
+          path: path,
+          offset: offset,
+          line: line,
+          column: offset - lineStart + 1,
+        ),
+      );
     }
   }
 
@@ -111,6 +165,7 @@ class _JsonDecoder {
   /// Reads `"key" :` into [container].
   void _readKey(_Container container) {
     if (position >= length || source.codeUnitAt(position) != 0x22) _fail();
+    container.keyOffset = position;
     container.key = _readString();
     _skipWhitespace();
     if (!_take(0x3A)) _fail();

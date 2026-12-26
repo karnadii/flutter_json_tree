@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
+import '../core/json_duplicate_key.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
@@ -55,6 +56,7 @@ class JsonDocumentCore extends ChangeNotifier {
   JsonEditValidator? _validator;
   ValueChanged<JsonDocumentChange>? _onChanged;
   int _loadGeneration = 0;
+  List<JsonDuplicateKey> _duplicateKeyWarning = const [];
   int _loadRequestGeneration = 0;
   int _contentRevision = 0;
   int _nextNodeId = 0;
@@ -109,6 +111,23 @@ class JsonDocumentCore extends ChangeNotifier {
   /// it).
   @internal
   int get loadGeneration => _loadGeneration;
+
+  /// Repeated source keys of the loaded document that the user has not
+  /// dismissed yet.
+  ///
+  /// Shared by every pane, so switching views neither repeats nor loses the
+  /// warning. Edits keep it: the dropped values are missing until reloading.
+  @internal
+  List<JsonDuplicateKey> get duplicateKeyWarning => _duplicateKeyWarning;
+
+  /// Clears [duplicateKeyWarning].
+  @internal
+  void dismissDuplicateKeyWarning() {
+    if (_duplicateKeyWarning.isEmpty) return;
+    _duplicateKeyWarning = const [];
+    _metadataVersion.value++;
+    notifyListeners();
+  }
 
   /// Monotonic counter incremented on every document change: loads, edits,
   /// undo, and redo.
@@ -324,6 +343,7 @@ class JsonDocumentCore extends ChangeNotifier {
     _loadRequestGeneration++;
     _history.clear();
     _document = document;
+    _duplicateKeyWarning = document.duplicateKeys;
     _nextNodeId = document.nextId;
     _revalidateSchema();
     _contentRevision++;

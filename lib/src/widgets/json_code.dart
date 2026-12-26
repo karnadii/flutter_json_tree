@@ -16,6 +16,7 @@ import '../core/json_parser.dart'
 import '../core/json_decoder.dart';
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
+import '../core/json_duplicate_key.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_encoder.dart';
@@ -36,6 +37,7 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
+import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
@@ -560,7 +562,14 @@ class _JsonCodeState extends State<JsonCode> {
   /// the pristine (formatting-only) comparison. Only the current revision's
   /// decoded value is kept; syntax-only checks skip building `value` until
   /// needed.
-  ({String draft, bool valid, bool hasValue, Object? value, int? errorOffset})?
+  ({
+    String draft,
+    bool valid,
+    bool hasValue,
+    Object? value,
+    int? errorOffset,
+    int? duplicateKeyOffset,
+  })?
   _syntaxCache;
   bool _applying = false;
   bool _draftRestartPending = false;
@@ -1446,12 +1455,16 @@ class _JsonCodeState extends State<JsonCode> {
     if (newLine == baselineLine) {
       _modifiedValueLines.remove(lineIdx);
     }
+    final duplicate = _syntaxCache?.duplicateKeyOffset;
     _syntaxCache = (
       draft: after,
       valid: true,
       hasValue: false,
       value: null,
       errorOffset: null,
+      duplicateKeyOffset: duplicate != null && duplicate > start
+          ? duplicate + after.length - before.length
+          : duplicate,
     );
     _pristineCache = (
       source: _draftSource!,
@@ -1973,6 +1986,7 @@ class _JsonCodeState extends State<JsonCode> {
       hasValue: false,
       value: null,
       errorOffset: null,
+      duplicateKeyOffset: null,
     );
     _pristineCache = (
       source: document,
@@ -2141,6 +2155,7 @@ class _JsonCodeState extends State<JsonCode> {
         hasValue: true,
         value: decoded,
         errorOffset: null,
+        duplicateKeyOffset: null,
       );
       _pristineCache = null;
       _pristineSnapshotValid = false;
@@ -2263,10 +2278,8 @@ class _JsonCodeState extends State<JsonCode> {
   /// result, so a keystroke that triggers all three decodes once. When
   /// [needValue] is false, cached syntax-only validations (and fast-path
   /// string edits) return without constructing `value`.
-  ({bool valid, Object? value, int? errorOffset}) _syntaxFor(
-    String draft, {
-    bool needValue = false,
-  }) {
+  ({bool valid, Object? value, int? errorOffset, int? duplicateKeyOffset})
+  _syntaxFor(String draft, {bool needValue = false}) {
     final cached = _syntaxCache;
     final hit = JsonCodePerfCounters.time(
       'syntaxCacheCheck',
@@ -2280,6 +2293,7 @@ class _JsonCodeState extends State<JsonCode> {
         valid: cached!.valid,
         value: cached.value,
         errorOffset: cached.errorOffset,
+        duplicateKeyOffset: cached.duplicateKeyOffset,
       );
     }
     final source = _draftSource;
@@ -2295,18 +2309,25 @@ class _JsonCodeState extends State<JsonCode> {
             hasValue: true,
             value: value,
             errorOffset: null,
+            duplicateKeyOffset: null,
           );
-          return (valid: true, value: value, errorOffset: null);
+          return (
+            valid: true,
+            value: value,
+            errorOffset: null,
+            duplicateKeyOffset: null,
+          );
         }
       }
     }
     Object? value;
     var valid = true;
     int? errorOffset;
+    final duplicateKeys = <JsonDuplicateKey>[];
     JsonCodePerfCounters.syntaxDecodes++;
     JsonCodePerfCounters.time('syntaxDecode', () {
       try {
-        value = decodeJson(draft);
+        value = decodeJson(draft, duplicateKeys: duplicateKeys);
       } on FormatException catch (e) {
         valid = false;
         errorOffset = e.offset;
@@ -2318,8 +2339,14 @@ class _JsonCodeState extends State<JsonCode> {
       hasValue: valid,
       value: value,
       errorOffset: errorOffset,
+      duplicateKeyOffset: duplicateKeys.firstOrNull?.offset,
     );
-    return (valid: valid, value: value, errorOffset: errorOffset);
+    return (
+      valid: valid,
+      value: value,
+      errorOffset: errorOffset,
+      duplicateKeyOffset: duplicateKeys.firstOrNull?.offset,
+    );
   }
 
   /// Whether the current draft parses as JSON values.
@@ -3300,15 +3327,22 @@ class _JsonCodeState extends State<JsonCode> {
         }
         final syntax = editing ? _syntaxFor(_text.text) : null;
         final valid = syntax?.valid ?? true;
-        final errorOffset = syntax?.errorOffset;
+        // A repeated key is valid JSON, but only its last value survives Apply.
+        final repeatsKey = valid && syntax?.duplicateKeyOffset != null;
+        final problemOffset = valid
+            ? syntax?.duplicateKeyOffset
+            : syntax?.errorOffset;
         final chrome = JsonEditorChromeMetrics.from(style.metrics);
         final foreground = style.palette.foreground ?? style.palette.bracket;
         final accent = style.palette.focusRing;
         final errorColor =
             style.palette.error ?? Theme.of(context).colorScheme.error;
-        final errorSuffix = !valid && errorOffset != null
+        final problemColor = repeatsKey
+            ? JsonEditorNotice.warningColor(context, style)
+            : errorColor;
+        final problemSuffix = problemOffset != null
             ? () {
-                final clamped = errorOffset.clamp(0, _text.text.length);
+                final clamped = problemOffset.clamp(0, _text.text.length);
                 final line = _text.lines.lineAt(clamped);
                 final col = clamped - _text.lines.starts[line] + 1;
                 return ' (${strings.codeLineColumn(line: line + 1, column: col)})';
@@ -3318,24 +3352,34 @@ class _JsonCodeState extends State<JsonCode> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              valid ? Icons.check_circle_outline_rounded : style.icons.error,
+              repeatsKey
+                  ? style.icons.warning
+                  : valid
+                  ? Icons.check_circle_outline_rounded
+                  : style.icons.error,
               size: chrome.iconSize,
-              color: valid ? foreground.withValues(alpha: 0.78) : errorColor,
+              color: valid && !repeatsKey
+                  ? foreground.withValues(alpha: 0.78)
+                  : problemColor,
             ),
             const SizedBox(width: 4),
             Flexible(
               child: JsonEditorStatusBarText(
-                valid ? strings.validJson : strings.invalidJson,
+                repeatsKey
+                    ? strings.duplicateKey
+                    : valid
+                    ? strings.validJson
+                    : strings.invalidJson,
                 style: style,
-                color: valid ? null : errorColor,
+                color: valid && !repeatsKey ? null : problemColor,
               ),
             ),
-            if (errorSuffix.isNotEmpty)
+            if (problemSuffix.isNotEmpty)
               Flexible(
                 child: JsonEditorStatusBarText(
-                  errorSuffix,
+                  problemSuffix,
                   style: style,
-                  color: errorColor.withValues(alpha: 0.85),
+                  color: problemColor.withValues(alpha: 0.85),
                 ),
               ),
           ],
@@ -3354,11 +3398,11 @@ class _JsonCodeState extends State<JsonCode> {
               JsonEditorStatusBarSeparator(style: style),
             ],
             Flexible(
-              child: !valid && errorOffset != null
+              child: problemOffset != null
                   ? InkWell(
                       borderRadius: BorderRadius.circular(chrome.buttonRadius),
                       onTap: () => _activateEditorAt(
-                        errorOffset.clamp(0, _text.text.length),
+                        problemOffset.clamp(0, _text.text.length),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -3604,6 +3648,11 @@ class _JsonCodeState extends State<JsonCode> {
                             defaultSearchBar;
                       },
                     ),
+                  JsonDuplicateKeysNotice(
+                    document: _doc,
+                    style: style,
+                    strings: strings,
+                  ),
                   if (_permissionLocked)
                     JsonEditorNotice(
                       message: strings.edit.permissionRestricted,

@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import '../core/json_duplicate_key.dart';
 import 'json_tree_edit_strings.dart';
 
 /// Localizable strings used by `JsonTree`.
@@ -107,6 +108,9 @@ class JsonEditorStrings {
     this.line = 'line',
     this.lines = 'lines',
     this.tableShownTemplate = '{count} shown',
+    this.duplicateKey = 'Duplicate key',
+    this.duplicateKeyTemplate = '"{key}" appears more than once ({position}). Only its last value is kept.',
+    this.duplicateKeysTemplate = '{count} repeated keys, the first is "{key}" ({position}). Only the last value of each is kept.',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -394,6 +398,17 @@ class JsonEditorStrings {
   /// Template for [tableShownCount], using the `{count}` placeholder.
   final String tableShownTemplate;
 
+  /// Code status-bar label while the draft repeats an object key.
+  final String duplicateKey;
+
+  /// Template for [duplicateKeysWarning] with one repeated key, using `{key}`
+  /// and `{position}` (see [codeLineColumn]).
+  final String duplicateKeyTemplate;
+
+  /// Template for [duplicateKeysWarning] with several repeated keys, using
+  /// `{count}`, `{key}`, and `{position}`.
+  final String duplicateKeysTemplate;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -463,6 +478,24 @@ class JsonEditorStrings {
       codeLineColumnTemplate
           .replaceAll('{line}', '$line')
           .replaceAll('{column}', '$column');
+
+  /// Returns the warning for source text that repeats object [keys].
+  ///
+  /// [keys] must not be empty.
+  String duplicateKeysWarning(List<JsonDuplicateKey> keys) {
+    final first = keys.first;
+    final key = first.key.length > 40
+        ? '${String.fromCharCodes(first.key.runes.take(40))}…'
+        : first.key;
+    // The key goes in last: it is the only part that may contain braces.
+    return (keys.length == 1 ? duplicateKeyTemplate : duplicateKeysTemplate)
+        .replaceAll('{count}', keys.length < 100 ? '${keys.length}' : '100+')
+        .replaceAll(
+          '{position}',
+          codeLineColumn(line: first.line, column: first.column),
+        )
+        .replaceAll('{key}', key);
+  }
 
   /// Returns the Code status-bar line count (for example `1 line`).
   String codeLineCount(int count) => '$count ${count == 1 ? line : lines}';
@@ -566,6 +599,9 @@ class JsonEditorStrings {
     String? line,
     String? lines,
     String? tableShownTemplate,
+    String? duplicateKey,
+    String? duplicateKeyTemplate,
+    String? duplicateKeysTemplate,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -670,6 +706,10 @@ class JsonEditorStrings {
       line: line ?? this.line,
       lines: lines ?? this.lines,
       tableShownTemplate: tableShownTemplate ?? this.tableShownTemplate,
+      duplicateKey: duplicateKey ?? this.duplicateKey,
+      duplicateKeyTemplate: duplicateKeyTemplate ?? this.duplicateKeyTemplate,
+      duplicateKeysTemplate:
+          duplicateKeysTemplate ?? this.duplicateKeysTemplate,
       edit: edit ?? this.edit,
     );
   }
@@ -771,6 +811,9 @@ class JsonEditorStrings {
           line == other.line &&
           lines == other.lines &&
           tableShownTemplate == other.tableShownTemplate &&
+          duplicateKey == other.duplicateKey &&
+          duplicateKeyTemplate == other.duplicateKeyTemplate &&
+          duplicateKeysTemplate == other.duplicateKeysTemplate &&
           edit == other.edit;
 
   @override
@@ -868,6 +911,9 @@ class JsonEditorStrings {
     line,
     lines,
     tableShownTemplate,
+    duplicateKey,
+    duplicateKeyTemplate,
+    duplicateKeysTemplate,
     edit,
   ]);
 }

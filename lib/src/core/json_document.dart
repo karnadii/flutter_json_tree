@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 
 import 'json_decoder.dart';
 import 'json_document_editor.dart';
+import 'json_duplicate_key.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_encoder.dart';
@@ -110,6 +111,7 @@ final class JsonDocument {
     this.parseNestedJsonStrings = false,
     this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) : _nodes = nodes,
+       duplicateKeys = const [],
        depth = _computeDepth(nodes),
        _idToIndex = _computeIdToIndex(nodes),
        _nextId = _computeNextId(nodes);
@@ -132,6 +134,7 @@ final class JsonDocument {
     bool copyList = true,
     this.parseNestedJsonStrings = false,
     this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.duplicateKeys = const [],
   }) : _nodes = copyList
            ? List<JsonNode>.unmodifiable(nodes)
            : UnmodifiableListView(nodes),
@@ -177,6 +180,13 @@ final class JsonDocument {
   /// Maximum string length inspected for nested JSON (see
   /// [parseNestedJsonStrings]).
   final int nestedJsonStringMaxLength;
+
+  /// Object keys the parsed source repeated, in source order.
+  ///
+  /// Only the last value of a repeated key is part of the document, so saving
+  /// it drops the earlier ones. Lists the first 100 repeats. Always empty for
+  /// a document that was wrapped from a value or produced by an edit.
+  final List<JsonDuplicateKey> duplicateKeys;
 
   /// The maximum [JsonNode.depth] among all nodes, or `0` for an empty
   /// document.

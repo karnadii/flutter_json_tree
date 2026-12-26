@@ -4,6 +4,7 @@
   - `JsonNode.numberText` returns the exact text. `JsonNode.value` still returns the nearest `num`.
   - `toJson(exactNumbers: true)` returns the new `JsonNumber` for numbers that would change. Without it the result is the same as before.
   - Pass a `JsonNumber('12345678901234567890')` to any edit or loader to write an exact number.
+- **Repeated keys are reported**: `{"a": 1, "a": 2}` opens as `{"a": 2}`, and until now nothing said that a value was dropped. Every view now shows a dismissible warning with the first repeated key and its line, and the Code status bar marks a key repeated while typing. `JsonDocument.duplicateKeys` lists them as `JsonDuplicateKey` for apps that want to ask before saving. New strings: `duplicateKey`, `duplicateKeyTemplate`, `duplicateKeysTemplate`.
 
 ## 0.7.1
 
