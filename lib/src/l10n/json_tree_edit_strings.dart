@@ -109,6 +109,10 @@ class JsonEditorEditStrings {
     this.extractedAnnouncement = 'Extracted as new document',
     this.errorCannotExtractRoot = 'The root node cannot be extracted.',
     this.allowedValues = 'Allowed values',
+    this.newObject = 'New object',
+    this.newArray = 'New array',
+    this.pasteJson = 'Paste JSON',
+    this.errorClipboardNotJson = 'The clipboard has no valid JSON.',
   });
 
   /// Menu label for editing a node.
@@ -391,6 +395,18 @@ class JsonEditorEditStrings {
   /// Label above schema enum suggestion chips in the node editor.
   final String allowedValues;
 
+  /// Button that starts an empty document with an object.
+  final String newObject;
+
+  /// Button that starts an empty document with an array.
+  final String newArray;
+
+  /// Button that starts an empty document with the JSON on the clipboard.
+  final String pasteJson;
+
+  /// Shown when [pasteJson] finds no JSON on the clipboard.
+  final String errorClipboardNotJson;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -557,6 +573,10 @@ class JsonEditorEditStrings {
     String? extractedAnnouncement,
     String? errorCannotExtractRoot,
     String? allowedValues,
+    String? newObject,
+    String? newArray,
+    String? pasteJson,
+    String? errorClipboardNotJson,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -666,6 +686,11 @@ class JsonEditorEditStrings {
       errorCannotExtractRoot:
           errorCannotExtractRoot ?? this.errorCannotExtractRoot,
       allowedValues: allowedValues ?? this.allowedValues,
+      newObject: newObject ?? this.newObject,
+      newArray: newArray ?? this.newArray,
+      pasteJson: pasteJson ?? this.pasteJson,
+      errorClipboardNotJson:
+          errorClipboardNotJson ?? this.errorClipboardNotJson,
     );
   }
 
@@ -766,6 +791,10 @@ class JsonEditorEditStrings {
           extractSubtree == other.extractSubtree &&
           extractedAnnouncement == other.extractedAnnouncement &&
           errorCannotExtractRoot == other.errorCannotExtractRoot &&
+          newObject == other.newObject &&
+          newArray == other.newArray &&
+          pasteJson == other.pasteJson &&
+          errorClipboardNotJson == other.errorClipboardNotJson &&
           allowedValues == other.allowedValues;
 
   @override
@@ -863,5 +892,9 @@ class JsonEditorEditStrings {
     extractedAnnouncement,
     errorCannotExtractRoot,
     allowedValues,
+    newObject,
+    newArray,
+    pasteJson,
+    errorClipboardNotJson,
   ]);
 }

@@ -354,6 +354,13 @@ final class JsonDocumentController extends ChangeNotifier {
     maxNodes: maxNodes,
   );
 
+  /// Makes [value] the whole document as one step that can be undone.
+  ///
+  /// Unlike [loadValue], this keeps the history and the ids of entries that
+  /// stay. It also gives an empty document its first value.
+  JsonEditResult setRoot(Object? value, {JsonEditValidator? validator}) =>
+      applyEdit(JsonSetRootEdit(value), validator: validator);
+
   /// Replaces [id]'s value with [value].
   JsonEditResult setValue(
     JsonNodeId id,

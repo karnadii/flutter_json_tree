@@ -112,6 +112,8 @@ class JsonEditorStrings {
     this.duplicateKeyTemplate = '"{key}" appears more than once ({position}). Only its last value is kept.',
     this.duplicateKeysTemplate = '{count} repeated keys, the first is "{key}" ({position}). Only the last value of each is kept.',
     this.openLink = 'Open link',
+    this.emptyHint = 'Start with an object or an array, or paste JSON.',
+    this.codeHint = 'Type or paste JSON',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -413,6 +415,12 @@ class JsonEditorStrings {
   /// Screen-reader action that opens the link in a Tree row.
   final String openLink;
 
+  /// Text under [emptyTitle] when the empty document can be edited.
+  final String emptyHint;
+
+  /// Hint shown in the Code editor of an empty document.
+  final String codeHint;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -607,6 +615,8 @@ class JsonEditorStrings {
     String? duplicateKeyTemplate,
     String? duplicateKeysTemplate,
     String? openLink,
+    String? emptyHint,
+    String? codeHint,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -716,6 +726,8 @@ class JsonEditorStrings {
       duplicateKeysTemplate:
           duplicateKeysTemplate ?? this.duplicateKeysTemplate,
       openLink: openLink ?? this.openLink,
+      emptyHint: emptyHint ?? this.emptyHint,
+      codeHint: codeHint ?? this.codeHint,
       edit: edit ?? this.edit,
     );
   }
@@ -821,6 +833,8 @@ class JsonEditorStrings {
           duplicateKeyTemplate == other.duplicateKeyTemplate &&
           duplicateKeysTemplate == other.duplicateKeysTemplate &&
           openLink == other.openLink &&
+          emptyHint == other.emptyHint &&
+          codeHint == other.codeHint &&
           edit == other.edit;
 
   @override
@@ -922,6 +936,8 @@ class JsonEditorStrings {
     duplicateKeyTemplate,
     duplicateKeysTemplate,
     openLink,
+    emptyHint,
+    codeHint,
     edit,
   ]);
 }

@@ -132,8 +132,8 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
   void initState() {
     super.initState();
     _setup();
-    if (_ownsController && widget.data != null) {
-      if (widget.parseInIsolate) {
+    if (_ownsController) {
+      if (widget.parseInIsolate && !_startsEmpty) {
         _isParsing = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _loadAsync();
@@ -156,8 +156,8 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     final data = widget.data;
     final core = _controller.core;
     try {
-      if (data == null) {
-        core.setDocument(JsonDocument.empty());
+      if (_startsEmpty) {
+        _loadEmpty();
       } else if (widget.dataIsSource) {
         core.load(
           data as String,
@@ -199,14 +199,27 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     }
   }
 
+  /// Whether there is nothing to load: no data, or source without text, such
+  /// as a new file.
+  bool get _startsEmpty {
+    final data = widget.data;
+    return data == null ||
+        (widget.dataIsSource && (data as String).trim().isEmpty);
+  }
+
+  void _loadEmpty() => _controller.core.loadEmpty(
+    maxDepth: widget.maxParseDepth,
+    maxNodes: widget.maxParseNodes,
+    parseNestedJsonStrings: widget.parseNestedJsonStrings,
+    nestedJsonStringMaxLength: widget.nestedJsonStringMaxLength,
+  );
+
   /// Like [_loadSync], parsing on a background isolate.
   Future<void> _loadAsync({bool keepSame = false}) async {
     final generation = ++_loadGeneration;
     final data = widget.data;
-    if (data == null) {
-      if (_ownsController) {
-        _controller.setDocument(JsonDocument.empty());
-      }
+    if (_startsEmpty) {
+      if (_ownsController) _loadEmpty();
       if (mounted) {
         setState(() {
           _isParsing = false;
@@ -271,8 +284,8 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       _error = null;
       _errorStackTrace = null;
       _setup();
-      if (_ownsController && widget.data != null) {
-        if (widget.parseInIsolate) {
+      if (_ownsController) {
+        if (widget.parseInIsolate && !_startsEmpty) {
           _isParsing = true;
           _loadAsync();
         } else {

@@ -47,6 +47,9 @@ enum JsonCodeDraftFailure {
   notStale,
 
   /// The document root is missing.
+  ///
+  /// No longer reported: Apply gives an empty document its first value.
+  @Deprecated('No longer reported. Will be removed in 1.0.0.')
   noDocumentRoot,
 
   /// The document controller rejected the edit; see

@@ -33,6 +33,7 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
+import 'chrome/json_empty_document.dart';
 import 'chrome/json_editor_button.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
@@ -5400,11 +5401,14 @@ class _JsonTreeState extends State<JsonTree> {
         }
         if (nodes.isEmpty) {
           return widget.emptyBuilder?.call(context) ??
-              Center(
-                child: Text(
-                  _strings.emptyTitle,
-                  style: TextStyle(color: foreground.withValues(alpha: 0.7)),
-                ),
+              JsonEmptyDocument(
+                document: _documentController,
+                icon: Icons.account_tree_outlined,
+                // A permission gate decides per node, and there is none yet.
+                canStart: !widget.readOnly && widget.canEdit == null,
+                style: _style,
+                strings: _strings,
+                onEditRejected: widget.onEditRejected,
               );
         }
         final matchIndex = controller.currentMatchIndex;

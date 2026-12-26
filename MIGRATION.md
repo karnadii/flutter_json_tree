@@ -43,6 +43,16 @@ if (table.hasSelection) table.removeSelected();
 
 Changes with no old name to fall back on:
 
+- `JsonEdit` has a new kind, `JsonSetRootEdit`, for `setRoot(value)` and the first value of an empty document. A `switch` that listed every kind needs one more case, or better, a default:
+
+  ```dart
+  final label = switch (edit) {
+    JsonRemoveEdit() => 'Removed',
+    JsonInsertEdit() => 'Added',
+    _ => 'Changed',
+  };
+  ```
+
 - A `JsonEditorStyle` follows the app for the parts it leaves out. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the light colors or desktop sizes of 0.7.
 - `JsonCodeDraftResult.failure(...)` and `JsonTableEditResult.failure(...)` need a reason; `null` is no longer accepted.
 - `resetForNewLoad`, `clearDraft`, `targetLoadGeneration`, and `baselineLoadGeneration` on the Code and Table sessions are internal. The view calls them itself. Use `JsonCodeSession.revert()` to discard a draft.

@@ -2064,6 +2064,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     bool result;
     if (exactPretty) {
       result = true;
+    } else if (source.root == null) {
+      result = draft.trim().isEmpty;
     } else {
       final syntax = JsonCodePerfCounters.time(
         'pristineSyntax',
@@ -2154,6 +2156,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     if (pretty == null && stale && !overwrite) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.staleDraft);
     }
+    if (_isBlankDraft(_text.text) && !stale) {
+      return const JsonCodeDraftResult.success();
+    }
     final syntax = _syntaxFor(_text.text, needValue: true);
     if (!syntax.valid) {
       final offset = (syntax.errorOffset ?? 0).clamp(0, _text.text.length);
@@ -2201,12 +2206,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       return const JsonCodeDraftResult.success();
     }
     final root = doc.document.root;
-    if (root == null) {
-      return const JsonCodeDraftResult.failure(
-        JsonCodeDraftFailure.noDocumentRoot,
-      );
-    }
-    if (sameJsonValue(decoded, _baselineValueFor(doc.document))) {
+    if (root != null &&
+        sameJsonValue(decoded, _baselineValueFor(doc.document))) {
       _cancel();
       return const JsonCodeDraftResult.success();
     }
@@ -2214,7 +2215,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final JsonEditResult result;
     try {
       result = doc.applyEdit(
-        JsonSetValueEdit(targetId: root.id, value: decoded),
+        root == null
+            ? JsonSetRootEdit(decoded)
+            : JsonSetValueEdit(targetId: root.id, value: decoded),
       );
     } finally {
       _applying = false;
@@ -2329,8 +2332,16 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         duplicateKeyOffset: cached.duplicateKeyOffset,
       );
     }
+    if (_isBlankDraft(draft)) {
+      return (
+        valid: true,
+        value: null,
+        errorOffset: null,
+        duplicateKeyOffset: null,
+      );
+    }
     final source = _draftSource;
-    if (source != null) {
+    if (source != null && source.root != null) {
       for (final slot in _prettySlots) {
         if (identical(slot.doc, source) &&
             slot.indent == _codeIndent &&
@@ -2384,6 +2395,13 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
 
   /// Whether the current draft parses as JSON values.
   bool get _draftIsValidJson => _syntaxFor(_text.text).valid;
+
+  /// Whether [draft] still says what its empty source document says: nothing.
+  /// No text is not JSON, but here it is not a mistake either.
+  bool _isBlankDraft(String draft) =>
+      _draftSource != null &&
+      _draftSource!.root == null &&
+      draft.trim().isEmpty;
 
   bool get _canUndoTyping => _editing && _session.canUndoTyping;
 
@@ -3365,6 +3383,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             Icon(
               repeatsKey
                   ? style.icons.warning
+                  : editing && _isBlankDraft(_text.text)
+                  ? style.icons.info
                   : valid
                   ? Icons.check_circle_outline_rounded
                   : style.icons.error,
@@ -3378,6 +3398,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
               child: JsonEditorStatusBarText(
                 '${repeatsKey
                     ? strings.duplicateKey
+                    : editing && _isBlankDraft(_text.text)
+                    ? strings.emptyTitle
                     : valid
                     ? strings.validJson
                     : strings.invalidJson}$problemSuffix',
@@ -3519,7 +3541,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         listenable: _outerListenable!,
         builder: (context, _) {
           final document = _doc.document;
-          if (document.root == null) {
+          if (document.root == null &&
+              (_locked || widget.emptyBuilder != null)) {
             return widget.emptyBuilder?.call(context) ??
                 Center(
                   child: Column(
@@ -4060,6 +4083,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           },
           child: Semantics(
             label: strings.codeMode,
+            hint: _editing && _text.text.isEmpty ? strings.codeHint : null,
             child: TextField(
               key: const ValueKey('jsonCodeField'),
               controller: _window,
@@ -4104,6 +4128,16 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                 child: RepaintBoundary(
                   child: Stack(
                     children: [
+                      if (_editing && _text.text.isEmpty)
+                        ExcludeSemantics(
+                          child: Text(
+                            strings.codeHint,
+                            style: base.copyWith(
+                              color: base.color!.withValues(alpha: 0.5),
+                            ),
+                            strutStyle: strut,
+                          ),
+                        ),
                       if (current >= 0)
                         for (var i = 0; i < windowLines.length; i++)
                           if (windowLines[i] == current)

@@ -48,6 +48,7 @@ import 'json_value_typing.dart';
 import 'json_editor_value_display.dart';
 import 'row_actions.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
+import 'chrome/json_empty_document.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
@@ -2114,22 +2115,40 @@ class _JsonTableState extends State<JsonTable> {
         listenable: _paneListenable!,
         builder: (context, _) {
           final document = _doc.document;
-          if (document.root == null) {
-            return widget.emptyBuilder?.call(context) ??
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.table_chart_outlined,
-                        size: 28,
-                        color: foreground.withValues(alpha: 0.35),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(strings.emptyTitle, style: TextStyle(color: muted)),
-                    ],
-                  ),
+          // Without a table there is nothing to find or copy, but history
+          // still works: it may bring the table back.
+          Widget withHistory(Widget child) =>
+              widget.readOnly || !widget.showToolbar
+              ? child
+              : Column(
+                  children: [
+                    _buildToolbar(
+                      context,
+                      style: style,
+                      strings: strings,
+                      document: document,
+                      targets: const [],
+                      target: null,
+                      displayedRows: const [],
+                    ),
+                    Expanded(child: child),
+                  ],
                 );
+          if (document.root == null) {
+            return withHistory(
+              widget.emptyBuilder?.call(context) ??
+                  JsonEmptyDocument(
+                    document: _doc,
+                    icon: Icons.table_chart_outlined,
+                    // A permission gate decides per node, and there is none.
+                    canStart: !widget.readOnly && widget.canEdit == null,
+                    // A table needs rows with keys, so only pasting helps.
+                    offerNew: false,
+                    style: style,
+                    strings: strings,
+                    onEditRejected: widget.onEditRejected,
+                  ),
+            );
           }
           // Derivation (target, columns, sort, matches, selection
           // intersection) lives in _ensureDerived/_refreshDerived, driven by
@@ -2138,22 +2157,25 @@ class _JsonTableState extends State<JsonTable> {
           final derived = _ensureDerived(document);
           final targets = derived.targets;
           if (targets.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.table_chart_outlined,
-                    size: 28,
-                    color: foreground.withValues(alpha: 0.35),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    strings.tableUnavailable,
-                    key: const ValueKey('jsonTableUnavailable'),
-                    style: TextStyle(color: muted),
-                  ),
-                ],
+            return withHistory(
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.table_chart_outlined,
+                      size: 28,
+                      color: foreground.withValues(alpha: 0.35),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      strings.tableUnavailable,
+                      key: const ValueKey('jsonTableUnavailable'),
+                      style: TextStyle(color: muted),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
               ),
             );
           }
@@ -4395,7 +4417,7 @@ class _JsonTableState extends State<JsonTable> {
     required JsonEditorStrings strings,
     required JsonDocument document,
     required List<JsonNode> targets,
-    required JsonNode target,
+    required JsonNode? target,
     required List<JsonNode> displayedRows,
   }) {
     final doc = _doc;
@@ -4423,15 +4445,16 @@ class _JsonTableState extends State<JsonTable> {
         : strings.copyRow;
     final copyEnabled = hasSelection || activeRow != null;
     final commands = <JsonEditorCommand>[
-      JsonEditorCommand(
-        id: 'find',
-        label: strings.find,
-        icon: style.icons.search,
-        toggle: true,
-        selected: _session.searchVisible,
-        onInvoke: _openTableFind,
-      ),
-      if (showCopyCommand)
+      if (target != null)
+        JsonEditorCommand(
+          id: 'find',
+          label: strings.find,
+          icon: style.icons.search,
+          toggle: true,
+          selected: _session.searchVisible,
+          onInvoke: _openTableFind,
+        ),
+      if (target != null && showCopyCommand)
         JsonEditorCommand(
           id: 'copy',
           label: copyLabel,
@@ -4452,7 +4475,10 @@ class _JsonTableState extends State<JsonTable> {
               : _copyToolbarTarget,
         ),
     ];
-    final showPicker = targets.length > 1 && widget.options.targetPath == null;
+    final showPicker =
+        target != null &&
+        targets.length > 1 &&
+        widget.options.targetPath == null;
     // The target summary lives in the status bar now; the toolbar carries
     // no status text.
     const status = null;

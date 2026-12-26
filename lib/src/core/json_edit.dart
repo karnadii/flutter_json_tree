@@ -57,6 +57,38 @@ final class JsonSetValueEdit extends JsonEdit {
       'JsonSetValueEdit(targetId: $targetId, value: $exactValue)';
 }
 
+/// Makes [value] the whole document.
+///
+/// The only edit that works on an empty document, where it creates the root.
+/// Undoing that empties the document again. On any other document it equals
+/// a [JsonSetValueEdit] of the root.
+@immutable
+final class JsonSetRootEdit extends JsonEdit {
+  /// Creates an edit that makes [value] the whole document.
+  ///
+  /// Collection payloads are deep-copied so later mutations of [value] cannot
+  /// change the edit after construction.
+  JsonSetRootEdit(Object? value) : exactValue = freezeJsonValue(value);
+
+  /// The new JSON-compatible value, snapshotted at construction.
+  late final Object? value = plainJsonValue(exactValue);
+
+  /// Like [value], keeping every [JsonNumber].
+  @internal
+  final Object? exactValue;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonSetRootEdit &&
+      _jsonValueEquals(other.exactValue, exactValue);
+
+  @override
+  int get hashCode => Object.hash(JsonSetRootEdit, _jsonValueHash(exactValue));
+
+  @override
+  String toString() => 'JsonSetRootEdit(value: $exactValue)';
+}
+
 /// Renames the object property at [targetId] to [newKey].
 @immutable
 final class JsonRenameKeyEdit extends JsonEdit {

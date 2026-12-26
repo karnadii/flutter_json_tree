@@ -544,6 +544,19 @@ final class JsonDocument {
     return editor.run(edit, validator);
   }
 
+  /// Makes [value] the whole document, also when this one is empty.
+  JsonEditResult setRoot(
+    Object? value, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => applyEdit(
+    JsonSetRootEdit(value),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
   /// Replaces [id]'s value with [value].
   JsonEditResult setValue(
     JsonNodeId id,

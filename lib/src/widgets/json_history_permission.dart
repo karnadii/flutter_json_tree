@@ -64,6 +64,9 @@ bool historyEditAllowed({
       );
     case JsonSetValueEdit(:final targetId):
       return allowed(targetId, JsonEditAction.editValue);
+    case JsonSetRootEdit():
+      final root = restored.root ?? current.root;
+      return root != null && allowed(root.id, JsonEditAction.editValue);
     case JsonRenameKeyEdit(:final targetId):
       return allowed(targetId, JsonEditAction.editKey);
     case JsonInsertEdit(:final parentId):

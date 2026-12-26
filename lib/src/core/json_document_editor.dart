@@ -448,6 +448,15 @@ class JsonDocumentEditor {
           replacing: _subtreeSize(target),
         );
 
+      case JsonSetRootEdit(exactValue: final value):
+        return _prepareFragment(
+          value,
+          rootId: _document.root?.id ?? JsonNodeId(_nextId++),
+          rootKey: null,
+          baseDepth: 0,
+          replacing: _nodes.length,
+        );
+
       case JsonRenameKeyEdit(:final targetId, :final newKey):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
@@ -853,6 +862,26 @@ class JsonDocumentEditor {
     switch (edit) {
       case JsonSetValueEdit(:final targetId):
         return _applyValue(_node(targetId)!);
+
+      case JsonSetRootEdit():
+        final root = _document.root;
+        if (root != null) return _applyValue(root);
+        final scalar = _preparedScalar;
+        _nodes.addAll(
+          scalar == null
+              ? _prepared!
+              : [
+                  JsonNode(
+                    id: JsonNodeId(_nextId - 1),
+                    kind: scalar.kind,
+                    value: scalar.value,
+                    depth: 0,
+                    path: r'$',
+                  ),
+                ],
+        );
+        _rebuild();
+        return _nodes.first.id;
 
       case JsonRenameKeyEdit(:final targetId, :final newKey):
         final target = _node(targetId)!;

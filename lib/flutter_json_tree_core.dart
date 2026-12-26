@@ -22,6 +22,7 @@ export 'src/core/json_edit.dart'
         JsonMoveEdit,
         JsonRemoveEdit,
         JsonRenameKeyEdit,
+        JsonSetRootEdit,
         JsonSetValueEdit,
         JsonSortEdit,
         JsonSortMode;

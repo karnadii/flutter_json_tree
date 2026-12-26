@@ -338,6 +338,25 @@ class JsonDocumentCore extends ChangeNotifier {
     _installFreshLoad(document);
   }
 
+  /// Installs an empty document as a fresh load, remembering the limits and
+  /// nested-string behavior for the value it gets later.
+  void loadEmpty({
+    required int maxDepth,
+    required int maxNodes,
+    required bool parseNestedJsonStrings,
+    required int nestedJsonStringMaxLength,
+  }) {
+    _maxDepth = maxDepth;
+    _maxNodes = maxNodes;
+    setDocument(
+      JsonDocument.fromNodes(
+        const [],
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      ),
+    );
+  }
+
   void _installFreshLoad(JsonDocument document) {
     _loadGeneration++;
     // Installing a document supersedes any still-running async load.
@@ -821,6 +840,7 @@ class JsonDocumentCore extends ChangeNotifier {
   static JsonNodeId? _undoTargetFor(JsonEdit edit, JsonDocument restored) =>
       switch (edit) {
         JsonSetValueEdit(:final targetId) => targetId,
+        JsonSetRootEdit() => restored.root?.id,
         JsonRenameKeyEdit(:final targetId) => targetId,
         JsonRemoveEdit(:final targetId) => targetId,
         JsonInsertEdit(:final parentId) => parentId,
