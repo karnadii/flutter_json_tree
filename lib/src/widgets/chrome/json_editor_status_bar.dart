@@ -62,23 +62,27 @@ class JsonEditorStatusBar extends StatelessWidget {
         resolvedPadding.vertical +
         // The top border, so a bar with no buttons matches one with buttons.
         1;
-    return Container(
-      key: const ValueKey('jsonEditorStatusBar'),
-      width: double.infinity,
-      constraints: BoxConstraints(minHeight: minHeight),
-      padding: resolvedPadding,
-      alignment: AlignmentDirectional.centerStart,
-      decoration: BoxDecoration(
-        color: barColor,
-        border: Border(
-          top: BorderSide(color: foreground.withValues(alpha: 0.14)),
+    // Its own node: loose text would otherwise name the whole pane.
+    return Semantics(
+      container: true,
+      child: Container(
+        key: const ValueKey('jsonEditorStatusBar'),
+        width: double.infinity,
+        constraints: BoxConstraints(minHeight: minHeight),
+        padding: resolvedPadding,
+        alignment: AlignmentDirectional.centerStart,
+        decoration: BoxDecoration(
+          color: barColor,
+          border: Border(
+            top: BorderSide(color: foreground.withValues(alpha: 0.14)),
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          for (final child in content) child,
-          for (final widget in trailing) widget,
-        ],
+        child: Row(
+          children: [
+            for (final child in content) child,
+            for (final widget in trailing) widget,
+          ],
+        ),
       ),
     );
   }

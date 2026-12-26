@@ -111,6 +111,7 @@ class JsonEditorStrings {
     this.duplicateKey = 'Duplicate key',
     this.duplicateKeyTemplate = '"{key}" appears more than once ({position}). Only its last value is kept.',
     this.duplicateKeysTemplate = '{count} repeated keys, the first is "{key}" ({position}). Only the last value of each is kept.',
+    this.openLink = 'Open link',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -409,6 +410,9 @@ class JsonEditorStrings {
   /// `{count}`, `{key}`, and `{position}`.
   final String duplicateKeysTemplate;
 
+  /// Screen-reader action that opens the link in a Tree row.
+  final String openLink;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -602,6 +606,7 @@ class JsonEditorStrings {
     String? duplicateKey,
     String? duplicateKeyTemplate,
     String? duplicateKeysTemplate,
+    String? openLink,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -710,6 +715,7 @@ class JsonEditorStrings {
       duplicateKeyTemplate: duplicateKeyTemplate ?? this.duplicateKeyTemplate,
       duplicateKeysTemplate:
           duplicateKeysTemplate ?? this.duplicateKeysTemplate,
+      openLink: openLink ?? this.openLink,
       edit: edit ?? this.edit,
     );
   }
@@ -814,6 +820,7 @@ class JsonEditorStrings {
           duplicateKey == other.duplicateKey &&
           duplicateKeyTemplate == other.duplicateKeyTemplate &&
           duplicateKeysTemplate == other.duplicateKeysTemplate &&
+          openLink == other.openLink &&
           edit == other.edit;
 
   @override
@@ -914,6 +921,7 @@ class JsonEditorStrings {
     duplicateKey,
     duplicateKeyTemplate,
     duplicateKeysTemplate,
+    openLink,
     edit,
   ]);
 }

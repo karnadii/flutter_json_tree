@@ -495,7 +495,8 @@ class _JsonFindBarState extends State<JsonFindBar> {
                     child: Text(
                       label,
                       style: TextStyle(
-                        fontFamily: 'monospace',
+                        fontFamily: style.metrics.fontFamily,
+                        fontFamilyFallback: style.metrics.fontFamilyFallback,
                         fontSize: size * 0.85,
                         fontWeight: FontWeight.w600,
                         height: 1.0,

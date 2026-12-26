@@ -206,7 +206,12 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
             padding: WidgetStatePropertyAll(
               EdgeInsets.symmetric(horizontal: barMetrics.horizontalPadding),
             ),
-            textStyle: WidgetStatePropertyAll(barMetrics.textStyle),
+            // A button text style replaces the theme's: keep the app's font.
+            textStyle: WidgetStatePropertyAll(
+              Theme.of(context).textTheme.labelLarge
+                      ?.merge(barMetrics.textStyle) ??
+                  barMetrics.textStyle,
+            ),
             foregroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) return accent;
               return foreground.withValues(alpha: 0.78);
@@ -266,9 +271,12 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
                         ],
                       )
                     : Icon(icons[value.index], size: barMetrics.iconSize),
+                // A tooltip repeating the visible label would be read twice.
                 tooltip: value == JsonEditorMode.code && showPendingCodeDraft
                     ? resolved.codePendingDraft
-                    : labels[value.index],
+                    : compact
+                    ? labels[value.index]
+                    : null,
                 label: compact
                     ? null
                     : Text(

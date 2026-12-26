@@ -3820,14 +3820,23 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         ),
       );
       if (!foldable) return body;
+      final foldLabel =
+          '${collapsed ? strings.expandSubtree : strings.collapseSubtree} · ${line + 1}';
       return TextFieldTapRegion(
-        child: Tooltip(
-          message:
-              '${collapsed ? strings.expandSubtree : strings.collapseSubtree} · ${line + 1}',
-          child: InkWell(
-            key: ValueKey('jsonCodeFold-$line'),
-            onTap: () => _text.toggle(line),
-            child: body,
+        child: Semantics(
+          container: true,
+          button: true,
+          expanded: !collapsed,
+          label: foldLabel,
+          excludeSemantics: true,
+          onTap: () => _text.toggle(line),
+          child: Tooltip(
+            message: foldLabel,
+            child: InkWell(
+              key: ValueKey('jsonCodeFold-$line'),
+              onTap: () => _text.toggle(line),
+              child: body,
+            ),
           ),
         ),
       );
@@ -4055,25 +4064,28 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
                 _keyboardRedo,
           },
-          child: TextField(
-            key: const ValueKey('jsonCodeField'),
-            controller: _window,
-            focusNode: _focus,
-            autofocus: widget.autofocus && _editing,
-            readOnly: !_editing,
-            showCursor: _editing,
-            contextMenuBuilder: _buildTextMenu,
-            autocorrect: false,
-            enableSuggestions: false,
-            smartQuotesType: SmartQuotesType.disabled,
-            smartDashesType: SmartDashesType.disabled,
-            maxLines: null,
-            style: base,
-            strutStyle: strut,
-            cursorColor: theme.palette.focusRing,
-            keyboardType: TextInputType.multiline,
-            decoration: null,
-            scrollPadding: EdgeInsets.all(lineHeight * 2),
+          child: Semantics(
+            label: strings.codeMode,
+            child: TextField(
+              key: const ValueKey('jsonCodeField'),
+              controller: _window,
+              focusNode: _focus,
+              autofocus: widget.autofocus && _editing,
+              readOnly: !_editing,
+              showCursor: _editing,
+              contextMenuBuilder: _buildTextMenu,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
+              maxLines: null,
+              style: base,
+              strutStyle: strut,
+              cursorColor: theme.palette.focusRing,
+              keyboardType: TextInputType.multiline,
+              decoration: null,
+              scrollPadding: EdgeInsets.all(lineHeight * 2),
+            ),
           ),
         );
         final windowBox = Row(

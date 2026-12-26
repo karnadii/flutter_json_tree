@@ -2230,6 +2230,14 @@ class _JsonTableState extends State<JsonTable> {
           _lastColumnWidth = columnWidth;
           _lastIndexWidth = indexWidth;
 
+          Widget tooltipFor(String? message, Widget child) => message == null
+              ? child
+              : Tooltip(
+                  message: message,
+                  waitDuration: const Duration(milliseconds: 500),
+                  child: child,
+                );
+
           Widget headerCell(
             String label, {
             double? width,
@@ -2242,52 +2250,63 @@ class _JsonTableState extends State<JsonTable> {
                       ? strings.edit.sortValuesAscending
                       : strings.edit.sortValuesDescending)
                 : strings.edit.sort;
+            final sortable = onTap != null;
             return Semantics(
+              container: true,
               header: true,
-              value: onTap == null ? null : sortLabel,
-              child: InkWell(
-                onTap: onTap,
-                child: Container(
-                  width: width ?? columnWidth,
-                  height: rowHeight,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: foreground.withValues(alpha: sorted ? 0.12 : 0.055),
-                    border: BorderDirectional(
-                      end: BorderSide(color: borderColor),
-                      bottom: BorderSide(color: borderColor),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      ?leading,
-                      Expanded(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          textAlign: onTap == null
-                              ? TextAlign.center
-                              : TextAlign.start,
-                          overflow: TextOverflow.ellipsis,
-                          style: headerStyle,
-                        ),
+              button: sortable,
+              label: sortable ? label : null,
+              value: sortable ? sortLabel : null,
+              excludeSemantics: sortable,
+              onTap: onTap,
+              child: tooltipFor(
+                sortable ? label : null,
+                InkWell(
+                  onTap: onTap,
+                  child: Container(
+                    width: width ?? columnWidth,
+                    height: rowHeight,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: foreground.withValues(
+                        alpha: sorted ? 0.12 : 0.055,
                       ),
-                      if (onTap != null)
-                        SizedBox(
-                          width: _kTableSortSlotWidth,
-                          child: Icon(
-                            !sorted
-                                ? Icons.unfold_more_rounded
-                                : _sortAscending
-                                ? Icons.arrow_upward_rounded
-                                : Icons.arrow_downward_rounded,
-                            size: 16,
-                            color: sorted
-                                ? style.palette.focusRing
-                                : muted.withValues(alpha: 0.45),
+                      border: BorderDirectional(
+                        end: BorderSide(color: borderColor),
+                        bottom: BorderSide(color: borderColor),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        ?leading,
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            textAlign: onTap == null
+                                ? TextAlign.center
+                                : TextAlign.start,
+                            overflow: TextOverflow.ellipsis,
+                            style: headerStyle,
                           ),
                         ),
-                    ],
+                        if (onTap != null)
+                          SizedBox(
+                            width: _kTableSortSlotWidth,
+                            child: Icon(
+                              !sorted
+                                  ? Icons.unfold_more_rounded
+                                  : _sortAscending
+                                  ? Icons.arrow_upward_rounded
+                                  : Icons.arrow_downward_rounded,
+                              size: 16,
+                              color: sorted
+                                  ? style.palette.focusRing
+                                  : muted.withValues(alpha: 0.45),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -2507,14 +2526,10 @@ class _JsonTableState extends State<JsonTable> {
                     ),
                     if (columns.length <= _kTableVirtualizeColumnsThreshold)
                       for (var i = 0; i < columns.length; i++)
-                        Tooltip(
-                          message: columns[i].label,
-                          waitDuration: const Duration(milliseconds: 500),
-                          child: headerCell(
-                            columns[i].label,
-                            sorted: _sortColumnId == columns[i].id,
-                            onTap: () => _cycleSort(columns[i].id),
-                          ),
+                        headerCell(
+                          columns[i].label,
+                          sorted: _sortColumnId == columns[i].id,
+                          onTap: () => _cycleSort(columns[i].id),
                         )
                     else
                       SizedBox(
@@ -2530,16 +2545,10 @@ class _JsonTableState extends State<JsonTable> {
                                 if (start > 0)
                                   SizedBox(width: start * columnWidth),
                                 for (var i = start; i < end; i++)
-                                  Tooltip(
-                                    message: columns[i].label,
-                                    waitDuration: const Duration(
-                                      milliseconds: 500,
-                                    ),
-                                    child: headerCell(
-                                      columns[i].label,
-                                      sorted: _sortColumnId == columns[i].id,
-                                      onTap: () => _cycleSort(columns[i].id),
-                                    ),
+                                  headerCell(
+                                    columns[i].label,
+                                    sorted: _sortColumnId == columns[i].id,
+                                    onTap: () => _cycleSort(columns[i].id),
                                   ),
                                 if (end < columns.length)
                                   SizedBox(
@@ -6029,20 +6038,25 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     final Widget cellChild;
     if (cell == null) {
       final showAddHint = canEdit && (_hovered || _focused);
-      cellChild = Tooltip(
-        message: canEdit ? strings.edit.insert : strings.tableMissing,
-        child: showAddHint
-            ? Icon(
-                Icons.add_circle_outline_rounded,
-                size: 16,
-                color: widget.cellTextStyle.color?.withValues(alpha: 0.65),
-              )
-            : Text(
-                '—',
-                style: canEdit
-                    ? rowTheme.missingEditableStyle
-                    : rowTheme.missingReadOnlyStyle,
-              ),
+      final hint = canEdit ? strings.edit.insert : strings.tableMissing;
+      cellChild = Semantics(
+        label: '${column.label}, $hint',
+        excludeSemantics: true,
+        child: Tooltip(
+          message: hint,
+          child: showAddHint
+              ? Icon(
+                  Icons.add_circle_outline_rounded,
+                  size: 16,
+                  color: widget.cellTextStyle.color?.withValues(alpha: 0.65),
+                )
+              : Text(
+                  '—',
+                  style: canEdit
+                      ? rowTheme.missingEditableStyle
+                      : rowTheme.missingReadOnlyStyle,
+                ),
+        ),
       );
     } else {
       final isCollection = cell.isCollection;
@@ -6083,9 +6097,12 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               ),
             )
           : null;
+      // Name the column: a screen reader reaches cells one by one.
+      final semanticsLabel = '${column.label}, ${custom?.text ?? display}';
       Widget text = custom == null
           ? Text(
               display,
+              semanticsLabel: semanticsLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: displayStyle,
@@ -6099,6 +6116,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                   ?custom.trailing,
                 ],
               ),
+              semanticsLabel: semanticsLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             );

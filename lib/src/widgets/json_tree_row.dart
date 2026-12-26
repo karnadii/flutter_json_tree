@@ -1169,7 +1169,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     );
   }
 
-  String _semanticLabel(List<JsonSchemaDiagnostic> diagnostics) {
+  String _semanticLabel(
+    List<JsonSchemaDiagnostic> diagnostics,
+    JsonEditorValueDisplay? display,
+  ) {
     final node = widget.node;
     final strings = widget.strings;
     final parts = <String>[];
@@ -1185,6 +1188,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       parts.add(widget.format.rootLabel!);
     }
     switch (node.kind) {
+      case _ when display?.text != null:
+        parts.add(display!.text!);
       case JsonNodeKind.circularReference:
         parts.add(strings.circularReference);
       case JsonNodeKind.string:
@@ -1592,15 +1597,18 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             textDirection: rowTextDirection,
             errorDecorationColor: squiggleColor,
           );
-      final Widget richText = Builder(
-        builder: (textContext) {
-          _rowTextContext = textContext;
-          return Text.rich(
-            TextSpan(children: rowSpans),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
-        },
+      // The row itself carries the label and the actions.
+      final Widget richText = ExcludeSemantics(
+        child: Builder(
+          builder: (textContext) {
+            _rowTextContext = textContext;
+            return Text.rich(
+              TextSpan(children: rowSpans),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+          },
+        ),
       );
       rowContent =
           tokenRange != null && (tokenFill != null || tokenBorder != null)
@@ -1973,7 +1981,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           selected: widget.enableSelection && !node.isClosingBracket
               ? isSelected
               : null,
-          label: _semanticLabel(diagnostics),
+          label: _semanticLabel(diagnostics, valueDisplay),
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             if (!node.isClosingBracket)
               CustomSemanticsAction(
@@ -1982,6 +1990,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                     : widget.strings.copyValue,
               ): _copyValue,
             CustomSemanticsAction(label: widget.strings.copyPath): _copyPath,
+            if (_currentLinkUrl case final url?)
+              CustomSemanticsAction(label: widget.strings.openLink): () =>
+                  widget.onLinkTap?.call(url),
             if (widget.enableSelection && !node.isClosingBracket)
               CustomSemanticsAction(
                 label: isSelected
@@ -2089,11 +2100,13 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    return Builder(
-      builder: (textContext) {
-        _rowTextContext = textContext;
-        return spansWidget;
-      },
+    return ExcludeSemantics(
+      child: Builder(
+        builder: (textContext) {
+          _rowTextContext = textContext;
+          return spansWidget;
+        },
+      ),
     );
   }
 
@@ -2366,22 +2379,23 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     required Color inactiveColor,
   }) {
     final label = isSelected ? widget.strings.deselect : widget.strings.select;
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        checked: isSelected,
-        label: label,
+    void toggle({bool range = false}) =>
+        widget.onToggleSelection(widget.node, range: range, replace: false);
+    return Semantics(
+      container: true,
+      button: true,
+      checked: isSelected,
+      label: label,
+      excludeSemantics: true,
+      onTap: toggle,
+      child: Tooltip(
+        message: label,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: () => widget.onToggleSelection(
-              widget.node,
-              range: HardwareKeyboard.instance.isShiftPressed,
-              replace: false,
-            ),
+            onTap: () =>
+                toggle(range: HardwareKeyboard.instance.isShiftPressed),
             child: SizedBox(
               width: selectionExtent,
               height: selectionExtent,

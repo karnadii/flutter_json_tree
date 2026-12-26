@@ -13,6 +13,8 @@
 - Tree text selection (`enableTextSelection`) copies each row on its own line.
 - **Folded rows stay folded after a Code edit**: Apply in Code, `setValue` on an object or array, paste over a value, and extracting a subtree gave every entry a new node id, so Tree expanded everything and lost its selection, and Table lost its place. Entries found again under the same key, or at the same place in an array, now keep their ids.
 - A double click on a Tree row is recognized by the time of the clicks, so it also works while the app is busy.
+- **Screen readers read everything once**: Tree rows, the mode toggle, Table headers, and icon buttons announced their text twice, and a status bar or tooltip text became the name of the whole pane. Table cells now name their column, the Code editor and its fold buttons have a name and a role, and a Tree row with a link has an `openLink` action (new string).
+- `JsonModeToggle` and menus use the app's font instead of the platform default, and the find bar's `Aa` and `.*` use `JsonEditorMetrics.fontFamily`.
 
 ## 0.7.1
 

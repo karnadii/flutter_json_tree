@@ -292,7 +292,12 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
         }
         return null;
       }),
-      textStyle: WidgetStatePropertyAll(TextStyle(fontSize: chrome.fontSize)),
+      // A button text style replaces the theme's: keep the app's font.
+      textStyle: WidgetStatePropertyAll(
+        (Theme.of(context).textTheme.labelLarge ?? const TextStyle()).copyWith(
+          fontSize: chrome.fontSize,
+        ),
+      ),
       minimumSize: WidgetStatePropertyAll(Size(160, chrome.menuItemHeight)),
       padding: WidgetStatePropertyAll(
         EdgeInsets.symmetric(horizontal: chrome.menuHorizontalPadding - 2),
