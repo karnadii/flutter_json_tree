@@ -162,8 +162,8 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
    editors.
 4. ✅ Make long schema enum lists searchable in the value picker, and offer them
    in Table cells.
-5. ⬜ Showcase: Table column width, Code folding and line numbers, and a real
-   monospace font on the web.
+5. ✅ Showcase: Table column width, Code folding and line numbers, and a real
+   monospace font on the web. Code can hide either and fold everything at once.
 6. ⬜ Trial custom chrome and independent panes over one document in a sample
    two-panel editor. Use the findings to refine the next milestone.
 

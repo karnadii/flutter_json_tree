@@ -90,16 +90,25 @@ JsonTree(
       key: Color(0xFF89B4FA),
       string: Color(0xFFA6E3A1),
     ),
-    metrics: JsonEditorMetrics(fontSize: 14, fontFamily: 'JetBrains Mono'),
   ),
 );
 ```
 
 Anything a style leaves out follows your `ThemeData`, platform, and window width, so `JsonEditorStyle(metrics: ...)` alone keeps readable colors in a dark app. Use `JsonEditorTheme` to apply one style app-wide. View-specific settings go in `JsonTreeOptions`, `JsonCodeOptions`, and `JsonTableOptions`.
 
+Values use the platform's monospace font. Browsers give Flutter none, so bundle one for the web, declare it in your `pubspec.yaml`, and name it here:
+
+```dart
+JsonEditorStyle(
+  metrics: JsonEditorMetrics.adaptive(context).copyWith(
+    fontFamily: () => 'JetBrains Mono',
+  ),
+);
+```
+
 ## Customizing
 
-Every built-in bar (toolbar, find bar, selection bar, status bar) can be hidden with `showToolbar`, `showSearchBar`, `showSelectionBar`, and `showStatusBar`, or replaced with a builder such as `toolbarBuilder`. Rows, menus, and value display have builders too (`rowBuilder`, `contextMenuBuilder`, `valueBuilder`). Color swatches and date/time icons can be turned off with `showColorSwatches` and `showDateTimeIcons`.
+Every built-in bar (toolbar, find bar, selection bar, status bar) can be hidden with `showToolbar`, `showSearchBar`, `showSelectionBar`, and `showStatusBar`, or replaced with a builder such as `toolbarBuilder`. Rows, menus, and value display have builders too (`rowBuilder`, `contextMenuBuilder`, `valueBuilder`). Color swatches and date/time icons can be turned off with `showColorSwatches` and `showDateTimeIcons`, and the gutter of Code with `showLineNumbers` and `enableFolding`.
 
 ## Keyboard shortcuts
 

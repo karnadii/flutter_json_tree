@@ -696,6 +696,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   String Function()? _searchSourceHandler;
   bool Function()? _canApplyHandler;
   bool Function()? _isStaleHandler;
+  void Function(bool folded)? _setAllFoldedHandler;
 
   /// Registers the mounted pane's headless handlers and returns the
   /// idempotent release handle for that binding.
@@ -721,6 +722,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     required String Function() searchSource,
     required bool Function() canApply,
     required bool Function() isStale,
+    required void Function(bool folded) setAllFolded,
   }) {
     if (_disposed) {
       throw StateError('This JsonCodeSession has been disposed.');
@@ -746,6 +748,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     _searchSourceHandler = searchSource;
     _canApplyHandler = canApply;
     _isStaleHandler = isStale;
+    _setAllFoldedHandler = setAllFolded;
     late final JsonPaneBinding binding;
     binding = JsonPaneBinding(() {
       if (!identical(_activeBinding, binding)) return;
@@ -765,6 +768,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
       _searchSourceHandler = null;
       _canApplyHandler = null;
       _isStaleHandler = null;
+      _setAllFoldedHandler = null;
     });
     _activeBinding = binding;
     return binding;
@@ -883,6 +887,14 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   JsonCodeDraftResult redoTyping() =>
       _redoHandler?.call(typingOnly: true) ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Folds every object and array inside the document (the toolbar's
+  /// Collapse all). Does nothing when no pane is mounted or
+  /// `JsonCodeOptions.enableFolding` is off.
+  void collapseAll() => _setAllFoldedHandler?.call(true);
+
+  /// Opens every fold (the toolbar's Expand all).
+  void expandAll() => _setAllFoldedHandler?.call(false);
 
   /// The text the built-in Copy action copies: the exact live draft while
   /// editing, otherwise the current document text, or `null` when no pane
@@ -1212,6 +1224,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     bool? knownValid,
   }) {
     _draft = value;
+    _viewedDocument = null;
     _baselineDocument = baseline;
     _baselineRevision = baselineRevision;
     _baselineLoadGeneration = baselineLoadGeneration;
@@ -1225,6 +1238,29 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     _collapsedFolds
       ..clear()
       ..addAll(collapsedFolds);
+    _scrollOffset = scrollOffset;
+  }
+
+  JsonDocument? _viewedDocument;
+
+  /// The document whose read-only view [saveView] last recorded.
+  @internal
+  JsonDocument? get viewedDocument => _viewedDocument;
+
+  /// Records the folds and scroll offset of a read-only view of [document]
+  /// without notifying, so a remounted pane shows the same place.
+  @internal
+  void saveView(
+    JsonDocument document, {
+    required Iterable<int> collapsedFolds,
+    required double scrollOffset,
+  }) {
+    if (_draft != null) return;
+    final folds = collapsedFolds.toList();
+    _viewedDocument = document;
+    _collapsedFolds
+      ..clear()
+      ..addAll(folds);
     _scrollOffset = scrollOffset;
   }
 
@@ -1277,6 +1313,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     _errorMessage = null;
     _isDiverged = false;
     _collapsedFolds.clear();
+    _viewedDocument = null;
     _scrollOffset = 0;
     clearTypingHistory();
     _indexedCaretText = null;

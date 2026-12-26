@@ -141,7 +141,13 @@ void main() {
         showIndentGuides: false,
         autoIndent: false,
         tabIndents: true,
+        showLineNumbers: false,
+        enableFolding: false,
       );
+      expect(copy.showLineNumbers, isFalse);
+      expect(copy.enableFolding, isFalse);
+      expect(copy, isNot(copy.copyWith(showLineNumbers: true)));
+      expect(copy, isNot(copy.copyWith(enableFolding: true)));
       expect(copy.indentSpaces, 2);
       expect(copy.showIndentGuides, isFalse);
       expect(copy.autoIndent, isFalse);

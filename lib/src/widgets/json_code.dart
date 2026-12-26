@@ -680,6 +680,10 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         oldWidget.canEdit != widget.canEdit) {
       _scheduleSessionStateNotify();
     }
+    if (oldWidget.options.enableFolding && !widget.options.enableFolding) {
+      _text.lines.clearCollapsed();
+      _windowDirty = true;
+    }
     if (_locked) {
       if (_draftSource != null) {
         _draftSource = null;
@@ -694,7 +698,6 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         final session = _sessionState;
         if (session != null) {
           session.clearDraftSilently();
-          _text.lines.clearCollapsed();
           _scheduleDerivedNotify(session);
         }
       }
@@ -1321,8 +1324,14 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final previous = _observedValue;
     _observedValue = value;
     if (!_editing) {
-      // Read-only text only ever changes with the document.
+      // Read-only text only ever changes with the document, but folds
+      // change here.
       _lastTextValue = value;
+      if (!_programmaticTextChange &&
+          _savedViewFolds != (_text.lines, _text.lines.foldVersion)) {
+        _saveView();
+        _session.notifyPaneStateChanged();
+      }
       return;
     }
     final textChanged =
@@ -1599,6 +1608,15 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _scheduleSessionStateNotify();
   }
 
+  /// Folds to restore: none while folding is off.
+  Iterable<int> _allowedFolds(Iterable<int> folds) =>
+      widget.options.enableFolding ? folds : const [];
+
+  void _setAllFolded(bool folded) {
+    if (folded && !widget.options.enableFolding) return;
+    _text.setAllFolded(folded);
+  }
+
   void _scheduleDetachedNotify(JsonCodeSession session) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!session.isDisposed) session.notifyPaneStateChanged();
@@ -1652,7 +1670,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         _startDraft();
         _error = null;
         _text.lines.clearCollapsed();
-        for (final line in folds) {
+        for (final line in _allowedFolds(folds)) {
           _text.lines.collapse(line);
         }
         if (selection.isValid) {
@@ -1671,7 +1689,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       }
       _refreshSearchSilently();
       _text.lines.clearCollapsed();
-      for (final line in session.collapsedFolds) {
+      for (final line in _allowedFolds(session.collapsedFolds)) {
         _text.lines.collapse(line);
       }
       _restoreScrollOffset(session.scrollOffset);
@@ -1706,6 +1724,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   void _saveDraft({bool notify = true}) {
     if (!_editing || _draftSource == null) {
       _session.setErrorMessage(_error);
+      _saveView();
       return;
     }
     _lastSavedDraft = _text.value;
@@ -1737,6 +1756,24 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             : _session.scrollOffset,
         knownValid: knownValid,
       ),
+    );
+  }
+
+  /// The fold state [_saveView] last recorded.
+  (_CodeLines, int)? _savedViewFolds;
+
+  /// Mirrors the folds and scroll offset of the read-only view into the
+  /// session, without notifying.
+  void _saveView() {
+    final document = _indexedDocument;
+    if (_editing || document == null) return;
+    _savedViewFolds = (_text.lines, _text.lines.foldVersion);
+    _session.saveView(
+      document,
+      collapsedFolds: _text.lines.collapsed,
+      scrollOffset: _editorScroll.hasClients
+          ? _editorScroll.offset
+          : _session.scrollOffset,
     );
   }
 
@@ -1972,11 +2009,13 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   }
 
   /// Points the draft at the controller's current document, with the
-  /// selection at the start and every fold expanded. Plain field writes
-  /// only; callers wrap it in [setState] when a rebuild is needed.
+  /// selection at the start. Folds stay when the text on screen is already
+  /// this text, as when a read-only pane becomes editable. Plain field
+  /// writes only; callers wrap it in [setState] when a rebuild is needed.
   void _startDraft() {
     final document = _doc.document;
     final text = _prettyFor(document);
+    final folds = _foldsKeptFor(text);
     _draftSource = document;
     _draftRevision = _doc.contentRevision;
     _draftLoadGeneration = _doc.loadGeneration;
@@ -2004,29 +2043,51 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       ),
     );
     _text.lines.clearCollapsed();
+    for (final line in _allowedFolds(folds)) {
+      _text.lines.collapse(line);
+    }
     _refreshSearchSilently();
   }
+
+  /// Folds to carry over when the draft is replaced by [text]: the current
+  /// ones when [text] is what is shown, otherwise none.
+  List<int> _foldsKeptFor(String text) =>
+      _text.text == text ? _text.lines.collapsed.toList() : const [];
 
   /// Shows the pretty text of [document] while the pane is read-only.
   ///
   /// Runs during build. Reindenting the same document keeps its folds, whose
-  /// opener line numbers do not change.
+  /// opener line numbers do not change. So does coming back to a document
+  /// this session showed before, together with the scroll offset.
   void _syncReadOnlyText(JsonDocument document) {
     final sameDocument = identical(_indexedDocument, document);
     final indentSpaces = widget.options.indentSpaces;
     if (sameDocument && _indexedIndentSpaces == indentSpaces) return;
-    final folds = sameDocument ? _text.lines.collapsed.toList() : const <int>[];
+    final text = _prettyText;
+    final restored =
+        !sameDocument && identical(_session.viewedDocument, document);
+    final folds = sameDocument
+        ? _text.lines.collapsed.toList()
+        : restored
+        ? _session.collapsedFolds.toList()
+        : _foldsKeptFor(text);
     _indexedDocument = document;
     _indexedIndentSpaces = indentSpaces;
     _setTextValue(
       TextEditingValue(
-        text: _prettyText,
+        text: text,
         selection: const TextSelection.collapsed(offset: 0),
       ),
     );
     _text.lines.clearCollapsed();
-    for (final line in folds) {
+    for (final line in _allowedFolds(folds)) {
       _text.lines.collapse(line);
+    }
+    if (restored) {
+      _savedViewFolds = (_text.lines, _text.lines.foldVersion);
+      _restoreScrollOffset(_session.scrollOffset);
+    } else {
+      _saveView();
     }
     final beforeMatches = _session.searchMatches;
     final beforeError = _session.searchError;
@@ -3101,6 +3162,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       searchSource: () => _searchSource,
       canApply: _canApplyFromSession,
       isStale: _isStaleFromSession,
+      setAllFolded: _setAllFolded,
       canUndo: () => _effectiveCanUndo,
       canRedo: () => _effectiveCanRedo,
     );
@@ -3238,6 +3300,24 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           enabled: !freshLoad,
           onInvoke: _session.minify,
         ),
+      ],
+      if (widget.options.enableFolding) ...[
+        JsonEditorCommand(
+          id: 'expandAll',
+          label: strings.expandAll,
+          icon: Icons.unfold_more_rounded,
+          iconOnly: true,
+          onInvoke: _session.expandAll,
+        ),
+        JsonEditorCommand(
+          id: 'collapseAll',
+          label: strings.collapseAll,
+          icon: Icons.unfold_less_rounded,
+          iconOnly: true,
+          onInvoke: _session.collapseAll,
+        ),
+      ],
+      if (_editing) ...[
         if (!_isPristine(_draftSource!) || stale) ...[
           JsonEditorCommand(
             id: 'revert',
@@ -3767,7 +3847,11 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final guideColor =
         guideStyle.color ?? theme.palette.bracket.withValues(alpha: 0.30);
     final activeGuideColor = theme.palette.focusRing.withValues(alpha: 0.65);
-    final gutter = lines.starts.length.toString().length * advance + 42;
+    final folding = widget.options.enableFolding;
+    final numbers = widget.options.showLineNumbers;
+    final gutter =
+        (numbers ? lines.starts.length.toString().length * advance + 12 : 0.0) +
+        (folding ? 30.0 : 0.0);
     _textLeft = gutter + 10;
     final current = _editing ? lines.lineAt(_text.selection.extentOffset) : -1;
     final activeScope = guidesOn && current >= 0
@@ -3791,7 +3875,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
 
     Widget marker(int line) {
       final collapsed = lines.isCollapsed(line);
-      final foldable = lines.folds.containsKey(line);
+      final foldable = folding && lines.folds.containsKey(line);
       final isErrorLine = line == errorLine;
       final isCurrentLine = current == line;
       final number = Text(
@@ -3815,24 +3899,27 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
               : isCurrentLine
               ? foreground.withValues(alpha: 0.08)
               : null,
-          border: Border(right: BorderSide(color: border)),
+          border: gutter == 0 ? null : Border(right: BorderSide(color: border)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            ExcludeSemantics(child: number),
-            SizedBox(
-              width: 29,
-              child: foldable
-                  ? Icon(
-                      collapsed
-                          ? Icons.chevron_right_rounded
-                          : Icons.expand_more_rounded,
-                      size: 18,
-                      color: collapsed ? foreground : muted,
-                    )
-                  : null,
-            ),
+            if (numbers) ExcludeSemantics(child: number),
+            if (folding)
+              SizedBox(
+                width: 29,
+                child: foldable
+                    ? Icon(
+                        collapsed
+                            ? Icons.chevron_right_rounded
+                            : Icons.expand_more_rounded,
+                        size: 18,
+                        color: collapsed ? foreground : muted,
+                      )
+                    : null,
+              )
+            else if (numbers)
+              const SizedBox(width: 7),
           ],
         ),
       );

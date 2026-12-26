@@ -455,6 +455,8 @@ final class JsonCodeOptions {
     this.indentGuideStyle = JsonEditorGuideStyle.defaults,
     this.autoIndent = true,
     this.tabIndents = false,
+    this.showLineNumbers = true,
+    this.enableFolding = true,
   }) : assert(indentSpaces > 0, 'indentSpaces must be positive');
 
   /// Number of literal spaces per indent level when pretty-printing.
@@ -493,6 +495,16 @@ final class JsonCodeOptions {
   /// scope) or to close the Find panel first when it is open.
   final bool tabIndents;
 
+  /// Whether each line shows its number. Defaults to `true`.
+  final bool showLineNumbers;
+
+  /// Whether objects and arrays can be folded: a chevron beside their first
+  /// line, and Expand all and Collapse all in the toolbar.
+  ///
+  /// Defaults to `true`. Turning it off opens every fold. With line numbers
+  /// off too, the text starts at the edge of the pane.
+  final bool enableFolding;
+
   /// Indentation string for [indentSpaces].
   String get indent => ' ' * indentSpaces;
 
@@ -506,12 +518,16 @@ final class JsonCodeOptions {
     JsonEditorGuideStyle? indentGuideStyle,
     bool? autoIndent,
     bool? tabIndents,
+    bool? showLineNumbers,
+    bool? enableFolding,
   }) => JsonCodeOptions(
     indentSpaces: indentSpaces ?? this.indentSpaces,
     showIndentGuides: showIndentGuides ?? this.showIndentGuides,
     indentGuideStyle: indentGuideStyle ?? this.indentGuideStyle,
     autoIndent: autoIndent ?? this.autoIndent,
     tabIndents: tabIndents ?? this.tabIndents,
+    showLineNumbers: showLineNumbers ?? this.showLineNumbers,
+    enableFolding: enableFolding ?? this.enableFolding,
   );
 
   @override
@@ -522,7 +538,9 @@ final class JsonCodeOptions {
           showIndentGuides == other.showIndentGuides &&
           indentGuideStyle == other.indentGuideStyle &&
           autoIndent == other.autoIndent &&
-          tabIndents == other.tabIndents;
+          tabIndents == other.tabIndents &&
+          showLineNumbers == other.showLineNumbers &&
+          enableFolding == other.enableFolding;
 
   @override
   int get hashCode => Object.hash(
@@ -531,6 +549,8 @@ final class JsonCodeOptions {
     indentGuideStyle,
     autoIndent,
     tabIndents,
+    showLineNumbers,
+    enableFolding,
   );
 }
 

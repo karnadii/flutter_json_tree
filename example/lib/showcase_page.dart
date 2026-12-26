@@ -270,7 +270,10 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
   JsonEditorStyle _buildStyle(BuildContext context) {
     final baseMetrics = JsonEditorMetrics.fromSize(context, _config.size);
-    final metrics = baseMetrics.copyWith(fontSize: _config.fontSize);
+    final metrics = baseMetrics.copyWith(
+      fontSize: _config.fontSize,
+      fontFamily: () => 'Roboto Mono',
+    );
     final guides = JsonEditorGuideStyle(
       visible: _config.showGuides,
       pattern: _config.guidePattern,
@@ -588,9 +591,12 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     ),
                     autoIndent: _config.codeAutoIndent,
                     tabIndents: _config.codeTabIndents,
+                    showLineNumbers: _config.codeLineNumbers,
+                    enableFolding: _config.codeFolding,
                   ),
                   tableOptions: JsonTableOptions(
                     flattenNested: _config.flattenNested,
+                    columnWidth: _config.tableColumnWidth,
                     enableSelection: _config.enableTableRowSelection,
                     selectOnRowTap: _config.selectOnRowTap,
                     copyIndent: _config.prettyPrintCopy ? '  ' : null,
@@ -1018,7 +1024,7 @@ class _CustomJsonDialogState extends State<_CustomJsonDialog> {
           maxLines: null,
           minLines: null,
           textAlignVertical: TextAlignVertical.top,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+          style: const TextStyle(fontFamily: 'Roboto Mono', fontSize: 13),
           decoration: InputDecoration(
             border: const OutlineInputBorder(),
             errorText: _parseError,
