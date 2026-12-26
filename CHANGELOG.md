@@ -1,4 +1,6 @@
-## Unreleased
+## 0.8.0
+
+Most apps can update without changes: renamed members keep working and show a deprecation warning. The [migration guide](MIGRATION.md#from-07-to-08) lists the names and the few changes without an old name.
 
 - **Start from nothing**: an editable view of an empty document was a dead end. Tree now offers a new object, a new array, or the JSON on the clipboard (also with `Ctrl`/`Cmd`+`V`), Table offers the clipboard, and Code opens an empty editor. `JsonEditor(readOnly: false)` and `.source(source: '')` start this way.
   - `setRoot(value)` on `JsonDocumentController` and `JsonDocument` makes a value the whole document as one step that can be undone. It is the new `JsonSetRootEdit`; a `switch` over `JsonEdit` without a default case needs one.

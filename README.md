@@ -69,6 +69,8 @@ document.dispose();
 
 Several editors can show one document, for example a tree beside its code. Give each its own `JsonEditorController` over the same `JsonDocumentController`: edits show up everywhere, while each keeps its own mode, search, and scroll position. The [two-panel sample](example/lib/two_panel_page.dart) does this, and copies between two documents.
 
+![Two editors over one document](screenshots/two-panels.png)
+
 ## Search, JSONPath, and copy
 
 ```dart
