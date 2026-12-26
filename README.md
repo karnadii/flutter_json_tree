@@ -18,6 +18,7 @@ Light and dark themes follow your app theme.
 
 - **Three views, one document:** `JsonTree`, `JsonCode`, and `JsonTable` work standalone; `JsonEditor` switches between them over one shared undo history.
 - **Fast on large data:** virtualized scrolling in every view, background-isolate parsing, chunked ranges for huge collections, and depth/node limits.
+- **Exact numbers:** big integers, trailing zeros, and exponents are shown and saved exactly as written, also on the web.
 - **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Hex colors get a color picker and ISO date/time strings get a date and time picker, each opened from a small icon beside the value.
 - **Search and replace:** literal, whole-word, case-sensitive, and regular-expression search in every view, plus filter-to-matches in Tree and Table.
 - **JSONPath and schema:** query and reveal nodes with JSONPath; optional JSON Schema validation marks problem rows and suggests enum values.

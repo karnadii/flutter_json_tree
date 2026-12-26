@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../core/json_decoder.dart';
 import '../core/json_document.dart';
 import '../core/json_edit_validation.dart';
 
@@ -39,7 +38,7 @@ class _ClipboardMemo {
   /// Decodes the entries, at paste time rather than at copy time.
   List<JsonTreeClipboardEntry> decodeEntries() => [
     for (final entry in entries)
-      (key: entry.key, value: jsonDecode(entry.encodedJson)),
+      (key: entry.key, value: decodeJson(entry.encodedJson)),
   ];
 }
 
@@ -198,14 +197,14 @@ Future<JsonTreeClipboardPayload?> readJsonTreeClipboard({
 ({Object? value, JsonEditErrorCode? limitError}) _parseClipboardJson(
   ({String text, int maxDepth, int maxNodes}) request,
 ) {
-  final decoded = jsonDecode(request.text);
+  final decoded = decodeJson(request.text);
   try {
     return (
       value: JsonDocument.fromValue(
         decoded,
         maxDepth: request.maxDepth,
         maxNodes: request.maxNodes,
-      ).toJson(),
+      ).toJson(exactNumbers: true),
       limitError: null,
     );
   } on FormatException catch (error) {

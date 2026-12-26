@@ -34,6 +34,7 @@ export 'src/core/json_edit_validation.dart'
         JsonEditValidationSource,
         JsonEditValidator;
 export 'src/core/json_node.dart' show JsonNode, JsonNodeId, JsonNodeKind;
+export 'src/core/json_number.dart' show JsonNumber;
 export 'src/core/json_parser.dart'
     show kDefaultNestedJsonStringMaxLength, kMaxJsonDepth, kMaxJsonNodes;
 export 'src/core/json_schema.dart'

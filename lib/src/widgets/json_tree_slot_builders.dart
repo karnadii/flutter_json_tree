@@ -5,6 +5,7 @@ import '../controller/json_code_session.dart';
 import '../controller/json_table_session.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_node.dart';
+import '../core/json_number.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'json_tree_selection_bar.dart';
@@ -77,7 +78,8 @@ enum JsonTreeEditorPresentation {
 final class JsonTreeEditDraft {
   /// Creates a draft with an optional [key], a [kind], and an optional
   /// primitive [value].
-  const JsonTreeEditDraft({this.key, required this.kind, this.value});
+  const JsonTreeEditDraft({this.key, required this.kind, Object? value})
+    : exactValue = value;
 
   /// The object property key, or `null` for array elements and the root.
   final String? key;
@@ -89,8 +91,13 @@ final class JsonTreeEditDraft {
   ///
   /// This is a [String] for [JsonNodeKind.string], a [num] for
   /// [JsonNodeKind.number], a [bool] for [JsonNodeKind.boolean], and `null`
-  /// for [JsonNodeKind.nullValue] and collections.
-  final Object? value;
+  /// for [JsonNodeKind.nullValue] and collections. Create the draft with a
+  /// [JsonNumber] to write a number that Dart cannot hold exactly.
+  Object? get value => plainScalar(exactValue);
+
+  /// Like [value], keeping a [JsonNumber].
+  @internal
+  final Object? exactValue;
 
   /// Returns a copy with the given fields replaced.
   ///
@@ -103,7 +110,7 @@ final class JsonTreeEditDraft {
   }) => JsonTreeEditDraft(
     key: key == null ? this.key : key(),
     kind: kind ?? this.kind,
-    value: value == null ? this.value : value(),
+    value: value == null ? exactValue : value(),
   );
 
   @override
@@ -112,14 +119,14 @@ final class JsonTreeEditDraft {
       other is JsonTreeEditDraft &&
           other.key == key &&
           other.kind == kind &&
-          other.value == value;
+          other.exactValue == exactValue;
 
   @override
-  int get hashCode => Object.hash(key, kind, value);
+  int get hashCode => Object.hash(key, kind, exactValue);
 
   @override
   String toString() =>
-      'JsonTreeEditDraft(key: $key, kind: $kind, value: $value)';
+      'JsonTreeEditDraft(key: $key, kind: $kind, value: $exactValue)';
 }
 
 /// Decides whether [node] may be edited with [action].

@@ -980,8 +980,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         node.isCircularReference) {
       return null;
     }
-    final value = node.value;
-    return value is String ? value : '$value';
+    return '${node.exactValue}';
   }
 
   void _showValueTooltip(Offset position) {
@@ -1198,7 +1197,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.number:
       case JsonNodeKind.boolean:
       case JsonNodeKind.nullValue:
-        parts.add('${node.value}');
+        parts.add('${node.exactValue}');
       case JsonNodeKind.object:
       case JsonNodeKind.array:
         final kind = node.isObject ? strings.object : strings.array;

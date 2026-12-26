@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -8,6 +7,7 @@ import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_encoder.dart';
 import '../core/json_node.dart';
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
@@ -1383,9 +1383,6 @@ class JsonTreeEngine extends ChangeNotifier {
   /// produce an object with the slice's properties. Returns an empty array
   /// or object for a chunk whose parent no longer exists.
   String encodeChunk(JsonNode chunk, {String? indent}) {
-    String encode(Object? value) => indent == null
-        ? jsonEncode(value)
-        : JsonEncoder.withIndent(indent).convert(value);
     final parentId = chunk.parentId;
     final parent = parentId == null ? null : _document.nodeById(parentId);
     if (parent == null || chunk.rangeStart == null) {
@@ -1396,14 +1393,15 @@ class JsonTreeEngine extends ChangeNotifier {
         .skip(chunk.rangeStart!)
         .take(chunk.childCount);
     if (parent.isObject) {
-      return encode(<String, Object?>{
+      return encodeJsonValue(<String, Object?>{
         for (final child in slice)
-          child.key ?? '': _document.subtreeJsonValue(child),
-      });
+          child.key ?? '': _document.subtreeJsonValue(
+            child,
+            exactNumbers: true,
+          ),
+      }, indent: indent);
     }
-    return encode(<Object?>[
-      for (final child in slice) _document.subtreeJsonValue(child),
-    ]);
+    return encodeJsonArray(_document.nodes, slice.toList(), indent: indent);
   }
 
   // ---------------------------------------------------------------------

@@ -490,7 +490,10 @@ final class JsonDocumentController extends ChangeNotifier {
   bool redo() => _core.redo();
 
   /// Converts the current document back to Dart JSON values.
-  Object? toJson() => _core.toJson();
+  ///
+  /// See [JsonDocument.toJson] for [exactNumbers].
+  Object? toJson({bool exactNumbers = false}) =>
+      _core.toJson(exactNumbers: exactNumbers);
 
   /// Encodes the current document as JSON, optionally pretty-printed.
   String encode({String? indent}) => _core.encode(indent: indent);

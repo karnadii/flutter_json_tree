@@ -61,12 +61,13 @@ void main() {
   });
 
   group('non-finite numbers', () {
-    test('non-finite numbers encode as JSON null', () {
-      final infinity = JsonDocument.parse('1e999');
-      expect(infinity.root!.value, double.infinity);
-      expect(infinity.encodeNode(infinity.root!), 'null');
-      expect(jsonDecode(infinity.encodeNode(infinity.root!)), isNull);
+    test('a number beyond the range of a double keeps its source text', () {
+      final document = JsonDocument.parse('1e999');
+      expect(document.root!.value, double.infinity);
+      expect(document.encodeNode(document.root!), '1e999');
+    });
 
+    test('non-finite Dart numbers encode as JSON null', () {
       for (final value in <num>[
         double.nan,
         double.infinity,

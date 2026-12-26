@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 
 import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
+import '../core/json_number.dart';
 import '../l10n/json_tree_edit_strings.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_icons.dart';
@@ -210,7 +211,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     _kind = initial.kind;
     _keyController = TextEditingController(text: initial.key ?? '');
     _valueController = TextEditingController(
-      text: _textFor(initial.kind, initial.value),
+      text: _textFor(initial.kind, initial.exactValue),
     );
     _boolean = initial.value is bool ? initial.value! as bool : false;
   }
@@ -354,7 +355,8 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     };
     final boolean = switch (kind) {
       JsonNodeKind.boolean => switch (previous) {
-        JsonNodeKind.number => parseJsonNumber(_valueController.text) != 0,
+        JsonNodeKind.number =>
+          plainScalar(parseJsonNumber(_valueController.text)) != 0,
         JsonNodeKind.string => _valueController.text == 'true',
         _ => _boolean,
       },
@@ -646,7 +648,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
       return _valueController.text == candidate;
     }
     if (_kind == JsonNodeKind.number) {
-      return parseJsonNumber(_valueController.text) == candidate;
+      return plainScalar(parseJsonNumber(_valueController.text)) == candidate;
     }
     return false;
   }

@@ -13,6 +13,7 @@ import 'package:meta/meta.dart';
 import '../controller/json_document_controller.dart';
 import '../controller/json_pane_binding.dart';
 import '../controller/json_table_session.dart';
+import '../core/json_decoder.dart';
 import '../core/json_document_change.dart';
 import '../core/json_encoder.dart' show encodeJsonArray;
 import '../core/json_parser.dart'
@@ -22,6 +23,7 @@ import '../core/json_document.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
+import '../core/json_number.dart';
 import '../core/json_path_format.dart';
 import '../core/json_search_options.dart';
 import '../core/search_pattern.dart';
@@ -1616,7 +1618,7 @@ class _JsonTableState extends State<JsonTable> {
     _session.setSearchVisibleSilently(false);
     final text = cell == null ? '' : _cellDisplayText(cell);
     _session.setActiveRow(row.id);
-    _editingInitialValue = cell?.value;
+    _editingInitialValue = cell?.exactValue;
     _editingInitialCaptured = cell != null;
     setState(() {
       _editingNodeId = cell?.id;
@@ -1756,7 +1758,7 @@ class _JsonTableState extends State<JsonTable> {
         : document.nodeById(_editingNodeId!);
     if (node != null &&
         _editingInitialCaptured &&
-        node.value != _editingInitialValue) {
+        !sameExactScalar(node.exactValue, _editingInitialValue)) {
       _reject(_resolveStrings(context).draftOutdated);
       return;
     }
@@ -1779,8 +1781,7 @@ class _JsonTableState extends State<JsonTable> {
         _reject(_resolveStrings(context).edit.permissionRestricted);
         return;
       }
-      if (node.value == parsed.value &&
-          node.value.runtimeType == parsed.value.runtimeType) {
+      if (sameExactScalar(node.exactValue, parsed.value)) {
         _cancelEdit();
         return;
       }
@@ -1933,35 +1934,13 @@ class _JsonTableState extends State<JsonTable> {
       _doc.changeType(
         cell.id,
         kind,
-        initialValue: _cellConversionValue(cell, kind),
+        initialValue: convertedNodeValue(
+          cell,
+          kind,
+          encode: _doc.document.encodeNode,
+        ),
       ),
     );
-  }
-
-  Object? _cellConversionValue(JsonNode node, JsonNodeKind kind) {
-    final value = node.value;
-    return switch (kind) {
-      JsonNodeKind.string =>
-        node.isCollection || node.isCircularReference
-            ? _doc.document.encodeNode(node)
-            : (value == null ? 'null' : '$value'),
-      JsonNodeKind.number => switch (value) {
-        final num number => number,
-        final String text => num.tryParse(text) ?? 0,
-        final bool flag => flag ? 1 : 0,
-        _ => 0,
-      },
-      JsonNodeKind.boolean => switch (value) {
-        final bool flag => flag,
-        final String text => text == 'true',
-        final num number => number != 0,
-        _ => false,
-      },
-      JsonNodeKind.nullValue => null,
-      JsonNodeKind.object => <String, Object?>{},
-      JsonNodeKind.array => <Object?>[],
-      JsonNodeKind.circularReference || JsonNodeKind.closingBracket => null,
-    };
   }
 
   void _removeCell(JsonNode cell) {
@@ -1991,7 +1970,7 @@ class _JsonTableState extends State<JsonTable> {
     if (!mounted || raw == null) return;
     Object? parsedValue;
     try {
-      parsedValue = jsonDecode(raw);
+      parsedValue = decodeJson(raw);
     } on FormatException {
       parsedValue = raw;
     }
@@ -2043,7 +2022,7 @@ class _JsonTableState extends State<JsonTable> {
     final document = _doc.document;
     final text = node.isCollection || node.isCircularReference
         ? document.encodeNode(node, indent: widget.options.copyIndent)
-        : '${node.value}';
+        : '${node.exactValue}';
     if (!await _writeClipboard(text)) return false;
     widget.onJsonCopied?.call(text);
     return true;
@@ -3289,7 +3268,7 @@ class _JsonTableState extends State<JsonTable> {
   static String _cellValueText(JsonNode cell) {
     return switch (cell.kind) {
       JsonNodeKind.string => cell.value as String,
-      JsonNodeKind.number || JsonNodeKind.boolean => '${cell.value}',
+      JsonNodeKind.number || JsonNodeKind.boolean => '${cell.exactValue}',
       JsonNodeKind.nullValue => 'null',
       _ => '',
     };
@@ -4848,7 +4827,7 @@ class _JsonTableState extends State<JsonTable> {
           if (cell == null) {
             key = null;
           } else if (!cell.isCollection && !cell.isCircularReference) {
-            key = cell.value;
+            key = cell.exactValue;
           } else {
             key = document.subtreeJsonValue(cell);
           }
@@ -6072,7 +6051,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         displayStyle = style.bracketTextStyle;
       } else {
         final value = cell.value;
-        display = value is String ? (value.isEmpty ? '""' : value) : '$value';
+        display = value == '' ? '""' : '${cell.exactValue}';
         displayStyle = switch (cell.kind) {
           JsonNodeKind.string => style.stringTextStyle,
           JsonNodeKind.number => rowTheme.numberStyle,
@@ -6301,7 +6280,7 @@ class _CompareFrame {
 int _jsonValueRank(Object? v) => switch (v) {
   null => 0,
   bool() => 1,
-  num() => 2,
+  num() || JsonNumber() => 2,
   String() => 3,
   List() => 4,
   Map() => 5,
@@ -6312,10 +6291,10 @@ int? _compareScalarOrRank(Object? a, Object? b) {
   final ra = _jsonValueRank(a);
   final rb = _jsonValueRank(b);
   if (ra != rb) return ra.compareTo(rb);
+  if (ra == 2) return compareJsonNumbers(a!, b!);
   if (ra < 4 || ra == 6) {
     return switch ((a, b)) {
       (final bool x, final bool y) => x == y ? 0 : (x ? 1 : -1),
-      (final num x, final num y) => x.compareTo(y),
       (final String x, final String y) => x.compareTo(y),
       _ => 0,
     };

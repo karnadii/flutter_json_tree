@@ -20,6 +20,7 @@ import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_tree_replace.dart';
 import '../core/json_node.dart';
+import '../core/json_number.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_tree_format.dart';
@@ -1502,7 +1503,7 @@ class _JsonTreeState extends State<JsonTree> {
         ? controller.encodeChunk(node, indent: widget.options.copyIndent)
         : node.isCollection || node.isCircularReference
         ? controller.encodeNode(node, indent: widget.options.copyIndent)
-        : '${node.value}';
+        : '${node.exactValue}';
     _copy(
       text,
       onCopied: widget.onJsonCopied,
@@ -1557,11 +1558,10 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   Future<void> _showFullValue(JsonNode node) async {
-    final value = node.value;
     await showJsonTreeFullValueDialog(
       context: context,
       node: node,
-      valueText: value is String ? value : '$value',
+      valueText: '${node.exactValue}',
       style: _style,
       strings: _strings,
       onCopy: () => _copyValue(node),
@@ -2049,10 +2049,7 @@ class _JsonTreeState extends State<JsonTree> {
       node.isCollection ? JsonTreeEditField.key : JsonTreeEditField.value;
 
   /// Raw text of [node]'s value as the inline editor shows it.
-  String _rawEditText(JsonNode node) {
-    final value = node.value;
-    return value is String ? value : '$value';
-  }
+  String _rawEditText(JsonNode node) => '${node.exactValue}';
 
   /// Picks inline, bottom sheet, or dialog for an edit of [node].
   _NodeEditorPresentation _presentationFor(
@@ -2150,7 +2147,7 @@ class _JsonTreeState extends State<JsonTree> {
       kind: kind,
       value: switch (kind) {
         JsonNodeKind.string => node.value is String ? node.value : '',
-        JsonNodeKind.number => node.value is num ? node.value : 0,
+        JsonNodeKind.number => node.value is num ? node.exactValue : 0,
         JsonNodeKind.boolean => node.value is bool ? node.value : false,
         _ => null,
       },
@@ -2160,7 +2157,7 @@ class _JsonTreeState extends State<JsonTree> {
   /// JSON value produced by [draft].
   Object? _draftJsonValue(JsonTreeEditDraft draft) => switch (draft.kind) {
     JsonNodeKind.string => draft.value is String ? draft.value : '',
-    JsonNodeKind.number => draft.value is num ? draft.value : 0,
+    JsonNodeKind.number => draft.value is num ? draft.exactValue : 0,
     JsonNodeKind.boolean => draft.value is bool ? draft.value : false,
     JsonNodeKind.object => <String, Object?>{},
     JsonNodeKind.array => <Object?>[],
@@ -2198,7 +2195,9 @@ class _JsonTreeState extends State<JsonTree> {
           initialValue: valueEditable ? value : null,
         ),
       );
-    } else if (valueEditable && !node.isCollection && value != node.value) {
+    } else if (valueEditable &&
+        !node.isCollection &&
+        !sameExactScalar(value, node.exactValue)) {
       edits.add(JsonSetValueEdit(targetId: node.id, value: value));
     }
     return edits;
@@ -2253,7 +2252,7 @@ class _JsonTreeState extends State<JsonTree> {
       }
       if (!node.isCollection &&
           draft.kind == node.kind &&
-          _draftJsonValue(draft) != node.value &&
+          !sameExactScalar(_draftJsonValue(draft), node.exactValue) &&
           !_canEditAction(node, JsonEditAction.editValue)) {
         return (id: null, error: _strings.edit.permissionRestricted);
       }
@@ -2920,7 +2919,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (node.isCollection || node.isCircularReference) {
       return controller.encodeNode(node, indent: effective);
     }
-    return '${node.value}';
+    return '${node.exactValue}';
   }
 
   /// Whether an asynchronous pane command still holds the binding and document
@@ -3238,39 +3237,16 @@ class _JsonTreeState extends State<JsonTree> {
     final result = controller.changeType(
       node.id,
       kind,
-      initialValue: _conversionValue(node, kind),
+      initialValue: convertedNodeValue(
+        node,
+        kind,
+        encode: controller.encodeNode,
+      ),
     );
     _handleEditResult(
       result,
       successMessage: _strings.edit.updatedAnnouncement,
     );
-  }
-
-  /// Smart value kept when [node] changes to [kind].
-  Object? _conversionValue(JsonNode node, JsonNodeKind kind) {
-    final value = node.value;
-    return switch (kind) {
-      JsonNodeKind.string =>
-        node.isCollection || node.isCircularReference
-            ? controller.encodeNode(node)
-            : (value == null ? 'null' : '$value'),
-      JsonNodeKind.number => switch (value) {
-        final num number => number,
-        final String text => num.tryParse(text) ?? 0,
-        final bool flag => flag ? 1 : 0,
-        _ => 0,
-      },
-      JsonNodeKind.boolean => switch (value) {
-        final bool flag => flag,
-        final String text => text == 'true',
-        final num number => number != 0,
-        _ => false,
-      },
-      JsonNodeKind.nullValue => null,
-      JsonNodeKind.object => <String, Object?>{},
-      JsonNodeKind.array => <Object?>[],
-      JsonNodeKind.circularReference || JsonNodeKind.closingBracket => null,
-    };
   }
 
   void _toggleBoolean(JsonNode node) {
@@ -3427,7 +3403,7 @@ class _JsonTreeState extends State<JsonTree> {
         return node.value as String;
       case JsonNodeKind.number:
       case JsonNodeKind.boolean:
-        return '${node.value}';
+        return '${node.exactValue}';
       case JsonNodeKind.nullValue:
         // Empty so the placeholder hint is visible; committing an unchanged
         // draft keeps the node as null.
@@ -3512,7 +3488,7 @@ class _JsonTreeState extends State<JsonTree> {
     );
     if (!parsed.isValid) return null;
     if (_draftValue == _initialValueText) return null;
-    if (parsed.value == node.value) return null;
+    if (sameExactScalar(parsed.value, node.exactValue)) return null;
     return JsonSetValueEdit(targetId: node.id, value: parsed.value);
   }
 
@@ -3622,7 +3598,8 @@ class _JsonTreeState extends State<JsonTree> {
         return;
       }
       final changed =
-          _draftValue != _initialValueText && parsed.value != node.value;
+          _draftValue != _initialValueText &&
+          !sameExactScalar(parsed.value, node.exactValue);
       if (changed) {
         if (!_canEditAction(node, JsonEditAction.editValue)) {
           _showInlineError(_strings.edit.permissionRestricted);
@@ -6404,7 +6381,7 @@ int _rowTextLength(
       length += (node.value as String).length + 2;
       if (node.hasNestedJson) length += 1 + strings.nestedJsonBadge.length;
     case JsonNodeKind.number:
-      final numValue = node.value;
+      final numValue = node.exactValue;
       if (numValue is int) {
         length += _intCharCount(numValue);
       } else {

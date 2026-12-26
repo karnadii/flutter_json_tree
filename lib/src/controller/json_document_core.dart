@@ -808,7 +808,8 @@ class JsonDocumentCore extends ChangeNotifier {
 
   /// Converts the current document back to Dart JSON values.
   @internal
-  Object? toJson() => _document.toJson();
+  Object? toJson({bool exactNumbers = false}) =>
+      _document.toJson(exactNumbers: exactNumbers);
 
   /// Encodes the current document as JSON, optionally pretty-printed.
   @internal

@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 
+import '../core/json_decoder.dart';
 import '../core/json_document.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
@@ -37,6 +37,9 @@ enum JsonCodeDraftFailure {
   invalidJson,
 
   /// The decoded draft contains a value JSON cannot re-encode.
+  ///
+  /// No longer reported: numbers beyond the range of a double keep their exact
+  /// text now, so every valid draft can be formatted.
   unsupportedValue,
 
   /// The draft is not stale, so there is no confirmed overwrite to perform.
@@ -988,7 +991,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
     bool valid;
     _validityDecodes++;
     try {
-      jsonDecode(draft.text);
+      decodeJson(draft.text);
       valid = true;
     } on FormatException {
       valid = false;

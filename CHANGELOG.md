@@ -1,3 +1,10 @@
+## Unreleased
+
+- **Exact numbers**: numbers a Dart `num` cannot hold keep their source text. `12345678901234567890`, `1.10`, `1e2`, and `1e400` are now shown, searched, edited, copied, and saved exactly as written in every view, also on the web. Before, opening and saving a document rewrote them (`12345678901234567000.0`, `1.1`, `100.0`, `null`).
+  - `JsonNode.numberText` returns the exact text. `JsonNode.value` still returns the nearest `num`.
+  - `toJson(exactNumbers: true)` returns the new `JsonNumber` for numbers that would change. Without it the result is the same as before.
+  - Pass a `JsonNumber('12345678901234567890')` to any edit or loader to write an exact number.
+
 ## 0.7.1
 
 - Align Code indent guides with the rendered spaces in the viewer and editor, including on WebAssembly.

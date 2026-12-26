@@ -4,6 +4,7 @@ import 'json_document.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_node.dart';
+import 'json_number.dart';
 import 'json_parser.dart';
 
 /// Applies a [JsonEdit] to a [JsonDocument] with incremental re-flattening.
@@ -198,7 +199,7 @@ class JsonDocumentEditor {
 
   /// Checks whether [value] is a scalar that never changes tree structure.
   bool _isPlainScalarValue(Object? value) {
-    if (value == null || value is bool) return true;
+    if (value == null || value is bool || value is JsonNumber) return true;
     if (value is num) return value.isFinite;
     if (value is! String) return false;
     if (_document.parseNestedJsonStrings &&
@@ -223,7 +224,7 @@ class JsonDocumentEditor {
         if (target == null || target.isClosingBracket || target.isCollection) {
           return null;
         }
-        if (!_isPlainScalarValue(edit.value)) return null;
+        if (!_isPlainScalarValue(edit.exactValue)) return null;
       } else if (edit is JsonRenameKeyEdit) {
         hasRenames = true;
         final target = _node(edit.targetId);
@@ -256,8 +257,8 @@ class JsonDocumentEditor {
       if (edit is JsonSetValueEdit) {
         final index = _node(edit.targetId)!.flatIndex;
         _nodes[index] = _nodes[index].copyWith(
-          kind: _kindOfValue(edit.value),
-          value: edit.value,
+          kind: _kindOfValue(edit.exactValue),
+          value: edit.exactValue,
           hasNestedJson: false,
           subtreeEndIndex: -1,
           childCount: 0,
@@ -298,7 +299,7 @@ class JsonDocumentEditor {
 
   JsonNodeKind _kindOfValue(Object? value) => switch (value) {
     String() => JsonNodeKind.string,
-    num() => JsonNodeKind.number,
+    num() || JsonNumber() => JsonNodeKind.number,
     bool() => JsonNodeKind.boolean,
     _ => JsonNodeKind.nullValue,
   };
@@ -433,7 +434,7 @@ class JsonDocumentEditor {
 
   JsonEditValidationResult _validate(JsonEdit edit) {
     switch (edit) {
-      case JsonSetValueEdit(:final targetId, :final value):
+      case JsonSetValueEdit(:final targetId, exactValue: final value):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
         if (target.isClosingBracket) return _invalidTarget;
@@ -457,7 +458,7 @@ class JsonDocumentEditor {
 
       case JsonInsertEdit(
         :final parentId,
-        :final value,
+        exactValue: final value,
         :final key,
         :final index,
       ):
@@ -541,7 +542,7 @@ class JsonDocumentEditor {
       case JsonChangeTypeEdit(
         :final targetId,
         :final newKind,
-        :final initialValue,
+        exactInitialValue: final initialValue,
       ):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
@@ -585,7 +586,7 @@ class JsonDocumentEditor {
         final root = _document.root;
         if (root == null) return _nodeNotFound;
         return _prepareFragment(
-          _document.subtreeJsonValue(target),
+          _document.subtreeJsonValue(target, exactNumbers: true),
           rootId: root.id,
           rootKey: root.key,
           baseDepth: root.depth,
@@ -710,7 +711,7 @@ class JsonDocumentEditor {
     JsonNodeKind.object => value is Map,
     JsonNodeKind.array => value is List,
     JsonNodeKind.string => value is String,
-    JsonNodeKind.number => value is num,
+    JsonNodeKind.number => value is num || value is JsonNumber,
     JsonNodeKind.boolean => value is bool,
     _ => false,
   };
@@ -842,7 +843,7 @@ class JsonDocumentEditor {
       if (edit.newKey == target.key) return target.id;
     } else if (edit is JsonChangeTypeEdit) {
       final target = _node(edit.targetId)!;
-      if (edit.newKind == target.kind && edit.initialValue == null) {
+      if (edit.newKind == target.kind && edit.exactInitialValue == null) {
         return target.id;
       }
     }
@@ -966,7 +967,7 @@ class JsonDocumentEditor {
       // metadata stay valid.
       _nodes[start] = target.copyWith(
         kind: fragment.first.kind,
-        value: fragment.first.value,
+        value: fragment.first.exactValue,
         hasNestedJson: false,
         subtreeEndIndex: -1,
         childCount: 0,
@@ -1098,7 +1099,7 @@ class JsonDocumentEditor {
       JsonNodeKind.nullValue => 0,
       JsonNodeKind.boolean =>
         a.value == b.value ? 0 : (a.value == false ? -1 : 1),
-      JsonNodeKind.number => (a.value as num).compareTo(b.value as num),
+      JsonNodeKind.number => compareJsonNumbers(a.exactValue!, b.exactValue!),
       JsonNodeKind.string || JsonNodeKind.circularReference => _stringValueOf(
         a,
       ).compareTo(_stringValueOf(b)),

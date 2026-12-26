@@ -1,13 +1,14 @@
 import 'dart:collection';
-import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import 'json_decoder.dart';
 import 'json_document_editor.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_encoder.dart';
 import 'json_node.dart';
+import 'json_number.dart';
 import 'json_parser.dart';
 import 'json_path.dart';
 import 'json_path_format.dart';
@@ -344,12 +345,17 @@ final class JsonDocument {
   /// `"[Circular Reference]"` sentinel used by [encodeNode], and non-finite
   /// numbers become `null`, matching JSON encoding.
   ///
+  /// Numbers are plain [num]s, so one that Dart cannot hold exactly is
+  /// rounded. Set [exactNumbers] to receive a [JsonNumber] for those instead;
+  /// passing such a value back to [JsonDocument.fromValue] or an edit keeps
+  /// every digit.
+  ///
   /// The conversion is iterative: values are rebuilt from the flat list with
   /// an explicit value stack, so deeply nested documents cannot overflow the
   /// call stack.
-  Object? toJson() {
+  Object? toJson({bool exactNumbers = false}) {
     if (_nodes.isEmpty) return null;
-    return _buildJsonValue(0, _nodes.length - 1);
+    return _buildJsonValue(0, _nodes.length - 1, exactNumbers);
   }
 
   /// Returns [node]'s subtree as Dart JSON values, with the same semantics
@@ -358,29 +364,29 @@ final class JsonDocument {
   /// A closing-bracket row resolves to the collection it closes. Malformed
   /// subtree bounds fall back to the node itself.
   @internal
-  Object? subtreeJsonValue(JsonNode node) {
+  Object? subtreeJsonValue(JsonNode node, {bool exactNumbers = false}) {
     var root = node;
     if (node.isClosingBracket && node.parentId != null) {
       root = nodeById(node.parentId!) ?? node;
     }
-    if (!root.isCollection) return _jsonValueOf(root);
+    if (!root.isCollection) return _jsonValueOf(root, exactNumbers);
     final end =
         root.subtreeEndIndex >= root.flatIndex &&
             root.subtreeEndIndex < _nodes.length
         ? root.subtreeEndIndex
         : root.flatIndex;
-    return _buildJsonValue(root.flatIndex, end);
+    return _buildJsonValue(root.flatIndex, end, exactNumbers);
   }
 
   /// Builds the JSON value for the inclusive node range `start`..`end`
   /// with the iterative value-stack algorithm used by [toJson].
-  Object? _buildJsonValue(int start, int end) {
+  Object? _buildJsonValue(int start, int end, bool exactNumbers) {
     final values = <_JsonValue>[];
     for (var i = end; i >= start; i--) {
       final node = _nodes[i];
       if (node.isClosingBracket) continue;
       if (!node.isCollection) {
-        values.add(_JsonValue(node.key, _jsonValueOf(node)));
+        values.add(_JsonValue(node.key, _jsonValueOf(node, exactNumbers)));
         continue;
       }
       final count = node.childCount;
@@ -389,9 +395,7 @@ final class JsonDocument {
       if (node.kind == JsonNodeKind.string) {
         // Nested-JSON string: re-serialize its (possibly edited) children
         // back into the string this node stands for.
-        final encoded = jsonEncode(
-          _nestedContainerSlice(node, values, remaining),
-        );
+        final encoded = decodeJson(encodeJsonNode(_nodes, node));
         values.length = remaining;
         values.add(_JsonValue(node.key, encoded));
         continue;
@@ -903,36 +907,6 @@ void _writeJqSegment(StringBuffer buffer, JsonNode node) {
   }
 }
 
-/// Builds the container a nested-JSON string node re-serializes to, from the
-/// converted children in `values[remaining .. values.length - 1]` (stored in
-/// reverse document order).
-Object _nestedContainerSlice(
-  JsonNode node,
-  List<_JsonValue> values,
-  int remaining,
-) {
-  var isObject = nestedStringOriginIsObject(node);
-  if (!isObject && node.value is! String) {
-    for (var k = values.length - 1; k >= remaining; k--) {
-      if (values[k].key != null) {
-        isObject = true;
-        break;
-      }
-    }
-  }
-  if (isObject) {
-    final map = <String, Object?>{};
-    for (var k = values.length - 1; k >= remaining; k--) {
-      final child = values[k];
-      map[child.key ?? ''] = child.value;
-    }
-    return map;
-  }
-  return <Object?>[
-    for (var k = values.length - 1; k >= remaining; k--) values[k].value,
-  ];
-}
-
 /// A converted JSON value paired with its object key (if any).
 class _JsonValue {
   const _JsonValue(this.key, this.value);
@@ -942,9 +916,9 @@ class _JsonValue {
 }
 
 /// Converts one node's payload to its Dart JSON representation.
-Object? _jsonValueOf(JsonNode node) {
+Object? _jsonValueOf(JsonNode node, bool exactNumbers) {
   if (node.isCircularReference) return '[Circular Reference]';
-  final value = node.value;
+  final value = exactNumbers ? node.exactValue : node.value;
   if (value is num && !value.isFinite) return null;
   return value;
 }

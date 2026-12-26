@@ -1,9 +1,9 @@
-import 'dart:convert';
-
 import 'package:meta/meta.dart';
 
+import 'json_decoder.dart';
 import 'json_document.dart';
 import 'json_node.dart';
+import 'json_number.dart';
 
 /// Default maximum nesting depth accepted by `JsonDocument.parse`.
 ///
@@ -65,11 +65,12 @@ JsonDocument parseJson(
   final fromString = decodeStringInput && input is String;
   Object? data = input;
   if (fromString) {
-    data = jsonDecode(data as String);
+    data = decodeJson(data as String);
   } else if (data != null &&
       data is! Map &&
       data is! List &&
       data is! num &&
+      data is! JsonNumber &&
       data is! bool &&
       data is! String) {
     throw ArgumentError(
@@ -270,7 +271,7 @@ JsonDocument parseJson(
 
     final kind = switch (value) {
       String() => JsonNodeKind.string,
-      num() => JsonNodeKind.number,
+      num() || JsonNumber() => JsonNodeKind.number,
       bool() => JsonNodeKind.boolean,
       null => JsonNodeKind.nullValue,
       _ => throw ArgumentError('Unsupported JSON value: ${value.runtimeType}.'),
@@ -399,7 +400,7 @@ Object? _tryDecodeNestedJsonString(String value, int maxLength) {
     candidate = trimmed;
   }
   try {
-    final decoded = jsonDecode(candidate);
+    final decoded = decodeJson(candidate);
     return (decoded is Map || decoded is List) ? decoded : null;
   } on FormatException {
     return null;

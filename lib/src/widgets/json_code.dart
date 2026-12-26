@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
@@ -14,10 +13,13 @@ import '../controller/json_pane_binding.dart';
 import '../controller/json_document_controller.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
+import '../core/json_decoder.dart';
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_encoder.dart';
+import '../core/json_number.dart';
 import '../core/json_search_options.dart';
 import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
@@ -1810,10 +1812,9 @@ class _JsonCodeState extends State<JsonCode> {
   ///
   /// Equivalent to `jsonEncode(a) == jsonEncode(b)` for values produced by
   /// `jsonDecode`, without materializing either encoding: object entries are
-  /// compared in insertion order, and numbers by kind so `1` and `1.0` stay
-  /// different (`1` vs `1.0`) and `-0.0` stays different from `0.0`.
-  /// Iterative and allocation-free per node (two explicit stacks), so a deep
-  /// or large draft never recurses.
+  /// compared in insertion order, and numbers as written, so `1`, `1.0`, and
+  /// `1.00` all differ. Iterative (two explicit stacks), so a deep or large
+  /// draft never recurses.
   static bool _sameJsonValue(Object? a, Object? b) {
     final left = <Object?>[a];
     final right = <Object?>[b];
@@ -1844,20 +1845,7 @@ class _JsonCodeState extends State<JsonCode> {
         }
         continue;
       }
-      if (x is num) {
-        if (y is! num) return false;
-        if (x is int) {
-          if (y is! int || x != y) return false;
-        } else {
-          if (y is! double ||
-              x != y ||
-              (x == 0 && x.isNegative != y.isNegative)) {
-            return false;
-          }
-        }
-        continue;
-      }
-      if (x != y) return false;
+      if (!sameExactScalar(x, y)) return false;
     }
     return true;
   }
@@ -2061,7 +2049,7 @@ class _JsonCodeState extends State<JsonCode> {
     if (cached != null && identical(cached.source, source)) {
       return cached.value;
     }
-    final value = source.toJson();
+    final value = source.toJson(exactNumbers: true);
     _baselineValueCache = (source: source, value: value);
     return value;
   }
@@ -2137,19 +2125,10 @@ class _JsonCodeState extends State<JsonCode> {
     if (pretty != null) {
       // Format/Minify operate on local draft text only, including stale
       // drafts; they never touch the document.
-      final String encoded;
-      try {
-        encoded = pretty
-            ? JsonEncoder.withIndent(_codeIndent).convert(decoded)
-            : jsonEncode(decoded);
-      } on JsonUnsupportedObjectError {
-        setState(() => _error = strings.edit.invalidNumber);
-        _saveDraft();
-        return JsonCodeDraftResult.failure(
-          JsonCodeDraftFailure.unsupportedValue,
-          message: _error,
-        );
-      }
+      final encoded = encodeJsonValue(
+        decoded,
+        indent: pretty ? _codeIndent : null,
+      );
       final formatted = TextEditingValue(
         text: encoded,
         selection: const TextSelection.collapsed(offset: 0),
@@ -2327,7 +2306,7 @@ class _JsonCodeState extends State<JsonCode> {
     JsonCodePerfCounters.syntaxDecodes++;
     JsonCodePerfCounters.time('syntaxDecode', () {
       try {
-        value = jsonDecode(draft);
+        value = decodeJson(draft);
       } on FormatException catch (e) {
         valid = false;
         errorOffset = e.offset;

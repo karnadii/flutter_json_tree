@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'json_number.dart';
+
 /// Maximum number of depths that can be represented in an
 /// `ancestorGuideMask`.
 ///
@@ -72,7 +74,7 @@ final class JsonNode {
     this.key,
     this.arrayIndex,
     required this.kind,
-    this.value,
+    Object? value,
     required this.depth,
     required this.path,
     this.parentId,
@@ -83,6 +85,7 @@ final class JsonNode {
     this.ancestorGuideMask = 0,
     bool closesObject = false,
   }) : _flatIndex = flatIndex, // ignore: prefer_initializing_formals
+       exactValue = value,
        _flags =
            (hasNestedJson ? _flagHasNestedJson : 0) |
            (hasNextSibling ? _flagHasNextSibling : 0) |
@@ -128,11 +131,22 @@ final class JsonNode {
 
   /// The primitive payload, or `null` for plain collections and special kinds.
   ///
+  /// A number that Dart cannot hold exactly is returned as the nearest [num];
+  /// [numberText] has its exact text.
+  ///
   /// For a string node with [hasNestedJson], this holds the original string
   /// from when the node was parsed; if its decoded children are later edited,
   /// this property keeps the pre-edit string while encoding (`encodeNode` /
   /// `toJson`) reflects the edited children.
-  final Object? value;
+  Object? get value => plainScalar(exactValue);
+
+  /// Like [value], with a [JsonNumber] where a [num] would lose digits.
+  @internal
+  final Object? exactValue;
+
+  /// A number exactly as written in the document, for example `1.50` or
+  /// `12345678901234567890`; `null` for every other kind.
+  String? get numberText => kind == JsonNodeKind.number ? '$exactValue' : null;
 
   /// Nesting depth (0 for the root).
   final int depth;
@@ -282,7 +296,7 @@ final class JsonNode {
         ? this.arrayIndex
         : arrayIndex as int?;
     final nextKind = kind ?? this.kind;
-    final nextValue = identical(value, _unset) ? this.value : value;
+    final nextValue = identical(value, _unset) ? exactValue : value;
     final nextDepth = depth ?? this.depth;
     final nextPath = path ?? this.path;
     final nextParentId = identical(parentId, _unset)

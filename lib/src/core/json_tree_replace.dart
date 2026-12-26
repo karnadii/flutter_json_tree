@@ -4,6 +4,7 @@ import 'json_document.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_node.dart';
+import 'json_number.dart';
 import 'json_search_options.dart';
 import 'search_pattern.dart';
 
@@ -210,7 +211,7 @@ JsonTreeReplacementPlan buildReplacementEdits({
           text = node.value as String;
         case JsonNodeKind.number:
         case JsonNodeKind.boolean:
-          text = '${node.value}';
+          text = '${node.exactValue}';
         case JsonNodeKind.nullValue:
           text = 'null';
         default:
@@ -262,17 +263,14 @@ JsonTreeReplacementPlan buildReplacementEdits({
 /// Sentinel for a replacement text that cannot represent the node's kind.
 const Object _invalidPrimitive = Object();
 
-final RegExp _jsonNumberPattern = RegExp(
-  r'^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$',
-);
-
 /// Parses [text] as a primitive of [kind], or returns [_invalidPrimitive].
 Object? _coercePrimitive(JsonNodeKind kind, String text) {
   switch (kind) {
     case JsonNodeKind.number:
-      if (!_jsonNumberPattern.hasMatch(text)) return _invalidPrimitive;
-      final value = num.tryParse(text);
-      if (value == null || !value.isFinite) return _invalidPrimitive;
+      final value = tryParseExactJsonNumber(text);
+      if (value == null || !(plainScalar(value)! as num).isFinite) {
+        return _invalidPrimitive;
+      }
       return value;
     case JsonNodeKind.boolean:
       if (text == 'true') return true;
