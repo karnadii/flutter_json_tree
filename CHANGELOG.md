@@ -1,4 +1,4 @@
-## Unreleased
+## 0.7.2
 
 - **Exact numbers**: numbers a Dart `num` cannot hold keep their source text. `12345678901234567890`, `1.10`, `1e2`, and `1e400` are now shown, searched, edited, copied, and saved exactly as written in every view, also on the web. Before, opening and saving a document rewrote them (`12345678901234567000.0`, `1.1`, `100.0`, `null`).
   - `JsonNode.numberText` returns the exact text. `JsonNode.value` still returns the nearest `num`.
