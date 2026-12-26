@@ -3,8 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph, RenderProxyBox;
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
@@ -1732,7 +1731,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             leadingCheckbox,
           ],
           SizedBox(width: contentGap),
-          Expanded(child: middleContent),
+          Expanded(
+            child: widget.enableTextSelection
+                ? _SelectableRowText(child: middleContent)
+                : middleContent,
+          ),
         ],
       ),
     );
@@ -2489,4 +2492,74 @@ class _TokenHighlightPainter extends CustomPainter {
       borderColor != old.borderColor ||
       borderWidth != old.borderWidth ||
       radius != old.radius;
+}
+
+/// Ends the row's text with a line break when a text selection runs past it.
+///
+/// Rows are separate paragraphs, so copying across them would otherwise run
+/// their text together.
+class _SelectableRowText extends StatefulWidget {
+  const _SelectableRowText({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SelectableRowText> createState() => _SelectableRowTextState();
+}
+
+class _SelectableRowTextState extends State<_SelectableRowText> {
+  final _delegate = _RowSelectionDelegate();
+
+  @override
+  void dispose() {
+    _delegate.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SelectionContainer(delegate: _delegate, child: widget.child);
+}
+
+class _RowSelectionDelegate extends StaticSelectionContainerDelegate {
+  /// Whether each selection edge lies below this row.
+  bool _startBelow = false;
+  bool _endBelow = false;
+
+  @override
+  SelectionResult handleSelectionEdgeUpdate(SelectionEdgeUpdateEvent event) {
+    final toLocal = Matrix4.tryInvert(getTransformTo(null));
+    final below =
+        toLocal != null &&
+        hasSize &&
+        MatrixUtils.transformPoint(toLocal, event.globalPosition).dy >
+            containerSize.height;
+    if (event.type == SelectionEventType.startEdgeUpdate) {
+      _startBelow = below;
+    } else {
+      _endBelow = below;
+    }
+    return super.handleSelectionEdgeUpdate(event);
+  }
+
+  @override
+  SelectionResult handleSelectAll(SelectAllSelectionEvent event) {
+    _startBelow = false;
+    _endBelow = true;
+    return super.handleSelectAll(event);
+  }
+
+  @override
+  SelectionResult handleClearSelection(ClearSelectionEvent event) {
+    _startBelow = false;
+    _endBelow = false;
+    return super.handleClearSelection(event);
+  }
+
+  @override
+  SelectedContent? getSelectedContent() {
+    final content = super.getSelectedContent();
+    if (content == null || _startBelow == _endBelow) return content;
+    return SelectedContent(plainText: '${content.plainText}\n');
+  }
 }

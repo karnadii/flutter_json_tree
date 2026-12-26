@@ -7,6 +7,10 @@
 - **Repeated keys are reported**: `{"a": 1, "a": 2}` opens as `{"a": 2}`, and until now nothing said that a value was dropped. Every view now shows a dismissible warning with the first repeated key and its line, and the Code status bar marks a key repeated while typing. `JsonDocument.duplicateKeys` lists them as `JsonDuplicateKey` for apps that want to ask before saving. New strings: `duplicateKey`, `duplicateKeyTemplate`, `duplicateKeysTemplate`.
 - **Edits survive a parent rebuild**: `JsonTree(data: {'a': 1}, readOnly: false)` threw away edits, undo history, and expansion each time its parent rebuilt, because the new map was a different instance. Data that equals the previous data, or the document reported by `onChanged`, no longer reloads. This matches what the `.source` constructors did for equal text. To reset to the original data, change the widget's `key`.
 - Owned widgets now apply `maxParseDepth` and `maxParseNodes` to later edits too, not only to the first load.
+- **Copying from read-only Code**: text dragged over several lines came out on one line, and Select all copied only the lines on screen. The read-only view now uses the same text field as the editor, so mouse, keyboard, and touch selection copy the exact text, however long the document is. Its text is announced as a read-only text field.
+- **Selecting in large Code documents**: above 240 lines the first mouse drag did nothing, and a drag could not leave the part loaded into the text field. Dragging, double and triple click, Shift+click, and scrolling while dragging now work over the whole document. The touch menu's Copy, Cut, and Select all do too.
+- Switching `JsonCode` between read-only and editable keeps the scroll position.
+- Tree text selection (`enableTextSelection`) copies each row on its own line.
 
 ## 0.7.1
 

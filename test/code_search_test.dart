@@ -40,6 +40,16 @@ TextEditingController _findController(WidgetTester tester) => tester
     .widget<TextField>(find.byKey(const ValueKey('jsonFindField')))
     .controller!;
 
+/// The code as displayed, with folded content left out.
+String _shownText(WidgetTester tester) {
+  final field = find.byKey(const ValueKey('jsonCodeField'));
+  return tester
+      .widget<TextField>(field)
+      .controller!
+      .buildTextSpan(context: tester.element(field), withComposing: false)
+      .toPlainText();
+}
+
 void main() {
   group('text_search core', () {
     test('offsets are UTF-16 units across astral characters', () {
@@ -776,8 +786,8 @@ void main() {
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('jsonCodeFold-6')));
         await tester.pump();
-        expect(find.textContaining('needle'), findsNothing);
-        expect(find.textContaining('other'), findsNothing);
+        expect(_shownText(tester), isNot(contains('needle')));
+        expect(_shownText(tester), isNot(contains('other')));
         await tester.tap(find.text('Find'));
         await tester.pump();
         await tester.enterText(
@@ -789,8 +799,8 @@ void main() {
         await tester.pump();
         expect(find.text('1 of 1'), findsOneWidget);
         // The spanning match's fold opened; the unrelated fold stayed shut.
-        expect(find.textContaining('needle'), findsWidgets);
-        expect(find.textContaining('other'), findsNothing);
+        expect(_shownText(tester), contains('needle'));
+        expect(_shownText(tester), isNot(contains('other')));
       },
     );
   });

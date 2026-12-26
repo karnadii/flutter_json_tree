@@ -890,14 +890,23 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        String shownCode() {
+          final field = find.byKey(const ValueKey('jsonCodeField'));
+          return tester
+              .widget<TextField>(field)
+              .controller!
+              .buildTextSpan(
+                context: tester.element(field),
+                withComposing: false,
+              )
+              .toPlainText();
+        }
+
         final foldInkWell = find.byWidgetPredicate(
           (w) => w is InkWell && w.key == const ValueKey('jsonCodeFold-0'),
         );
         expect(foldInkWell, findsOneWidget);
-        expect(
-          find.textContaining('secret_value', findRichText: true),
-          findsOneWidget,
-        );
+        expect(shownCode(), contains('secret_value'));
 
         final innerRow = find.descendant(
           of: foldInkWell,
@@ -911,17 +920,11 @@ void main() {
 
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
-        expect(
-          find.textContaining('secret_value', findRichText: true),
-          findsNothing,
-        );
+        expect(shownCode(), isNot(contains('secret_value')));
 
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
         await tester.pumpAndSettle();
-        expect(
-          find.textContaining('secret_value', findRichText: true),
-          findsOneWidget,
-        );
+        expect(shownCode(), contains('secret_value'));
       },
     );
 

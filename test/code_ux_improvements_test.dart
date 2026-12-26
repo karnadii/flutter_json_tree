@@ -86,7 +86,7 @@ void main() {
         final scrollable = tester.state<ScrollableState>(
           find
               .descendant(
-                of: find.byKey(const ValueKey('jsonCodeEditorList')),
+                of: find.byKey(const ValueKey('jsonCodeList')),
                 matching: find.byType(Scrollable),
               )
               .first,
@@ -108,38 +108,6 @@ void main() {
 
         // Viewport must stay near the scrolled position, not jump to caret (0).
         expect(scrollable.position.pixels, greaterThan(1000));
-      },
-    );
-
-    testWidgets(
-      'view mode enables SelectionArea and excludes line-number gutter',
-      (tester) async {
-        final doc = JsonDocumentController()..loadValue({'alpha': 1});
-        final session = JsonCodeSession(document: doc);
-        addTearDown(() {
-          session.dispose();
-          doc.dispose();
-        });
-
-        await tester.pumpWidget(
-          _wrap(
-            JsonCode.controlled(
-              document: doc,
-              session: session,
-              readOnly: true,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.byType(SelectionArea), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(SelectionArea),
-            matching: find.byType(SelectionContainer),
-          ),
-          findsWidgets,
-        );
       },
     );
 
