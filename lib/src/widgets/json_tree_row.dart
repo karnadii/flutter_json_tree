@@ -505,7 +505,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   RowSpanDetails? _spanDetails;
   JsonNodeId? _emittedHoverScopeId;
   JsonNodeId? _lastTapNodeId;
-  int _lastTapMicros = 0;
+  Duration _lastTapTime = Duration.zero;
+  Duration _lastPointerTime = Duration.zero;
   Offset? _lastTapPosition;
   Offset? _currentTapPosition;
   PointerDeviceKind? _lastPointerKind;
@@ -2010,7 +2011,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           },
           onTap: node.isCollection ? () => widget.onToggle(node) : null,
           child: Listener(
-            onPointerDown: (event) => _lastPointerKind = event.kind,
+            onPointerDown: (event) {
+              _lastPointerKind = event.kind;
+              _lastPointerTime = event.timeStamp;
+            },
             // One plain detector per row: an invisible InkWell here built a
             // focus node, actions, hover region, and a second detector for
             // every row on every scroll frame.
@@ -2263,7 +2267,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final ctrl = keyboard.isControlPressed || keyboard.isMetaPressed;
     final shift = keyboard.isShiftPressed;
     final position = _currentTapPosition;
-    final now = DateTime.now().microsecondsSinceEpoch;
+    // The time of the press itself: a slow frame between two clicks must not
+    // turn a double click into two single ones.
+    final now = _lastPointerTime;
     final isDoubleTap =
         !widget.readOnly &&
         !widget.enableTextSelection &&
@@ -2272,18 +2278,17 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         position != null &&
         _lastTapNodeId == node.id &&
         _lastTapPosition != null &&
-        now - _lastTapMicros < kDoubleTapTimeout.inMicroseconds &&
+        now - _lastTapTime < kDoubleTapTimeout &&
         (_lastTapPosition! - position).distance < kDoubleTapSlop;
     if (isDoubleTap) {
       _lastTapNodeId = null;
       _lastTapPosition = null;
-      _lastTapMicros = 0;
       _handleDoubleTap(node, position);
       return;
     }
     _lastTapNodeId = node.id;
     _lastTapPosition = position;
-    _lastTapMicros = now;
+    _lastTapTime = now;
     if (widget.enableSelection && (ctrl || shift)) {
       // Modifier clicks never toggle collections; they only change
       // selection (range selection when Shift is held).

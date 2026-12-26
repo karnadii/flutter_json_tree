@@ -25,6 +25,9 @@ sealed class JsonEdit {
 final class JsonSetValueEdit extends JsonEdit {
   /// Creates an edit replacing [targetId]'s value with [value].
   ///
+  /// The target keeps its id. When a collection replaces a collection, so do
+  /// the entries found under the same key or at the same place in the array.
+  ///
   /// Collection payloads are deep-copied so later mutations of [value] cannot
   /// change the edit after construction.
   JsonSetValueEdit({required this.targetId, required Object? value})

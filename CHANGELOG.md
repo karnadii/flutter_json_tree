@@ -11,6 +11,8 @@
 - **Selecting in large Code documents**: above 240 lines the first mouse drag did nothing, and a drag could not leave the part loaded into the text field. Dragging, double and triple click, Shift+click, and scrolling while dragging now work over the whole document. The touch menu's Copy, Cut, and Select all do too.
 - Switching `JsonCode` between read-only and editable keeps the scroll position.
 - Tree text selection (`enableTextSelection`) copies each row on its own line.
+- **Folded rows stay folded after a Code edit**: Apply in Code, `setValue` on an object or array, paste over a value, and extracting a subtree gave every entry a new node id, so Tree expanded everything and lost its selection, and Table lost its place. Entries found again under the same key, or at the same place in an array, now keep their ids.
+- A double click on a Tree row is recognized by the time of the clicks, so it also works while the app is busy.
 
 ## 0.7.1
 
