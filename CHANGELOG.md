@@ -1,5 +1,11 @@
 ## Unreleased
 
+- **One name for one idea**: selection, row actions, search counters, and the mode toggle had different names per view. See the table in the [migration guide](MIGRATION.md#from-07-to-08). Old names keep working until 1.0.0 and show a deprecation warning.
+  - `JsonTableOptions.enableRowSelection` is `enableSelection`, and `JsonTreeOptions.showDefaultRowActions` is `showRowActions`.
+  - `JsonTableSession` uses the names of `JsonTreeSession`: `hasSelection`, `selectionCount`, `selectAll()`, `clearSelection()`, `duplicateSelected()`, `removeSelected()`, `encodeSelection()`.
+  - `JsonTreeSession` uses the names of the other sessions: `searchMatchCount`, `currentSearchMatchIndex`, `setFilterToMatches()`.
+  - `JsonModeToggle(viewMode:)` is `mode:`. `JsonTableOptions.onCopyValue` and `onCopyPath` give way to `onJsonCopied` and `onPathCopied`.
+  - `JsonCodeDraftResult.failure` and `JsonTableEditResult.failure` need a reason. Session members that only the views call are marked internal.
 - **A partial style follows the app**: `JsonEditorStyle(metrics: ...)` used the standalone light colors even in a dark app, and `JsonEditorStyle(palette: ...)` used desktop sizes on a phone. A part left out now comes from the registered `JsonEditorTheme`, then from the app's color scheme, platform, and window width. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the old look.
 - **Value types are easier to tell apart**: with the colors of the app, booleans were drawn in the error color and numbers looked like `null`. Strings, numbers, and booleans now keep the teal, blue, and orange of the standalone palette in a tone for the background, and every syntax color clears WCAG 4.5:1. Pass `string:`, `number:`, or `boolean:` to `JsonEditorPalette.fromColorScheme` for other colors.
 - The find field of Table and Code shows a search started with `session.search(...)`.

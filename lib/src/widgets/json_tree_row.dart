@@ -100,7 +100,7 @@ class JsonTreeRow extends StatefulWidget {
     this.isSticky = false,
     this.onStickyTap,
     this.allowValueTooltip = true,
-    this.showDefaultRowActions = true,
+    this.showRowActions = true,
     this.rowActionsBuilder,
     this.rowBuilder,
     this.valueBuilder,
@@ -277,7 +277,7 @@ class JsonTreeRow extends StatefulWidget {
   final bool allowValueTooltip;
 
   /// Whether default copy actions are shown.
-  final bool showDefaultRowActions;
+  final bool showRowActions;
 
   /// Extra row actions.
   final List<Widget> Function(BuildContext, JsonNode, Color)? rowActionsBuilder;
@@ -1321,7 +1321,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         height: widget.rowHeight,
         onCopyValue: _copyValue,
         onCopyPath: _copyPath,
-        showDefaultRowActions: widget.showDefaultRowActions,
+        showRowActions: widget.showRowActions,
         rowActionsBuilder: widget.rowActionsBuilder,
         copiedKind: _copiedKind,
         isEditable: widget.isEditable,

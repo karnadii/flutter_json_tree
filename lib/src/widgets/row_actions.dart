@@ -41,7 +41,7 @@ class JsonTreeRowActions extends StatelessWidget {
     required this.height,
     required this.onCopyValue,
     required this.onCopyPath,
-    this.showDefaultRowActions = true,
+    this.showRowActions = true,
     this.rowActionsBuilder,
     this.copiedKind,
     this.isEditable = false,
@@ -73,7 +73,7 @@ class JsonTreeRowActions extends StatelessWidget {
   final VoidCallback onCopyPath;
 
   /// Whether built-in copy buttons are shown.
-  final bool showDefaultRowActions;
+  final bool showRowActions;
 
   /// Extra custom actions.
   final List<Widget> Function(BuildContext, JsonNode, Color)? rowActionsBuilder;
@@ -147,7 +147,7 @@ class JsonTreeRowActions extends StatelessWidget {
 
     final editMode = onEdit != null || onInsert != null || onMore != null;
 
-    if (showDefaultRowActions) {
+    if (showRowActions) {
       if (editMode) {
         if (isNarrow) {
           if (onMore != null) {

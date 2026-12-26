@@ -313,7 +313,7 @@ class JsonTable extends StatefulWidget {
   final JsonEditorSaveCallback? onSave;
 
   /// Whether the built-in row-selection bar is shown while rows are
-  /// selected. Requires `JsonTableOptions.enableRowSelection`.
+  /// selected. Requires `JsonTableOptions.enableSelection`.
   ///
   /// Hiding it never disables selection state or shortcuts.
   final bool showSelectionBar;
@@ -781,8 +781,8 @@ class _JsonTableState extends State<JsonTable> {
       _resetEdit();
     }
     if (_sessionState != null &&
-        oldWidget.options.enableRowSelection &&
-        !widget.options.enableRowSelection) {
+        oldWidget.options.enableSelection &&
+        !widget.options.enableSelection) {
       _session.clearRowSelectionSilently();
     }
     if (_document != null &&
@@ -794,8 +794,8 @@ class _JsonTableState extends State<JsonTable> {
               widget.options.targetPath,
             ) ||
             oldWidget.options.maxColumns != widget.options.maxColumns ||
-            oldWidget.options.enableRowSelection !=
-                widget.options.enableRowSelection)) {
+            oldWidget.options.enableSelection !=
+                widget.options.enableSelection)) {
       _ensureDerived(_doc.document);
     }
   }
@@ -946,7 +946,7 @@ class _JsonTableState extends State<JsonTable> {
         _keyFilterMatchingRows == _session.filterToMatches &&
         _keyFlattenNested == widget.options.flattenNested &&
         _keyMaxColumns == widget.options.maxColumns &&
-        _keyEnableRowSelection == widget.options.enableRowSelection) {
+        _keyEnableRowSelection == widget.options.enableSelection) {
       return _derived!;
     }
     return _refreshDerived(document);
@@ -966,7 +966,7 @@ class _JsonTableState extends State<JsonTable> {
     _keyFilterMatchingRows = _session.filterToMatches;
     _keyFlattenNested = widget.options.flattenNested;
     _keyMaxColumns = widget.options.maxColumns;
-    _keyEnableRowSelection = widget.options.enableRowSelection;
+    _keyEnableRowSelection = widget.options.enableSelection;
   }
 
   /// Recomputes target, columns, sorted/displayed rows, search matches,
@@ -1100,13 +1100,13 @@ class _JsonTableState extends State<JsonTable> {
       rowCount: rows.length,
       displayedRowCount: displayedRows.length,
     );
-    if (widget.options.enableRowSelection) {
+    if (widget.options.enableSelection) {
       if (_lastSelectionTargetId != null &&
           _lastSelectionTargetId != target.id) {
         _session.clearRowSelectionSilently();
       }
       _lastSelectionTargetId = target.id;
-      if (_session.hasRowSelection || _session.selectionAnchorId != null) {
+      if (_session.hasSelection || _session.selectionAnchorId != null) {
         _session.intersectSelectionSilently({
           for (final row in displayedRows) row.id,
         });
@@ -2167,7 +2167,7 @@ class _JsonTableState extends State<JsonTable> {
           // again for its semantics, value, and label. No pass runs at all
           // when row selection is disabled, nothing is selected, or there
           // are no displayed rows.
-          final selectionEnabled = widget.options.enableRowSelection;
+          final selectionEnabled = widget.options.enableSelection;
           final selectedRowIds = selectionEnabled
               ? _session.selectedRowIds
               : const <JsonNodeId>{};
@@ -2215,7 +2215,7 @@ class _JsonTableState extends State<JsonTable> {
             (scaledFont * 1.6 + 16).ceilToDouble(),
           );
           final showCheckboxes =
-              widget.options.enableRowSelection &&
+              widget.options.enableSelection &&
               style.selectionIndicator == JsonEditorSelectionIndicator.checkbox;
           final indexWidth = math.max(
             widget.options.showRowActions ? 64.0 : _kTableIndexWidth,
@@ -2670,7 +2670,7 @@ class _JsonTableState extends State<JsonTable> {
                     onShowFullCellValue: _showFullCellValue,
                     onCopyValue: _copyValue,
                     onCopyPath: _copyPath,
-                    selectionEnabled: widget.options.enableRowSelection,
+                    selectionEnabled: widget.options.enableSelection,
                     showCheckboxes: showCheckboxes,
                     selectOnRowTap: widget.options.selectOnRowTap,
                     rowSelected: selectedRowIds.contains(row.id),
@@ -2685,7 +2685,7 @@ class _JsonTableState extends State<JsonTable> {
                         ? _identityForColumnId(currentSearchMatch!.columnId)
                         : null,
                     onRowTap: () {
-                      if (widget.options.enableRowSelection) {
+                      if (widget.options.enableSelection) {
                         _session.setSelectionAnchor(row.id);
                       }
                       if (_session.activeRowId != row.id) {
@@ -2895,11 +2895,11 @@ class _JsonTableState extends State<JsonTable> {
                         ),
                       )
                     else if (widget.showToolbar)
-                      if (widget.options.enableRowSelection &&
+                      if (widget.options.enableSelection &&
                           widget.showSelectionBar &&
                           widget.options.selectionBarPlacement ==
                               JsonEditorSelectionBarPlacement.toolbar &&
-                          _session.hasRowSelection &&
+                          _session.hasSelection &&
                           displayedRows.any(
                             (r) => _session.selectedRowIds.contains(r.id),
                           ))
@@ -3147,12 +3147,12 @@ class _JsonTableState extends State<JsonTable> {
                     else
                       Expanded(
                         child:
-                            widget.options.enableRowSelection &&
+                            widget.options.enableSelection &&
                                 widget.showSelectionBar &&
                                 widget.options.selectionBarPlacement ==
                                     JsonEditorSelectionBarPlacement.floating &&
                                 editing == null &&
-                                _session.hasRowSelection
+                                _session.hasSelection
                             ? Stack(
                                 children: [
                                   grid,
@@ -3178,7 +3178,7 @@ class _JsonTableState extends State<JsonTable> {
                               )
                             : grid,
                       ),
-                    if (widget.options.enableRowSelection &&
+                    if (widget.options.enableSelection &&
                         widget.showSelectionBar &&
                         (widget.options.selectionBarPlacement ==
                                 JsonEditorSelectionBarPlacement.docked ||
@@ -3186,7 +3186,7 @@ class _JsonTableState extends State<JsonTable> {
                                     JsonEditorSelectionBarPlacement.toolbar &&
                                 !widget.showToolbar)) &&
                         editing == null &&
-                        _session.hasRowSelection)
+                        _session.hasSelection)
                       _buildTableSelectionBar(
                         context,
                         style: style,
@@ -3751,7 +3751,7 @@ class _JsonTableState extends State<JsonTable> {
   /// Toggles selection of a row checkbox; Shift extends from the anchor
   /// in displayed order.
   void _onRowCheckboxChanged(JsonNode row, bool shift, {bool replace = false}) {
-    if (!widget.options.enableRowSelection) return;
+    if (!widget.options.enableSelection) return;
     _clearNoticeAndMutate(() {
       if (shift && _session.selectionAnchorId != null) {
         final anchorIndex = _lastDisplayedRows.indexWhere(
@@ -3782,22 +3782,22 @@ class _JsonTableState extends State<JsonTable> {
   /// Header checkbox: selects every filtered (displayed) row, or clears
   /// the selection when every displayed row is already selected.
   void _toggleSelectAllFiltered() {
-    if (!widget.options.enableRowSelection) return;
+    if (!widget.options.enableSelection) return;
     _clearNoticeAndMutate(() {
       final displayed = _lastDisplayedRows;
       if (_headerCheckboxAllSelected(displayed)) {
-        _session.clearRowSelection();
+        _session.clearSelection();
       } else {
-        _session.selectAllDisplayedRows();
+        _session.selectAll();
       }
     });
   }
 
   /// Selects every currently displayed row (the headless
-  /// [JsonTableSession.selectAllDisplayedRows] handler and the
+  /// [JsonTableSession.selectAll] handler and the
   /// selection bar's Select all action).
   void _selectAllDisplayedRowsFromSession() {
-    if (!widget.options.enableRowSelection) return;
+    if (!widget.options.enableSelection) return;
     _session.selectRows([for (final row in _lastDisplayedRows) row.id]);
   }
 
@@ -3853,10 +3853,10 @@ class _JsonTableState extends State<JsonTable> {
 
   /// Copies the selected full row objects as a JSON array, in display
   /// order (also for a single row), via
-  /// [JsonTableSession.encodeSelectedRows] — the same text headless
+  /// [JsonTableSession.encodeSelection] — the same text headless
   /// Copy actions produce.
   Future<bool> _copySelectedRows() async {
-    final text = _session.encodeSelectedRows(indent: widget.options.copyIndent);
+    final text = _session.encodeSelection(indent: widget.options.copyIndent);
     if (text == null) return false;
     if (!await _writeClipboard(text)) return false;
     widget.onJsonCopied?.call(text);
@@ -3902,7 +3902,7 @@ class _JsonTableState extends State<JsonTable> {
   /// Duplicates every selected displayed row as one atomic edit.
   ///
   /// The selection bar's Duplicate action and
-  /// [JsonTableSession.duplicateSelectedRows] share this handler.
+  /// [JsonTableSession.duplicateSelected] share this handler.
   JsonTableEditResult _duplicateSelectedRowsFromSession() {
     if (widget.readOnly) {
       return const JsonTableEditResult.failure(JsonTableEditFailure.readOnly);
@@ -3947,7 +3947,7 @@ class _JsonTableState extends State<JsonTable> {
   /// Removes every selected displayed row as one atomic edit.
   ///
   /// The selection bar's Remove action and
-  /// [JsonTableSession.removeSelectedRows] share this handler.
+  /// [JsonTableSession.removeSelected] share this handler.
   JsonTableEditResult _removeSelectedRowsFromSession() {
     if (widget.readOnly) {
       return const JsonTableEditResult.failure(JsonTableEditFailure.readOnly);
@@ -3985,7 +3985,7 @@ class _JsonTableState extends State<JsonTable> {
       );
     }
     _noticeMessage = null;
-    _session.clearRowSelection();
+    _session.clearSelection();
     setState(() {});
     return JsonTableEditResult.success(count: rows.length, editResult: result);
   }
@@ -3995,15 +3995,15 @@ class _JsonTableState extends State<JsonTable> {
   /// built-in bars run the identical code paths.
   JsonPaneBinding _registerSessionHandlers(JsonTableSession session) {
     return session.registerHeadlessHandlers(
-      encodeSelectedRows: _encodeSelectedRowsFromSession,
+      encodeSelection: _encodeSelectedRowsFromSession,
       encodeActiveRow: _encodeActiveRowFromSession,
       copyTargetText: _copyTargetTextFromSession,
       selectTarget: _selectTargetFromSession,
       replaceCurrent: _replaceCurrentFromSession,
       replaceAll: _replaceAllFromSession,
-      duplicateSelectedRows: _duplicateSelectedRowsFromSession,
-      removeSelectedRows: _removeSelectedRowsFromSession,
-      selectAllDisplayedRows: _selectAllDisplayedRowsFromSession,
+      duplicateSelected: _duplicateSelectedRowsFromSession,
+      removeSelected: _removeSelectedRowsFromSession,
+      selectAll: _selectAllDisplayedRowsFromSession,
       undo: ({required bool redo}) => _undoFromSession(redo: redo),
       canUndo: _canUndoFromSession,
       canRedo: _canRedoFromSession,
@@ -4122,7 +4122,7 @@ class _JsonTableState extends State<JsonTable> {
                       action(
                         icon: style.icons.selectAll,
                         label: strings.selectAll,
-                        onPressed: () => _session.selectAllDisplayedRows(),
+                        onPressed: () => _session.selectAll(),
                       ),
                       const SizedBox(width: 4),
                       action(
@@ -4138,14 +4138,14 @@ class _JsonTableState extends State<JsonTable> {
                         action(
                           icon: style.icons.duplicate,
                           label: strings.edit.duplicate,
-                          onPressed: _session.duplicateSelectedRows,
+                          onPressed: _session.duplicateSelected,
                         ),
                         const SizedBox(width: 4),
                         action(
                           icon: style.icons.remove,
                           label: strings.edit.remove,
                           destructive: true,
-                          onPressed: _session.removeSelectedRows,
+                          onPressed: _session.removeSelected,
                         ),
                       ],
                       const SizedBox(width: 2),
@@ -4155,7 +4155,7 @@ class _JsonTableState extends State<JsonTable> {
                         size: barSize,
                         style: style,
                         onPressed: () => _clearNoticeAndMutate(
-                          () => _session.clearRowSelection(),
+                          () => _session.clearSelection(),
                         ),
                       ),
                     ],
@@ -4207,11 +4207,11 @@ class _JsonTableState extends State<JsonTable> {
         displayedRows: List<JsonNode>.unmodifiable(displayedRows),
         selectedRows: List<JsonNode>.unmodifiable(rows),
         copySelection: () => unawaited(_copySelectedRows()),
-        selectAll: () => _session.selectAllDisplayedRows(),
+        selectAll: () => _session.selectAll(),
         clearSelection: () =>
-            _clearNoticeAndMutate(() => _session.clearRowSelection()),
-        duplicateSelection: editable ? _session.duplicateSelectedRows : null,
-        removeSelection: editable ? _session.removeSelectedRows : null,
+            _clearNoticeAndMutate(() => _session.clearSelection()),
+        duplicateSelection: editable ? _session.duplicateSelected : null,
+        removeSelection: editable ? _session.removeSelected : null,
         placement: placement,
         style: style,
         strings: strings,
@@ -4400,7 +4400,7 @@ class _JsonTableState extends State<JsonTable> {
   }) {
     final doc = _doc;
     var selectedCount = 0;
-    if (_session.hasRowSelection) {
+    if (_session.hasSelection) {
       final selected = _session.selectedRowIds;
       for (final row in displayedRows) {
         if (selected.contains(row.id)) selectedCount++;

@@ -62,7 +62,9 @@ final class JsonTreeOptions {
     this.indentWidth,
     this.initialExpandDepth,
     this.chunkSize,
-    this.showDefaultRowActions = true,
+    bool showRowActions = true,
+    @Deprecated('Use showRowActions. Will be removed in 1.0.0.')
+    bool? showDefaultRowActions,
     this.rowActionsBuilder,
     this.rowBuilder,
     this.valueBuilder,
@@ -95,7 +97,8 @@ final class JsonTreeOptions {
     this.editorPresentation = JsonTreeEditorPresentation.auto,
     this.valueEditorBuilder,
     this.noMatchesBuilder,
-  }) : assert(maxRowWidth > 0, 'maxRowWidth must be positive'),
+  }) : showRowActions = showDefaultRowActions ?? showRowActions,
+       assert(maxRowWidth > 0, 'maxRowWidth must be positive'),
        assert(maxStickyParents >= 0, 'maxStickyParents must not be negative'),
        assert(
          chunkSize == null || chunkSize >= 1,
@@ -128,7 +131,11 @@ final class JsonTreeOptions {
   final int? chunkSize;
 
   /// Whether built-in copy row actions are shown.
-  final bool showDefaultRowActions;
+  final bool showRowActions;
+
+  /// The old name of [showRowActions].
+  @Deprecated('Use showRowActions. Will be removed in 1.0.0.')
+  bool get showDefaultRowActions => showRowActions;
 
   /// Extra row actions.
   final JsonTreeRowActionsBuilder? rowActionsBuilder;
@@ -257,6 +264,8 @@ final class JsonTreeOptions {
     ValueGetter<double?>? indentWidth,
     ValueGetter<int?>? initialExpandDepth,
     ValueGetter<int?>? chunkSize,
+    bool? showRowActions,
+    @Deprecated('Use showRowActions. Will be removed in 1.0.0.')
     bool? showDefaultRowActions,
     ValueGetter<JsonTreeRowActionsBuilder?>? rowActionsBuilder,
     ValueGetter<JsonTreeRowBuilder?>? rowBuilder,
@@ -298,8 +307,8 @@ final class JsonTreeOptions {
           ? this.initialExpandDepth
           : initialExpandDepth(),
       chunkSize: chunkSize == null ? this.chunkSize : chunkSize(),
-      showDefaultRowActions:
-          showDefaultRowActions ?? this.showDefaultRowActions,
+      showRowActions:
+          showRowActions ?? showDefaultRowActions ?? this.showRowActions,
       rowActionsBuilder: rowActionsBuilder == null
           ? this.rowActionsBuilder
           : rowActionsBuilder(),
@@ -360,7 +369,7 @@ final class JsonTreeOptions {
           indentWidth == other.indentWidth &&
           initialExpandDepth == other.initialExpandDepth &&
           chunkSize == other.chunkSize &&
-          showDefaultRowActions == other.showDefaultRowActions &&
+          showRowActions == other.showRowActions &&
           rowActionsBuilder == other.rowActionsBuilder &&
           rowBuilder == other.rowBuilder &&
           valueBuilder == other.valueBuilder &&
@@ -400,7 +409,7 @@ final class JsonTreeOptions {
     indentWidth,
     initialExpandDepth,
     chunkSize,
-    showDefaultRowActions,
+    showRowActions,
     rowActionsBuilder,
     rowBuilder,
     valueBuilder,
@@ -534,7 +543,9 @@ final class JsonTableOptions {
     this.maxColumns = 24,
     this.flattenNested = true,
     this.targetPath,
-    this.enableRowSelection = false,
+    bool enableSelection = false,
+    @Deprecated('Use enableSelection. Will be removed in 1.0.0.')
+    bool? enableRowSelection,
     this.selectOnRowTap = false,
     this.showRowActions = true,
     this.rowActionsVisibility = JsonEditorRowActionsVisibility.hoverOrFocus,
@@ -542,12 +553,15 @@ final class JsonTableOptions {
     this.showColorSwatches = true,
     this.showDateTimeIcons = true,
     this.valueTyping = JsonValueTyping.preserve,
+    @Deprecated('Use JsonTable.onJsonCopied. Will be removed in 1.0.0.')
     this.onCopyValue,
+    @Deprecated('Use JsonTable.onPathCopied. Will be removed in 1.0.0.')
     this.onCopyPath,
     this.copyIndent,
     this.copyPathFormats = const [JsonPathFormat.jsonPath],
     this.selectionBarPlacement = JsonEditorSelectionBarPlacement.toolbar,
-  }) : assert(maxColumns >= 1, 'maxColumns must be at least 1'),
+  }) : enableSelection = enableRowSelection ?? enableSelection,
+       assert(maxColumns >= 1, 'maxColumns must be at least 1'),
        assert(columnWidth > 0, 'columnWidth must be positive');
 
   /// Data column width in logical pixels, with a 64 pixel minimum applied
@@ -582,11 +596,15 @@ final class JsonTableOptions {
   /// `JsonTableSession`, kept through sorting, intersected with remaining rows
   /// when filtering changes, and cleared when the target array changes or on a
   /// fresh load.
-  final bool enableRowSelection;
+  final bool enableSelection;
+
+  /// The old name of [enableSelection].
+  @Deprecated('Use enableSelection. Will be removed in 1.0.0.')
+  bool get enableRowSelection => enableSelection;
 
   /// Whether a plain tap on a row selects it instead of starting a cell edit.
   ///
-  /// Requires [enableRowSelection].
+  /// Requires [enableSelection].
   final bool selectOnRowTap;
 
   /// Whether each row shows hover/focus row actions.
@@ -615,12 +633,14 @@ final class JsonTableOptions {
   /// How to interpret primitive cell input. New properties always infer.
   final JsonValueTyping valueTyping;
 
-  /// Copies a row node's value/subtree; the table copies to the system
-  /// clipboard itself when omitted (and no `onJsonCopied` is supplied).
+  /// Handles copying a value in place of the table, which then writes
+  /// nothing to the clipboard.
+  @Deprecated('Use JsonTable.onJsonCopied. Will be removed in 1.0.0.')
   final ValueChanged<JsonNode>? onCopyValue;
 
-  /// Copies a row node's path; the table copies to the system clipboard
-  /// itself when omitted (and no `onPathCopied` is supplied).
+  /// Handles copying a path in place of the table, which then writes
+  /// nothing to the clipboard.
+  @Deprecated('Use JsonTable.onPathCopied. Will be removed in 1.0.0.')
   final ValueChanged<JsonNode>? onCopyPath;
 
   /// Optional indentation string used when copying JSON values.
@@ -639,7 +659,7 @@ final class JsonTableOptions {
 
   /// Where the built-in row-selection bar is placed when shown.
   ///
-  /// Requires [enableRowSelection] and `JsonTable.showSelectionBar` (the
+  /// Requires [enableSelection] and `JsonTable.showSelectionBar` (the
   /// visibility flag and builder live on the widget).
   final JsonEditorSelectionBarPlacement selectionBarPlacement;
 
@@ -654,6 +674,8 @@ final class JsonTableOptions {
     int? maxColumns,
     bool? flattenNested,
     ValueGetter<List<Object>?>? targetPath,
+    bool? enableSelection,
+    @Deprecated('Use enableSelection. Will be removed in 1.0.0.')
     bool? enableRowSelection,
     bool? selectOnRowTap,
     bool? showRowActions,
@@ -662,7 +684,9 @@ final class JsonTableOptions {
     bool? showColorSwatches,
     bool? showDateTimeIcons,
     JsonValueTyping? valueTyping,
+    @Deprecated('Use JsonTable.onJsonCopied. Will be removed in 1.0.0.')
     ValueGetter<ValueChanged<JsonNode>?>? onCopyValue,
+    @Deprecated('Use JsonTable.onPathCopied. Will be removed in 1.0.0.')
     ValueGetter<ValueChanged<JsonNode>?>? onCopyPath,
     ValueGetter<String?>? copyIndent,
     List<JsonPathFormat>? copyPathFormats,
@@ -673,7 +697,8 @@ final class JsonTableOptions {
       maxColumns: maxColumns ?? this.maxColumns,
       flattenNested: flattenNested ?? this.flattenNested,
       targetPath: targetPath == null ? this.targetPath : targetPath(),
-      enableRowSelection: enableRowSelection ?? this.enableRowSelection,
+      enableSelection:
+          enableSelection ?? enableRowSelection ?? this.enableSelection,
       selectOnRowTap: selectOnRowTap ?? this.selectOnRowTap,
       showRowActions: showRowActions ?? this.showRowActions,
       rowActionsVisibility: rowActionsVisibility ?? this.rowActionsVisibility,
@@ -698,7 +723,7 @@ final class JsonTableOptions {
           maxColumns == other.maxColumns &&
           flattenNested == other.flattenNested &&
           listEquals(targetPath, other.targetPath) &&
-          enableRowSelection == other.enableRowSelection &&
+          enableSelection == other.enableSelection &&
           selectOnRowTap == other.selectOnRowTap &&
           showRowActions == other.showRowActions &&
           rowActionsVisibility == other.rowActionsVisibility &&
@@ -718,7 +743,7 @@ final class JsonTableOptions {
     maxColumns,
     flattenNested,
     targetPath == null ? null : Object.hashAll(targetPath!),
-    enableRowSelection,
+    enableSelection,
     selectOnRowTap,
     showRowActions,
     rowActionsVisibility,

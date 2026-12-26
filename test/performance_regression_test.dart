@@ -703,7 +703,7 @@ void main() {
     });
 
     testWidgets(
-      'encodeSelectedRows formats compact and indented JSON arrays consistently',
+      'encodeSelection formats compact and indented JSON arrays consistently',
       (tester) async {
         final controller = JsonDocumentController()
           ..loadValue([
@@ -721,7 +721,7 @@ void main() {
             JsonTable.controlled(
               document: controller,
               session: session,
-              options: const JsonTableOptions(enableRowSelection: true),
+              options: const JsonTableOptions(enableSelection: true),
             ),
           ),
         );
@@ -732,11 +732,11 @@ void main() {
         await tester.pump();
 
         expect(
-          session.encodeSelectedRows(indent: ''),
+          session.encodeSelection(indent: ''),
           '[\n{\n"id": 1,\n"name": "alpha"\n}\n]',
         );
         expect(
-          session.encodeSelectedRows(indent: '  '),
+          session.encodeSelection(indent: '  '),
           '[\n  {\n    "id": 1,\n    "name": "alpha"\n  }\n]',
         );
       },
@@ -761,18 +761,18 @@ void main() {
         'hello',
         options: const JsonSearchOptions(caseSensitive: true),
       );
-      expect(session.visibleMatchCount, 1);
+      expect(session.searchMatchCount, 1);
 
       session.setSearchOptions(const JsonSearchOptions(caseSensitive: false));
-      expect(session.visibleMatchCount, 2);
+      expect(session.searchMatchCount, 2);
 
       session.setSearchOptions(const JsonSearchOptions(caseSensitive: true));
-      expect(session.visibleMatchCount, 1);
+      expect(session.searchMatchCount, 1);
 
       session.clearSearch();
       session.setSearchOptions(const JsonSearchOptions(caseSensitive: false));
       session.search('world');
-      expect(session.visibleMatchCount, 1);
+      expect(session.searchMatchCount, 1);
     });
 
     test(

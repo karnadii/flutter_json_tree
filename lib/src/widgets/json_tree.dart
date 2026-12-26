@@ -1345,8 +1345,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (_measuredRowHeight != null &&
         _measuredTextScaler == scaler &&
         _measuredTextDirection == direction &&
-        _measuredShowDefaultRowActions ==
-            widget.options.showDefaultRowActions &&
+        _measuredShowDefaultRowActions == widget.options.showRowActions &&
         identical(
           _measuredRowActionsBuilder,
           widget.options.rowActionsBuilder,
@@ -1380,7 +1379,7 @@ class _JsonTreeState extends State<JsonTree> {
       math.max(textHeight, iconSize),
       math.max(
         selectionExtent,
-        (widget.options.showDefaultRowActions ||
+        (widget.options.showRowActions ||
                 widget.options.rowActionsBuilder != null)
             ? actionExtent
             : 0.0,
@@ -1395,7 +1394,7 @@ class _JsonTreeState extends State<JsonTree> {
     _measuredTextStyle = textStyle;
     _measuredTextScaler = scaler;
     _measuredTextDirection = direction;
-    _measuredShowDefaultRowActions = widget.options.showDefaultRowActions;
+    _measuredShowDefaultRowActions = widget.options.showRowActions;
     _measuredRowActionsBuilder = widget.options.rowActionsBuilder;
     _measuredEnableSelection = widget.options.enableSelection;
     _measuredSelectionIndicator = _style.selectionIndicator;
@@ -1425,7 +1424,7 @@ class _JsonTreeState extends State<JsonTree> {
     final direction = Directionality.of(context);
     final enableSelection = widget.options.enableSelection;
     final showRowActions =
-        widget.options.showDefaultRowActions ||
+        widget.options.showRowActions ||
         widget.options.rowActionsBuilder != null;
     final maxWidth = widget.options.maxRowWidth;
     final format = widget.options.format;
@@ -5322,7 +5321,7 @@ class _JsonTreeState extends State<JsonTree> {
       onNextMatch: controller.nextMatch,
       onPreviousMatch: controller.previousMatch,
       onClearSearch: controller.clearSearch,
-      showDefaultRowActions: false,
+      showRowActions: false,
       rowActionsBuilder: null,
       readOnly: widget.readOnly,
       rowBuilder: widget.options.rowBuilder,
@@ -5625,8 +5624,7 @@ class _JsonTreeState extends State<JsonTree> {
                       onClearSearch: controller.clearSearch,
                       onLinkTap: widget.options.onLinkTap,
                       onNodeTap: widget.options.onNodeTap,
-                      showDefaultRowActions:
-                          widget.options.showDefaultRowActions,
+                      showRowActions: widget.options.showRowActions,
                       rowActionsBuilder: widget.options.rowActionsBuilder,
                       rowBuilder: widget.options.rowBuilder,
                       hasCustomValueBuilder:

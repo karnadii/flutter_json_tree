@@ -419,9 +419,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           child: Text(
-                            _controller.visibleMatchCount == 0
+                            _controller.searchMatchCount == 0
                                 ? '0'
-                                : '${_controller.currentMatchIndex + 1}/${_controller.visibleMatchCount}',
+                                : '${_controller.currentSearchMatchIndex + 1}/${_controller.searchMatchCount}',
                             style: Theme.of(context).textTheme.labelSmall,
                           ),
                         ),
@@ -591,7 +591,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                   ),
                   tableOptions: JsonTableOptions(
                     flattenNested: _config.flattenNested,
-                    enableRowSelection: _config.enableTableRowSelection,
+                    enableSelection: _config.enableTableRowSelection,
                     selectOnRowTap: _config.selectOnRowTap,
                     copyIndent: _config.prettyPrintCopy ? '  ' : null,
                     copyPathFormats: _config.copyPathFormats,
@@ -791,7 +791,7 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
       case JsonEditorMode.tree:
         return 'Tree · ${_tree.focusedPath ?? r'$'} · '
             '${_tree.selectionCount} selected · '
-            '${_tree.visibleMatchCount} matches';
+            '${_tree.searchMatchCount} matches';
       case JsonEditorMode.code:
         final validity =
             _code.errorMessage ??
@@ -801,7 +801,7 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
       case JsonEditorMode.table:
         return 'Table · ${_table.formattedTargetPath ?? '-'} · '
             '${_table.displayedRowCount}/${_table.rowCount} rows · '
-            '${_table.selectedRowCount} selected · '
+            '${_table.selectionCount} selected · '
             '${_table.searchMatchCount} matches';
     }
   }
@@ -872,7 +872,7 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
             ]);
           case JsonEditorMode.table:
             final hasCopyTarget =
-                _table.selectedRowCount > 0 || _table.activeRowId != null;
+                _table.selectionCount > 0 || _table.activeRowId != null;
             actions.addAll([
               _button(
                 'Copy',
@@ -880,14 +880,14 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
               ),
               _button(
                 'Duplicate',
-                editable && _table.selectedRowCount > 0
-                    ? _table.duplicateSelectedRows
+                editable && _table.selectionCount > 0
+                    ? _table.duplicateSelected
                     : null,
               ),
               _button(
                 'Remove',
-                editable && _table.selectedRowCount > 0
-                    ? _table.removeSelectedRows
+                editable && _table.selectionCount > 0
+                    ? _table.removeSelected
                     : null,
               ),
             ]);

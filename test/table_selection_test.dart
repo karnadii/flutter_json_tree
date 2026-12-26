@@ -85,7 +85,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -100,17 +100,17 @@ void main() {
       final firstId = controller.document.nodeAtPath([0])!.id;
       await tester.tap(_rowCheckbox(firstId.index));
       await tester.pump();
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
       expect(find.text('1 selected'), findsOneWidget);
       expect(header().value, isNull); // indeterminate
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      expect(session.selectedRowCount, 3);
+      expect(session.selectionCount, 3);
       expect(header().value, true);
       expect(find.text('3 selected'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      expect(session.selectedRowCount, 0);
+      expect(session.selectionCount, 0);
       expect(find.text('3 selected'), findsNothing);
     });
 
@@ -134,7 +134,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -175,7 +175,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -217,7 +217,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -227,7 +227,7 @@ void main() {
       final firstId = controller.document.nodeAtPath([0])!.id;
       await tester.tap(_rowCheckbox(firstId.index));
       await tester.pump();
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
       // Focus the checkbox's own focus node and press Space.
       final innerElement = tester.element(
         find
@@ -241,7 +241,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
-      expect(session.selectedRowCount, 0);
+      expect(session.selectionCount, 0);
     });
 
     testWidgets('selection survives sorting by node id', (tester) async {
@@ -260,7 +260,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -292,7 +292,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -303,7 +303,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      expect(session.selectedRowCount, 2);
+      expect(session.selectionCount, 2);
       await tester.enterText(
         find.byKey(const ValueKey('jsonFindField')),
         'Ada',
@@ -311,11 +311,11 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Show only matches'));
       await tester.pump();
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
       // Clearing the filter does not restore hidden selections.
       await tester.enterText(find.byKey(const ValueKey('jsonFindField')), '');
       await tester.pump();
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
     });
 
     testWidgets('switching the target array clears selection', (tester) async {
@@ -339,7 +339,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -348,14 +348,14 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
       // Switch target through the picker.
       await tester.tap(find.byKey(const ValueKey('jsonTableTargetPicker')));
       await tester.pumpAndSettle();
       expect(find.byType(MenuItemButton), findsWidgets);
       await tester.tap(find.textContaining('pets').last);
       await tester.pumpAndSettle();
-      expect(session.selectedRowCount, 0);
+      expect(session.selectionCount, 0);
       expect(find.text('Rex'), findsOneWidget);
     });
 
@@ -377,7 +377,7 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: true,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
             onJsonCopied: (text) => copied = text,
           ),
         ),
@@ -419,7 +419,7 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -469,7 +469,7 @@ void main() {
             readOnly: false,
             canEdit: (node, action) =>
                 !(action == JsonEditAction.remove && node.arrayIndex == 1),
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -496,7 +496,7 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: true,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -524,7 +524,7 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -568,7 +568,7 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -605,7 +605,7 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: true,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -639,7 +639,7 @@ void main() {
                   style: const JsonEditorStyle(
                     selectionIndicator: JsonEditorSelectionIndicator.checkbox,
                   ),
-                  options: const JsonTableOptions(enableRowSelection: true),
+                  options: const JsonTableOptions(enableSelection: true),
                 ),
               ),
             ),
@@ -671,7 +671,7 @@ void main() {
             document: controller,
             session: session,
             readOnly: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -718,7 +718,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -727,7 +727,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      expect(session.selectedRowCount, 2);
+      expect(session.selectionCount, 2);
       // A fresh load is a new document identity: no row selection (or
       // anchor) may carry across it, even for coincidentally equal ids.
       controller.loadValue([
@@ -756,7 +756,7 @@ void main() {
             document: controller,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.floating,
             ),
           ),
@@ -798,7 +798,7 @@ void main() {
               ],
             ),
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.floating,
             ),
           ),
@@ -828,7 +828,7 @@ void main() {
           JsonTable.controlled(
             document: controller,
             readOnly: true,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -855,7 +855,7 @@ void main() {
             document: controller,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               copyIndent: '  ',
             ),
           ),
@@ -894,7 +894,7 @@ void main() {
             readOnly: true,
             showSelectionBar: false,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               copyIndent: '  ',
             ),
           ),
@@ -916,7 +916,7 @@ void main() {
       await tester.pump();
       await tester.tap(_rowCheckbox(keepC.index));
       await tester.pump();
-      expect(session.selectedRowCount, 2);
+      expect(session.selectionCount, 2);
 
       // When showSelectionBar is false, toolbar Copy names its target and
       // copies the selected rows as a JSON array in displayed order.
@@ -940,7 +940,7 @@ void main() {
             session: session,
             readOnly: true,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               copyIndent: '  ',
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
@@ -1077,7 +1077,7 @@ void main() {
       expect(after, {a, b, c});
       expect(session.selectedRowIds, {b, c});
 
-      session.clearRowSelection();
+      session.clearSelection();
       expect(session.selectedRowIds, isEmpty);
     });
 
@@ -1124,7 +1124,7 @@ void main() {
             showStatusBar: false,
             showSelectionBar: false,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               copyIndent: '  ',
             ),
           ),
@@ -1134,25 +1134,22 @@ void main() {
       expect(session.copyTargetText(), isNull);
       final first = controller.document.nodeAtPath([0])!;
       session
-        ..selectAllDisplayedRows()
+        ..selectAll()
         ..setActiveRow(first.id);
       expect(
-        session.encodeSelectedRows(),
+        session.encodeSelection(),
         '[{"name":"b","v":2},{"name":"a","v":1}]',
       );
       expect(
-        session.encodeSelectedRows(indent: ''),
+        session.encodeSelection(indent: ''),
         '[\n{\n"name": "b",\n"v": 2\n},\n{\n"name": "a",\n"v": 1\n}\n]',
       );
       expect(
-        session.encodeSelectedRows(indent: '  '),
+        session.encodeSelection(indent: '  '),
         '[\n  {\n    "name": "b",\n    "v": 2\n  },\n  {\n    "name": "a",\n    "v": 1\n  }\n]',
       );
-      expect(
-        session.copyTargetText(),
-        session.encodeSelectedRows(indent: '  '),
-      );
-      session.clearRowSelection();
+      expect(session.copyTargetText(), session.encodeSelection(indent: '  '));
+      session.clearSelection();
       expect(session.encodeActiveRow(), '{"name":"b","v":2}');
       expect(session.encodeActiveRow(indent: ''), '{\n"name": "b",\n"v": 2\n}');
       expect(session.copyTargetText(), session.encodeActiveRow(indent: '  '));
@@ -1182,7 +1179,7 @@ void main() {
               style: const JsonEditorStyle(
                 selectionIndicator: JsonEditorSelectionIndicator.highlight,
               ),
-              options: const JsonTableOptions(enableRowSelection: true),
+              options: const JsonTableOptions(enableSelection: true),
             ),
           ),
         );
@@ -1235,7 +1232,7 @@ void main() {
                 selectionIndicator: JsonEditorSelectionIndicator.highlight,
               ),
               options: const JsonTableOptions(
-                enableRowSelection: true,
+                enableSelection: true,
                 selectOnRowTap: true,
               ),
             ),
@@ -1281,7 +1278,7 @@ void main() {
                 return defaultBar;
               },
               options: const JsonTableOptions(
-                enableRowSelection: true,
+                enableSelection: true,
                 selectOnRowTap: true,
               ),
             ),
@@ -1318,7 +1315,7 @@ void main() {
                 return defaultBar;
               },
               options: const JsonTableOptions(
-                enableRowSelection: true,
+                enableSelection: true,
                 selectOnRowTap: true,
               ),
             ),

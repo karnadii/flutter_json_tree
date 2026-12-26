@@ -34,7 +34,7 @@ void main() {
             style: const JsonEditorStyle(
               selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -49,7 +49,7 @@ void main() {
       expect(box().value, isTrue);
       expect(find.text('1 selected'), findsOneWidget);
 
-      session.clearRowSelection();
+      session.clearSelection();
       await tester.pump();
       expect(box().value, isFalse);
       expect(find.text('1 selected'), findsNothing);
@@ -471,7 +471,7 @@ void main() {
               style: const JsonEditorStyle(
                 selectionIndicator: JsonEditorSelectionIndicator.checkbox,
               ),
-              options: const JsonTableOptions(enableRowSelection: true),
+              options: const JsonTableOptions(enableSelection: true),
             ),
           );
 
@@ -482,14 +482,14 @@ void main() {
         find.byKey(ValueKey('jsonTableRowCheckbox-${firstRowId.index}')),
       );
       await tester.pump();
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
 
       // Remounting the same controller keeps the selection.
       await tester.pumpWidget(_wrap(const SizedBox.shrink()));
       await tester.pump();
       await tester.pumpWidget(table(first, session));
       await tester.pump();
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
       expect(find.text('1 selected'), findsOneWidget);
 
       // A different controller with the same generation and identical
@@ -506,12 +506,12 @@ void main() {
           contains('must be bound to the supplied document'),
         ),
       );
-      expect(session.selectedRowCount, 1);
+      expect(session.selectionCount, 1);
       expect(session.targetId, first.document.root!.id);
 
       await tester.pumpWidget(table(second, secondSession));
       await tester.pump();
-      expect(secondSession.selectedRowCount, 0);
+      expect(secondSession.selectionCount, 0);
       expect(find.text('1 selected'), findsNothing);
       expect(secondSession.targetId, second.document.root!.id);
     });
@@ -637,7 +637,7 @@ void main() {
         document: document,
         session: tableSession,
         readOnly: true,
-        options: const JsonTableOptions(enableRowSelection: true),
+        options: const JsonTableOptions(enableSelection: true),
         showToolbar: false,
         showSearchBar: false,
         showSelectionBar: false,
@@ -1292,7 +1292,7 @@ void main() {
             style: const JsonEditorStyle(
               selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
             showToolbar: false,
             showSearchBar: false,
             showSelectionBar: false,
@@ -1324,7 +1324,7 @@ void main() {
           sort: session.sortColumnId,
           ascending: session.sortAscending,
           active: session.activeRowId,
-          selected: session.selectedRowCount,
+          selected: session.selectionCount,
           matches: session.searchMatchCount,
         ));
       });

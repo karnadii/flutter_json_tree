@@ -448,7 +448,7 @@ final class JsonTreeSelectionBarDetails {
 
 /// Builds the table row-selection bar slot shown while rows are selected.
 ///
-/// The slot is shown only when `JsonTableOptions.enableRowSelection` and
+/// The slot is shown only when `JsonTableOptions.enableSelection` and
 /// `JsonTable.showSelectionBar` are both `true` and the selection is
 /// not empty. The builder receives the selected rows in display order and
 /// the same selection actions as the built-in bar; wrap

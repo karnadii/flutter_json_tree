@@ -40,6 +40,7 @@ enum JsonCodeDraftFailure {
   ///
   /// No longer reported: numbers beyond the range of a double keep their exact
   /// text now, so every valid draft can be formatted.
+  @Deprecated('No longer reported. Will be removed in 1.0.0.')
   unsupportedValue,
 
   /// The draft is not stale, so there is no confirmed overwrite to perform.
@@ -85,7 +86,7 @@ final class JsonCodeDraftResult {
 
   /// A failed action with the given [failure] reason.
   const JsonCodeDraftResult.failure(
-    this.failure, {
+    JsonCodeDraftFailure this.failure, {
     this.count = 0,
     this.message,
     this.editResult,
@@ -390,6 +391,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   /// Drafts never survive a fresh load: when the bound document's load
   /// generation differs, the draft is discarded instead of offered as an
   /// overwrite candidate.
+  @internal
   int? get baselineLoadGeneration => _baselineLoadGeneration;
 
   /// Identity of the document controller the draft was saved against, or
@@ -1233,6 +1235,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   /// The search query, options, and panel visibility are kept (matches are
   /// discarded and recomputed against the next source); a fresh load still
   /// discards the draft itself via [resetForNewLoad].
+  @internal
   void clearDraft() {
     if (_clearDraftState()) notifyListeners();
   }
@@ -1289,6 +1292,7 @@ final class JsonCodeSession extends ChangeNotifier implements JsonBoundSession {
   ///
   /// A new load is a new document identity even when node ids or paths
   /// repeat, so no draft, baseline, or local history may carry over.
+  @internal
   void resetForNewLoad() => clearDraft();
 
   /// Resets the session for a fresh load without notifying.

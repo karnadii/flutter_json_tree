@@ -729,18 +729,18 @@ void main() {
 
       controller.search('1');
       expect(controller.hasSearchQuery, isTrue);
-      final matchesBefore = controller.visibleMatchCount;
+      final matchesBefore = controller.searchMatchCount;
       expect(matchesBefore, greaterThan(0));
 
       document.setValue(nodeWithKey(controller, 'a').id, 3);
       expect(controller.searchQuery, '1');
-      expect(controller.visibleMatchCount, 0);
+      expect(controller.searchMatchCount, 0);
 
       document.undo();
-      expect(controller.visibleMatchCount, matchesBefore);
+      expect(controller.searchMatchCount, matchesBefore);
 
       document.redo();
-      expect(controller.visibleMatchCount, 0);
+      expect(controller.searchMatchCount, 0);
     });
 
     test('filter-to-matches search keeps working across edits', () {
@@ -752,13 +752,13 @@ void main() {
       });
       controller.filterToMatches = true;
       controller.search('2');
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
 
       document.setValue(nodeWithKey(controller, 'b').id, 5);
-      expect(controller.visibleMatchCount, 0);
+      expect(controller.searchMatchCount, 0);
 
       document.undo();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
     });
   });
 
@@ -1650,7 +1650,7 @@ void main() {
 
       controller.search('needle');
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
       expect(scroll.offset, greaterThan(0));
 
       scroll.jumpTo(0);
@@ -1659,7 +1659,7 @@ void main() {
 
       document.setValue(nodeWithKey(controller, 'key0').id, 999);
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
       expect(scroll.offset, 0);
     });
 
@@ -1686,16 +1686,16 @@ void main() {
 
       controller.search('alpha');
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
 
       document.renameKey(nodeWithKey(controller, 'alpha').id, 'gamma');
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, 0);
+      expect(controller.searchMatchCount, 0);
       expect(tester.takeException(), isNull);
 
       document.undo();
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
       expect(tester.takeException(), isNull);
     });
   });

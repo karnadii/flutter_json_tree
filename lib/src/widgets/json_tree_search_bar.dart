@@ -458,8 +458,8 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
           final query = session.searchQuery;
           final opts = session.searchOptions;
           final replaceText = _replace.text;
-          final matchIndex = session.currentMatchIndex;
-          final visibleCount = session.visibleMatchCount;
+          final matchIndex = session.currentSearchMatchIndex;
+          final visibleCount = session.searchMatchCount;
           final allKeyChanged =
               !identical(_cachedReplaceDocument, doc) ||
               _cachedReplaceQuery != query ||
@@ -498,8 +498,8 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
           query: session.searchQuery,
           options: session.searchOptions,
           error: session.searchError,
-          totalMatches: session.visibleMatchCount,
-          currentMatchIndex: session.currentMatchIndex,
+          totalMatches: session.searchMatchCount,
+          currentMatchIndex: session.currentSearchMatchIndex,
           onQueryChanged: _changed,
           onOptionsChanged: _optionsChanged,
           onPreviousMatch: session.previousMatch,

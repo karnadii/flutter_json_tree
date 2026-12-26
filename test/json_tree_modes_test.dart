@@ -137,7 +137,7 @@ void main() {
         _wrap(
           StatefulBuilder(
             builder: (context, setState) => JsonModeToggle(
-              viewMode: JsonEditorMode.tree,
+              mode: JsonEditorMode.tree,
               onChanged: (mode) => changed = mode,
             ),
           ),
@@ -184,7 +184,7 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           JsonModeToggle(
-            viewMode: JsonEditorMode.tree,
+            mode: JsonEditorMode.tree,
             onChanged: (_) {},
             hasPendingCodeDraft: true,
           ),
@@ -200,7 +200,7 @@ void main() {
         findsWidgets,
       );
       await tester.pumpWidget(
-        _wrap(JsonModeToggle(viewMode: JsonEditorMode.tree, onChanged: (_) {})),
+        _wrap(JsonModeToggle(mode: JsonEditorMode.tree, onChanged: (_) {})),
       );
       await tester.pumpAndSettle();
       expect(
@@ -564,7 +564,7 @@ void main() {
           controller: editor,
           readOnly: false,
           canEdit: gate,
-          treeOptions: const JsonTreeOptions(showDefaultRowActions: false),
+          treeOptions: const JsonTreeOptions(showRowActions: false),
           tableOptions: const JsonTableOptions(showRowActions: false),
         ),
       );

@@ -256,10 +256,10 @@ void main() {
       expect(find.textContaining('1.10', findRichText: true), findsOneWidget);
       session.search('4567890');
       await tester.pumpAndSettle();
-      expect(session.visibleMatchCount, 1);
+      expect(session.searchMatchCount, 1);
       session.search('1e2');
       await tester.pumpAndSettle();
-      expect(session.visibleMatchCount, 1);
+      expect(session.searchMatchCount, 1);
     });
 
     testWidgets('Tree inline editing keeps every typed digit', (tester) async {

@@ -738,19 +738,28 @@ final class JsonTreeSession extends ChangeNotifier implements JsonBoundSession {
   /// Whether rows outside match paths are hidden while searching.
   bool get filterToMatches => _engine.filterToMatches;
 
-  /// Enables or disables pruning non-matching branches while searching.
+  /// Use [setFilterToMatches], which Table has too.
+  @Deprecated('Use setFilterToMatches. Will be removed in 1.0.0.')
   set filterToMatches(bool value) => _engine.filterToMatches = value;
 
   /// Enables or disables pruning non-matching branches while searching
   /// (the find bar's filter toggle, as a method).
   void setFilterToMatches(bool value) => _engine.filterToMatches = value;
 
-  /// Number of visible matches.
-  int get visibleMatchCount => _engine.visibleMatchCount;
+  /// Number of rows that match the search.
+  int get searchMatchCount => _engine.visibleMatchCount;
 
   /// Index of the active match among [visibleMatchIndices], or `-1` when
   /// there is no active match.
-  int get currentMatchIndex => _engine.currentMatchIndex;
+  int get currentSearchMatchIndex => _engine.currentMatchIndex;
+
+  /// The old name of [searchMatchCount].
+  @Deprecated('Use searchMatchCount. Will be removed in 1.0.0.')
+  int get visibleMatchCount => searchMatchCount;
+
+  /// The old name of [currentSearchMatchIndex].
+  @Deprecated('Use currentSearchMatchIndex. Will be removed in 1.0.0.')
+  int get currentMatchIndex => currentSearchMatchIndex;
 
   /// Visible indices of matching rows, as a cached unmodifiable view.
   List<int> get visibleMatchIndices => _engine.visibleMatchIndices;

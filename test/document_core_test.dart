@@ -436,7 +436,7 @@ void main() {
           document: document,
           session: session,
           readOnly: true,
-          options: JsonTableOptions(enableRowSelection: selection),
+          options: JsonTableOptions(enableSelection: selection),
         ),
       );
 
@@ -483,7 +483,7 @@ void main() {
       expect(firstSession.searchMatchCount, 1);
       expect(first.setValue(first.document.root!.id, 42).applied, isTrue);
       await tester.pump();
-      expect(firstSession.hasRowSelection, isFalse);
+      expect(firstSession.hasSelection, isFalse);
       expect(firstSession.activeRowId, isNull);
       expect(firstSession.searchMatchCount, 0);
       expect(firstSession.searchQuery, 'Ada');

@@ -264,8 +264,8 @@ enum JsonTableEditFailure {
 
 /// Outcome of a headless Table edit action
 /// ([JsonTableSession.replaceCurrent], [JsonTableSession.replaceAll],
-/// [JsonTableSession.duplicateSelectedRows],
-/// [JsonTableSession.removeSelectedRows]).
+/// [JsonTableSession.duplicateSelected],
+/// [JsonTableSession.removeSelected]).
 ///
 /// On success, [failure] is `null` and [count] is the number of text
 /// occurrences replaced (find-and-replace) or rows affected
@@ -284,7 +284,7 @@ final class JsonTableEditResult {
 
   /// A failed action with the given [failure] reason.
   const JsonTableEditResult.failure(
-    this.failure, {
+    JsonTableEditFailure this.failure, {
     this.count = 0,
     this.message,
     this.editResult,
@@ -346,10 +346,10 @@ final class JsonTableEditResult {
 /// session when none is supplied; `JsonEditorController` keeps one lazy
 /// session for its table mode.
 ///
-/// The session also carries the headless actions ([encodeSelectedRows],
+/// The session also carries the headless actions ([encodeSelection],
 /// [copyTargetText], [encodeActiveRow], [activeRowId] / [setActiveRow],
-/// [replaceCurrent], [replaceAll], [duplicateSelectedRows],
-/// [removeSelectedRows], [selectAllDisplayedRows], and the status
+/// [replaceCurrent], [replaceAll], [duplicateSelected],
+/// [removeSelected], [selectAll], and the status
 /// getters [formattedTargetPath] / [rowCount] / [displayedRowCount]) so
 /// an app can hide every built-in bar and drive the pane from its own UI
 /// with a `ListenableBuilder`; the mounted pane registers the handlers
@@ -555,6 +555,7 @@ final class JsonTableSession extends ChangeNotifier
   bool get sortAscending => _sortAscending;
 
   /// Load generation the target was chosen in.
+  @internal
   int? get targetLoadGeneration => _targetLoadGeneration;
 
   /// Identity of the document controller the target, sort, and row
@@ -817,10 +818,10 @@ final class JsonTableSession extends ChangeNotifier
       _selectedRowIdsSnapshot ??= Set<JsonNodeId>.unmodifiable(_selectedRowIds);
 
   /// Number of selected rows.
-  int get selectedRowCount => _selectedRowIds.length;
+  int get selectionCount => _selectedRowIds.length;
 
   /// Whether any row is selected.
-  bool get hasRowSelection => _selectedRowIds.isNotEmpty;
+  bool get hasSelection => _selectedRowIds.isNotEmpty;
 
   /// Anchor row id for Shift-click ranges, or `null`.
   JsonNodeId? get selectionAnchorId => _selectionAnchorId;
@@ -880,7 +881,7 @@ final class JsonTableSession extends ChangeNotifier
   }
 
   /// Clears the row selection and anchor and notifies listeners.
-  void clearRowSelection() {
+  void clearSelection() {
     if (_selectedRowIds.isEmpty && _selectionAnchorId == null) return;
     _selectedRowIds.clear();
     _selectionAnchorId = null;
@@ -951,7 +952,7 @@ final class JsonTableSession extends ChangeNotifier
   // methods. When no pane is mounted for this session the encode
   // getters return `null`, the edit actions return a
   // [JsonTableEditFailure.notMounted] failure, and
-  // [selectAllDisplayedRows] is a no-op.
+  // [selectAll] is a no-op.
   // ---------------------------------------------------------------------
 
   String? Function({String? indent})? _encodeSelectedRowsHandler;
@@ -976,15 +977,15 @@ final class JsonTableSession extends ChangeNotifier
   /// binding intact.
   @internal
   JsonPaneBinding registerHeadlessHandlers({
-    required String? Function({String? indent}) encodeSelectedRows,
+    required String? Function({String? indent}) encodeSelection,
     required String? Function({String? indent}) encodeActiveRow,
     required String? Function() copyTargetText,
     required JsonTableTargetResult Function(List<Object> path) selectTarget,
     required JsonTableEditResult Function(String) replaceCurrent,
     required JsonTableEditResult Function(String) replaceAll,
-    required JsonTableEditResult Function() duplicateSelectedRows,
-    required JsonTableEditResult Function() removeSelectedRows,
-    required void Function() selectAllDisplayedRows,
+    required JsonTableEditResult Function() duplicateSelected,
+    required JsonTableEditResult Function() removeSelected,
+    required void Function() selectAll,
     required JsonTableEditResult Function({required bool redo}) undo,
     required bool Function() canUndo,
     required bool Function() canRedo,
@@ -998,15 +999,15 @@ final class JsonTableSession extends ChangeNotifier
         'Create a separate JsonTableSession for each mounted pane.',
       );
     }
-    _encodeSelectedRowsHandler = encodeSelectedRows;
+    _encodeSelectedRowsHandler = encodeSelection;
     _encodeActiveRowHandler = encodeActiveRow;
     _copyTargetTextHandler = copyTargetText;
     _selectTargetHandler = selectTarget;
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
-    _duplicateSelectedRowsHandler = duplicateSelectedRows;
-    _removeSelectedRowsHandler = removeSelectedRows;
-    _selectAllDisplayedRowsHandler = selectAllDisplayedRows;
+    _duplicateSelectedRowsHandler = duplicateSelected;
+    _removeSelectedRowsHandler = removeSelected;
+    _selectAllDisplayedRowsHandler = selectAll;
     _undoHandler = undo;
     _canUndoHandler = canUndo;
     _canRedoHandler = canRedo;
@@ -1038,17 +1039,17 @@ final class JsonTableSession extends ChangeNotifier
   /// produces multiline zero-indent JSON; spaces indent. The built-in
   /// Copy action uses [copyTargetText] with the pane's configured
   /// `JsonTableOptions.copyIndent`.
-  String? encodeSelectedRows({String? indent}) =>
+  String? encodeSelection({String? indent}) =>
       _encodeSelectedRowsHandler?.call(indent: indent);
 
   /// Encodes the active row (see [activeRowId]) as JSON, or `null` when no
   /// active row is currently displayed or no pane is mounted. [indent]
-  /// follows [encodeSelectedRows]: omitted/null compact, empty string
+  /// follows [encodeSelection]: omitted/null compact, empty string
   /// multiline zero-indent, spaces indent.
   String? encodeActiveRow({String? indent}) =>
       _encodeActiveRowHandler?.call(indent: indent);
 
-  /// The text the built-in toolbar Copy copies: [encodeSelectedRows]
+  /// The text the built-in toolbar Copy copies: [encodeSelection]
   /// when any displayed rows are selected, else [encodeActiveRow],
   /// else `null` (Copy disabled — never a document-order fallback).
   String? copyTargetText() => _copyTargetTextHandler?.call();
@@ -1075,13 +1076,13 @@ final class JsonTableSession extends ChangeNotifier
 
   /// Duplicates every selected displayed row as one atomic edit (the
   /// selection bar's Duplicate action).
-  JsonTableEditResult duplicateSelectedRows() =>
+  JsonTableEditResult duplicateSelected() =>
       _duplicateSelectedRowsHandler?.call() ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
 
   /// Removes every selected displayed row as one atomic edit and
   /// clears the row selection (the selection bar's Remove action).
-  JsonTableEditResult removeSelectedRows() =>
+  JsonTableEditResult removeSelected() =>
       _removeSelectedRowsHandler?.call() ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
 
@@ -1091,7 +1092,36 @@ final class JsonTableSession extends ChangeNotifier
   /// A no-op when row selection is disabled in the mounted pane or no
   /// pane is mounted. (The header checkbox's select-all toggle routes
   /// through this method when not every displayed row is selected.)
-  void selectAllDisplayedRows() => _selectAllDisplayedRowsHandler?.call();
+  void selectAll() => _selectAllDisplayedRowsHandler?.call();
+
+  /// The old name of [selectionCount].
+  @Deprecated('Use selectionCount. Will be removed in 1.0.0.')
+  int get selectedRowCount => selectionCount;
+
+  /// The old name of [hasSelection].
+  @Deprecated('Use hasSelection. Will be removed in 1.0.0.')
+  bool get hasRowSelection => hasSelection;
+
+  /// The old name of [clearSelection].
+  @Deprecated('Use clearSelection. Will be removed in 1.0.0.')
+  void clearRowSelection() => clearSelection();
+
+  /// The old name of [selectAll].
+  @Deprecated('Use selectAll. Will be removed in 1.0.0.')
+  void selectAllDisplayedRows() => selectAll();
+
+  /// The old name of [encodeSelection].
+  @Deprecated('Use encodeSelection. Will be removed in 1.0.0.')
+  String? encodeSelectedRows({String? indent}) =>
+      encodeSelection(indent: indent);
+
+  /// The old name of [duplicateSelected].
+  @Deprecated('Use duplicateSelected. Will be removed in 1.0.0.')
+  JsonTableEditResult duplicateSelectedRows() => duplicateSelected();
+
+  /// The old name of [removeSelected].
+  @Deprecated('Use removeSelected. Will be removed in 1.0.0.')
+  JsonTableEditResult removeSelectedRows() => removeSelected();
 
   /// Whether document history can be undone through this pane.
   bool get canUndo => _canUndoHandler?.call() ?? false;
@@ -1282,6 +1312,7 @@ final class JsonTableSession extends ChangeNotifier
   /// Clears the target, sort, row selection, and stale search matches.
   /// The search query/options/scope/filter preferences are kept and
   /// recomputed against the new document by the mounted widget.
+  @internal
   void resetForNewLoad() {
     if (_resetForNewLoadState()) notifyListeners();
   }

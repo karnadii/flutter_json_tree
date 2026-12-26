@@ -201,7 +201,7 @@ void main() {
               selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -614,7 +614,7 @@ void main() {
             style: JsonEditorStyle(
               selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
-            options: JsonTableOptions(enableRowSelection: true),
+            options: JsonTableOptions(enableSelection: true),
           ),
         ),
       );

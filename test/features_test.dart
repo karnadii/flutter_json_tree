@@ -1377,7 +1377,7 @@ void main() {
 
       controller.search('Referencia');
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
     },
   );
 
