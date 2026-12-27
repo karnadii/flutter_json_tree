@@ -17,6 +17,7 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'json_editor_options.dart';
 import 'json_tree.dart';
+import 'json_tree_search_bar.dart';
 
 /// How the string [node] refers to another node, or `null` when it does not.
 ///
@@ -282,6 +283,14 @@ class _JsonReferenceDialogState extends State<_JsonReferenceDialog> {
             enableContextMenu: false,
             showRowActions: false,
             referenceFormat: (_) => null,
+          ),
+          // Always there, since no toolbar could bring it back.
+          searchBarBuilder: (context, details, _) => JsonTreeSearchBar(
+            session: details.session,
+            focusNode: details.focusNode,
+            style: details.style,
+            strings: details.strings,
+            showOptions: MediaQuery.sizeOf(context).width >= 480,
           ),
           statusBarBuilder: (context, details, _) {
             final node = details.focusedNode;

@@ -1272,7 +1272,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         ),
         style: widget.style,
         strings: widget.strings,
-        fontSize: widget.fontSize,
+        fontSize: widget.style.metrics.fontSize,
         rowHeight: widget.rowHeight,
       ),
     );
@@ -2112,7 +2112,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   }) {
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
-    final muted = foreground.withValues(alpha: 0.45);
+    final muted = foreground.withValues(alpha: 0.66);
     final spansWidget = Text.rich(
       TextSpan(
         children: [
@@ -2378,7 +2378,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       _chevronContext = null;
       return SizedBox(width: iconSize);
     }
-    final color = widget.style.palette.bracket.withValues(alpha: 0.7);
+    final color = widget.style.palette.bracket;
     final Widget icon;
     if (widget.style.icons.expanded == Icons.expand_more &&
         widget.style.icons.collapsed == Icons.chevron_right) {

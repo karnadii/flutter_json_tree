@@ -143,18 +143,21 @@ class _JsonEditorViewportState extends State<JsonEditorViewport> {
       scrollDirection: Axis.horizontal,
       child: SizedBox(
         width: widget.width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ?widget.header,
-            Expanded(
-              child: RawGestureDetector(
-                key: widget.listBoxKey,
-                gestures: widget.listGestures,
-                child: _buildList(),
+        child: LayoutBuilder(
+          builder: (context, constraints) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // With no room for a row below it, the header gives way.
+              if (constraints.maxHeight >= widget.rowHeight * 2) ?widget.header,
+              Expanded(
+                child: RawGestureDetector(
+                  key: widget.listBoxKey,
+                  gestures: widget.listGestures,
+                  child: _buildList(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

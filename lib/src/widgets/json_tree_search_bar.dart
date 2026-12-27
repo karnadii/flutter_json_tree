@@ -438,6 +438,7 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
       variant: JsonEditorButtonVariant.outline,
       size: JsonEditorButtonSize.forBar(context, style: style),
       labelMode: JsonEditorButtonLabelMode.always,
+      ellipsize: true,
       style: style,
       items: [
         for (final (scope, label) in options)

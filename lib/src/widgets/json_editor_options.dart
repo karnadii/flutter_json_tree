@@ -281,6 +281,9 @@ final class JsonTreeOptions {
 
   /// Maximum number of pinned ancestor rows kept when [showStickyParents]
   /// is `true`.
+  ///
+  /// A low viewport keeps fewer, so at least two rows of the list stay in
+  /// view.
   final int maxStickyParents;
 
   /// Whether editing keyboard shortcuts are enabled while editable.

@@ -204,11 +204,16 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
         final compact = constraints.maxWidth < 276 * scale;
+        final touch = barMetrics.tapInset > 0;
         return SegmentedButton<JsonEditorMode>(
           showSelectedIcon: false,
           style: ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: touch
+                ? VisualDensity.standard
+                : VisualDensity.compact,
+            tapTargetSize: touch
+                ? MaterialTapTargetSize.padded
+                : MaterialTapTargetSize.shrinkWrap,
             minimumSize: WidgetStatePropertyAll(Size(0, barMetrics.height)),
             padding: WidgetStatePropertyAll(
               EdgeInsets.symmetric(horizontal: barMetrics.horizontalPadding),

@@ -8,6 +8,7 @@ import '../core/json_duration.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
+import 'chrome/json_value_icon.dart';
 import 'json_duration_picker.dart';
 import 'json_editor_date_time_picker.dart';
 import 'json_editor_options.dart';
@@ -226,26 +227,14 @@ JsonEditorValueDisplay? buildJsonValueChooserDisplay({
 
   final foreground = style.palette.foreground ?? style.palette.bracket;
   final key = ValueKey('json${chooser.kind.id}Icon-${node.id.index}');
-  Widget icon = Icon(
+  final size = (fontSize * 1.1)
+      .clamp(11.0, math.max(11.0, rowHeight - 4))
+      .toDouble();
+  final icon = Icon(
     chooser.icon(style),
-    size: (fontSize * 1.1)
-        .clamp(11.0, math.max(11.0, rowHeight - 4))
-        .toDouble(),
-    color: foreground.withValues(alpha: pick == null ? 0.5 : 0.7),
+    size: size,
+    color: foreground.withValues(alpha: pick == null ? 0.6 : 0.7),
   );
-  if (pick == null) {
-    icon = KeyedSubtree(key: key, child: icon);
-  } else {
-    icon = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        key: key,
-        behavior: HitTestBehavior.opaque,
-        onTap: pick,
-        child: icon,
-      ),
-    );
-  }
   final tooltip = [
     ?chooser.hint,
     if (onPick != null)
@@ -253,14 +242,15 @@ JsonEditorValueDisplay? buildJsonValueChooserDisplay({
     else if (chooser.follow != null)
       strings.goToReference,
   ].join('  ·  ');
-  if (tooltip.isNotEmpty) icon = Tooltip(message: tooltip, child: icon);
   return JsonEditorValueDisplay(
-    leading: WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 6),
-        child: icon,
-      ),
+    leading: jsonValueIconSpan(
+      key: key,
+      tooltip: tooltip,
+      onTap: pick,
+      iconWidth: size,
+      rowHeight: rowHeight,
+      style: style,
+      child: icon,
     ),
   );
 }

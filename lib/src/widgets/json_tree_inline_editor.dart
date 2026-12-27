@@ -235,7 +235,9 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
       cursorWidth: 1.5,
       decoration: InputDecoration.collapsed(
         hintText: hint,
-        hintStyle: textStyle.copyWith(color: foreground.withValues(alpha: 0.4)),
+        hintStyle: textStyle.copyWith(
+          color: foreground.withValues(alpha: 0.66),
+        ),
       ),
       onChanged: widget.onChanged,
       onSubmitted: (_) => widget.onSubmitted(),

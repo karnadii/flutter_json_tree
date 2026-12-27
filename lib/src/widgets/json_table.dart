@@ -45,6 +45,7 @@ import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
 import 'chrome/json_empty_document.dart';
 import 'chrome/json_save_shortcut.dart';
+import 'chrome/json_selection_bar_row.dart';
 import 'chrome/json_value_picker.dart';
 import 'json_csv_dialog.dart';
 import 'json_document_host.dart';
@@ -2449,7 +2450,7 @@ class _JsonTableState extends State<JsonTable> {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
     final strings = _resolveStrings(context);
     final foreground = style.palette.foreground ?? style.palette.bracket;
-    final muted = foreground.withValues(alpha: 0.6);
+    final muted = foreground.withValues(alpha: 0.7);
 
     // Paint the style's background like Tree does, so a light style on a
     // dark app (or the reverse) colors the whole pane, not just its bars.
@@ -2577,7 +2578,14 @@ class _JsonTableState extends State<JsonTable> {
           final scaledFont = MediaQuery.textScalerOf(context)
               .scale(style.metrics.fontSize);
           final rowHeight = math.max(
-            _kTableRowHeight,
+            math.max(
+              _kTableRowHeight,
+              // A cell opens on a tap, so on touch it fits a finger.
+              JsonEditorButtonSize.forBar(
+                context,
+                style: style,
+              ).metrics.tapExtent,
+            ),
             (scaledFont * 1.6 + 16).ceilToDouble(),
           );
           final showCheckboxes =
@@ -2691,7 +2699,7 @@ class _JsonTableState extends State<JsonTable> {
                               size: 16,
                               color: sorted
                                   ? style.palette.focusRing
-                                  : muted.withValues(alpha: 0.45),
+                                  : foreground.withValues(alpha: 0.56),
                             ),
                           ),
                       ],
@@ -3043,7 +3051,10 @@ class _JsonTableState extends State<JsonTable> {
                         style: details.style,
                         strings: details.strings,
                         fontSize: details.fontSize,
-                        rowHeight: details.rowHeight,
+                        rowHeight:
+                            details.rowHeight /
+                            MediaQuery.textScalerOf(context).scale(14) *
+                            14,
                         showColors: widget.options.showColorSwatches,
                         showDateTimes: widget.options.showDateTimeIcons,
                         onPick: canPick
@@ -3167,10 +3178,7 @@ class _JsonTableState extends State<JsonTable> {
               final resolvedBarPadding = chrome.barPadding.resolve(
                 Directionality.of(context),
               );
-              final barHeight = math.max(
-                32.0,
-                barSize.metrics.height + resolvedBarPadding.vertical,
-              );
+              final barHeight = barSize.metrics.barHeight(resolvedBarPadding);
               final available = constraints.maxHeight - barHeight;
               final shortEditor = _expandedEditor && available < rowHeight * 4;
               return Focus(
@@ -3629,7 +3637,13 @@ class _JsonTableState extends State<JsonTable> {
                         foreground: foreground,
                         placement: JsonEditorSelectionBarPlacement.docked,
                       ),
-                    if (widget.showStatusBar)
+                    if (widget.showStatusBar &&
+                        (widget.statusBarBuilder != null ||
+                            JsonEditorStatusBar.fits(
+                              context,
+                              constraints.maxHeight,
+                              style: style,
+                            )))
                       _buildTableStatusBar(
                         context,
                         document: document,
@@ -4590,131 +4604,49 @@ class _JsonTableState extends State<JsonTable> {
     final resolvedPadding = chrome.barPadding.resolve(
       Directionality.of(context),
     );
-    final barSize = JsonEditorButtonSize.forBar(context, style: style);
-    final barHeight = math.max(
-      32.0,
-      barSize.metrics.height + resolvedPadding.vertical,
-    );
+    final barMetrics = JsonEditorButtonSize.forBar(
+      context,
+      style: style,
+    ).metrics;
+    final barHeight = barMetrics.barHeight(resolvedPadding);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     final barInner = Padding(
-      padding: resolvedPadding,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = isFloating || constraints.maxWidth < 860;
-          Widget action({
-            required IconData icon,
-            required String label,
-            required VoidCallback onPressed,
-            bool destructive = false,
-            bool copied = false,
-            bool isCopy = false,
-          }) {
-            return JsonEditorButton(
-              icon: copied ? style.icons.copied : icon,
-              label: copied && isCopy ? strings.copied : label,
-              tooltip: label,
-              size: barSize,
-              labelMode: compact
-                  ? JsonEditorButtonLabelMode.never
-                  : JsonEditorButtonLabelMode.always,
-              reserveLabels: isCopy ? [label, strings.copied] : const [],
-              variant: destructive
-                  ? JsonEditorButtonVariant.destructiveGhost
-                  : JsonEditorButtonVariant.ghost,
-              onPressed: onPressed,
-              style: style,
-            );
-          }
-
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(1.5),
-                      ),
-                      child: SizedBox(
-                        width: 3,
-                        height: (chrome.fontSize + 1.5).clamp(12.0, 16.0),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          strings.selectedCount(selectedCount),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: chrome.fontSize,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: foreground,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Flexible(
-                flex: 3,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      action(
-                        icon: style.icons.selectAll,
-                        label: strings.selectAll,
-                        onPressed: () => _session.selectAll(),
-                      ),
-                      const SizedBox(width: 4),
-                      action(
-                        icon: style.icons.copySelected,
-                        label: strings.copySelected,
-                        copied: _selectionCopied,
-                        isCopy: true,
-                        onPressed: () =>
-                            unawaited(_copySelectionWithFeedback()),
-                      ),
-                      if (editable) ...[
-                        const SizedBox(width: 4),
-                        action(
-                          icon: style.icons.duplicate,
-                          label: strings.edit.duplicate,
-                          onPressed: _session.duplicateSelected,
-                        ),
-                        const SizedBox(width: 4),
-                        action(
-                          icon: style.icons.remove,
-                          label: strings.edit.remove,
-                          destructive: true,
-                          onPressed: _session.removeSelected,
-                        ),
-                      ],
-                      const SizedBox(width: 2),
-                      JsonEditorIconButton(
-                        icon: style.icons.clearSelection,
-                        tooltip: strings.clearSelection,
-                        size: barSize,
-                        style: style,
-                        onPressed: () => _clearNoticeAndMutate(
-                          () => _session.clearSelection(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+      padding: barMetrics.barPadding(resolvedPadding, left: rtl, right: !rtl),
+      child: JsonSelectionBarRow(
+        count: selectedCount,
+        style: style,
+        strings: strings,
+        labelsFrom: isFloating ? double.infinity : 860,
+        shrinkWrap: isFloating,
+        onClear: () => _clearNoticeAndMutate(() => _session.clearSelection()),
+        actions: [
+          JsonSelectionBarAction(
+            icon: style.icons.selectAll,
+            label: strings.selectAll,
+            onPressed: () => _session.selectAll(),
+          ),
+          JsonSelectionBarAction(
+            icon: style.icons.copySelected,
+            label: strings.copySelected,
+            copied: _selectionCopied,
+            keep: true,
+            onPressed: () => unawaited(_copySelectionWithFeedback()),
+          ),
+          if (editable) ...[
+            JsonSelectionBarAction(
+              icon: style.icons.duplicate,
+              label: strings.edit.duplicate,
+              onPressed: _session.duplicateSelected,
+            ),
+            JsonSelectionBarAction(
+              icon: style.icons.remove,
+              label: strings.edit.remove,
+              destructive: true,
+              keep: true,
+              onPressed: _session.removeSelected,
+            ),
+          ],
+        ],
       ),
     );
     final Widget defaultBar = Material(
@@ -5753,8 +5685,7 @@ class _TableRowThemeData {
     required this.hoverColor,
     required this.numberStyle,
     required this.indexTextStyle,
-    required this.missingEditableStyle,
-    required this.missingReadOnlyStyle,
+    required this.missingStyle,
     required this.hiddenCountStyle,
     required this.defaultCellDecoration,
     required this.matchCellDecoration,
@@ -5808,11 +5739,8 @@ class _TableRowThemeData {
         color: muted,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
-      missingEditableStyle: cellTextStyle.copyWith(
-        color: cellTextStyle.color?.withValues(alpha: 0.45),
-      ),
-      missingReadOnlyStyle: cellTextStyle.copyWith(
-        color: cellTextStyle.color?.withValues(alpha: 0.35),
+      missingStyle: cellTextStyle.copyWith(
+        color: cellTextStyle.color?.withValues(alpha: 0.7),
       ),
       hiddenCountStyle: TextStyle(color: muted),
       defaultCellDecoration: BoxDecoration(border: defaultBorder),
@@ -5821,7 +5749,7 @@ class _TableRowThemeData {
         border: defaultBorder,
       ),
       activeMatchCellDecoration: BoxDecoration(
-        color: currentMatchFillColor.withValues(alpha: 0.35),
+        color: currentMatchFillColor.withValues(alpha: 0.14),
         border: Border.all(color: activeColor, width: 1.5),
       ),
       editingCellDecoration: BoxDecoration(
@@ -5868,8 +5796,7 @@ class _TableRowThemeData {
   final Color hoverColor;
   final TextStyle numberStyle;
   final TextStyle indexTextStyle;
-  final TextStyle missingEditableStyle;
-  final TextStyle missingReadOnlyStyle;
+  final TextStyle missingStyle;
   final TextStyle hiddenCountStyle;
   final BoxDecoration defaultCellDecoration;
   final BoxDecoration matchCellDecoration;
@@ -6706,13 +6633,17 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               cursor: onDragStart == null
                   ? SystemMouseCursors.click
                   : SystemMouseCursors.grab,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (details) => _showRowMenu(
-                  anchorContext: indexContext,
-                  touchKind: details.kind == PointerDeviceKind.touch,
+              child: Semantics(
+                button: true,
+                onTapHint: widget.strings.edit.moreActions,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) => _showRowMenu(
+                    anchorContext: indexContext,
+                    touchKind: details.kind == PointerDeviceKind.touch,
+                  ),
+                  child: indexContent,
                 ),
-                child: indexContent,
               ),
             ),
           )
@@ -6758,6 +6689,8 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         }),
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
+          // Cells that can be edited carry the names and the taps.
+          excludeFromSemantics: !widget.readOnly,
           onTap: () {
             if (!_handleSelectionTapIfApplicable()) {
               widget.onRowTap();
@@ -6951,12 +6884,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                   size: 16,
                   color: widget.cellTextStyle.color?.withValues(alpha: 0.65),
                 )
-              : Text(
-                  '—',
-                  style: canEdit
-                      ? rowTheme.missingEditableStyle
-                      : rowTheme.missingReadOnlyStyle,
-                ),
+              : Text('—', style: rowTheme.missingStyle),
         ),
       );
     } else {
@@ -6993,7 +6921,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                 defaultText: display,
                 style: style,
                 strings: strings,
-                fontSize: rowTheme.scaledBaseFont,
+                fontSize: style.metrics.fontSize,
                 rowHeight: widget.rowHeight,
               ),
             )

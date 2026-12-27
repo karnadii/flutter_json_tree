@@ -10,6 +10,7 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_status_bar.dart';
 
 /// Interactive breadcrumb footer showing the focused node's JSONPath and
@@ -172,12 +173,21 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
       child: Icon(
         style.icons.breadcrumbSeparator,
         size: chrome.separatorIconSize,
-        color: baseColor.withValues(alpha: 0.5),
+        color: baseColor.withValues(alpha: 0.6),
       ),
     );
     if (rtl) {
       separator = Transform.flip(flipX: true, child: separator);
     }
+
+    final barMetrics = JsonEditorButtonSize.forBar(
+      context,
+      style: style,
+    ).metrics;
+    final touch = barMetrics.tapInset > 0;
+    final crumbConstraints = touch
+        ? BoxConstraints(minWidth: 40, minHeight: barMetrics.tapExtent)
+        : const BoxConstraints();
 
     return JsonEditorStatusBar(
       style: style,
@@ -200,8 +210,10 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
                     child: InkWell(
                       borderRadius: BorderRadius.circular(chrome.buttonRadius),
                       onTap: () => widget.session.revealNode(ancestors[i]),
-                      child: Padding(
+                      child: Container(
+                        constraints: crumbConstraints,
                         padding: chrome.breadcrumbItemPadding,
+                        alignment: touch ? Alignment.center : null,
                         child: Text(
                           ancestors[i].key ??
                               (ancestors[i].arrayIndex != null
@@ -253,7 +265,9 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      strings.selectedCount(count),
+                      // On touch the buttons need the room.
+                      touch ? '$count' : strings.selectedCount(count),
+                      semanticsLabel: strings.selectedCount(count),
                       style: TextStyle(
                         fontSize: chrome.secondaryFontSize,
                         fontFeatures: const [FontFeature.tabularFigures()],

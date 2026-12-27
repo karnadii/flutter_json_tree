@@ -432,7 +432,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     final style = _style;
     final metrics = style.metrics;
     final foreground = style.palette.foreground ?? style.palette.bracket;
-    final muted = foreground.withValues(alpha: 0.6);
+    final muted = foreground.withValues(alpha: 0.7);
     final textStyle = TextStyle(
       fontFamily: metrics.fontFamily,
       fontFamilyFallback: metrics.fontFamilyFallback,
@@ -616,7 +616,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     if (!widget.valueEditable) return const SizedBox.shrink();
     final candidates = _enumCandidates();
     if (candidates.isEmpty) return const SizedBox.shrink();
-    final muted = textStyle.color!.withValues(alpha: 0.6);
+    final muted = textStyle.color!.withValues(alpha: 0.7);
     if (candidates.length > kJsonValuePickerMenuLimit) {
       return Padding(
         padding: const EdgeInsets.only(top: 8),
@@ -731,7 +731,7 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
 
   Widget _buildValueInput(BuildContext context, TextStyle textStyle) {
     final edit = _edit;
-    final muted = textStyle.color!.withValues(alpha: 0.6);
+    final muted = textStyle.color!.withValues(alpha: 0.7);
     final autofocusValue =
         !widget.showKeyField || widget.autofocusField != JsonTreeEditField.key;
     switch (_kind) {

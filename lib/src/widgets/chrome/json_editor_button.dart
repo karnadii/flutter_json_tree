@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
@@ -197,6 +198,35 @@ final class JsonEditorButtonMetrics {
   /// Padding around the icon of an icon-only button.
   double get iconPadding => (height - iconSize) / 2;
 
+  /// Smallest width and height of the area that reacts to a tap: finger
+  /// sized around the touch sizes, the button itself around the others.
+  double get tapExtent =>
+      height >= _lg.height ? kMinInteractiveDimension : height;
+
+  /// Free space that [tapExtent] adds on each side of an icon-only button.
+  double get tapInset => (tapExtent - height) / 2;
+
+  /// Space between neighboring icon-only buttons in a bar.
+  double get iconGap => tapInset > 0 ? 0 : 4;
+
+  /// [padding] around a bar of these buttons, less the free space that the
+  /// buttons bring along, so the bar keeps its height around the larger tap
+  /// areas. The sides change only where an icon-only button ends the bar.
+  EdgeInsets barPadding(
+    EdgeInsets padding, {
+    bool left = true,
+    bool right = true,
+  }) => EdgeInsets.fromLTRB(
+    math.max(0, padding.left - (left ? tapInset : 0)),
+    math.max(0, padding.top - tapInset),
+    math.max(0, padding.right - (right ? tapInset : 0)),
+    math.max(0, padding.bottom - tapInset),
+  );
+
+  /// Height of a bar of these buttons with [padding] around them.
+  double barHeight(EdgeInsets padding) =>
+      math.max(32, math.max(tapExtent, height + padding.vertical));
+
   /// Label style shared by every button of this size.
   TextStyle get textStyle => TextStyle(
     fontSize: fontSize,
@@ -259,6 +289,7 @@ class JsonEditorButton extends StatefulWidget {
     this.reserveLabels = const [],
     this.labelStyle,
     this.minWidth,
+    this.tapExtent,
     this.ellipsize = false,
     this.fill = false,
     this.autofocus = false,
@@ -326,6 +357,10 @@ class JsonEditorButton extends StatefulWidget {
   /// Minimum width, so a row of glyph toggles can share one width.
   final double? minWidth;
 
+  /// Smallest size of the area that reacts to taps, for a button that looks
+  /// smaller than others; `null` goes by [size].
+  final double? tapExtent;
+
   /// Whether a too-long label truncates with an ellipsis instead of
   /// overflowing; needs a bounded parent width.
   final bool ellipsize;
@@ -352,7 +387,7 @@ class JsonEditorButton extends StatefulWidget {
     required bool hasIcon,
     bool hasTrailingIcon = false,
   }) {
-    if (iconOnly) return metrics.height;
+    if (iconOnly) return metrics.tapExtent;
     return metrics.labeledWidth(
       labelWidth: labelWidth,
       hasIcon: hasIcon,
@@ -614,7 +649,10 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
         onTapUp: _enabled ? (_) => _setPressed(false) : null,
         onTapCancel: _enabled ? () => _setPressed(false) : null,
         onTap: _enabled ? _activate : null,
-        child: Material(type: MaterialType.transparency, child: button),
+        child: _TapArea(
+          extent: widget.tapExtent ?? metrics.tapExtent,
+          child: Material(type: MaterialType.transparency, child: button),
+        ),
       ),
     );
 
@@ -663,6 +701,7 @@ class JsonEditorIconButton extends StatelessWidget {
     this.size,
     this.selected,
     this.expanded,
+    this.tapExtent,
     this.autofocus = false,
     this.focusNode,
     this.style,
@@ -692,6 +731,9 @@ class JsonEditorIconButton extends StatelessWidget {
   /// Open state of a disclosure, or `null`.
   final bool? expanded;
 
+  /// Smallest size of the area that reacts to taps; `null` goes by [size].
+  final double? tapExtent;
+
   /// Whether the button takes focus when it first appears.
   final bool autofocus;
 
@@ -712,10 +754,78 @@ class JsonEditorIconButton extends StatelessWidget {
     labelMode: JsonEditorButtonLabelMode.never,
     selected: selected,
     expanded: expanded,
+    tapExtent: tapExtent,
     autofocus: autofocus,
     focusNode: focusNode,
     style: style,
   );
+}
+
+/// Centers [child] in an area of at least [extent] on both sides, all of
+/// which reacts to taps.
+class _TapArea extends SingleChildRenderObjectWidget {
+  const _TapArea({required this.extent, required super.child});
+
+  final double extent;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTapArea(extent);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderTapArea).extent = extent;
+  }
+}
+
+class _RenderTapArea extends RenderShiftedBox {
+  _RenderTapArea(this._extent) : super(null);
+
+  double _extent;
+  set extent(double value) {
+    if (_extent == value) return;
+    _extent = value;
+    markNeedsLayout();
+  }
+
+  Size _sizeFor(BoxConstraints constraints, Size child) =>
+      constraints.constrain(
+        Size(math.max(child.width, _extent), math.max(child.height, _extent)),
+      );
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      math.max(super.computeMinIntrinsicWidth(height), _extent);
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      math.max(super.computeMaxIntrinsicWidth(height), _extent);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      math.max(super.computeMinIntrinsicHeight(width), _extent);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      math.max(super.computeMaxIntrinsicHeight(width), _extent);
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _sizeFor(constraints, child?.getDryLayout(constraints) ?? Size.zero);
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = _sizeFor(constraints, Size.zero);
+      return;
+    }
+    child.layout(constraints, parentUsesSize: true);
+    size = _sizeFor(constraints, child.size);
+    (child.parentData! as BoxParentData).offset = Alignment.center.alongOffset(
+      size - child.size as Offset,
+    );
+  }
 }
 
 @immutable

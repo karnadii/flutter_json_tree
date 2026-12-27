@@ -41,6 +41,19 @@ class JsonEditorStatusBar extends StatelessWidget {
   /// Padding override; defaults to `JsonEditorChromeMetrics.barPadding`.
   final EdgeInsetsGeometry? padding;
 
+  /// Whether a pane of [paneHeight] has room for a status bar.
+  ///
+  /// On a phone on its side the keyboard leaves so little that the rows need
+  /// all of it.
+  static bool fits(
+    BuildContext context,
+    double paneHeight, {
+    required JsonEditorStyle style,
+  }) {
+    final metrics = JsonEditorButtonSize.forBar(context, style: style).metrics;
+    return metrics.tapInset == 0 || paneHeight >= metrics.tapExtent * 5;
+  }
+
   @override
   Widget build(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: this.style);
@@ -57,14 +70,14 @@ class JsonEditorStatusBar extends StatelessWidget {
     final resolvedPadding = (padding ?? chrome.barPadding).resolve(
       Directionality.of(context),
     );
+    final barSize = JsonEditorButtonSize.forBar(context, style: style);
+    final touch = barSize.metrics.tapInset > 0;
+    // The top border too, so a bar with no buttons matches one with buttons.
     final minHeight =
-        JsonEditorButtonSize.forBar(
-          context,
-          style: style,
-        ).stepDown(2).metrics.height +
-        resolvedPadding.vertical +
-        // The top border, so a bar with no buttons matches one with buttons.
-        1;
+        1 +
+        (touch
+            ? barSize.metrics.tapExtent
+            : barSize.stepDown(2).metrics.height + resolvedPadding.vertical);
     // Its own node: loose text would otherwise name the whole pane.
     return Semantics(
       container: true,
@@ -72,7 +85,13 @@ class JsonEditorStatusBar extends StatelessWidget {
         key: const ValueKey('jsonEditorStatusBar'),
         width: double.infinity,
         constraints: BoxConstraints(minHeight: minHeight),
-        padding: resolvedPadding,
+        // On touch the buttons reach from edge to edge of the bar.
+        padding: touch
+            ? EdgeInsets.only(
+                left: resolvedPadding.left,
+                right: resolvedPadding.right,
+              )
+            : resolvedPadding,
         alignment: AlignmentDirectional.centerStart,
         decoration: BoxDecoration(
           color: barColor,
@@ -307,10 +326,14 @@ class JsonEditorStatusBarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final barSize = JsonEditorButtonSize.forBar(context, style: style);
     return JsonEditorIconButton(
       icon: icon,
       tooltip: tooltip,
-      size: JsonEditorButtonSize.forBar(context, style: style).stepDown(2),
+      size: barSize.stepDown(2),
+      tapExtent: barSize.metrics.tapInset > 0
+          ? barSize.metrics.tapExtent
+          : null,
       onPressed: onPressed,
       style: style,
     );

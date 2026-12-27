@@ -90,7 +90,7 @@ class JsonTreeActionSheet extends StatelessWidget {
         ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
         : baseSurface;
     final foreground = palette.foreground ?? palette.bracket;
-    final muted = foreground.withValues(alpha: 0.62);
+    final muted = foreground.withValues(alpha: 0.7);
     final error = palette.error ?? scheme.error;
     final titleStyle = TextStyle(
       fontSize: chrome.fontSize + 1.5,

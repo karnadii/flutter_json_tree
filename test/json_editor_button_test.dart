@@ -136,7 +136,7 @@ void main() {
         );
         expect(
           tester.getSize(find.byType(JsonEditorButton)).height,
-          size.metrics.height,
+          size.metrics.tapExtent,
         );
       }
     });
@@ -198,7 +198,19 @@ void main() {
       );
       final size = tester.getSize(find.byType(JsonEditorButton));
       expect(size.width, size.height);
-      expect(size.height, JsonEditorButtonSize.lg.metrics.height);
+      // The touch size keeps its looks inside an area that fits a finger.
+      expect(size.height, 48);
+      expect(
+        tester
+            .getSize(
+              find.descendant(
+                of: find.byType(JsonEditorButton),
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .height,
+        36,
+      );
       expect(find.bySemanticsLabel('Undo'), findsOneWidget);
       handle.dispose();
     });

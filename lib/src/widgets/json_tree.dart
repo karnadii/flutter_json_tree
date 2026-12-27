@@ -38,6 +38,7 @@ import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_notice.dart';
+import 'chrome/json_editor_status_bar.dart';
 import 'chrome/json_empty_document.dart';
 import 'chrome/json_save_shortcut.dart';
 import 'json_csv_dialog.dart';
@@ -612,6 +613,9 @@ class _JsonTreeState extends State<JsonTree> {
   /// Width of the tree viewport from the most recent layout pass.
   double? _viewportWidth;
 
+  /// Height of the tree viewport from the most recent layout pass.
+  double _viewportHeight = double.infinity;
+
   JsonTreeEngine get controller => _controller;
   JsonEditorStyle get _style => _resolvedStyle ?? JsonEditorStyle.defaults;
 
@@ -1073,6 +1077,13 @@ class _JsonTreeState extends State<JsonTree> {
     });
   }
 
+  /// How many rows can be pinned with at least two rows of the list in view.
+  int _maxStickyParents(double rowHeight) {
+    final max = widget.options.maxStickyParents;
+    if (!_viewportHeight.isFinite) return max;
+    return math.min(max, math.max(0, _viewportHeight ~/ rowHeight - 2));
+  }
+
   /// Number of sticky rows that will cover the top of [index] once it is
   /// scrolled into view.
   ///
@@ -1082,15 +1093,15 @@ class _JsonTreeState extends State<JsonTree> {
   int _stickyInsetRows(int index, double rowHeight) {
     final nodes = controller.visibleNodes;
     if (!widget.options.showStickyParents ||
-        widget.options.maxStickyParents <= 0 ||
         index < 0 ||
         index >= nodes.length) {
       return 0;
     }
+    final maxParents = _maxStickyParents(rowHeight);
     var inset = stickyAncestorCount(
       controller: controller,
       node: nodes[index],
-      maxParents: widget.options.maxStickyParents,
+      maxParents: maxParents,
     );
     for (var attempt = 0; attempt < 3; attempt++) {
       final offset = math.max(0.0, index * rowHeight - inset * rowHeight);
@@ -1098,7 +1109,7 @@ class _JsonTreeState extends State<JsonTree> {
         controller: controller,
         scrollOffset: offset,
         rowHeight: rowHeight,
-        maxParents: widget.options.maxStickyParents,
+        maxParents: maxParents,
       );
       if (entries.length <= inset) break;
       inset = entries.length;
@@ -4241,13 +4252,10 @@ class _JsonTreeState extends State<JsonTree> {
     final resolvedBarPadding = chrome.barPadding.resolve(
       Directionality.of(context),
     );
-    final barHeight = math.max(
-      32.0,
-      barSize.metrics.height + resolvedBarPadding.vertical,
-    );
+    final barHeight = barSize.metrics.barHeight(resolvedBarPadding);
     final accent = style.palette.focusRing;
     final foreground = style.palette.foreground ?? style.palette.bracket;
-    final muted = foreground.withValues(alpha: 0.65);
+    final muted = foreground.withValues(alpha: 0.7);
     final path = _documentController.document.formatPath(editingNode);
     final badgeLabel = _inlineField == JsonTreeEditField.key
         ? strings.edit.editKey
@@ -5664,7 +5672,7 @@ class _JsonTreeState extends State<JsonTree> {
           viewportWidth: viewportWidth,
           rowWidth: rowWidth,
           topPadding: topPadding,
-          maxStickyParents: widget.options.maxStickyParents,
+          maxStickyParents: _maxStickyParents(rowHeight),
           style: _style,
           rowBuilder: (context, entry) => _buildStickyRow(
             context,
@@ -5852,6 +5860,7 @@ class _JsonTreeState extends State<JsonTree> {
                     ? constraints.maxWidth
                     : MediaQuery.sizeOf(context).width;
                 _viewportWidth = boundedWidth;
+                _viewportHeight = constraints.maxHeight;
                 final hasCheckbox =
                     widget.options.enableSelection &&
                     _style.selectionIndicator ==
@@ -6080,7 +6089,10 @@ class _JsonTreeState extends State<JsonTree> {
                           style: details.style,
                           strings: details.strings,
                           fontSize: details.fontSize,
-                          rowHeight: details.rowHeight,
+                          rowHeight:
+                              details.rowHeight /
+                              MediaQuery.textScalerOf(context).scale(14) *
+                              14,
                           showColors: widget.options.showColorSwatches,
                           showDateTimes: widget.options.showDateTimeIcons,
                           onPick: canPick
@@ -6498,47 +6510,55 @@ class _JsonTreeState extends State<JsonTree> {
 
     final Widget body = ColoredBox(
       color: background,
-      child: Column(
-        children: [
-          ?toolbar,
-          ?searchBar,
-          JsonDuplicateKeysNotice(
-            document: _documentController,
-            style: _style,
-            strings: _strings,
-          ),
-          if (_noticeMessage != null)
-            JsonEditorNotice(
-              key: const ValueKey('jsonTreeNotice'),
-              message: _noticeMessage!,
-              severity: JsonEditorNoticeSeverity.error,
-              onDismiss: () => _showNotice(null),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          children: [
+            ?toolbar,
+            ?searchBar,
+            JsonDuplicateKeysNotice(
+              document: _documentController,
               style: _style,
               strings: _strings,
             ),
-          if (_expandedInlineEditor && editingNode != null) ...[
-            _buildExpandedInlineEditor(context, editingNode),
-            if (_inlineError != null)
+            if (_noticeMessage != null)
               JsonEditorNotice(
-                key: const ValueKey('jsonTreeExpandedError'),
-                message: _inlineError!,
+                key: const ValueKey('jsonTreeNotice'),
+                message: _noticeMessage!,
                 severity: JsonEditorNoticeSeverity.error,
+                onDismiss: () => _showNotice(null),
                 style: _style,
                 strings: _strings,
               ),
-          ],
-          Expanded(
-            key: const ValueKey('jsonTreeViewport'),
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              excludeFromSemantics: true,
-              onTap: _focusPane,
-              child: content,
+            if (_expandedInlineEditor && editingNode != null) ...[
+              _buildExpandedInlineEditor(context, editingNode),
+              if (_inlineError != null)
+                JsonEditorNotice(
+                  key: const ValueKey('jsonTreeExpandedError'),
+                  message: _inlineError!,
+                  severity: JsonEditorNoticeSeverity.error,
+                  style: _style,
+                  strings: _strings,
+                ),
+            ],
+            Expanded(
+              key: const ValueKey('jsonTreeViewport'),
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                excludeFromSemantics: true,
+                onTap: _focusPane,
+                child: content,
+              ),
             ),
-          ),
-          if (!isFloatingSelectionBar && !isToolbarSelection) ?selectionBar,
-          ?footer,
-        ],
+            if (!isFloatingSelectionBar && !isToolbarSelection) ?selectionBar,
+            if (widget.statusBarBuilder != null ||
+                JsonEditorStatusBar.fits(
+                  context,
+                  constraints.maxHeight,
+                  style: _style,
+                ))
+              ?footer,
+          ],
+        ),
       ),
     );
 

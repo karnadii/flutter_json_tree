@@ -13,6 +13,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
+import 'chrome/json_editor_button.dart';
 import 'json_code.dart';
 import 'json_document_host.dart';
 import 'json_editor_host_binding.dart';
@@ -609,7 +610,13 @@ class _JsonEditorState extends State<JsonEditor> {
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: Padding(
-              padding: chrome.barPadding,
+              padding: JsonEditorButtonSize.forBar(context, style: style)
+                  .metrics
+                  .barPadding(
+                    chrome.barPadding.resolve(Directionality.of(context)),
+                    left: false,
+                    right: false,
+                  ),
               child: JsonModeToggle.controlled(
                 controller: editor,
                 strings: widget.strings,

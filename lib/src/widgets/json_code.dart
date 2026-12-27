@@ -4196,7 +4196,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                       Text(
                         strings.emptyTitle,
                         style: TextStyle(
-                          color: foreground.withValues(alpha: 0.65),
+                          color: foreground.withValues(alpha: 0.7),
                         ),
                       ),
                     ],
@@ -4222,159 +4222,168 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             () => Focus(
               canRequestFocus: false,
               onKeyEvent: _onPaneKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.showToolbar)
-                    _toolbar(context, strings, style, stale)
-                  else if (!_locked && _showsDraftCommands(stale))
-                    _commitStrip(context, strings, style, stale),
-                  if (widget.showSearchBar && _session.searchVisible)
-                    Builder(
-                      builder: (context) {
-                        final defaultSearchBar = JsonFindBar(
-                          query: _session.searchQuery,
-                          options: _session.searchOptions,
-                          error: _session.searchError,
-                          totalMatches: _session.searchMatchCount,
-                          currentMatchIndex: _session.currentSearchMatchIndex,
-                          onQueryChanged: _onFindQuery,
-                          onOptionsChanged: _onFindOptions,
-                          onPreviousMatch: _previousFindMatch,
-                          onNextMatch: _nextFindMatch,
-                          onClose: _closeFind,
-                          enableReplace: _editing && !_locked,
-                          replaceExpanded: _replaceExpanded,
-                          onReplaceExpandedChanged: (value) =>
-                              setState(() => _replaceExpanded = value),
-                          onReplace: (replacement) =>
-                              _session.replaceCurrent(replacement).count,
-                          onReplaceAll: (replacement) =>
-                              _session.replaceAll(replacement).count,
-                          onPreviewReplace: _previewReplace,
-                          canReplace:
-                              _editing &&
-                              !_locked &&
-                              _session.searchMatchCount > 0,
-                          canReplaceAll:
-                              _editing &&
-                              !_locked &&
-                              _session.searchMatchCount > 0,
-                          hintText: strings.codeSearchHint,
-                          style: style,
-                          strings: strings,
-                          textController: _searchText,
-                          focusNode: _searchFocus,
-                          replaceController: _replaceText,
-                          replaceFocusNode: _replaceFocus,
-                        );
-                        final builder = widget.searchBarBuilder;
-                        return builder?.call(
-                              context,
-                              JsonCodeSearchBarDetails(
-                                session: _session,
-                                focusNode: _searchFocus,
-                                replaceFocusNode: _replaceFocus,
-                                close: _closeFind,
-                                style: style,
-                                strings: strings,
-                                enableReplace: _editing && !_locked,
-                                isReplaceExpanded: _replaceExpanded,
-                                setReplaceExpanded: (value) =>
-                                    setState(() => _replaceExpanded = value),
-                              ),
-                              defaultSearchBar,
-                            ) ??
-                            defaultSearchBar;
-                      },
-                    ),
-                  JsonDuplicateKeysNotice(
-                    document: _doc,
-                    style: style,
-                    strings: strings,
-                  ),
-                  if (_permissionLocked)
-                    JsonEditorNotice(
-                      message: strings.edit.permissionRestricted,
-                      severity: JsonEditorNoticeSeverity.info,
-                      messageKey: const ValueKey(
-                        'jsonCodePermissionRestricted',
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.showToolbar)
+                      _toolbar(context, strings, style, stale)
+                    else if (!_locked && _showsDraftCommands(stale))
+                      _commitStrip(context, strings, style, stale),
+                    if (widget.showSearchBar && _session.searchVisible)
+                      Builder(
+                        builder: (context) {
+                          final defaultSearchBar = JsonFindBar(
+                            query: _session.searchQuery,
+                            options: _session.searchOptions,
+                            error: _session.searchError,
+                            totalMatches: _session.searchMatchCount,
+                            currentMatchIndex: _session.currentSearchMatchIndex,
+                            onQueryChanged: _onFindQuery,
+                            onOptionsChanged: _onFindOptions,
+                            onPreviousMatch: _previousFindMatch,
+                            onNextMatch: _nextFindMatch,
+                            onClose: _closeFind,
+                            enableReplace: _editing && !_locked,
+                            replaceExpanded: _replaceExpanded,
+                            onReplaceExpandedChanged: (value) =>
+                                setState(() => _replaceExpanded = value),
+                            onReplace: (replacement) =>
+                                _session.replaceCurrent(replacement).count,
+                            onReplaceAll: (replacement) =>
+                                _session.replaceAll(replacement).count,
+                            onPreviewReplace: _previewReplace,
+                            canReplace:
+                                _editing &&
+                                !_locked &&
+                                _session.searchMatchCount > 0,
+                            canReplaceAll:
+                                _editing &&
+                                !_locked &&
+                                _session.searchMatchCount > 0,
+                            hintText: strings.codeSearchHint,
+                            style: style,
+                            strings: strings,
+                            textController: _searchText,
+                            focusNode: _searchFocus,
+                            replaceController: _replaceText,
+                            replaceFocusNode: _replaceFocus,
+                          );
+                          final builder = widget.searchBarBuilder;
+                          return builder?.call(
+                                context,
+                                JsonCodeSearchBarDetails(
+                                  session: _session,
+                                  focusNode: _searchFocus,
+                                  replaceFocusNode: _replaceFocus,
+                                  close: _closeFind,
+                                  style: style,
+                                  strings: strings,
+                                  enableReplace: _editing && !_locked,
+                                  isReplaceExpanded: _replaceExpanded,
+                                  setReplaceExpanded: (value) =>
+                                      setState(() => _replaceExpanded = value),
+                                ),
+                                defaultSearchBar,
+                              ) ??
+                              defaultSearchBar;
+                        },
                       ),
+                    JsonDuplicateKeysNotice(
+                      document: _doc,
                       style: style,
                       strings: strings,
                     ),
-                  if (error == null && _info != null && !_locked)
-                    JsonEditorNotice(
-                      message: _info!,
-                      severity: JsonEditorNoticeSeverity.info,
-                      messageKey: const ValueKey('jsonCodeInfo'),
-                      onDismiss: () => setState(() => _info = null),
-                      style: style,
-                      strings: strings,
-                    ),
-                  if (error != null)
-                    JsonEditorNotice(
-                      message: error,
-                      severity: stale
-                          ? JsonEditorNoticeSeverity.warning
-                          : JsonEditorNoticeSeverity.error,
-                      messageKey: const ValueKey('jsonCodeError'),
-                      onDismiss: stale
-                          ? null
-                          : () => setState(() => _error = null),
-                      actions: [
-                        if (!stale && _editing && !_draftIsValidJson)
-                          JsonEditorButton(
-                            icon: Icons.auto_fix_high_rounded,
-                            label: strings.repair,
-                            tooltip: strings.repair,
-                            size: JsonEditorButtonSize.forBar(
-                              context,
+                    if (_permissionLocked)
+                      JsonEditorNotice(
+                        message: strings.edit.permissionRestricted,
+                        severity: JsonEditorNoticeSeverity.info,
+                        messageKey: const ValueKey(
+                          'jsonCodePermissionRestricted',
+                        ),
+                        style: style,
+                        strings: strings,
+                      ),
+                    if (error == null && _info != null && !_locked)
+                      JsonEditorNotice(
+                        message: _info!,
+                        severity: JsonEditorNoticeSeverity.info,
+                        messageKey: const ValueKey('jsonCodeInfo'),
+                        onDismiss: () => setState(() => _info = null),
+                        style: style,
+                        strings: strings,
+                      ),
+                    if (error != null)
+                      JsonEditorNotice(
+                        message: error,
+                        severity: stale
+                            ? JsonEditorNoticeSeverity.warning
+                            : JsonEditorNoticeSeverity.error,
+                        messageKey: const ValueKey('jsonCodeError'),
+                        onDismiss: stale
+                            ? null
+                            : () => setState(() => _error = null),
+                        actions: [
+                          if (!stale && _editing && !_draftIsValidJson)
+                            JsonEditorButton(
+                              icon: Icons.auto_fix_high_rounded,
+                              label: strings.repair,
+                              tooltip: strings.repair,
+                              size: JsonEditorButtonSize.forBar(
+                                context,
+                                style: style,
+                              ).stepDown(1),
+                              labelMode: JsonEditorButtonLabelMode.always,
+                              variant: JsonEditorButtonVariant.outline,
+                              onPressed: _repairDraft,
                               style: style,
-                            ).stepDown(1),
-                            labelMode: JsonEditorButtonLabelMode.always,
-                            variant: JsonEditorButtonVariant.outline,
-                            onPressed: _repairDraft,
-                            style: style,
-                          ),
-                        if (showOverwrite)
-                          JsonEditorButton(
-                            icon: Icons.warning_amber_rounded,
-                            label: strings.replaceWithDraft,
-                            tooltip: strings.replaceWithDraft,
-                            size: JsonEditorButtonSize.forBar(
-                              context,
+                            ),
+                          if (showOverwrite)
+                            JsonEditorButton(
+                              icon: Icons.warning_amber_rounded,
+                              label: strings.replaceWithDraft,
+                              tooltip: strings.replaceWithDraft,
+                              size: JsonEditorButtonSize.forBar(
+                                context,
+                                style: style,
+                              ).stepDown(1),
+                              labelMode: JsonEditorButtonLabelMode.always,
+                              variant: JsonEditorButtonVariant.destructive,
+                              onPressed: _confirmOverwrite,
                               style: style,
-                            ).stepDown(1),
-                            labelMode: JsonEditorButtonLabelMode.always,
-                            variant: JsonEditorButtonVariant.destructive,
-                            onPressed: _confirmOverwrite,
-                            style: style,
-                          ),
-                      ],
-                      style: style,
-                      strings: strings,
-                    ),
-                  Expanded(
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: ListenableBuilder(
-                        listenable: _editorBodyListenable,
-                        builder: (context, _) => JsonCodePerfCounters.time(
-                          'buildLines',
-                          () => _buildLines(
-                            _text.lines,
-                            baseTextStyle,
-                            foreground,
-                            strings,
-                            style,
+                            ),
+                        ],
+                        style: style,
+                        strings: strings,
+                      ),
+                    Expanded(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: ListenableBuilder(
+                          listenable: _editorBodyListenable,
+                          builder: (context, _) => JsonCodePerfCounters.time(
+                            'buildLines',
+                            () => _buildLines(
+                              _text.lines,
+                              baseTextStyle,
+                              foreground,
+                              strings,
+                              style,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (widget.showStatusBar) _buildStatusBar(strings, style),
-                ],
+                    if (widget.showStatusBar &&
+                        (widget.statusBarBuilder != null ||
+                            JsonEditorStatusBar.fits(
+                              context,
+                              constraints.maxHeight,
+                              style: style,
+                            )))
+                      _buildStatusBar(strings, style),
+                  ],
+                ),
               ),
             ),
           );
@@ -4457,7 +4466,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           lines.isCollapsed(line) ? lines.folds[line] : null,
         ) ??
         JsonMarkIndex.unmarked;
-    final muted = foreground.withValues(alpha: 0.56);
+    final muted = foreground.withValues(alpha: 0.7);
     final border = foreground.withValues(alpha: 0.12);
     final activeLineFill = foreground.withValues(alpha: 0.045);
     final longest = lines.longestVisibleLength;

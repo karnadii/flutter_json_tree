@@ -283,7 +283,10 @@ class JsonDialogCheckRow extends StatelessWidget {
         canRequestFocus: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minHeight: math.max(28, style.metrics.actionExtent + 6),
+            minHeight: math.max(
+              math.max(28, style.metrics.actionExtent + 6),
+              JsonEditorButtonSize.fromMetrics(style.metrics).metrics.tapExtent,
+            ),
           ),
           child: Row(
             children: [
@@ -299,10 +302,10 @@ class JsonDialogCheckRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  maxLines: 2,
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                   style: onChanged == null
-                      ? text.copyWith(color: text.color!.withValues(alpha: 0.6))
+                      ? text.copyWith(color: text.color!.withValues(alpha: 0.7))
                       : text,
                 ),
               ),
