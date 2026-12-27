@@ -2170,6 +2170,7 @@ class _JsonTableState extends State<JsonTable> {
           strings: widget.strings,
           loadingBuilder: widget.loadingBuilder,
           errorBuilder: widget.errorBuilder,
+          canRepair: !widget.readOnly && widget.canEdit == null,
           builder: (context, document) {
             _bindDocument(document);
             return _buildThemed(context);

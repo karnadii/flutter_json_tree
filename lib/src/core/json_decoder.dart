@@ -25,6 +25,17 @@ Object? decodeJson(String source, {List<JsonDuplicateKey>? duplicateKeys}) {
   return value;
 }
 
+/// Whether [source] is valid JSON.
+@internal
+bool isJson(String source) {
+  try {
+    decodeJson(source);
+    return true;
+  } on FormatException {
+    return false;
+  }
+}
+
 /// Pending container state: the container being filled and, for an object,
 /// the key its next value belongs to.
 class _Container {

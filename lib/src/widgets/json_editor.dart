@@ -466,6 +466,16 @@ class _JsonEditorState extends State<JsonEditor> {
         validator: widget.validator,
         schema: widget.schema,
         strings: widget.strings,
+        loadingBuilder: widget.loadingBuilder,
+        errorBuilder: widget.errorBuilder,
+        // Text that is not JSON opens in Code, where it can be fixed.
+        onBrokenSource: widget.readOnly || widget.canEdit != null
+            ? null
+            : (document, source) {
+                final editor = _editorFor(document);
+                editor.codeSession.setDraft(source);
+                editor.requestMode(JsonEditorMode.code);
+              },
         builder: (context, document) {
           final editor = supplied != null ? _editor! : _editorFor(document);
           return ListenableBuilder(

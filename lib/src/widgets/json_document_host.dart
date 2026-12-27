@@ -1,16 +1,21 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_document_controller.dart';
+import '../core/json_decoder.dart';
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_equality.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
+import '../core/json_repair.dart';
 import '../l10n/json_tree_strings.dart';
+import '../theme/json_tree_theme.dart';
+import 'chrome/json_editor_button.dart';
 import 'json_editor_options.dart';
 
 /// Builds the content for a bound [JsonDocumentController].
@@ -48,6 +53,8 @@ class JsonDocumentHost extends StatefulWidget {
     this.strings,
     this.loadingBuilder,
     this.errorBuilder,
+    this.canRepair = false,
+    this.onBrokenSource,
     this.reloadRevision = 0,
     required this.builder,
   });
@@ -100,6 +107,15 @@ class JsonDocumentHost extends StatefulWidget {
   /// Error state builder for owned parse failures.
   final JsonEditorErrorBuilder? errorBuilder;
 
+  /// Whether the default error state offers to repair source that is not
+  /// valid JSON. Set by editable panes.
+  final bool canRepair;
+
+  /// Opens source that is not valid JSON as text, on an empty document,
+  /// instead of showing the error state. An [errorBuilder] goes first.
+  final void Function(JsonDocumentController document, String source)?
+  onBrokenSource;
+
   /// Forces an owned reload when changed, even if [data] and the parse
   /// limits are unchanged.
   ///
@@ -123,6 +139,12 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
   StackTrace? _errorStackTrace;
   int _loadGeneration = 0;
 
+  /// Whether the first load is over, so panes can be on screen.
+  bool _loadedOnce = false;
+
+  /// Why the last repair did not work.
+  String? _repairMessage;
+
   JsonEditorStrings get _strings =>
       widget.strings ??
       Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
@@ -140,6 +162,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
         });
       } else {
         _loadSync();
+        _loadedOnce = true;
       }
     }
   }
@@ -150,6 +173,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
   /// with its history and view state.
   void _loadSync({bool keepSame = false}) {
     _loadGeneration++;
+    _repairMessage = null;
     _isParsing = false;
     _error = null;
     _errorStackTrace = null;
@@ -179,9 +203,67 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       }
     } catch (error, stackTrace) {
       core.setDocument(JsonDocument.empty());
+      if (_openBrokenSource()) return;
       _error = error;
       _errorStackTrace = stackTrace;
     }
+  }
+
+  /// Hands source that is not JSON to [JsonDocumentHost.onBrokenSource];
+  /// `false` when the error state should show instead.
+  bool _openBrokenSource() {
+    if (widget.onBrokenSource == null ||
+        widget.errorBuilder != null ||
+        !_isBrokenSource) {
+      return false;
+    }
+    final source = widget.data! as String;
+    if (SchedulerBinding.instance.schedulerPhase !=
+            SchedulerPhase.persistentCallbacks ||
+        !_loadedOnce) {
+      widget.onBrokenSource!(_controller, source);
+    } else {
+      // A pane that is already on screen cannot change during a build.
+      final generation = _loadGeneration;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || generation != _loadGeneration) return;
+        widget.onBrokenSource?.call(_controller, source);
+      });
+    }
+    return true;
+  }
+
+  /// Whether the data is source text with a syntax error, as opposed to
+  /// valid JSON beyond a limit.
+  bool get _isBrokenSource {
+    final data = widget.data;
+    return widget.dataIsSource && data is String && !isJson(data);
+  }
+
+  /// Repairs the source and makes it the document, as an edit that can be
+  /// undone and saved.
+  void _repair() {
+    final JsonEditResult result;
+    try {
+      _loadEmpty();
+      result = _controller.setRoot(
+        decodeJson(repairJson(widget.data! as String).text),
+      );
+    } on FormatException {
+      setState(() => _repairMessage = _strings.repairFailed);
+      return;
+    }
+    setState(() {
+      if (result.applied) {
+        _error = null;
+        _errorStackTrace = null;
+      } else {
+        final validation = result.validation;
+        _repairMessage = validation.source == JsonEditValidationSource.validator
+            ? validation.message
+            : _strings.edit.errorMessage(validation.code!);
+      }
+    });
   }
 
   void _setup() {
@@ -217,6 +299,7 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
   /// Like [_loadSync], parsing on a background isolate.
   Future<void> _loadAsync({bool keepSame = false}) async {
     final generation = ++_loadGeneration;
+    _repairMessage = null;
     final data = widget.data;
     if (_startsEmpty) {
       if (_ownsController) _loadEmpty();
@@ -265,6 +348,10 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
       if (!mounted || generation != _loadGeneration) return;
       if (_ownsController) {
         _controller.setDocument(JsonDocument.empty());
+        if (_openBrokenSource()) {
+          setState(() => _isParsing = false);
+          return;
+        }
       }
       setState(() {
         _isParsing = false;
@@ -372,19 +459,69 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
     }
     final error = _error;
     if (error != null) {
-      final errorColor = Theme.of(context).colorScheme.error;
       return widget.errorBuilder?.call(context, error, _errorStackTrace) ??
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '${_strings.errorTitle}: $error',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: errorColor),
-              ),
-            ),
-          );
+          _buildError(context, error);
     }
     return widget.builder(context, _controller);
+  }
+
+  Widget _buildError(BuildContext context, Object error) {
+    final strings = _strings;
+    final style = JsonEditorTheme.resolve(context);
+    final scheme = Theme.of(context).colorScheme;
+    final canRepair = widget.canRepair && _isBrokenSource;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline_rounded, size: 28, color: scheme.error),
+            const SizedBox(height: 8),
+            Text(
+              strings.errorTitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _repairMessage ?? _describe(error),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            if (canRepair && _repairMessage == null) ...[
+              const SizedBox(height: 12),
+              JsonEditorButton(
+                icon: Icons.auto_fix_high_rounded,
+                label: strings.repair,
+                variant: JsonEditorButtonVariant.outline,
+                size: JsonEditorButtonSize.forBar(context, style: style),
+                labelMode: JsonEditorButtonLabelMode.always,
+                onPressed: _repair,
+                style: style,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// [error] without exception names, and with its place in the source.
+  String _describe(Object error) {
+    if (error is! FormatException) return '$error';
+    final source = error.source;
+    final offset = error.offset;
+    if (source is! String || offset == null || offset > source.length) {
+      return error.message;
+    }
+    final before = source.substring(0, offset);
+    final line = '\n'.allMatches(before).length + 1;
+    final column = offset - (before.lastIndexOf('\n') + 1) + 1;
+    return '${error.message} '
+        '(${_strings.codeLineColumn(line: line, column: column)})';
   }
 }

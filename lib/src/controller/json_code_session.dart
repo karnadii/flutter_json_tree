@@ -716,6 +716,8 @@ final class JsonCodeSession extends ChangeNotifier
   bool Function()? _isStaleHandler;
   void Function(bool folded)? _setAllFoldedHandler;
   bool Function()? _commitEditsHandler;
+  JsonCodeDraftResult Function()? _repairHandler;
+  JsonCodeDraftResult Function(String text)? _setDraftHandler;
 
   /// Registers the mounted pane's headless handlers and returns the
   /// idempotent release handle for that binding.
@@ -743,6 +745,8 @@ final class JsonCodeSession extends ChangeNotifier
     required bool Function() isStale,
     required void Function(bool folded) setAllFolded,
     required bool Function() commitEdits,
+    required JsonCodeDraftResult Function() repair,
+    required JsonCodeDraftResult Function(String text) setDraft,
   }) {
     if (_disposed) {
       throw StateError('This JsonCodeSession has been disposed.');
@@ -770,6 +774,8 @@ final class JsonCodeSession extends ChangeNotifier
     _isStaleHandler = isStale;
     _setAllFoldedHandler = setAllFolded;
     _commitEditsHandler = commitEdits;
+    _repairHandler = repair;
+    _setDraftHandler = setDraft;
     late final JsonPaneBinding binding;
     binding = JsonPaneBinding(() {
       if (!identical(_activeBinding, binding)) return;
@@ -791,6 +797,8 @@ final class JsonCodeSession extends ChangeNotifier
       _isStaleHandler = null;
       _setAllFoldedHandler = null;
       _commitEditsHandler = null;
+      _repairHandler = null;
+      _setDraftHandler = null;
     });
     _activeBinding = binding;
     return binding;
@@ -826,6 +834,62 @@ final class JsonCodeSession extends ChangeNotifier
   JsonCodeDraftResult revert() =>
       _revertHandler?.call() ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Turns an almost-valid draft into JSON (the built-in Repair action).
+  ///
+  /// Uses `repairJson`, changes the draft only, and records one local
+  /// typing-undo step. [JsonCodeDraftResult.count] is the number of repaired
+  /// places, `0` when the draft was valid already. Text that is too far from
+  /// JSON fails with [JsonCodeDraftFailure.invalidJson].
+  JsonCodeDraftResult repair() =>
+      _repairHandler?.call() ??
+      const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// Puts [text] into the editor without applying it, as if the user had
+  /// typed it. It does not need to be valid JSON.
+  ///
+  /// Works before a pane is mounted too; the pane then opens with [text].
+  /// `JsonEditorController.openText` uses it to show a file that is not valid
+  /// JSON.
+  JsonCodeDraftResult setDraft(String text) {
+    final handler = _setDraftHandler;
+    if (handler != null) return handler(text);
+    storeDraft(text);
+    notifyListeners();
+    return const JsonCodeDraftResult.success();
+  }
+
+  /// [setDraft] without a mounted pane, and without notifying.
+  @internal
+  void storeDraft(String text) {
+    clearTypingHistory();
+    saveDraftSilently(
+      TextEditingValue(
+        text: text,
+        selection: const TextSelection.collapsed(offset: 0),
+      ),
+      baseline: documentController.document,
+      baselineRevision: documentController.contentRevision,
+      baselineLoadGeneration: documentController.loadGeneration,
+      baselineDocumentOwner: documentController,
+      diverged: true,
+      error: null,
+      collapsedFolds: const [],
+      scrollOffset: 0,
+    );
+    _draftSetFromOutside = true;
+  }
+
+  bool _draftSetFromOutside = false;
+
+  /// Whether [setDraft] stored the draft while no pane was mounted. The next
+  /// pane then checks it, and the answer is `false` from there on.
+  @internal
+  bool takeDraftSetFromOutside() {
+    final result = _draftSetFromOutside;
+    _draftSetFromOutside = false;
+    return result;
+  }
 
   /// Pretty-prints the draft locally (the built-in Format action).
   ///

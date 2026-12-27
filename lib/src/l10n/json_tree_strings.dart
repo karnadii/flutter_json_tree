@@ -114,6 +114,11 @@ class JsonEditorStrings {
     this.openLink = 'Open link',
     this.emptyHint = 'Start with an object or an array, or paste JSON.',
     this.codeHint = 'Type or paste JSON',
+    this.repair = 'Repair',
+    this.repairedTemplate =
+        'Repaired {count} places. Check the text before you apply it.',
+    this.repairedOne = 'Repaired 1 place. Check the text before you apply it.',
+    this.repairFailed = 'This text cannot be repaired automatically.',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -421,6 +426,18 @@ class JsonEditorStrings {
   /// Hint shown in the Code editor of an empty document.
   final String codeHint;
 
+  /// Button that turns almost-valid JSON into JSON.
+  final String repair;
+
+  /// Template for [repaired] with several repaired places, using `{count}`.
+  final String repairedTemplate;
+
+  /// [repaired] with one repaired place.
+  final String repairedOne;
+
+  /// Shown when the text is too far from JSON to repair.
+  final String repairFailed;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -490,6 +507,11 @@ class JsonEditorStrings {
       codeLineColumnTemplate
           .replaceAll('{line}', '$line')
           .replaceAll('{column}', '$column');
+
+  /// The notice after a repair of [count] places.
+  String repaired(int count) => count == 1
+      ? repairedOne
+      : repairedTemplate.replaceAll('{count}', '$count');
 
   /// Returns the warning for source text that repeats object [keys].
   ///
@@ -617,6 +639,10 @@ class JsonEditorStrings {
     String? openLink,
     String? emptyHint,
     String? codeHint,
+    String? repair,
+    String? repairedTemplate,
+    String? repairedOne,
+    String? repairFailed,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -728,6 +754,10 @@ class JsonEditorStrings {
       openLink: openLink ?? this.openLink,
       emptyHint: emptyHint ?? this.emptyHint,
       codeHint: codeHint ?? this.codeHint,
+      repair: repair ?? this.repair,
+      repairedTemplate: repairedTemplate ?? this.repairedTemplate,
+      repairedOne: repairedOne ?? this.repairedOne,
+      repairFailed: repairFailed ?? this.repairFailed,
       edit: edit ?? this.edit,
     );
   }
@@ -835,6 +865,10 @@ class JsonEditorStrings {
           openLink == other.openLink &&
           emptyHint == other.emptyHint &&
           codeHint == other.codeHint &&
+          repair == other.repair &&
+          repairedTemplate == other.repairedTemplate &&
+          repairedOne == other.repairedOne &&
+          repairFailed == other.repairFailed &&
           edit == other.edit;
 
   @override
@@ -938,6 +972,10 @@ class JsonEditorStrings {
     openLink,
     emptyHint,
     codeHint,
+    repair,
+    repairedTemplate,
+    repairedOne,
+    repairFailed,
     edit,
   ]);
 }

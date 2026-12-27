@@ -74,6 +74,29 @@ void main() {
     expect(editorOf(tester, 1).document.encode(), '{"typed":true}');
   });
 
+  testWidgets('broken JSON from the clipboard opens as text', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => call.method == 'Clipboard.getData'
+          ? <String, Object?>{'text': '{a: 1'}
+          : null,
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await pump(tester);
+    await tapTip(tester, 'Right document');
+    await tester.tap(find.text('Paste document'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JsonCode), findsNWidgets(2));
+    await tester.tap(find.text('Repair'));
+    await tester.pumpAndSettle();
+    expect(editorOf(tester, 1).commitEdits(), isTrue);
+    expect(editorOf(tester, 1).document.encode(), '{"a":1}');
+  });
+
   testWidgets('one document in both panels stays in step', (tester) async {
     await pump(tester);
     await tester.tap(find.text('Same document'));

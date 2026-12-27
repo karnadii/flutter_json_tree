@@ -22,6 +22,7 @@ import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_encoder.dart';
 import '../core/json_equality.dart';
+import '../core/json_repair.dart';
 import '../core/json_search_options.dart';
 import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
@@ -544,6 +545,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   bool _chromeCanUndo = false;
   bool _chromeCanRedo = false;
   String? _chromeError;
+  String? _chromeInfo;
   bool _chromeSearchVisible = false;
   String _chromeSearchQuery = '';
   JsonSearchOptions _chromeSearchOptions = JsonSearchOptions.defaults;
@@ -576,6 +578,12 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   bool _applying = false;
   bool _draftRestartPending = false;
   String? _error;
+
+  /// Source that is not valid JSON, for the first draft.
+  String? _brokenSource;
+
+  /// What the last repair did, until the text changes again.
+  String? _info;
   Timer? _copyTimer;
   bool? _copySucceeded;
   final _focus = FocusNode();
@@ -1405,8 +1413,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         ),
       );
     }
-    if (textChanged && _error != null) {
+    if (textChanged && (_error != null || _info != null)) {
       _error = null;
+      _info = null;
     }
     JsonCodePerfCounters.time('saveDraft', _saveDraft);
     _syncChromeVersions();
@@ -1677,6 +1686,10 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// Restores a saved session draft from the same load, or starts fresh.
   void _restoreOrStartDraft() {
     final session = _session;
+    if (_brokenSource case final source?) {
+      _brokenSource = null;
+      session.storeDraft(source);
+    }
     final saved = session.draft;
     final baseline = session.baselineDocument;
     if (saved != null &&
@@ -1714,6 +1727,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         }
         _restoreScrollOffset(scroll);
         return;
+      }
+      if (session.takeDraftSetFromOutside() && !_draftIsValidJson) {
+        _error = _syntaxErrorMessage(_resolveStrings(context));
       }
       _refreshSearchSilently();
       _text.lines.clearCollapsed();
@@ -1818,6 +1834,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _chromeCanUndo = _effectiveCanUndo;
     _chromeCanRedo = _effectiveCanRedo;
     _chromeError = _error;
+    _chromeInfo = _info;
     _chromeSearchVisible = _session.searchVisible;
     _chromeSearchQuery = _session.searchQuery;
     _chromeSearchOptions = _session.searchOptions;
@@ -1858,6 +1875,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         canUndo != _chromeCanUndo ||
         canRedo != _chromeCanRedo ||
         _error != _chromeError ||
+        _info != _chromeInfo ||
         _session.searchVisible != _chromeSearchVisible ||
         _session.searchQuery != _chromeSearchQuery ||
         _session.searchOptions != _chromeSearchOptions ||
@@ -1872,6 +1890,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _chromeCanUndo = canUndo;
       _chromeCanRedo = canRedo;
       _chromeError = _error;
+      _chromeInfo = _info;
       _chromeSearchVisible = _session.searchVisible;
       _chromeSearchQuery = _session.searchQuery;
       _chromeSearchOptions = _session.searchOptions;
@@ -2131,6 +2150,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   void _revertDraft() {
     _startDraft();
     _error = null;
+    _info = null;
   }
 
   /// A draft still carrying the source document's JSON (formatting aside)
@@ -2192,6 +2212,21 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     return value;
   }
 
+  /// Starts over from the current document.
+  void _followDocument() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      // The pane got new data: the document host loads it during this
+      // build, and builds the pane right after.
+      _revertDraft();
+      _saveDraft(notify: false);
+      _scheduleSessionStateNotify();
+      return;
+    }
+    setState(_revertDraft);
+    _saveDraft();
+  }
+
   void _onDocumentChanged() {
     if (!mounted || _applying || _locked) return;
     final draftSource = _draftSource;
@@ -2202,8 +2237,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     // The bound session has already cleared its snapshot on the load.
     if (_draftLoadGeneration != null &&
         _doc.loadGeneration != _draftLoadGeneration) {
-      setState(_revertDraft);
-      _saveDraft();
+      _followDocument();
       return;
     }
     // A diverged draft stays stale/conflicting (see build); Revert or the
@@ -2223,6 +2257,87 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// minifies, and `pretty: null` applies (with `overwrite` allowing a
   /// stale draft through). Results drive the headless API; the built-in
   /// UI ignores them because it surfaces the same outcomes inline.
+  /// Says where the draft stops being JSON.
+  String _syntaxErrorMessage(JsonEditorStrings strings) {
+    final errorOffset = _syntaxFor(_text.text).errorOffset ?? 0;
+    final offset = errorOffset.clamp(0, _text.text.length);
+    final line = _text.lines.lineAt(offset);
+    final column = offset - _text.lines.starts[line] + 1;
+    return '${strings.invalidJson} (${line + 1}:$column)';
+  }
+
+  /// Why the draft cannot change right now, or `null`.
+  JsonCodeDraftResult? _draftBlocked() {
+    if (_document == null) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+    }
+    if (_locked) return _lockedFailure();
+    if (!_editing) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing);
+    }
+    if (_draftLoadGeneration != null &&
+        _doc.loadGeneration != _draftLoadGeneration) {
+      return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.freshLoad);
+    }
+    return null;
+  }
+
+  /// Replaces the whole draft as one step that can be undone.
+  void _replaceDraftText(String text, {String? error, String? info}) {
+    final value = TextEditingValue(
+      text: text,
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    _session.recordTypingUndo(_text.value, value);
+    _text.lines.clearCollapsed();
+    _syntaxCache = null;
+    _pristineCache = null;
+    _pristineSnapshotValid = false;
+    _modifiedValueLines.clear();
+    _setTextValue(value);
+    _refreshSearchSilently();
+    setState(() {
+      _error = error;
+      _info = info;
+    });
+    _saveDraft();
+  }
+
+  JsonCodeDraftResult _setDraftFromSession(String text) {
+    final blocked = _draftBlocked();
+    if (blocked != null) return blocked;
+    _replaceDraftText(text);
+    if (!_draftIsValidJson) {
+      setState(() => _error = _syntaxErrorMessage(_resolveStrings(context)));
+      _saveDraft();
+    }
+    return const JsonCodeDraftResult.success();
+  }
+
+  /// Turns an almost-valid draft into JSON.
+  JsonCodeDraftResult _repairDraft() {
+    final blocked = _draftBlocked();
+    if (blocked != null) return blocked;
+    final strings = _resolveStrings(context);
+    final JsonRepairResult result;
+    try {
+      result = repairJson(_text.text);
+    } on FormatException {
+      setState(() => _error = strings.repairFailed);
+      _saveDraft();
+      return JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.invalidJson,
+        message: _error,
+      );
+    }
+    final count = result.changes.length;
+    if (count > 0) {
+      _replaceDraftText(result.text, info: strings.repaired(count));
+    }
+    _focusEditor();
+    return JsonCodeDraftResult.success(count: count);
+  }
+
   JsonCodeDraftResult _processDraft({bool? pretty, bool overwrite = false}) {
     if (_document == null) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
@@ -2251,11 +2366,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final syntax = _syntaxFor(_text.text, needValue: true);
     if (!syntax.valid) {
       final offset = (syntax.errorOffset ?? 0).clamp(0, _text.text.length);
-      final line = _text.lines.lineAt(offset);
-      final column = offset - _text.lines.starts[line] + 1;
       _text.selection = TextSelection.collapsed(offset: offset);
       _focusEditor();
-      setState(() => _error = '${strings.invalidJson} (${line + 1}:$column)');
+      setState(() => _error = _syntaxErrorMessage(strings));
       _saveDraft();
       return JsonCodeDraftResult.failure(
         JsonCodeDraftFailure.invalidJson,
@@ -2290,7 +2403,10 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _setTextValue(formatted);
       _refreshSearchSilently();
       _saveDraft();
-      setState(() => _error = null);
+      setState(() {
+        _error = null;
+        _info = null;
+      });
       _focusEditor();
       return const JsonCodeDraftResult.success();
     }
@@ -2333,6 +2449,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _draftRevision = doc.contentRevision;
       _draftLoadGeneration = doc.loadGeneration;
       _error = null;
+      _info = null;
       _pristineCache = null;
       _pristineSnapshotValid = wasCanonical;
       _modifiedValueLines.clear();
@@ -3192,6 +3309,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       isStale: _isStaleFromSession,
       setAllFolded: _setAllFolded,
       commitEdits: _commitEdits,
+      repair: _repairDraft,
+      setDraft: _setDraftFromSession,
       canUndo: () => _effectiveCanUndo,
       canRedo: () => _effectiveCanRedo,
     );
@@ -3630,6 +3749,15 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           strings: widget.strings,
           loadingBuilder: widget.loadingBuilder,
           errorBuilder: widget.errorBuilder,
+          onBrokenSource: _locked
+              ? null
+              : (_, source) {
+                  if (_bound) {
+                    _setDraftFromSession(source);
+                  } else {
+                    _brokenSource = source;
+                  }
+                },
           builder: (context, document) {
             _bindDocument(document);
             return _buildThemed(context);
@@ -3783,6 +3911,15 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                       style: style,
                       strings: strings,
                     ),
+                  if (error == null && _info != null && !_locked)
+                    JsonEditorNotice(
+                      message: _info!,
+                      severity: JsonEditorNoticeSeverity.info,
+                      messageKey: const ValueKey('jsonCodeInfo'),
+                      onDismiss: () => setState(() => _info = null),
+                      style: style,
+                      strings: strings,
+                    ),
                   if (error != null)
                     JsonEditorNotice(
                       message: error,
@@ -3794,6 +3931,20 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                           ? null
                           : () => setState(() => _error = null),
                       actions: [
+                        if (!stale && _editing && !_draftIsValidJson)
+                          JsonEditorButton(
+                            icon: Icons.auto_fix_high_rounded,
+                            label: strings.repair,
+                            tooltip: strings.repair,
+                            size: JsonEditorButtonSize.forBar(
+                              context,
+                              style: style,
+                            ).stepDown(1),
+                            labelMode: JsonEditorButtonLabelMode.always,
+                            variant: JsonEditorButtonVariant.outline,
+                            onPressed: _repairDraft,
+                            style: style,
+                          ),
                         if (showOverwrite)
                           JsonEditorButton(
                             icon: Icons.warning_amber_rounded,

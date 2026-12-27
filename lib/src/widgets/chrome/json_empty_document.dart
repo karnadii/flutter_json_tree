@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import '../../controller/json_document_controller.dart';
 import '../../core/json_decoder.dart';
 import '../../core/json_edit_validation.dart';
+import '../../core/json_repair.dart';
 import '../../l10n/json_tree_strings.dart';
 import '../../theme/json_tree_style.dart';
 import 'json_editor_button.dart';
@@ -59,6 +60,9 @@ class _JsonEmptyDocumentState extends State<JsonEmptyDocument> {
   final FocusNode _focus = FocusNode(debugLabel: 'JsonEmptyDocument');
   String? _error;
 
+  /// Pasted text that is not JSON, but looks close enough to repair.
+  String? _broken;
+
   @override
   void dispose() {
     _focus.dispose();
@@ -77,15 +81,36 @@ class _JsonEmptyDocumentState extends State<JsonEmptyDocument> {
     );
   }
 
+  void _repair() {
+    final Object? value;
+    try {
+      value = decodeJson(repairJson(_broken!).text);
+    } on FormatException {
+      setState(() {
+        _error = widget.strings.repairFailed;
+        _broken = null;
+      });
+      return;
+    }
+    if (widget.document.document.root == null) _start(value);
+  }
+
   Future<void> _paste() async {
     Object? value;
+    String? text;
     try {
-      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       value = decodeJson(text ?? '');
     } catch (_) {
       // Nothing to read, no permission to read it, or no JSON.
       if (mounted) {
-        setState(() => _error = widget.strings.edit.errorClipboardNotJson);
+        final start = text?.trimLeft() ?? '';
+        setState(() {
+          _error = widget.strings.edit.errorClipboardNotJson;
+          _broken = start.startsWith('{') || start.startsWith('[')
+              ? text
+              : null;
+        });
       }
       return;
     }
@@ -189,7 +214,22 @@ class _JsonEmptyDocumentState extends State<JsonEmptyDocument> {
                 JsonEditorNotice(
                   key: const ValueKey('jsonEmptyDocumentNotice'),
                   message: error,
-                  onDismiss: () => setState(() => _error = null),
+                  onDismiss: () => setState(() {
+                    _error = null;
+                    _broken = null;
+                  }),
+                  actions: [
+                    if (_broken != null)
+                      JsonEditorButton(
+                        icon: Icons.auto_fix_high_rounded,
+                        label: strings.repair,
+                        variant: JsonEditorButtonVariant.outline,
+                        size: size.stepDown(1),
+                        labelMode: JsonEditorButtonLabelMode.always,
+                        onPressed: _repair,
+                        style: style,
+                      ),
+                  ],
                   style: style,
                   strings: strings,
                 ),

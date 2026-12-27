@@ -173,7 +173,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 
 ## 0.9.0 — Repair, compare, and transform
 
-1. ⬜ Repair almost-valid JSON: comments, trailing commas, single quotes,
+1. ✅ Repair almost-valid JSON: comments, trailing commas, single quotes,
    unquoted keys, Python literals, cut-off text.
 2. ⬜ Build a pure-Dart structural diff for additions, removals, and changes,
    with documented array matching, then a view for two documents with next and

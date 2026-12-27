@@ -5393,6 +5393,7 @@ class _JsonTreeState extends State<JsonTree> {
           strings: widget.strings,
           loadingBuilder: widget.loadingBuilder,
           errorBuilder: widget.errorBuilder,
+          canRepair: !widget.readOnly && widget.canEdit == null,
           reloadRevision: _ownedReloadRevision,
           builder: (context, document) {
             _bindDocument(document);

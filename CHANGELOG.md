@@ -1,3 +1,14 @@
+## Unreleased
+
+- **Broken JSON can be repaired**: `repairJson(text)` in the core library turns almost-valid JSON into JSON and lists what it changed. It handles comments, missing and extra commas, single quotes, unquoted keys and text, `True` and `None`, unescaped quotes and line breaks in strings, cut-off text, mixed-up brackets, Markdown code blocks, function calls around the JSON, and one value per line. Everything that was valid keeps its text and layout.
+  - Code offers **Repair** beside its error message (`JsonCodeSession.repair()`). The result is a draft: it can be undone, and nothing changes before Apply.
+  - An editable `JsonEditor.source` or `JsonCode.source` opens text that is not valid JSON in Code instead of an error page. Pass an `errorBuilder` to keep an error page. Tree and Table offer the repair on their error page, and pasting into an empty document does too.
+  - `JsonEditorController.openText(text)` does the same for your own Open button, and `JsonCodeSession.setDraft(text)` puts any text into the editor.
+  - New strings: `repair`, `repairedOne`, `repairedTemplate`, `repairFailed`.
+- `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
+- New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
+- The default error page names the place in the text and leaves out exception names.
+
 ## 0.8.0
 
 Most apps can update without changes: renamed members keep working and show a deprecation warning. The [migration guide](MIGRATION.md#from-07-to-08) lists the names and the few changes without an old name.

@@ -39,6 +39,8 @@ export 'src/core/json_node.dart' show JsonNode, JsonNodeId, JsonNodeKind;
 export 'src/core/json_number.dart' show JsonNumber;
 export 'src/core/json_parser.dart'
     show kDefaultNestedJsonStringMaxLength, kMaxJsonDepth, kMaxJsonNodes;
+export 'src/core/json_repair.dart'
+    show JsonRepairChange, JsonRepairKind, JsonRepairResult, repairJson;
 export 'src/core/json_schema.dart'
     show JsonSchemaDiagnostic, JsonSchemaDiagnosticSeverity, validateJsonSchema;
 export 'src/core/json_tree_format.dart' show JsonTreeFormat;

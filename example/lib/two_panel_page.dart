@@ -103,6 +103,17 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
     }
   }
 
+  /// Opens the clipboard, also when it holds broken JSON.
+  Future<void> _paste(_Panel panel) async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (!mounted) return;
+    if (text == null || text.trim().isEmpty) {
+      _say('The clipboard is empty');
+    } else if (!panel.editor.openText(text)) {
+      _say('Not valid JSON yet: fix it here, or press Repair');
+    }
+  }
+
   Future<void> _copyText(_Panel panel) async {
     if (!_finishEdits(panel)) return;
     final text = panel.document.encode(indent: '  ');
@@ -119,6 +130,7 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
     panel: panel,
     style: widget.style,
     onCopyText: () => unawaited(_copyText(panel)),
+    onPaste: () => unawaited(_paste(panel)),
     onSave: (document) => _say('${panel.name} saved'),
   );
 
@@ -247,12 +259,14 @@ class _PanelView extends StatelessWidget {
     required this.panel,
     required this.style,
     required this.onCopyText,
+    required this.onPaste,
     required this.onSave,
   });
 
   final _Panel panel;
   final JsonEditorStyle? style;
   final VoidCallback onCopyText;
+  final VoidCallback onPaste;
   final JsonEditorSaveCallback onSave;
 
   @override
@@ -273,6 +287,10 @@ class _PanelView extends StatelessWidget {
                 PopupMenuItem(
                   value: () => panel.document.setDocument(JsonDocument.empty()),
                   child: const Text('New'),
+                ),
+                PopupMenuItem(
+                  value: onPaste,
+                  child: const Text('Paste document'),
                 ),
                 PopupMenuItem(
                   value: onCopyText,
