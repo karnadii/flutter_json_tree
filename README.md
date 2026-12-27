@@ -17,7 +17,7 @@ Light and dark themes follow your app theme.
 ## Features
 
 - **Three views, one document:** `JsonTree`, `JsonCode`, and `JsonTable` work standalone; `JsonEditor` switches between them over one shared undo history.
-- **Fast on large data:** virtualized scrolling in every view, background-isolate parsing, chunked ranges for huge collections, and depth/node limits.
+- **Fast on large data:** virtualized scrolling in every view, background-isolate parsing, optional pages for huge arrays and objects in Tree, and depth/node limits.
 - **Exact numbers:** big integers, trailing zeros, and exponents are shown and saved exactly as written, also on the web.
 - **Repair:** broken JSON opens as text with a Repair button that fixes comments, commas, quotes, cut-off text, and more.
 - **Rearrange:** drag rows to another place in Tree and Table, and resize Table columns.
@@ -77,6 +77,16 @@ Several editors can show one document, for example a tree beside its code. Give 
 ![Two editors over one document](screenshots/two-panels.png)
 
 Code normally keeps typing as a draft until the user presses Apply. With `JsonCodeOptions(autoApply: true)` it reaches the document after a short pause, so the views beside it follow along.
+
+## Very large arrays and objects
+
+Tree can show them in pages, so that 100,000 entries are not 100,000 rows to scroll past:
+
+```dart
+JsonTree(data: data, options: const JsonTreeOptions(chunkSize: 100));
+```
+
+An array with more items than that shows rows such as `[100 … 199]`, and an object the keys it goes from and to, such as `{entries maple … oak}`. Search, `revealPath`, and moving a row open the page they need. Selecting across a closed page includes everything in it.
 
 ## Opening text that may be broken
 

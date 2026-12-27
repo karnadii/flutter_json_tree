@@ -36,6 +36,13 @@
   - `referenceFormat` in `JsonTreeOptions` and `JsonTableOptions` says which strings are references and how they are written: as a JSON Pointer, in a URI or not, or as JSONPath. `(_) => null` turns it off.
   - `JsonDocument.nodeAtPointer(pointer)` finds a node by JSON Pointer (RFC 6901), and `JsonPathFormat.jsonPointer` and `jsonPointerFragment` write one, also for Copy path. A `switch` over `JsonPathFormat` needs the two new cases.
   - New icons `JsonEditorIcons.referencePicker` and `goToReference`, and labels in `JsonEditorStrings` and `JsonEditorEditStrings`.
+- **Pages for very large objects in Tree** (`JsonTreeOptions.chunkSize`) now work with everything else:
+  - Search looks inside closed pages, counts every match, and opens the pages that have one. Before, it only saw the pages that were open. Clearing the search closes them again.
+  - The row of a page names the first and last key, such as `{entries maple … oak}`. `JsonEditorStrings.chunkRangeLabel` has the new optional parameters `firstKey` and `lastKey`.
+  - Moving a row into a closed page opens it, and selecting across a closed page includes its entries. Before, they were left out.
+  - The keyboard can stay on the row of a page: the arrow keys open it, go in, and go back out, and Copy copies its entries.
+  - Changing a value no longer rebuilds all rows, and opening a page is faster in objects with many thousand keys.
+- In Tree, going to a search match or a path in a closed part below the screen stopped before it got there.
 - A `$ref` in a JSON Schema can be percent-encoded, as in `#/$defs/whole%20number`. Before, it was reported as missing.
 - The up and down arrow keys count the hour and minute in the date and time picker.
 - Searching through `JsonCodeSession` and `JsonTableSession`, as a search bar of your own does, now scrolls to the match. Only the built-in bar did. Stepping to the only match again scrolls back to it in every pane.

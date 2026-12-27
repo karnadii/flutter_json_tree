@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -1174,14 +1175,11 @@ class _JsonTreeState extends State<JsonTree> {
         if (node.isCollection &&
             controller.isExpanded(node) &&
             node.childCount > 0) {
-          final child = node.flatIndex + 1 < controller.document.length
-              ? controller.document.nodes[node.flatIndex + 1]
-              : null;
-          if (child != null) target = controller.visibleIndexOf(child);
+          target = index + 1;
         }
       case LogicalKeyboardKey.arrowLeft:
-        final parent = controller.document.parentOf(node);
-        if (parent != null) target = controller.visibleIndexOf(parent);
+        final around = controller.visibleRowAround(node);
+        if (around != null) target = controller.visibleIndexOf(around);
       default:
         break;
     }
@@ -1321,7 +1319,7 @@ class _JsonTreeState extends State<JsonTree> {
     _pruneFocusNodes();
     if (active == null) return;
 
-    final activeNode = controller.document.nodeById(active);
+    final activeNode = controller.rowById(active);
     if (activeNode != null && controller.visibleIndexOf(activeNode) >= 0) {
       return;
     }
@@ -1361,7 +1359,7 @@ class _JsonTreeState extends State<JsonTree> {
   void _pruneFocusNodes() {
     final stale = <JsonNodeId>[
       for (final id in _focusNodes.keys)
-        if (controller.document.nodeById(id) == null) id,
+        if (controller.rowById(id) == null) id,
     ];
     for (final id in stale) {
       final node = _focusNodes.remove(id);
@@ -1586,7 +1584,7 @@ class _JsonTreeState extends State<JsonTree> {
       );
     } else {
       final id = _activeId.value;
-      final node = id == null ? null : controller.document.nodeById(id);
+      final node = id == null ? null : controller.rowById(id);
       if (node != null) _copyValue(node, onSuccess: onSuccess);
     }
   }
@@ -2717,8 +2715,10 @@ class _JsonTreeState extends State<JsonTree> {
   JsonNode? _transformTarget() {
     final document = _documentController.document;
     final focusedId = _activeId.value;
-    var node = focusedId == null ? null : document.nodeById(focusedId);
-    if (node != null && node.isClosingBracket) node = document.parentOf(node);
+    var node = focusedId == null ? null : controller.rowById(focusedId);
+    if (node != null && (node.isClosingBracket || node.isRangeChunk)) {
+      node = document.parentOf(node);
+    }
     if (node != null && !(node.isArray || node.isObject && node.depth == 0)) {
       while (node != null && !node.isArray) {
         node = document.parentOf(node);
@@ -3026,13 +3026,18 @@ class _JsonTreeState extends State<JsonTree> {
     );
   }
 
-  /// The footer/active row resolved against the current document.
+  /// The footer/active node resolved against the current document. A range
+  /// row is part of the collection that it divides.
   JsonNode? _focusedNodeFromSession() {
-    final engine = _engineState;
-    if (engine == null) return null;
+    final row = _focusedRow();
+    return row != null && row.isRangeChunk
+        ? controller.document.parentOf(row)
+        : row;
+  }
+
+  JsonNode? _focusedRow() {
     final id = _footerId.value ?? _activeId.value;
-    if (id == null) return null;
-    return engine.document.nodeById(id);
+    return id == null ? null : _engineState?.rowById(id);
   }
 
   JsonTreeEditResult _duplicateSelectedFromSession() {
@@ -3308,7 +3313,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (controller.hasSelection) {
       return controller.encodeSelection(indent: effective);
     }
-    final node = _focusedNodeFromSession();
+    final node = _focusedRow();
     if (node == null || node.isClosingBracket) return null;
     if (node.isRangeChunk) {
       return controller.encodeChunk(node, indent: effective);
@@ -5627,20 +5632,11 @@ class _JsonTreeState extends State<JsonTree> {
     final active = _activeId.value;
     JsonNode? node;
     if (active != null) {
-      node = controller.document.nodeById(active);
+      node = controller.rowById(active);
       if (node != null && controller.visibleIndexOf(node) >= 0) return;
     }
-
-    while (node != null) {
-      final parent = controller.document.parentOf(node);
-      if (parent == null) break;
-      if (controller.visibleIndexOf(parent) >= 0) {
-        _activeId.value = parent.id;
-        return;
-      }
-      node = parent;
-    }
-    _activeId.value = nodes.first.id;
+    final around = node == null ? null : controller.visibleRowAround(node);
+    _activeId.value = (around ?? nodes.first).id;
   }
 
   /// Pinned ancestor rows above the viewport.
@@ -5898,9 +5894,16 @@ class _JsonTreeState extends State<JsonTree> {
                   padding: widget.options.padding,
                   itemExtent: rowHeight,
                   itemCount: nodes.length,
+                  // A little different for each count. Flutter does not lay
+                  // out the list again when only rows off screen were added,
+                  // and scrolling to one of them would stop at the old end.
+                  scrollCacheExtent: ScrollCacheExtent.pixels(
+                    RenderAbstractViewport.defaultCacheExtent +
+                        nodes.length / 1e6,
+                  ),
                   findChildIndexCallback: (key) {
                     if (key is! ValueKey<JsonNodeId>) return null;
-                    final node = controller.document.nodeById(key.value);
+                    final node = controller.rowById(key.value);
                     if (node == null) return null;
                     final idx = controller.visibleIndexOf(node);
                     return idx >= 0 ? idx : null;
@@ -6335,7 +6338,7 @@ class _JsonTreeState extends State<JsonTree> {
                 final focusedId = _activeId.value;
                 final focused = focusedId == null
                     ? null
-                    : _documentController.document.nodeById(focusedId);
+                    : controller.rowById(focusedId);
                 final showCopyCommand =
                     !hasSelection || !widget.showSelectionBar;
                 final copyLabel = hasSelection
@@ -6461,7 +6464,7 @@ class _JsonTreeState extends State<JsonTree> {
       footer = ValueListenableBuilder<JsonNodeId?>(
         valueListenable: _footerId,
         builder: (context, id, _) {
-          final node = id == null ? null : controller.document.nodeById(id);
+          final node = id == null ? null : _focusedNodeFromSession();
           final defaultFooter = JsonTreeStatusBar(
             node: node,
             session: _session,

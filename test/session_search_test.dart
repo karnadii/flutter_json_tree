@@ -90,4 +90,83 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  group('scrolls to a match in a closed part below the screen:', () {
+    late JsonDocumentController folded;
+    setUp(() {
+      folded = JsonDocumentController()
+        ..loadValue({
+          'top': [for (var i = 0; i < 60; i++) 'first $i'],
+          'big': [for (var i = 0; i < 900; i++) 'item $i'],
+        });
+    });
+    tearDown(() => folded.dispose());
+
+    Future<void> check(
+      WidgetTester tester,
+      JsonPaneSession session,
+      Widget pane,
+    ) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: pane)));
+      await tester.pumpAndSettle();
+      session.search('item 850');
+      await tester.pumpAndSettle();
+      expect(session.searchMatchCount, 1);
+      expect(
+        find.textContaining('item 850', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    for (final chunkSize in [null, 100]) {
+      testWidgets('Tree, chunkSize $chunkSize', (tester) async {
+        final session = JsonTreeSession(document: folded, chunkSize: chunkSize);
+        addTearDown(session.dispose);
+        session.setExpanded(folded.document.nodeAtPath(['big'])!, false);
+        await check(
+          tester,
+          session,
+          JsonTree.controlled(
+            document: folded,
+            session: session,
+            options: JsonTreeOptions(chunkSize: chunkSize),
+          ),
+        );
+      });
+    }
+
+    for (final readOnly in [true, false]) {
+      testWidgets('Code, readOnly $readOnly', (tester) async {
+        final session = JsonCodeSession(document: folded);
+        addTearDown(session.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: JsonCode.controlled(
+                document: folded,
+                session: session,
+                readOnly: readOnly,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        session.collapseAll();
+        await tester.pumpAndSettle();
+        // Opens the first part again, which fills the screen.
+        session.search('first 3');
+        await tester.pumpAndSettle();
+        await check(
+          tester,
+          session,
+          JsonCode.controlled(
+            document: folded,
+            session: session,
+            readOnly: readOnly,
+          ),
+        );
+      });
+    }
+  });
 }

@@ -103,7 +103,7 @@ List<JsonTreeStickyParent> computeStickyParents({
   var kept = const <({JsonNode node, int visibleIndex})>[];
   for (var round = 0; round <= maxParents; round++) {
     final target = math.min(firstVisible + kept.length, nodes.length - 1);
-    final ancestors = _visibleAncestors(controller, nodes[target], target);
+    final ancestors = _visibleAncestors(controller, nodes[target]);
     final next = ancestors.length > maxParents
         ? ancestors.sublist(0, maxParents)
         : ancestors;
@@ -149,17 +149,14 @@ List<JsonTreeStickyParent> computeStickyParents({
 List<({JsonNode node, int visibleIndex})> _visibleAncestors(
   JsonTreeEngine controller,
   JsonNode node,
-  int targetVisibleIndex,
 ) {
   final ancestors = <({JsonNode node, int visibleIndex})>[];
-  var bound = targetVisibleIndex;
   var parent = controller.document.parentOf(node);
   while (parent != null) {
     if (parent.isCollection) {
-      final vis = controller.visibleIndexOfBefore(parent, bound);
+      final vis = controller.visibleIndexOf(parent);
       if (vis >= 0) {
         ancestors.add((node: parent, visibleIndex: vis));
-        bound = vis;
       }
     }
     parent = controller.document.parentOf(parent);

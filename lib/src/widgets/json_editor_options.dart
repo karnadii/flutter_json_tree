@@ -134,11 +134,15 @@ final class JsonTreeOptions {
   /// trees keep the session's existing expansion.
   final int? initialExpandDepth;
 
-  /// Chunk size for very large collections on owned sessions.
+  /// How many children an array or object can have before Tree shows them in
+  /// pages of this size, or `null` (the default) for no pages.
+  ///
+  /// Each page is one row, such as `[100 … 199]` or `{entries maple … oak}`,
+  /// that opens its part of the children. Search and reveal open the pages
+  /// they need. Collections at least twice this size start collapsed.
   ///
   /// When set on a controlled tree, the supplied session's chunk size is
-  /// updated to match. Collections at least twice the chunk size start
-  /// collapsed as a guardrail.
+  /// updated to match.
   final int? chunkSize;
 
   /// Whether built-in copy row actions are shown.

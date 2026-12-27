@@ -547,16 +547,39 @@ class JsonEditorStrings {
   static const JsonEditorStrings defaults = JsonEditorStrings();
 
   /// Returns the label for a chunked range row (for example `[0 … 99]` for
-  /// arrays or `{entries 100 … 199}` for objects).
+  /// arrays or `{entries maple … oak}` for objects).
+  ///
+  /// An object shows its [firstKey] and [lastKey] in the range, or the
+  /// positions [start] and [end] without them.
   String chunkRangeLabel({
     required bool isObject,
     required int start,
     required int end,
+    String? firstKey,
+    String? lastKey,
   }) {
-    final range = chunkRangeTemplate
-        .replaceAll('{start}', '$start')
-        .replaceAll('{end}', '$end');
-    return isObject ? '{$chunkEntriesLabel $range}' : '[$range]';
+    if (!isObject) return '[${_chunkRange('$start', '$end')}]';
+    if (firstKey == null || lastKey == null) {
+      return '{$chunkEntriesLabel ${_chunkRange('$start', '$end')}}';
+    }
+    final keys = start == end
+        ? _shortKey(firstKey)
+        : _chunkRange(_shortKey(firstKey), _shortKey(lastKey));
+    return '{$chunkEntriesLabel $keys}';
+  }
+
+  /// Fills both placeholders at once, since a key can hold `{end}` itself.
+  String _chunkRange(String start, String end) =>
+      chunkRangeTemplate.replaceAllMapped(
+        RegExp(r'\{(start|end)\}'),
+        (match) => match[1] == 'start' ? start : end,
+      );
+
+  static String _shortKey(String key) {
+    final line = key.replaceAll(RegExp(r'\s+'), ' ');
+    return line.length <= 24
+        ? line
+        : '${String.fromCharCodes(line.runes.take(23))}…';
   }
 
   /// Returns the singular or plural label for [count] children.

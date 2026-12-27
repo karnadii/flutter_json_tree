@@ -116,7 +116,7 @@ final class JsonMarkIndex {
       }
       current = document.parentOf(current);
     }
-    final start = node.rangeFlatIndex ?? node.flatIndex;
+    final start = node.flatIndex;
     if (node.isCollection && _anyIn(start, node.subtreeEndIndex)) {
       return (kind: null, isCurrent: false, hasInside: true);
     }
