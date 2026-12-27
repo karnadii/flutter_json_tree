@@ -4,7 +4,9 @@
 [![CI](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/karnadii/flutter_json_tree/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-An embeddable JSON editor and studio for Flutter. View and edit one document as a **tree**, **code**, or **table** with syntax highlighting, find and replace, undo and redo, JSONPath queries, and JSON Schema validation.
+**The only JSON editor your Flutter app will ever need.**
+
+View and edit one document as a **tree**, **code**, or **table** with syntax highlighting, find and replace, undo and redo, JSONPath queries, and JSON Schema validation, on phones, desktops, and the web.
 
 [Live web demo](https://karnadii.github.io/flutter_json_tree/)
 
@@ -20,6 +22,7 @@ Light and dark themes follow your app theme.
 - **Fast on large data:** virtualized scrolling in every view, background-isolate parsing, optional pages for huge arrays and objects in Tree, and depth/node limits.
 - **Exact numbers:** big integers, trailing zeros, and exponents are shown and saved exactly as written, also on the web.
 - **Repair:** broken JSON opens as text with a Repair button that fixes comments, commas, quotes, cut-off text, and more.
+- **Typing help in Code:** closing brackets and quotes, automatic indentation, suggestions from your schema and data, and messages that say what is wrong, such as `Extra comma before }`.
 - **Rearrange:** drag rows to another place in Tree and Table, and resize Table columns.
 - **Transform:** filter, sort, and pick fields of an array, with a preview, as one undo step.
 - **CSV:** import and export with a preview, and paste from a spreadsheet.
@@ -78,7 +81,32 @@ Several editors can show one document, for example a tree beside its code. Give 
 
 Code normally keeps typing as a draft until the user presses Apply. With `JsonCodeOptions(autoApply: true)` it reaches the document after a short pause, so the views beside it follow along.
 
-## Very large arrays and objects
+## Large documents
+
+Only the rows on screen are built, so scrolling is as fast in 100 MB as in 1 MB. Measured in a release build for desktop, on a small virtual machine without a graphics card (4 cores), with users of 16 nodes each:
+
+| | 1 MB | 10 MB | 100 MB |
+| --- | --- | --- | --- |
+| Nodes | 53,000 | 526,000 | 5,200,000 |
+| Read the text | 0.06 s | 0.5 s | 5 s |
+| Open in Tree, Code, Table | 0.1 s | 0.1 to 0.3 s | 0.1, 2.5, 0.7 s |
+| A frame while scrolling Tree, Code, Table | 4, 3, 8 ms | 4, 3, 7 ms | 4, 3, 8 ms |
+| Expand or collapse everything | 0.03 s | 0.1 s | 0.6 s |
+| Search everything in Tree, Code | 0.05 s | 0.3, 0.1 s | 2.7, 0.5 s |
+| Edit a value | 0.05 s | 0.1 s | 0.2 s |
+| Add an item at the start of the longest list | 0.1 s | 0.4 s | 5 s |
+| Type a key in Code | 0.05 s | 0.1 s | 0.4 to 0.8 s |
+| Apply a draft in Code | 0.1 s | 0.5 s | 5 s |
+| Memory of the whole app | 0.3 GB | 0.7 GB | 2.8 GB |
+
+So 10 MB can be edited comfortably on a desktop, and 100 MB is for reading and small edits, with enough memory. Phones and browsers are slower and have less memory: plan for a few megabytes there.
+
+- By default a document may have 1,000,000 nodes, about 20 MB. Pass a higher `maxNodes` (`maxParseNodes` on the widgets) for more.
+- `parseInIsolate: true` reads a document in the background, so the app does not stop meanwhile.
+- Code checks a draft longer than 256 KB when typing pauses, and offers suggestions in the first 2 MB.
+
+### Pages
+
 
 Tree can show them in pages, so that 100,000 entries are not 100,000 rows to scroll past:
 
@@ -243,6 +271,8 @@ For a toolbar of your own, `editor.activeSession` is the pane on screen, whateve
 | `Shift` + `Left`/`Right` | Resize the column of a focused Table header |
 | `Ctrl`/`Cmd` + `F`, `F3` / `Shift`+`F3` | Open search, next or previous match |
 | `Ctrl`/`Cmd` + `A` | Select all visible rows |
+| `Ctrl` + `Space` | Open the suggestions in Code |
+| `Tab` / `Shift` + `Tab` in Code | Move lines in or out; `Escape` leaves the editor |
 | `Ctrl`/`Cmd` + `Enter` | Apply the code draft |
 | `Ctrl`/`Cmd` + `S` | Save, when `onSave` is set |
 | `Shift` / `Ctrl`/`Cmd` + click | Select a range or toggle a row |

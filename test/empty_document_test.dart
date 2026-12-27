@@ -285,7 +285,7 @@ void main() {
       await _pump(tester, const JsonCode(data: {'a': 1}, readOnly: false));
       await tester.enterText(field, '');
       await tester.pumpAndSettle();
-      expect(find.textContaining('Invalid JSON'), findsOneWidget);
+      expect(find.textContaining('The text is empty'), findsOneWidget);
     });
 
     testWidgets('read-only shows that there is nothing', (tester) async {

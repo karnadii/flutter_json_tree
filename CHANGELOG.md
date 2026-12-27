@@ -1,6 +1,6 @@
 ## 0.10.0
 
-The largest release so far: repair, compare, transform, CSV, two panels, and full keyboard editing, with exact numbers underneath.
+The largest release so far: repair, compare, transform, CSV, two panels, full keyboard editing, and a Code view that helps while you type, with exact numbers underneath.
 
 Most apps can update from 0.7.1 without changes. Renamed members keep working and show a deprecation warning. The [migration guide](MIGRATION.md#from-07-to-010) lists the names and the few changes without an old name.
 
@@ -8,6 +8,7 @@ Most apps can update from 0.7.1 without changes. Renamed members keep working an
 
 - A `switch` without a default case needs new cases for `JsonEdit` (`JsonSetRootEdit`), `JsonEditAction` (`move`, `transform`), and `JsonPathFormat` (`jsonPointer`, `jsonPointerFragment`). A `canEdit` callback gets the two new actions as well.
 - A `JsonEditorStyle` with only some parts set follows the app for the rest. See [Look](#look-and-accessibility).
+- `Tab` in Code moves lines in and out instead of moving the focus; `Escape` leaves the editor. `JsonCodeOptions(tabIndents: false)` brings the old behavior back.
 - An editable `JsonEditor.source` or `JsonCode.source` opens text that is not valid JSON in Code instead of an error page. Pass an `errorBuilder` to keep an error page.
 
 ### New: whole documents
@@ -24,6 +25,14 @@ Most apps can update from 0.7.1 without changes. Renamed members keep working an
 - **CSV in and out.** `const JsonCsv().encode(document)` writes an array as CSV and `decode(text)` reads it back with the same types: numbers stay exact, and text that looks like a number stays text. Nested objects become columns like `address.city`, and the separator is found by itself.
   - Table has **Export CSV** in its toolbar, and Tree in the menu of an array. Pasting CSV into an empty Tree or Table, or cells of a spreadsheet into Tree, opens the import window. `showJsonCsvImportDialog` and `showJsonCsvExportDialog` open both windows from your own buttons.
 - **Start from nothing**: an editable view of an empty document was a dead end. Tree now offers a new object, a new array, or the JSON on the clipboard (also with `Ctrl`/`Cmd`+`V`), Table offers the clipboard, and Code opens an empty editor. `JsonEditor(readOnly: false)` and `.source(source: '')` start this way. `setRoot(value)` makes a value the whole document as one step that can be undone.
+
+### New: typing in Code
+
+- **Brackets and quotes come in pairs**, also on the keyboard of a phone. `{`, `[`, and `"` bring the closing one, typing it again moves past it, and Backspace removes an empty pair. With text selected, the pair goes around it. A `'` types `"`, because JSON has no single quotes. `JsonCodeOptions(autoClosePairs: false)` turns pairs off.
+- **Lines indent themselves on every keyboard.** Enter goes one level deeper after an opening bracket and gives the closing one its own line. A closing bracket on a new line lines up with the one it closes, and Backspace goes back one level.
+- **The bracket at the caret and the one it belongs to are marked.**
+- **Mistakes are explained and underlined**: `Extra comma before }`, `Missing comma before "name"`, `The key id needs double quotes`, and 17 more, in place of `Invalid JSON`. Loading broken text throws the same as a `JsonSyntaxError` with a `code`, `offset`, `length`, and `token`, and `JsonCodeSession.syntaxError` has it for your own status bar. Translate the messages with `JsonEditorStrings.syntaxErrorTemplates`.
+- **Suggestions at the caret** offer the keys and allowed values of the JSON Schema, the keys that other objects at the same place have, and `true`, `false`, and `null`. The arrow keys with Enter or Tab pick one, or a tap, and `Ctrl`+`Space` opens the list. `JsonCodeOptions(showSuggestions: false)` turns it off.
 
 ### New: editing
 
@@ -52,6 +61,14 @@ Most apps can update from 0.7.1 without changes. Renamed members keep working an
 - `JsonEditorCommand.iconOnly` keeps a toolbar command to its icon, so the others keep their labels.
 - New icons in `JsonEditorIcons` and labels in `JsonEditorStrings` and `JsonEditorEditStrings` for all of the above. They have English defaults.
 
+### Faster with large documents
+
+The README has [times for 1, 10, and 100 MB](README.md#large-documents). Compared with 0.7.1, at 10 MB:
+
+- **Typing in Code** takes about half the time per key. A draft longer than 256 KB is checked in the background when typing pauses.
+- **Apply in Code** takes half a second instead of two and needs less memory, because it edits only the value that changed. `onChanged` and validators get that edit instead of one for the whole document.
+- **Adding, removing, and moving entries** takes about 40% less time, and replacing a value keeps every node that stays the same.
+
 ### Fixed: nothing gets lost
 
 - **Exact numbers**: numbers a Dart `num` cannot hold keep their source text. `12345678901234567890`, `1.10`, `1e2`, and `1e400` are now shown, searched, edited, copied, and saved exactly as written in every view, also on the web. Before, opening and saving a document rewrote them (`12345678901234567000.0`, `1.1`, `100.0`, `null`).
@@ -77,6 +94,10 @@ Most apps can update from 0.7.1 without changes. Renamed members keep working an
 
 ### Look and accessibility
 
+- **Fingers hit what they aim at**: on touch every button, check box, and value icon reacts in an area of 48 pixels, and Table rows are 48 high.
+- **Large text fits**: with text at twice its size the selection bars, find bars, pickers, and Table headers no longer cut off controls. Selection bars move actions to a menu, and the icon of a value no longer grows twice.
+- **Low screens show data first**: in a pane lower than 240 pixels, such as a phone on its side with the keyboard open, the status bar and most pinned rows of Tree make room for rows. A `statusBarBuilder` always shows.
+- Hints, line numbers, brackets, and every value color reach a contrast of 4.5 to 1, also on selected rows.
 - **A partial style follows the app**: `JsonEditorStyle(metrics: ...)` used the standalone light colors even in a dark app, and `JsonEditorStyle(palette: ...)` used desktop sizes on a phone. A part left out now comes from the registered `JsonEditorTheme`, then from the app's color scheme, platform, and window width. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the old look.
 - **Value types are easier to tell apart**: with the colors of the app, booleans were drawn in the error color and numbers looked like `null`. Strings, numbers, and booleans now keep the teal, blue, and orange of the standalone palette in a tone for the background, and every syntax color clears WCAG 4.5:1. Pass `string:`, `number:`, or `boolean:` to `JsonEditorPalette.fromColorScheme` for other colors.
 - **Screen readers read everything once**: Tree rows, the mode toggle, Table headers, and icon buttons announced their text twice, and a status bar or tooltip text became the name of the whole pane. Table cells now name their column, the Code editor and its fold buttons have a name and a role, and a Tree row with a link has an `openLink` action.

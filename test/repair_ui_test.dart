@@ -47,7 +47,10 @@ void main() {
     expect(find.text('Repair'), findsNothing);
     expect(editor.codeSession.apply().succeeded, isFalse);
     await tester.pumpAndSettle();
-    expect(find.text('Invalid JSON (1:2)'), findsOneWidget);
+    expect(
+      find.text('The key name needs double quotes (Ln 1, Col 2)'),
+      findsOneWidget,
+    );
 
     await tapText(tester, 'Repair');
     expect(text(tester), _repaired);
@@ -121,7 +124,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(editor.mode, JsonEditorMode.code);
       expect(text(tester), _broken);
-      expect(find.text('Invalid JSON (1:2)'), findsOneWidget);
+      expect(
+        find.text('The key name needs double quotes (Ln 1, Col 2)'),
+        findsOneWidget,
+      );
       expect(document.document.isEmpty, isTrue);
       expect(editor.hasPendingCodeDraft, isTrue);
 

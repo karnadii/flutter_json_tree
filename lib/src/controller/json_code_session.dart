@@ -7,6 +7,7 @@ import '../core/json_decoder.dart';
 import '../core/json_document.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
+import '../core/json_syntax_error.dart';
 import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
 import 'json_bound_session.dart';
@@ -1056,6 +1057,7 @@ final class JsonCodeSession extends ChangeNotifier
   List<int>? _caretLineStarts;
   String? _validText;
   bool? _validResult;
+  JsonSyntaxError? _syntaxError;
   int _validityDecodes = 0;
 
   /// How many times [isValid] actually decoded the draft text.
@@ -1119,6 +1121,14 @@ final class JsonCodeSession extends ChangeNotifier
     return offset - starts[_lineAt(draft.text, offset)] + 1;
   }
 
+  /// What is wrong in the saved draft snapshot, or `null` when it is JSON.
+  ///
+  /// `JsonEditorStrings.syntaxError` puts it into words.
+  JsonSyntaxError? get syntaxError {
+    if (isValid) return null;
+    return _syntaxError ??= findJsonError(_draft!.text);
+  }
+
   /// Whether the saved draft snapshot parses as JSON.
   ///
   /// `true` when no draft exists (a loaded document is valid by
@@ -1129,17 +1139,11 @@ final class JsonCodeSession extends ChangeNotifier
     if (draft == null) return true;
     final cached = _validResult;
     if (cached != null && identical(draft.text, _validText)) return cached;
-    bool valid;
     _validityDecodes++;
-    try {
-      decodeJson(draft.text);
-      valid = true;
-    } on FormatException {
-      valid = false;
-    }
+    final error = findJsonError(draft.text);
     _validText = draft.text;
-    _validResult = valid;
-    return valid;
+    _syntaxError = error;
+    return _validResult = error == null;
   }
 
   /// Whether local typing undo is available.
@@ -1358,6 +1362,7 @@ final class JsonCodeSession extends ChangeNotifier
     if (knownValid != null) {
       _validText = value.text;
       _validResult = knownValid;
+      _syntaxError = null;
     }
     _collapsedFolds
       ..clear()
@@ -1444,6 +1449,7 @@ final class JsonCodeSession extends ChangeNotifier
     _caretLineStarts = null;
     _validText = null;
     _validResult = null;
+    _syntaxError = null;
     _searchMatches = const [];
     _searchMatchesSnapshot = null;
     _currentSearchMatchIndex = -1;

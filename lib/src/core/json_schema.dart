@@ -130,36 +130,42 @@ Object? resolveSchemaForNode(
     if (parent == null) break;
     current = parent;
   }
-  final resolver = _RefResolver(rootSchema);
-  Object? schema = rootSchema;
-  for (var i = chain.length - 1; i >= 0; i--) {
-    final resolved = resolver.resolve(schema);
-    if (resolved is! Map) return resolved;
-    if (i == 0) return resolved;
-    schema = _childSchema(resolved, chain[i - 1]);
-    if (schema == null) return null;
-  }
-  return null;
+  return resolveSchemaAt([
+    for (final step in chain.reversed.skip(1)) step.arrayIndex ?? step.key!,
+  ], rootSchema);
 }
 
-/// The subschema of [parentSchema] applying to child [step], or `null`.
-Object? _childSchema(Map<dynamic, dynamic> parentSchema, JsonNode step) {
-  final index = step.arrayIndex;
-  if (index != null) {
+/// Returns the effective schema for the value at [path] under [rootSchema].
+///
+/// [path] has a string for each key and a number for each array index. See
+/// [resolveSchemaForNode], which does the same for a node.
+@internal
+Object? resolveSchemaAt(List<Object> path, Object? rootSchema) {
+  final resolver = _RefResolver(rootSchema);
+  var schema = resolver.resolve(rootSchema);
+  for (final step in path) {
+    if (schema is! Map) return schema;
+    schema = _childSchema(schema, step);
+    if (schema == null) return null;
+    schema = resolver.resolve(schema);
+  }
+  return schema;
+}
+
+/// The subschema of [parentSchema] applying to the key or index [step], or
+/// `null`.
+Object? _childSchema(Map<dynamic, dynamic> parentSchema, Object step) {
+  if (step is int) {
     final prefix = parentSchema['prefixItems'];
-    if (prefix is List && index < prefix.length) return prefix[index];
+    if (prefix is List && step < prefix.length) return prefix[step];
     return parentSchema['items'];
   }
-  final key = step.key;
-  if (key != null) {
-    final properties = parentSchema['properties'];
-    if (properties is Map && properties.containsKey(key)) {
-      return properties[key];
-    }
-    final additional = parentSchema['additionalProperties'];
-    return additional is Map || additional is bool ? additional : null;
+  final properties = parentSchema['properties'];
+  if (properties is Map && properties.containsKey(step)) {
+    return properties[step];
   }
-  return null;
+  final additional = parentSchema['additionalProperties'];
+  return additional is Map || additional is bool ? additional : null;
 }
 
 /// Resolves a (possibly `$ref`-bearing) property subschema of

@@ -51,6 +51,8 @@ export 'src/core/json_replaced_part.dart' show JsonReplacedPart;
 export 'src/core/json_schema.dart'
     show JsonSchemaDiagnostic, JsonSchemaDiagnosticSeverity, validateJsonSchema;
 export 'src/core/json_search_options.dart' show JsonSearchOptions;
+export 'src/core/json_syntax_error.dart'
+    show JsonSyntaxError, JsonSyntaxErrorCode;
 export 'src/core/json_transform.dart' show JsonTransform, JsonTransformResult;
 export 'src/core/json_tree_format.dart' show JsonTreeFormat;
 export 'src/core/json_tree_replace.dart'

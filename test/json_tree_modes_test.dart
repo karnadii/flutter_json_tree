@@ -1125,7 +1125,10 @@ void main() {
       await tester.tap(buttonLabeled('Apply'));
       await tester.pumpAndSettle();
       expect(draftSpans(tester).toPlainText(), contains('oops'));
-      expect(find.text('Invalid JSON (2:3)'), findsOneWidget);
+      expect(
+        find.text('oops needs double quotes (Ln 2, Col 3)'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('large drafts mount a bounded edit window at the caret', (
@@ -1345,7 +1348,10 @@ void main() {
         await tester.pump();
         await tester.tap(buttonLabeled('Apply'));
         await tester.pumpAndSettle();
-        expect(find.text('Invalid JSON (2:3)'), findsOneWidget);
+        expect(
+          find.text('The key bad needs double quotes (Ln 2, Col 3)'),
+          findsOneWidget,
+        );
         expect(
           tester.widget<TextField>(field).controller!.selection.baseOffset,
           4,

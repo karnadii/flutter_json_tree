@@ -189,125 +189,140 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
         ? BoxConstraints(minWidth: 40, minHeight: barMetrics.tapExtent)
         : const BoxConstraints();
 
-    return JsonEditorStatusBar(
-      style: style,
-      padding: widget.padding,
-      content: [
-        Expanded(
-          child: SingleChildScrollView(
-            controller: _breadcrumbScroll,
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < ancestors.length; i++) ...[
-                  if (i > 0)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: separator,
-                    ),
-                  Semantics(
-                    button: true,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(chrome.buttonRadius),
-                      onTap: () => widget.session.revealNode(ancestors[i]),
-                      child: Container(
-                        constraints: crumbConstraints,
-                        padding: chrome.breadcrumbItemPadding,
-                        alignment: touch ? Alignment.center : null,
-                        child: Text(
-                          ancestors[i].key ??
-                              (ancestors[i].arrayIndex != null
-                                  ? '[${ancestors[i].arrayIndex}]'
-                                  : (widget.format.rootLabel != null &&
-                                            widget.format.rootLabel!.isNotEmpty
-                                        ? widget.format.rootLabel!
-                                        : r'$')),
-                          style: TextStyle(
-                            color: i == ancestors.length - 1
-                                ? baseColor
-                                : baseColor.withValues(alpha: 0.8),
-                            fontWeight: i == ancestors.length - 1
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                            fontSize: chrome.secondaryFontSize,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // In a narrow pane the buttons need the room of the word beside the
+        // count.
+        final showsCountOnly =
+            touch &&
+            constraints.maxWidth < MediaQuery.textScalerOf(context).scale(600);
+        return JsonEditorStatusBar(
+          style: style,
+          padding: widget.padding,
+          content: [
+            Expanded(
+              child: SingleChildScrollView(
+                controller: _breadcrumbScroll,
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < ancestors.length; i++) ...[
+                      if (i > 0)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: separator,
+                        ),
+                      Semantics(
+                        button: true,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(
+                            chrome.buttonRadius,
+                          ),
+                          onTap: () => widget.session.revealNode(ancestors[i]),
+                          child: Container(
+                            constraints: crumbConstraints,
+                            padding: chrome.breadcrumbItemPadding,
+                            alignment: touch ? Alignment.center : null,
+                            child: Text(
+                              ancestors[i].key ??
+                                  (ancestors[i].arrayIndex != null
+                                      ? '[${ancestors[i].arrayIndex}]'
+                                      : (widget.format.rootLabel != null &&
+                                                widget
+                                                    .format
+                                                    .rootLabel!
+                                                    .isNotEmpty
+                                            ? widget.format.rootLabel!
+                                            : r'$')),
+                              style: TextStyle(
+                                color: i == ancestors.length - 1
+                                    ? baseColor
+                                    : baseColor.withValues(alpha: 0.8),
+                                fontWeight: i == ancestors.length - 1
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                                fontSize: chrome.secondaryFontSize,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ],
+                    ],
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
-        if (widget.trailing.isNotEmpty) ...[
-          const SizedBox(width: 2),
-          ...widget.trailing,
-        ],
-      ],
-      trailing: [
-        if (widget.enableSelection)
-          ListenableBuilder(
-            listenable: widget.session.selectionListenable,
-            builder: (context, _) {
-              if (!widget.session.hasSelection) {
-                return const SizedBox.shrink();
-              }
-              final count = widget.session.selectionCount;
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    margin: const EdgeInsetsDirectional.only(end: 4),
-                    padding: chrome.pillPadding,
-                    decoration: BoxDecoration(
-                      color: style.palette.selectionFill,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      // On touch the buttons need the room.
-                      touch ? '$count' : strings.selectedCount(count),
-                      semanticsLabel: strings.selectedCount(count),
-                      style: TextStyle(
-                        fontSize: chrome.secondaryFontSize,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: baseColor,
-                        fontWeight: FontWeight.w500,
+            if (widget.trailing.isNotEmpty) ...[
+              const SizedBox(width: 2),
+              ...widget.trailing,
+            ],
+          ],
+          trailing: [
+            if (widget.enableSelection)
+              ListenableBuilder(
+                listenable: widget.session.selectionListenable,
+                builder: (context, _) {
+                  if (!widget.session.hasSelection) {
+                    return const SizedBox.shrink();
+                  }
+                  final count = widget.session.selectionCount;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        margin: const EdgeInsetsDirectional.only(end: 4),
+                        padding: chrome.pillPadding,
+                        decoration: BoxDecoration(
+                          color: style.palette.selectionFill,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          showsCountOnly
+                              ? '$count'
+                              : strings.selectedCount(count),
+                          semanticsLabel: strings.selectedCount(count),
+                          style: TextStyle(
+                            fontSize: chrome.secondaryFontSize,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: baseColor,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  if (widget.onCopySelection != null)
-                    JsonEditorStatusBarButton(
-                      icon: _selectionCopied
-                          ? style.icons.copied
-                          : style.icons.copySelected,
-                      tooltip: _selectionCopied
-                          ? strings.copied
-                          : strings.copySelected,
-                      onPressed: _copySelection,
-                      style: style,
-                    ),
-                  if (widget.onClearSelection != null)
-                    JsonEditorStatusBarButton(
-                      icon: style.icons.clearSelection,
-                      tooltip: strings.clearSelection,
-                      onPressed: widget.onClearSelection,
-                      style: style,
-                    ),
-                ],
-              );
-            },
-          ),
-        if (node != null)
-          JsonEditorStatusBarButton(
-            icon: _copied ? style.icons.copied : style.icons.copyPath,
-            tooltip: _copied ? strings.copied : strings.copyPath,
-            onPressed: () {
-              unawaited(_copyPath());
-            },
-            style: style,
-          ),
-      ],
+                      if (widget.onCopySelection != null)
+                        JsonEditorStatusBarButton(
+                          icon: _selectionCopied
+                              ? style.icons.copied
+                              : style.icons.copySelected,
+                          tooltip: _selectionCopied
+                              ? strings.copied
+                              : strings.copySelected,
+                          onPressed: _copySelection,
+                          style: style,
+                        ),
+                      if (widget.onClearSelection != null)
+                        JsonEditorStatusBarButton(
+                          icon: style.icons.clearSelection,
+                          tooltip: strings.clearSelection,
+                          onPressed: widget.onClearSelection,
+                          style: style,
+                        ),
+                    ],
+                  );
+                },
+              ),
+            if (node != null)
+              JsonEditorStatusBarButton(
+                icon: _copied ? style.icons.copied : style.icons.copyPath,
+                tooltip: _copied ? strings.copied : strings.copyPath,
+                onPressed: () {
+                  unawaited(_copyPath());
+                },
+                style: style,
+              ),
+          ],
+        );
+      },
     );
   }
 }

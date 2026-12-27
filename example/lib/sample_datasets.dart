@@ -77,6 +77,18 @@ final List<ExampleDataset> exampleDatasets = <ExampleDataset>[
     subtitle: '~22,500 nodes',
     localBuilder: () => buildLargeDataset(2500),
   ),
+  ExampleDataset(
+    id: 'mb1',
+    label: 'Users, 1 MB',
+    subtitle: '3,200 users, 53,000 nodes',
+    localBuilder: () => buildUsersDataset(3200),
+  ),
+  ExampleDataset(
+    id: 'mb10',
+    label: 'Users, 10 MB',
+    subtitle: '32,000 users, 530,000 nodes',
+    localBuilder: () => buildUsersDataset(32000),
+  ),
   const ExampleDataset(
     id: 'github',
     label: 'GitHub: Flutter',
@@ -249,3 +261,31 @@ Object buildLargeDataset(int count) => List<Map<String, Object?>>.generate(
     'payload': {'value': i * 100, 'flagged': i % 10 == 0},
   },
 );
+
+/// Generates [count] users, about 330 characters each in Code.
+Object buildUsersDataset(int count) {
+  const words = [
+    'maple', 'river', 'stone', 'cloud', 'amber', 'cedar', 'ember', 'frost', //
+  ];
+  String word(int seed) => words[seed * 7919 % words.length];
+  return <String, Object?>{
+    'version': 1,
+    'users': [
+      for (var i = 0; i < count; i++)
+        <String, Object?>{
+          'id': i,
+          'name': '${word(i)} ${word(i ~/ 8 + 3)}',
+          'email': '${word(i + 1)}$i@example.com',
+          'active': i.isEven,
+          'score': i * 7919 % 100000 / 100,
+          'address': <String, Object?>{
+            'street': '$i ${word(i + 2)} street',
+            'city': word(i ~/ 5),
+            'zip': '${10000 + i % 90000}',
+          },
+          'tags': <Object?>[word(i + 4), word(i ~/ 3)],
+          'note': null,
+        },
+    ],
+  };
+}

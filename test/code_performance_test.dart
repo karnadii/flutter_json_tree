@@ -798,10 +798,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(
-      find.textContaining(JsonEditorStrings.defaults.invalidJson),
-      findsOneWidget,
-    );
+    expect(find.textContaining('oops needs double quotes'), findsOneWidget);
     final valid = session.draft!.text.replaceFirst('oops', '1');
     tester.testTextInput.updateEditingValue(
       TextEditingValue(

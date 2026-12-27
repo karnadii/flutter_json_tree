@@ -299,11 +299,17 @@ void main() {
       expect(_fieldText(tester), '{\n  "a": 1\n}');
     });
 
-    testWidgets('Tab keeps focus traversal by default', (tester) async {
+    testWidgets('tabIndents false keeps focus traversal', (tester) async {
       final controller = _controller({'a': 1});
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _wrap(JsonCode.controlled(document: controller, readOnly: false)),
+        _wrap(
+          JsonCode.controlled(
+            document: controller,
+            readOnly: false,
+            options: const JsonCodeOptions(tabIndents: false),
+          ),
+        ),
       );
       await tester.pump();
       await tester.enterText(

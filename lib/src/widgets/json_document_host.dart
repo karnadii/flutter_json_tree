@@ -13,6 +13,7 @@ import '../core/json_equality.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_repair.dart';
+import '../core/json_syntax_error.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_editor_button.dart';
@@ -513,15 +514,18 @@ class _JsonDocumentHostState extends State<JsonDocumentHost> {
   /// [error] without exception names, and with its place in the source.
   String _describe(Object error) {
     if (error is! FormatException) return '$error';
+    final message = error is JsonSyntaxError
+        ? _strings.syntaxError(error)
+        : error.message;
     final source = error.source;
     final offset = error.offset;
     if (source is! String || offset == null || offset > source.length) {
-      return error.message;
+      return message;
     }
     final before = source.substring(0, offset);
     final line = '\n'.allMatches(before).length + 1;
     final column = offset - (before.lastIndexOf('\n') + 1) + 1;
-    return '${error.message} '
+    return '$message '
         '(${_strings.codeLineColumn(line: line, column: column)})';
   }
 }

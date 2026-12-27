@@ -214,19 +214,14 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     required bool measureViewport,
     bool submenu = false,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    final baseSurface = style.palette.background ?? scheme.surface;
-    final isDark =
-        ThemeData.estimateBrightnessForColor(baseSurface) == Brightness.dark;
-    final menuSurface = isDark
-        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
-        : baseSurface;
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final maxHeight = measureViewport
         ? MediaQuery.sizeOf(context).height - 32
         : 600.0;
     return MenuStyle(
-      backgroundColor: WidgetStatePropertyAll(menuSurface),
+      backgroundColor: WidgetStatePropertyAll(
+        jsonEditorMenuSurface(context, style),
+      ),
       surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
       elevation: const WidgetStatePropertyAll(3),
       shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.28)),
@@ -404,6 +399,16 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
           widget.childBuilder(context, controller),
     );
   }
+}
+
+/// The background of menus and other lists that open over a pane.
+@internal
+Color jsonEditorMenuSurface(BuildContext context, JsonEditorStyle style) {
+  final surface =
+      style.palette.background ?? Theme.of(context).colorScheme.surface;
+  return ThemeData.estimateBrightnessForColor(surface) == Brightness.dark
+      ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), surface)
+      : surface;
 }
 
 /// Shows a shared menu at a global [position] (its top-left corner) and

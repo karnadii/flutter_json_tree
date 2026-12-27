@@ -15,6 +15,7 @@ import 'json_parser.dart';
 import 'json_path.dart';
 import 'json_path_format.dart';
 import 'json_pointer.dart';
+import 'json_syntax_error.dart';
 
 /// An immutable parsed JSON document.
 ///
@@ -61,7 +62,7 @@ final class JsonDocument {
   /// an already decoded Dart value, including a literal [String].
   ///
   /// [maxDepth] limits accepted nesting depth and [maxNodes] limits total
-  /// emitted nodes. Malformed source throws a [FormatException]; a result
+  /// emitted nodes. Malformed source throws a [JsonSyntaxError]; a result
   /// over the limits also throws a [FormatException].
   ///
   /// Circular references in in-memory collections become

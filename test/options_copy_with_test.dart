@@ -156,7 +156,8 @@ void main() {
         indentSpaces: 2,
         showIndentGuides: false,
         autoIndent: false,
-        tabIndents: true,
+        autoClosePairs: false,
+        tabIndents: false,
         showLineNumbers: false,
         enableFolding: false,
       );
@@ -167,7 +168,8 @@ void main() {
       expect(copy.indentSpaces, 2);
       expect(copy.showIndentGuides, isFalse);
       expect(copy.autoIndent, isFalse);
-      expect(copy.tabIndents, isTrue);
+      expect(copy.autoClosePairs, isFalse);
+      expect(copy.tabIndents, isFalse);
       expect(base.copyWith(), base);
     });
 

@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../core/json_diff.dart' show JsonDiffKind;
 import '../core/json_duplicate_key.dart';
+import '../core/json_syntax_error.dart';
 import 'json_tree_edit_strings.dart';
 
 /// Localizable strings used by `JsonTree`.
@@ -121,6 +122,10 @@ class JsonEditorStrings {
     this.repairedOne = 'Repaired 1 place. Check the text before you apply it.',
     this.repairFailed = 'This text cannot be repaired automatically.',
     this.noDifferences = 'No differences',
+    this.syntaxErrorTemplates = const {},
+    this.checkingJson = 'Checking JSON…',
+    this.suggestionOne = '1 suggestion',
+    this.suggestionsTemplate = '{count} suggestions',
     this.differenceOne = '1 difference',
     this.differencesTemplate = '{count} differences',
     this.currentDifferenceTemplate = '{current} of {count} differences',
@@ -467,6 +472,20 @@ class JsonEditorStrings {
   /// Shown when two compared documents hold the same data.
   final String noDifferences;
 
+  /// Templates for [syntaxError], using the `{token}` placeholder.
+  ///
+  /// A code without a template has an English message.
+  final Map<JsonSyntaxErrorCode, String> syntaxErrorTemplates;
+
+  /// Shown in place of [validJson] until a large text in Code is checked.
+  final String checkingJson;
+
+  /// [suggestionCount] for one suggestion.
+  final String suggestionOne;
+
+  /// Template for [suggestionCount], using the `{count}` placeholder.
+  final String suggestionsTemplate;
+
   /// [differenceCount] for one difference.
   final String differenceOne;
 
@@ -633,6 +652,16 @@ class JsonEditorStrings {
           .replaceAll('{line}', '$line')
           .replaceAll('{column}', '$column');
 
+  /// Says what is wrong in text that is not JSON.
+  String syntaxError(JsonSyntaxError error) => error.describe(
+    syntaxErrorTemplates[error.code] ?? JsonSyntaxError.messages[error.code]!,
+  );
+
+  /// Spoken when the list of suggestions opens, for [count] of at least one.
+  String suggestionCount(int count) => count == 1
+      ? suggestionOne
+      : suggestionsTemplate.replaceAll('{count}', '$count');
+
   /// How many differences two documents have, for [count] of at least one.
   String differenceCount(int count) => count == 1
       ? differenceOne
@@ -787,6 +816,10 @@ class JsonEditorStrings {
     String? repairedOne,
     String? repairFailed,
     String? noDifferences,
+    Map<JsonSyntaxErrorCode, String>? syntaxErrorTemplates,
+    String? checkingJson,
+    String? suggestionOne,
+    String? suggestionsTemplate,
     String? differenceOne,
     String? differencesTemplate,
     String? currentDifferenceTemplate,
@@ -927,6 +960,10 @@ class JsonEditorStrings {
       repairedOne: repairedOne ?? this.repairedOne,
       repairFailed: repairFailed ?? this.repairFailed,
       noDifferences: noDifferences ?? this.noDifferences,
+      syntaxErrorTemplates: syntaxErrorTemplates ?? this.syntaxErrorTemplates,
+      checkingJson: checkingJson ?? this.checkingJson,
+      suggestionOne: suggestionOne ?? this.suggestionOne,
+      suggestionsTemplate: suggestionsTemplate ?? this.suggestionsTemplate,
       differenceOne: differenceOne ?? this.differenceOne,
       differencesTemplate: differencesTemplate ?? this.differencesTemplate,
       currentDifferenceTemplate:
@@ -1066,6 +1103,10 @@ class JsonEditorStrings {
           repairedOne == other.repairedOne &&
           repairFailed == other.repairFailed &&
           noDifferences == other.noDifferences &&
+          _sameTemplates(syntaxErrorTemplates, other.syntaxErrorTemplates) &&
+          checkingJson == other.checkingJson &&
+          suggestionOne == other.suggestionOne &&
+          suggestionsTemplate == other.suggestionsTemplate &&
           differenceOne == other.differenceOne &&
           differencesTemplate == other.differencesTemplate &&
           currentDifferenceTemplate == other.currentDifferenceTemplate &&
@@ -1199,6 +1240,10 @@ class JsonEditorStrings {
     repairedOne,
     repairFailed,
     noDifferences,
+    Object.hashAllUnordered(syntaxErrorTemplates.values),
+    checkingJson,
+    suggestionOne,
+    suggestionsTemplate,
     differenceOne,
     differencesTemplate,
     currentDifferenceTemplate,
@@ -1226,3 +1271,10 @@ class JsonEditorStrings {
     edit,
   ]);
 }
+
+bool _sameTemplates(
+  Map<JsonSyntaxErrorCode, String> a,
+  Map<JsonSyntaxErrorCode, String> b,
+) =>
+    a.length == b.length &&
+    a.entries.every((entry) => b[entry.key] == entry.value);
