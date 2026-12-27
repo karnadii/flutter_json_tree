@@ -148,6 +148,60 @@ void main() {
     });
   }
 
+  for (final mode in JsonEditorMode.values) {
+    testWidgets('openText starts at the top, in ${mode.name}', (tester) async {
+      String source(int count) =>
+          '{"rows": [${List.generate(count, (i) => '{"v": $i}').join(', ')}]}';
+      final (:document, :editor) = controllers(mode: mode);
+      final other = FocusNode();
+      addTearDown(other.dispose);
+      await pump(
+        tester,
+        Column(
+          children: [
+            TextField(focusNode: other),
+            Expanded(
+              child: JsonEditor.controlled(controller: editor, readOnly: false),
+            ),
+          ],
+        ),
+      );
+      double position() => find
+          .byType(Scrollable)
+          .evaluate()
+          .map(
+            (e) => ((e as StatefulElement).state as ScrollableState).position,
+          )
+          .where((p) => p.axis == Axis.vertical)
+          .fold(0, (sum, p) => sum + p.pixels);
+      Future<void> showRow(int row) async {
+        document.revealNode(document.document.nodeAtPath(['rows', row])!);
+        await tester.pumpAndSettle();
+        expect(position(), greaterThan(1000));
+      }
+
+      document.load(source(500));
+      other.requestFocus();
+      await tester.pumpAndSettle();
+      await showRow(300);
+      // New data for the same view leaves it where it is.
+      document.load(source(499));
+      await tester.pumpAndSettle();
+      expect(position(), greaterThan(1000));
+
+      expect(editor.openText(source(400)), isTrue);
+      await tester.pumpAndSettle();
+      expect(position(), 0);
+      expect(other.hasFocus, isTrue);
+
+      await showRow(300);
+      expect(editor.openText('${source(400)} }'), isFalse);
+      await tester.pumpAndSettle();
+      expect(position(), 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('openText works before the editor is on screen', (tester) async {
     final (document: _, :editor) = controllers(mode: JsonEditorMode.tree);
     expect(editor.openText(_broken), isFalse);

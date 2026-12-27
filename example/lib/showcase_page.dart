@@ -152,6 +152,13 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     }
   }
 
+  /// Shows other data from the top. [_installData] alone stays where it is.
+  Future<void> _openData(Object? data) async {
+    await _installData(data);
+    final root = _controllerDocument.document.root;
+    if (mounted && root != null) _controllerDocument.revealNode(root);
+  }
+
   void _loadLocalDataset(int index) {
     final dataset = exampleDatasets[index];
     final Object? data;
@@ -160,7 +167,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
     } else {
       data = dataset.localBuilder?.call();
     }
-    unawaited(_installData(data));
+    unawaited(_openData(data));
   }
 
   Future<void> _selectDataset(int index) async {
@@ -199,7 +206,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
         _remoteStat =
             '${kb.toStringAsFixed(1)} KB in ${watch.elapsedMilliseconds} ms';
       });
-      await _installData(decoded);
+      await _openData(decoded);
     } catch (error) {
       if (!mounted || request != _datasetRequest) return;
       setState(() {
@@ -259,7 +266,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
       _remoteError = null;
       _remoteStat = null;
     });
-    await _installData(jsonDecode(result));
+    await _openData(jsonDecode(result));
   }
 
   JsonTreeFormat get _treeFormat => JsonTreeFormat(

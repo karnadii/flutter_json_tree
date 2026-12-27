@@ -125,7 +125,7 @@ final class JsonEditorController extends ChangeNotifier {
   /// Returns whether [source] was loaded. When it was not, [document] is
   /// empty until the user applies the text. Anything that was open before,
   /// unfinished edits included, is replaced, so call [commitEdits] first to
-  /// keep it. Valid JSON beyond the depth or size limit throws the
+  /// keep it. Every view starts at the top. Valid JSON beyond the depth or size limit throws the
   /// [FormatException] of [JsonDocumentController.load].
   bool openText(String source) {
     if (source.trim().isEmpty) {
@@ -134,6 +134,7 @@ final class JsonEditorController extends ChangeNotifier {
     }
     try {
       document.load(source);
+      if (document.document.root case final root?) document.revealNode(root);
       return true;
     } on FormatException {
       if (isJson(source)) rethrow;

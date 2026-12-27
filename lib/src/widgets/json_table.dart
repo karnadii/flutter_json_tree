@@ -1589,6 +1589,10 @@ class _JsonTableState extends State<JsonTable> {
     // An open cell stays where it is.
     if (!mounted || node == null || _editingColumn != null) return;
     final document = _doc.document;
+    if (node == document.root) {
+      if (_tableVScroll.hasClients) _tableVScroll.jumpTo(0);
+      return;
+    }
     final around = <JsonNode>[];
     for (JsonNode? n = node; n != null; n = document.parentOf(n)) {
       around.add(n);
