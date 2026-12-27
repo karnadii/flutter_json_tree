@@ -25,6 +25,7 @@ import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_number.dart';
+import '../core/json_order.dart';
 import '../core/json_path_format.dart';
 import '../core/json_search_options.dart';
 import '../core/search_pattern.dart';
@@ -43,6 +44,7 @@ import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
 import 'json_mark_style.dart';
 import 'json_editor_date_time_picker.dart';
+import 'json_transform_dialog.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
@@ -1991,6 +1993,36 @@ class _JsonTableState extends State<JsonTable> {
     if (target == null) return;
     final index = (row.arrayIndex ?? target.childCount - 1) + 1;
     _finishEdit(_doc.insert(target.id, <String, Object?>{}, index: index));
+  }
+
+  bool _canTransform(JsonNode target) =>
+      target.childCount > 0 &&
+      _allowed(target, JsonEditAction.transform) &&
+      _allowed(target, JsonEditAction.editValue);
+
+  /// Filters, sorts, or reshapes the array on screen.
+  Future<void> _transformTarget(JsonNodeId id) async {
+    if (!mounted || !_commitEdits()) return;
+    final document = _doc;
+    final generation = document.loadGeneration;
+    final target = document.document.nodeById(id);
+    if (target == null || !_canTransform(target)) return;
+    final transform = await showJsonTransformDialog(
+      context,
+      document: document.document,
+      node: target,
+      style: JsonEditorTheme.resolve(context, style: widget.style),
+      strings: _resolveStrings(context),
+    );
+    if (transform == null ||
+        !mounted ||
+        !identical(document, _doc) ||
+        document.loadGeneration != generation) {
+      return;
+    }
+    final current = document.document.nodeById(id);
+    if (current == null || !_canTransform(current)) return;
+    _finishEdit(document.transform(id, transform));
   }
 
   Future<void> _pickColorForCellNode(JsonNode cell, JsonTreeHexColor hex) =>
@@ -4883,6 +4915,14 @@ class _JsonTableState extends State<JsonTable> {
               ? () => unawaited(_copyToolbarValue(activeRow!))
               : _copyToolbarTarget,
         ),
+      if (target != null && !widget.readOnly)
+        JsonEditorCommand(
+          id: 'transform',
+          label: strings.edit.transform,
+          icon: style.icons.transform,
+          enabled: _canTransform(target),
+          onInvoke: () => unawaited(_transformTarget(target.id)),
+        ),
     ];
     final showPicker =
         target != null &&
@@ -5291,7 +5331,7 @@ class _JsonTableState extends State<JsonTable> {
         }(),
     ];
     entries.sort((a, b) {
-      final result = _compareJsonValues(a.key, b.key);
+      final result = compareJsonValues(a.key, b.key);
       if (result == 0) return a.row.flatIndex.compareTo(b.row.flatIndex);
       return _sortAscending ? result : -result;
     });
@@ -6789,103 +6829,4 @@ class _EditableCellState extends State<_EditableCell> {
       ),
     );
   }
-}
-
-class _CompareFrame {
-  _CompareFrame.list(this.aList, this.bList)
-    : isMap = false,
-      aMap = null,
-      bMap = null,
-      aKeys = null,
-      bKeys = null,
-      shared = aList!.length < bList!.length ? aList.length : bList.length;
-
-  _CompareFrame.map(this.aMap, this.bMap, this.aKeys, this.bKeys)
-    : isMap = true,
-      aList = null,
-      bList = null,
-      shared = aKeys!.length < bKeys!.length ? aKeys.length : bKeys.length;
-
-  final bool isMap;
-  final List<dynamic>? aList;
-  final List<dynamic>? bList;
-  final Map<dynamic, dynamic>? aMap;
-  final Map<dynamic, dynamic>? bMap;
-  final List<String>? aKeys;
-  final List<String>? bKeys;
-  final int shared;
-  int index = 0;
-}
-
-int _jsonValueRank(Object? v) => switch (v) {
-  null => 0,
-  bool() => 1,
-  num() || JsonNumber() => 2,
-  String() => 3,
-  List() => 4,
-  Map() => 5,
-  _ => 6,
-};
-
-int? _compareScalarOrRank(Object? a, Object? b) {
-  final ra = _jsonValueRank(a);
-  final rb = _jsonValueRank(b);
-  if (ra != rb) return ra.compareTo(rb);
-  if (ra == 2) return compareJsonNumbers(a!, b!);
-  if (ra < 4 || ra == 6) {
-    return switch ((a, b)) {
-      (final bool x, final bool y) => x == y ? 0 : (x ? 1 : -1),
-      (final String x, final String y) => x.compareTo(y),
-      _ => 0,
-    };
-  }
-  return null;
-}
-
-_CompareFrame _makeCompareFrame(Object? a, Object? b) {
-  if (a is List && b is List) return _CompareFrame.list(a, b);
-  final ma = a as Map<dynamic, dynamic>;
-  final mb = b as Map<dynamic, dynamic>;
-  final aKeys = ma.keys.map((k) => '$k').toList()..sort();
-  final bKeys = mb.keys.map((k) => '$k').toList()..sort();
-  return _CompareFrame.map(ma, mb, aKeys, bKeys);
-}
-
-/// Canonical JSON ordering for table sort compares (mirrors sort edits).
-int _compareJsonValues(Object? a, Object? b) {
-  final top = _compareScalarOrRank(a, b);
-  if (top != null) return top;
-  final stack = <_CompareFrame>[_makeCompareFrame(a, b)];
-  while (stack.isNotEmpty) {
-    final frame = stack.last;
-    if (frame.index >= frame.shared) {
-      final lenDiff = frame.isMap
-          ? frame.aKeys!.length.compareTo(frame.bKeys!.length)
-          : frame.aList!.length.compareTo(frame.bList!.length);
-      if (lenDiff != 0) return lenDiff;
-      stack.removeLast();
-      continue;
-    }
-    final i = frame.index++;
-    final Object? va;
-    final Object? vb;
-    if (frame.isMap) {
-      final ka = frame.aKeys![i];
-      final kb = frame.bKeys![i];
-      final byKey = ka.compareTo(kb);
-      if (byKey != 0) return byKey;
-      va = frame.aMap![ka];
-      vb = frame.bMap![kb];
-    } else {
-      va = frame.aList![i];
-      vb = frame.bList![i];
-    }
-    final diff = _compareScalarOrRank(va, vb);
-    if (diff != null) {
-      if (diff != 0) return diff;
-    } else {
-      stack.add(_makeCompareFrame(va, vb));
-    }
-  }
-  return 0;
 }

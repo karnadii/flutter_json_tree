@@ -30,6 +30,19 @@ List<JsonNode> evaluateJsonPath(List<JsonNode> nodes, String expression) {
   return _Evaluator(nodes).run(segments, nodes.first);
 }
 
+/// The children of [parent] for which [filter] is true, in order.
+///
+/// [filter] is what comes after `[?` in a JSONPath, for example
+/// `@.price < 10`. Throws a [FormatException] when it is malformed.
+List<JsonNode> filterJsonChildren(
+  List<JsonNode> nodes,
+  JsonNode parent,
+  String filter,
+) {
+  final selector = _FilterSelector(_Parser(filter).parseFilter());
+  return _Evaluator(nodes)._children([parent], [selector]);
+}
+
 /// Deepest nesting of parentheses and filters in an expression.
 const int _maxNesting = 100;
 
@@ -515,6 +528,17 @@ final class _Parser {
       throw _error('Unexpected character "${source[_offset]}"');
     }
     return segments;
+  }
+
+  /// Parses a filter without the `[?` and `]` around it.
+  _Test parseFilter() {
+    _skipBlanks();
+    final test = _any();
+    _skipBlanks();
+    if (_offset < source.length) {
+      throw _error('Unexpected character "${source[_offset]}"');
+    }
+    return test;
   }
 
   FormatException _error(String message, [int? offset]) =>

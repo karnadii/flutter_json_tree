@@ -46,6 +46,7 @@ export 'src/core/json_repair.dart'
     show JsonRepairChange, JsonRepairKind, JsonRepairResult, repairJson;
 export 'src/core/json_schema.dart'
     show JsonSchemaDiagnostic, JsonSchemaDiagnosticSeverity, validateJsonSchema;
+export 'src/core/json_transform.dart' show JsonTransform, JsonTransformResult;
 export 'src/core/json_tree_format.dart' show JsonTreeFormat;
 export 'src/core/json_path_format.dart' show JsonPathFormat;
 export 'src/core/json_tree_replace.dart'

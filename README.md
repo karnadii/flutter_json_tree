@@ -20,6 +20,7 @@ Light and dark themes follow your app theme.
 - **Fast on large data:** virtualized scrolling in every view, background-isolate parsing, chunked ranges for huge collections, and depth/node limits.
 - **Exact numbers:** big integers, trailing zeros, and exponents are shown and saved exactly as written, also on the web.
 - **Repair:** broken JSON opens as text with a Repair button that fixes comments, commas, quotes, cut-off text, and more.
+- **Transform:** filter, sort, and pick fields of an array, with a preview, as one undo step.
 - **Compare:** differences between two documents, marked in every view, with next and previous.
 - **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Hex colors get a color picker and ISO date/time strings get a date and time picker, each opened from a small icon beside the value.
 - **Search and replace:** literal, whole-word, case-sensitive, and regular-expression search in every view, plus filter-to-matches in Tree and Table.
@@ -106,6 +107,24 @@ Column(
 Any view works on either side, editable or not, and the marks follow every edit. Dispose the comparison before the documents.
 
 `JsonDiff.between(a, b)` gives you the list of differences without a widget. Key order, whitespace, and how a number is written do not count. Array items pair up by a unique `id`, `_id`, `uuid`, or `key`, and otherwise by content; pass `JsonArrayMatching` for other keys or to pair by position.
+
+## Transforming arrays
+
+Tree and Table open a transform window from their toolbar. From code:
+
+```dart
+final users = controller.document.nodeAtPath(['users'])!;
+controller.transform(
+  users.id,
+  const JsonTransform(
+    filter: '@.age >= 18',
+    sortBy: ['address', 'city'],
+    fields: [['name'], ['address', 'city']],
+  ),
+);
+```
+
+`showJsonTransformDialog` opens the window for your own button and returns the `JsonTransform`.
 
 ## Search, JSONPath, and copy
 

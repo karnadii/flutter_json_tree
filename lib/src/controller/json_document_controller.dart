@@ -10,6 +10,7 @@ import '../core/json_node_marks.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
+import '../core/json_transform.dart';
 import 'json_bound_session.dart';
 import 'json_document_core.dart';
 
@@ -486,6 +487,17 @@ final class JsonDocumentController extends ChangeNotifier {
     maxDepth: maxDepth,
     maxNodes: maxNodes,
   );
+
+  /// Filters, sorts, or reshapes the array or object [id] as one step that
+  /// can be undone.
+  ///
+  /// Returns an applied result without a change when [transform] is empty.
+  /// Throws a [FormatException] when its filter is malformed.
+  JsonEditResult transform(
+    JsonNodeId id,
+    JsonTransform transform, {
+    JsonEditValidator? validator,
+  }) => _core.transform(id, transform, validator: validator);
 
   /// Applies [transform] to the JSON value of every canonical match of
   /// [expression] as a single undo step.

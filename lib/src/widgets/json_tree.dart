@@ -35,6 +35,7 @@ import '../theme/json_tree_theme.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_empty_document.dart';
 import 'chrome/json_editor_button.dart';
+import 'json_transform_dialog.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
 import 'json_editor_date_time_picker.dart';
@@ -2003,7 +2004,9 @@ class _JsonTreeState extends State<JsonTree> {
   }
 
   bool _gateAllows(JsonNode node, JsonEditAction action) =>
-      widget.canEdit?.call(node, action) ?? true;
+      (widget.canEdit?.call(node, action) ?? true) &&
+      (action != JsonEditAction.transform ||
+          _gateAllows(node, JsonEditAction.editValue));
 
   /// Whether [node] behaves as an object parent for editing: a real
   /// object, or a nested-JSON string originating from an object.
@@ -2036,6 +2039,8 @@ class _JsonTreeState extends State<JsonTree> {
       JsonEditAction.paste => node.depth > 0 || node.isCollection,
       JsonEditAction.sort => node.isCollection && node.childCount > 1,
       JsonEditAction.extractSubtree => node.depth > 0 && !node.isClosingBracket,
+      JsonEditAction.transform =>
+        (node.isObject || node.isArray) && node.childCount > 0,
     };
   }
 
@@ -2674,6 +2679,48 @@ class _JsonTreeState extends State<JsonTree> {
       descending: descending,
     );
     _handleEditResult(result);
+  }
+
+  /// The collection the toolbar transforms: the focused one, or the closest
+  /// array around the focused row, or the root.
+  JsonNode? _transformTarget() {
+    final document = _documentController.document;
+    final focusedId = _activeId.value;
+    var node = focusedId == null ? null : document.nodeById(focusedId);
+    if (node != null && node.isClosingBracket) node = document.parentOf(node);
+    if (node != null && !(node.isArray || node.isObject && node.depth == 0)) {
+      while (node != null && !node.isArray) {
+        node = document.parentOf(node);
+      }
+    }
+    node ??= document.root;
+    return node != null && _canEditAction(node, JsonEditAction.transform)
+        ? node
+        : null;
+  }
+
+  Future<void> _transformNode(JsonNode node) async {
+    if (!_canEditAction(node, JsonEditAction.transform)) return;
+    if (_inlineNodeId != null && !_session.commitEdits()) return;
+    final document = _documentController;
+    final generation = document.loadGeneration;
+    final transform = await showJsonTransformDialog(
+      context,
+      document: document.document,
+      node: document.document.nodeById(node.id) ?? node,
+      style: _style,
+      strings: _strings,
+    );
+    if (!mounted) return;
+    final target = document.document.nodeById(node.id);
+    if (transform != null &&
+        target != null &&
+        identical(document, _documentController) &&
+        document.loadGeneration == generation &&
+        _canEditAction(target, JsonEditAction.transform)) {
+      _handleEditResult(document.transform(target.id, transform));
+    }
+    _restoreTreeFocus();
   }
 
   void _extractNode(JsonNode node) {
@@ -4623,6 +4670,12 @@ class _JsonTreeState extends State<JsonTree> {
             ),
           ],
         ),
+      if (_canEditAction(node, JsonEditAction.transform))
+        JsonTreeContextMenuItem(
+          label: edit.transform,
+          icon: icons.transform,
+          onSelected: () => unawaited(_transformNode(node)),
+        ),
       if (_canEditAction(node, JsonEditAction.extractSubtree))
         JsonTreeContextMenuItem(
           label: edit.extractSubtree,
@@ -4837,6 +4890,15 @@ class _JsonTreeState extends State<JsonTree> {
                 ),
               ),
             ],
+          ),
+        );
+      }
+      if (_canEditAction(node, JsonEditAction.transform)) {
+        items.add(
+          JsonTreeContextMenuItem(
+            label: edit.transform,
+            icon: icons.transform,
+            onSelected: () => unawaited(_transformNode(node)),
           ),
         );
       }
@@ -6007,6 +6069,18 @@ class _JsonTreeState extends State<JsonTree> {
                     enabled: hasRows,
                     onInvoke: _session.collapseAll,
                   ),
+                  if (!widget.readOnly)
+                    JsonEditorCommand(
+                      id: 'transform',
+                      label: _strings.edit.transform,
+                      icon: _style.icons.transform,
+                      iconOnly: true,
+                      enabled: _transformTarget() != null,
+                      onInvoke: () {
+                        final target = _transformTarget();
+                        if (target != null) unawaited(_transformNode(target));
+                      },
+                    ),
                 ];
                 final details = JsonEditorToolbarDetails(
                   document: _documentController,

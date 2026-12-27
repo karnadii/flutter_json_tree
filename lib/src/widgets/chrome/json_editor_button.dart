@@ -260,6 +260,7 @@ class JsonEditorButton extends StatefulWidget {
     this.labelStyle,
     this.minWidth,
     this.ellipsize = false,
+    this.fill = false,
     this.autofocus = false,
     this.focusNode,
     this.style,
@@ -328,6 +329,10 @@ class JsonEditorButton extends StatefulWidget {
   /// Whether a too-long label truncates with an ellipsis instead of
   /// overflowing; needs a bounded parent width.
   final bool ellipsize;
+
+  /// Whether the label starts at the leading edge and [trailingIcon] sits at
+  /// the other, like in a select field; needs a bounded parent width.
+  final bool fill;
 
   /// Whether the button takes focus when it first appears.
   final bool autofocus;
@@ -465,15 +470,16 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
           ? 0.0
           : _reservedLabelWidth(context, metrics);
       content = Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: widget.fill ? MainAxisSize.max : MainAxisSize.min,
         children: [
           if (_hasIcon) ...[
             _leading(metrics, colors),
             if (widget.label != null) SizedBox(width: metrics.gap),
           ],
           if (widget.label != null)
-            if (widget.ellipsize)
+            if (widget.ellipsize || widget.fill)
               Flexible(
+                fit: widget.fill ? FlexFit.tight : FlexFit.loose,
                 child: Text(
                   widget.label!,
                   maxLines: 1,

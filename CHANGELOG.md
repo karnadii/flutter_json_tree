@@ -11,6 +11,9 @@
   - `JsonDocumentController.marks` marks any nodes in every view, for example from your own server, and `revealNode(node)` scrolls every view to a node.
   - New colors `JsonEditorPalette.added`, `removed`, and `changed`, and strings for the bar and for screen readers.
 - **JSONPath has filters, slices, and unions** and follows RFC 9535: `$.books[?@.price < 10 && @.stock]`, `$.books[1:3]`, `$['a', 'b']`, and the functions `length`, `count`, `match`, `search`, and `value`. Mistakes throw a `FormatException` that explains them and has the offset.
+- **Transform** filters, sorts, and reshapes an array or object as one step that can be undone. Editable Tree and Table have it in the toolbar, and Tree in the row menu. The window builds the filter from conditions or as JSONPath, sorts by any field, also a nested one, keeps the fields you choose, and shows the result before you apply it.
+  - `JsonTransform` with `JsonDocumentController.transform(id, transform)` does the same from code, and `showJsonTransformDialog` opens the window from your own button.
+  - `JsonEditAction.transform` lets `canEdit` refuse it. A `switch` over `JsonEditAction` needs the new case. New icon `JsonEditorIcons.transform` and labels in `JsonEditorEditStrings`.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
 - The default error page names the place in the text and leaves out exception names.

@@ -15,6 +15,7 @@ import '../core/json_node_marks.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
+import '../core/json_transform.dart';
 
 /// The single owner of document state behind `JsonDocumentController`.
 ///
@@ -784,6 +785,29 @@ class JsonDocumentCore extends ChangeNotifier {
       validator: validator,
       maxDepth: maxDepth,
       maxNodes: maxNodes,
+    );
+  }
+
+  /// Replaces the collection [id] by its transformed value.
+  JsonEditResult transform(
+    JsonNodeId id,
+    JsonTransform transform, {
+    JsonEditValidator? validator,
+  }) {
+    final node = _document.nodeById(id);
+    if (node != null && transform.isEmpty) {
+      return JsonEditResult(
+        document: _document,
+        edit: const JsonBatchEdit.empty(),
+        validation: const JsonEditValidationResult.valid(),
+      );
+    }
+    return applyEdit(
+      JsonSetValueEdit(
+        targetId: id,
+        value: node == null ? null : transform.applyTo(_document, node).value,
+      ),
+      validator: validator,
     );
   }
 

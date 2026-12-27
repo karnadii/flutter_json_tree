@@ -51,6 +51,11 @@ enum JsonEditAction {
 
   /// Extracting a subtree as the whole document.
   extractSubtree,
+
+  /// Filtering, sorting, and reshaping a collection in the transform window.
+  ///
+  /// Replaces the collection's value, so [editValue] has to be allowed too.
+  transform,
 }
 
 /// Where an edit is presented when the user starts one.

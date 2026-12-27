@@ -114,6 +114,26 @@ class JsonEditorEditStrings {
     this.pasteJson = 'Paste JSON',
     this.errorClipboardNotJson = 'The clipboard has no valid JSON.',
     this.findValueHint = 'Find a value',
+    this.transform = 'Transform',
+    this.transformFilter = 'Filter',
+    this.addCondition = 'Add condition',
+    this.removeCondition = 'Remove condition',
+    this.editAsJsonPath = 'Edit as JSONPath',
+    this.useConditions = 'Use conditions',
+    this.sortBy = 'Sort by',
+    this.keepOrder = 'Keep the order',
+    this.ascending = 'Ascending',
+    this.descending = 'Descending',
+    this.fields = 'Fields',
+    this.allFields = 'All fields',
+    this.valuesOnly = 'Only the values, without the field name',
+    this.wholeItem = 'Item',
+    this.operatorContains = 'contains',
+    this.operatorExists = 'exists',
+    this.operatorMissing = 'is missing',
+    this.preview = 'Preview',
+    this.previewCountTemplate = '{count} of {total} items',
+    this.previewFirstTemplate = 'showing the first {count}',
   });
 
   /// Menu label for editing a node.
@@ -411,6 +431,66 @@ class JsonEditorEditStrings {
   /// Hint of the search field above a long list of allowed values.
   final String findValueHint;
 
+  /// Title and action for filtering, sorting, and reshaping a collection.
+  final String transform;
+
+  /// Heading of the conditions in the transform window.
+  final String transformFilter;
+
+  /// Adds a condition to the filter.
+  final String addCondition;
+
+  /// Removes a condition from the filter.
+  final String removeCondition;
+
+  /// Switches the filter from conditions to text.
+  final String editAsJsonPath;
+
+  /// Switches the filter from text back to conditions.
+  final String useConditions;
+
+  /// Heading of the sorting in the transform window.
+  final String sortBy;
+
+  /// The choice to sort by nothing.
+  final String keepOrder;
+
+  /// Sorts from the smallest value.
+  final String ascending;
+
+  /// Sorts from the largest value.
+  final String descending;
+
+  /// Heading of the fields to keep in the transform window.
+  final String fields;
+
+  /// The choice to keep every field.
+  final String allFields;
+
+  /// The choice to turn each item into the value of one field.
+  final String valuesOnly;
+
+  /// Stands for an item itself instead of one of its fields.
+  final String wholeItem;
+
+  /// Condition that a text contains another one.
+  final String operatorContains;
+
+  /// Condition that an item has a field.
+  final String operatorExists;
+
+  /// Condition that an item does not have a field.
+  final String operatorMissing;
+
+  /// Heading of the result in the transform window.
+  final String preview;
+
+  /// Template for [previewCount], using `{count}` and `{total}`.
+  final String previewCountTemplate;
+
+  /// Template for the note that a preview is cut off, using `{count}`.
+  final String previewFirstTemplate;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -481,6 +561,16 @@ class JsonEditorEditStrings {
 
   /// Accessible label for editing the key named [key].
   String editKeyOf(String key) => editKeyOfTemplate.replaceAll('{key}', key);
+
+  /// How many items a transform keeps, for example `12 of 300 items`.
+  String previewCount({required int count, required int total}) =>
+      previewCountTemplate
+          .replaceAll('{count}', '$count')
+          .replaceAll('{total}', '$total');
+
+  /// The note that a preview shows only the first [count] items.
+  String previewFirst(int count) =>
+      previewFirstTemplate.replaceAll('{count}', '$count');
 
   /// Creates a copy with selected fields replaced.
   JsonEditorEditStrings copyWith({
@@ -582,6 +672,26 @@ class JsonEditorEditStrings {
     String? pasteJson,
     String? errorClipboardNotJson,
     String? findValueHint,
+    String? transform,
+    String? transformFilter,
+    String? addCondition,
+    String? removeCondition,
+    String? editAsJsonPath,
+    String? useConditions,
+    String? sortBy,
+    String? keepOrder,
+    String? ascending,
+    String? descending,
+    String? fields,
+    String? allFields,
+    String? valuesOnly,
+    String? wholeItem,
+    String? operatorContains,
+    String? operatorExists,
+    String? operatorMissing,
+    String? preview,
+    String? previewCountTemplate,
+    String? previewFirstTemplate,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -697,6 +807,26 @@ class JsonEditorEditStrings {
       errorClipboardNotJson:
           errorClipboardNotJson ?? this.errorClipboardNotJson,
       findValueHint: findValueHint ?? this.findValueHint,
+      transform: transform ?? this.transform,
+      transformFilter: transformFilter ?? this.transformFilter,
+      addCondition: addCondition ?? this.addCondition,
+      removeCondition: removeCondition ?? this.removeCondition,
+      editAsJsonPath: editAsJsonPath ?? this.editAsJsonPath,
+      useConditions: useConditions ?? this.useConditions,
+      sortBy: sortBy ?? this.sortBy,
+      keepOrder: keepOrder ?? this.keepOrder,
+      ascending: ascending ?? this.ascending,
+      descending: descending ?? this.descending,
+      fields: fields ?? this.fields,
+      allFields: allFields ?? this.allFields,
+      valuesOnly: valuesOnly ?? this.valuesOnly,
+      wholeItem: wholeItem ?? this.wholeItem,
+      operatorContains: operatorContains ?? this.operatorContains,
+      operatorExists: operatorExists ?? this.operatorExists,
+      operatorMissing: operatorMissing ?? this.operatorMissing,
+      preview: preview ?? this.preview,
+      previewCountTemplate: previewCountTemplate ?? this.previewCountTemplate,
+      previewFirstTemplate: previewFirstTemplate ?? this.previewFirstTemplate,
     );
   }
 
@@ -802,6 +932,26 @@ class JsonEditorEditStrings {
           pasteJson == other.pasteJson &&
           errorClipboardNotJson == other.errorClipboardNotJson &&
           findValueHint == other.findValueHint &&
+          transform == other.transform &&
+          transformFilter == other.transformFilter &&
+          addCondition == other.addCondition &&
+          removeCondition == other.removeCondition &&
+          editAsJsonPath == other.editAsJsonPath &&
+          useConditions == other.useConditions &&
+          sortBy == other.sortBy &&
+          keepOrder == other.keepOrder &&
+          ascending == other.ascending &&
+          descending == other.descending &&
+          fields == other.fields &&
+          allFields == other.allFields &&
+          valuesOnly == other.valuesOnly &&
+          wholeItem == other.wholeItem &&
+          operatorContains == other.operatorContains &&
+          operatorExists == other.operatorExists &&
+          operatorMissing == other.operatorMissing &&
+          preview == other.preview &&
+          previewCountTemplate == other.previewCountTemplate &&
+          previewFirstTemplate == other.previewFirstTemplate &&
           allowedValues == other.allowedValues;
 
   @override
@@ -904,5 +1054,25 @@ class JsonEditorEditStrings {
     pasteJson,
     errorClipboardNotJson,
     findValueHint,
+    transform,
+    transformFilter,
+    addCondition,
+    removeCondition,
+    editAsJsonPath,
+    useConditions,
+    sortBy,
+    keepOrder,
+    ascending,
+    descending,
+    fields,
+    allFields,
+    valuesOnly,
+    wholeItem,
+    operatorContains,
+    operatorExists,
+    operatorMissing,
+    preview,
+    previewCountTemplate,
+    previewFirstTemplate,
   ]);
 }
