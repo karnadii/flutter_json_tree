@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
@@ -129,7 +130,7 @@ final class JsonDocument {
   @internal
   JsonDocument.edited(
     List<JsonNode> nodes, {
-    required Map<JsonNodeId, int>? idToIndex,
+    required JsonNodeIndex? idToIndex,
     required int nextId,
     int? depth,
     bool copyList = true,
@@ -152,10 +153,10 @@ final class JsonDocument {
   }
 
   /// Builds the id lookup map only when ids differ from positions.
-  static Map<JsonNodeId, int>? _computeIdToIndex(List<JsonNode> nodes) {
+  static JsonNodeIndex? _computeIdToIndex(List<JsonNode> nodes) {
     for (var i = 0; i < nodes.length; i++) {
       if (nodes[i].id.index != i) {
-        return {for (var j = 0; j < nodes.length; j++) nodes[j].id: j};
+        return JsonNodeIndex(nodes, _computeNextId(nodes));
       }
     }
     return null;
@@ -170,7 +171,7 @@ final class JsonDocument {
   }
 
   final List<JsonNode> _nodes;
-  final Map<JsonNodeId, int>? _idToIndex;
+  final JsonNodeIndex? _idToIndex;
   final int _nextId;
 
   /// Whether string values were expanded into nested-JSON children when
@@ -217,7 +218,7 @@ final class JsonDocument {
 
   /// The id lookup map, or `null` when ids equal flat indices.
   @internal
-  Map<JsonNodeId, int>? get idToIndex => _idToIndex;
+  JsonNodeIndex? get idToIndex => _idToIndex;
 
   /// Returns the node with [id], or `null` when no node has that id.
   ///
@@ -1007,4 +1008,39 @@ String _escapeQuoted(String value, {required bool escapeLineSeparators}) {
     }
   }
   return buffer.toString();
+}
+
+/// Where each node of an edited document is in its flat list, by id.
+@internal
+final class JsonNodeIndex {
+  /// Indexes [nodes], whose ids are all below [nextId].
+  factory JsonNodeIndex(List<JsonNode> nodes, int nextId) {
+    // Ids are never used twice, so they get sparse after many edits.
+    if (nextId > 4 * nodes.length + 1024) {
+      return JsonNodeIndex._(null, {
+        for (var i = 0; i < nodes.length; i++) nodes[i].id: i,
+      });
+    }
+    final positions = Int32List(nextId);
+    for (var i = 0; i < nodes.length; i++) {
+      positions[nodes[i].id.index] = i + 1;
+    }
+    return JsonNodeIndex._(positions, null);
+  }
+
+  JsonNodeIndex._(this._positions, this._map);
+
+  /// One more than the position of each id, and 0 for ids that are gone.
+  final Int32List? _positions;
+  final Map<JsonNodeId, int>? _map;
+
+  /// The position of the node with [id], or `null`.
+  int? operator [](JsonNodeId id) {
+    final positions = _positions;
+    if (positions == null) return _map![id];
+    final index = id.index;
+    if (index < 0 || index >= positions.length) return null;
+    final position = positions[index];
+    return position == 0 ? null : position - 1;
+  }
 }

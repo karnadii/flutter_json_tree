@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
@@ -51,7 +52,7 @@ class JsonDocumentEditor {
 
   /// Lazily rebuilt id-to-position map. Only materialized when an edit shifts
   /// nodes; a parsed document keeps its `null` (identity) map.
-  Map<JsonNodeId, int>? _index;
+  JsonNodeIndex? _index;
 
   /// Fragment produced while validating an edit, reused when applying it.
   List<JsonNode>? _prepared;
@@ -742,8 +743,8 @@ class JsonDocumentEditor {
   /// The payload is validated first: non-String map keys, non-finite numbers,
   /// and cyclic collections are rejected so a fragment can never silently
   /// stringify a key, emit a non-finite number, or turn a cycle into a
-  /// circular-reference row. The fragment root keeps [rootId]; every other node
-  /// is assigned a fresh id from [_nextId]. Depth and node limits are enforced
+  /// circular-reference row. The fragment root gets [rootId]; the ids of the
+  /// other nodes follow in [_takeFragment]. Depth and node limits are enforced
   /// during parsing so an oversized payload is rejected instead of crashing.
   JsonEditValidationResult _prepareFragment(
     Object? value, {
@@ -787,21 +788,27 @@ class JsonDocumentEditor {
       return _invalidValue;
     }
 
-    final raw = parsed.nodes.sublist(1, parsed.nodes.length - 1);
-    if (raw.length > budget) return _maxNodesExceeded;
-
-    final fragment = <JsonNode>[];
-    for (var i = 0; i < raw.length; i++) {
-      final node = raw[i];
-      fragment.add(
-        node.copyWith(
-          id: i == 0 ? rootId : JsonNodeId(_nextId++),
-          key: i == 0 ? rootKey : node.key,
-        ),
-      );
-    }
+    final fragment = parsed.nodes.sublist(1, parsed.nodes.length - 1);
+    if (fragment.length > budget) return _maxNodesExceeded;
+    fragment[0] = fragment[0].copyWith(id: rootId, key: rootKey);
     _prepared = fragment;
     return _valid;
+  }
+
+  /// The prepared fragment, ready to go into the document.
+  ///
+  /// Entries that were already part of the subtree at [replacing] stay the
+  /// nodes they were, every other one gets a fresh id from [_nextId].
+  List<JsonNode> _takeFragment({int? replacing}) {
+    final fragment = _prepared!;
+    final kept = Uint8List(fragment.length);
+    if (replacing != null) _keepIds(replacing, fragment, kept);
+    for (var i = 1; i < fragment.length; i++) {
+      if (kept[i] == 0) {
+        fragment[i] = fragment[i].copyWith(id: JsonNodeId(_nextId++));
+      }
+    }
+    return fragment;
   }
 
   /// Rejects payloads that cannot be represented faithfully as JSON.
@@ -870,7 +877,7 @@ class JsonDocumentEditor {
         final scalar = _preparedScalar;
         _nodes.addAll(
           scalar == null
-              ? _prepared!
+              ? _takeFragment()
               : [
                   JsonNode(
                     id: JsonNodeId(_nextId - 1),
@@ -908,7 +915,7 @@ class JsonDocumentEditor {
           _rebuild();
           return newNode.id;
         }
-        final fragment = _prepared!;
+        final fragment = _takeFragment();
         _nodes.insertAll(position, fragment);
         _rebuild();
         return fragment.first.id;
@@ -1012,19 +1019,23 @@ class JsonDocumentEditor {
       return target.id;
     }
 
-    _keepIds((replaced ?? target).flatIndex, fragment);
-    _nodes.replaceRange(start, stop, fragment);
+    _nodes.replaceRange(
+      start,
+      stop,
+      _takeFragment(replacing: (replaced ?? target).flatIndex),
+    );
     _rebuild();
     return target.id;
   }
 
   /// Gives the nodes of [fragment] the ids of the entries they replace in the
-  /// subtree at [oldRoot]. The fragment root keeps its own id.
+  /// subtree at [oldRoot] and marks them in [kept]. The fragment root keeps its
+  /// own id.
   ///
   /// Object entries match by key. Array items match by index after skipping
   /// the unchanged items at both ends, so inserting or removing an item does
   /// not shift the ids of its neighbours.
-  void _keepIds(int oldRoot, List<JsonNode> fragment) {
+  void _keepIds(int oldRoot, List<JsonNode> fragment, Uint8List kept) {
     // Fragment nodes were parsed inside a wrapper list, so their subtree
     // ends are one higher than their fragment index.
     int newEnd(int index) => fragment[index].subtreeEndIndex >= 0
@@ -1033,8 +1044,17 @@ class JsonDocumentEditor {
     int oldEnd(int index) => _nodes[index].subtreeEndIndex >= 0
         ? _nodes[index].subtreeEndIndex
         : index;
-    void keep(int from, int to) =>
-        fragment[to] = fragment[to].copyWith(id: _nodes[from].id);
+    void keep(int from, int to) {
+      fragment[to] = fragment[to].copyWith(id: _nodes[from].id);
+      kept[to] = 1;
+    }
+
+    // Equal entries stay the same nodes, so the documents share them.
+    void keepSubtree(int from, int to) {
+      final end = newEnd(to) + 1;
+      fragment.setRange(to, end, _nodes, from);
+      kept.fillRange(to, end, 1);
+    }
 
     bool sameSubtree(int a, int b) {
       final length = oldEnd(a) - a;
@@ -1057,14 +1077,9 @@ class JsonDocumentEditor {
 
     final pending = <(int, int)>[(oldRoot, 0)];
     void match(int from, int to) {
+      if (sameSubtree(from, to)) return keepSubtree(from, to);
       keep(from, to);
-      if (sameSubtree(from, to)) {
-        for (var i = 1; i <= newEnd(to) - to; i++) {
-          keep(from + i, to + i);
-        }
-      } else {
-        pending.add((from, to));
-      }
+      pending.add((from, to));
     }
 
     while (pending.isNotEmpty) {
@@ -1084,7 +1099,7 @@ class JsonDocumentEditor {
         final shared = math.min(olds.length, news.length);
         var head = 0;
         while (head < shared && sameSubtree(olds[head], news[head])) {
-          match(olds[head], news[head]);
+          keepSubtree(olds[head], news[head]);
           head++;
         }
         var tail = 0;
@@ -1093,7 +1108,10 @@ class JsonDocumentEditor {
               olds[olds.length - 1 - tail],
               news[news.length - 1 - tail],
             )) {
-          match(olds[olds.length - 1 - tail], news[news.length - 1 - tail]);
+          keepSubtree(
+            olds[olds.length - 1 - tail],
+            news[news.length - 1 - tail],
+          );
           tail++;
         }
         for (var i = head; i < shared - tail; i++) {
@@ -1334,9 +1352,8 @@ class JsonDocumentEditor {
 
   /// Recomputes every derived field from the flat node order.
   ///
-  /// The pass is iterative and linear: a stack of open collections assigns
-  /// parents, depths, subtree bounds, and child counts, then a forward pass
-  /// derives paths, array indices, sibling flags, and guide masks.
+  /// Two linear passes: the first finds where each collection ends and how
+  /// many children it has, the second derives everything else.
   ///
   /// Every write goes through [_reshape], so nodes whose metadata did not
   /// change are reused identically instead of being reallocated. That keeps
@@ -1346,117 +1363,49 @@ class JsonDocumentEditor {
     _structural = true;
     final nodes = _nodes;
     final count = nodes.length;
-    final index = <JsonNodeId, int>{};
-    final openStack = <int>[];
-    final childCountStack = <int>[];
+
+    final ends = Int32List(count);
+    final childCounts = Int32List(count);
+    final open = <int>[];
+    for (var i = 0; i < count; i++) {
+      final node = nodes[i];
+      if (node.isClosingBracket) {
+        if (open.isNotEmpty) ends[open.removeLast()] = i;
+        continue;
+      }
+      if (open.isNotEmpty) childCounts[open.last]++;
+      if (node.isCollection) open.add(i);
+    }
+
     var maxDepth = 0;
-
-    // Pass 1: assign flatIndex, parentId, depth, subtreeEndIndex, closesObject,
-    // and finalize opener childCount on pop without a second array scan.
-    for (var i = 0; i < count; i++) {
-      final node = nodes[i];
-      index[node.id] = i;
-      if (node.isClosingBracket) {
-        if (openStack.isEmpty) {
-          nodes[i] = _reshape(node, flatIndex: i, childCount: 0);
-          continue;
-        }
-        final open = openStack.removeLast();
-        final openChildCount = childCountStack.removeLast();
-        final openNode = nodes[open];
-        nodes[open] = _reshape(
-          openNode,
-          flatIndex: open,
-          subtreeEndIndex: i,
-          childCount: openChildCount,
-        );
-        nodes[i] = _reshape(
-          node,
-          flatIndex: i,
-          parentId: openNode.id,
-          depth: openNode.depth,
-          closesObject: openNode.isObject,
-          childCount: 0,
-        );
-        continue;
-      }
-      final parent = openStack.isEmpty ? -1 : openStack.last;
-      final depth = parent < 0 ? 0 : nodes[parent].depth + 1;
-      if (depth > maxDepth) maxDepth = depth;
-      if (childCountStack.isNotEmpty) {
-        childCountStack[childCountStack.length - 1]++;
-      }
-      if (node.isCollection) {
-        nodes[i] = _reshape(
-          node,
-          flatIndex: i,
-          parentId: parent < 0 ? null : nodes[parent].id,
-          depth: depth,
-        );
-        openStack.add(i);
-        childCountStack.add(0);
-      } else {
-        nodes[i] = _reshape(
-          node,
-          flatIndex: i,
-          parentId: parent < 0 ? null : nodes[parent].id,
-          depth: depth,
-          childCount: 0,
-        );
-      }
-    }
-    while (openStack.isNotEmpty) {
-      final open = openStack.removeLast();
-      final openChildCount = childCountStack.removeLast();
-      nodes[open] = _reshape(nodes[open], childCount: openChildCount);
-    }
-
-    // Pass 2: assign path, arrayIndex, hasNextSibling, and ancestorGuideMask
-    // using O(depth) container stacks instead of per-node HashMap lookups.
-    final parentIndices = <int>[];
-    final arrayCounters = <int>[]; // -1 for non-array-like containers.
-    final pathChangedStack = <bool>[];
+    final parents = <int>[];
+    final arrayCounters = <int>[]; // -1 for containers that are no arrays.
+    final pathChanges = <bool>[];
     for (var i = 0; i < count; i++) {
       final node = nodes[i];
       if (node.isClosingBracket) {
-        if (parentIndices.isNotEmpty &&
-            nodes[parentIndices.last].subtreeEndIndex == i) {
-          final openNode = nodes[parentIndices.removeLast()];
+        final opener = parents.isEmpty ? null : nodes[parents.removeLast()];
+        if (opener != null) {
           arrayCounters.removeLast();
-          pathChangedStack.removeLast();
-          nodes[i] = _reshape(
-            node,
-            depth: openNode.depth,
-            path: openNode.path,
-            hasNextSibling: openNode.hasNextSibling,
-            ancestorGuideMask: openNode.ancestorGuideMask,
-          );
-          continue;
+          pathChanges.removeLast();
         }
-        final open = node.parentId == null ? null : index[node.parentId];
-        if (open == null) {
-          nodes[i] = _reshape(
-            node,
-            depth: 0,
-            path: r'$',
-            hasNextSibling: false,
-            ancestorGuideMask: 0,
-          );
-          continue;
-        }
-        final openNode = nodes[open];
         nodes[i] = _reshape(
           node,
-          depth: openNode.depth,
-          path: openNode.path,
-          hasNextSibling: openNode.hasNextSibling,
-          ancestorGuideMask: openNode.ancestorGuideMask,
+          flatIndex: i,
+          parentId: opener == null ? _unset : opener.id,
+          depth: opener?.depth ?? 0,
+          childCount: 0,
+          path: opener?.path ?? r'$',
+          hasNextSibling: opener?.hasNextSibling ?? false,
+          ancestorGuideMask: opener?.ancestorGuideMask ?? 0,
+          closesObject: opener?.isObject,
         );
         continue;
       }
 
-      final parent = parentIndices.isEmpty ? null : nodes[parentIndices.last];
+      final parent = parents.isEmpty ? null : nodes[parents.last];
       final depth = parent == null ? 0 : parent.depth + 1;
+      if (depth > maxDepth) maxDepth = depth;
 
       int? arrayIndex;
       if (parent != null) {
@@ -1472,7 +1421,7 @@ class JsonDocumentEditor {
       if (parent == null) {
         path = r'$';
         pathChanged = node.path != path;
-      } else if (!(pathChangedStack.isNotEmpty && pathChangedStack.last) &&
+      } else if (!pathChanges.last &&
           _matchesExpectedChildPath(
             node.path,
             parent.path,
@@ -1490,33 +1439,34 @@ class JsonDocumentEditor {
         pathChanged = path != node.path;
       }
 
-      final end = node.isCollection && node.subtreeEndIndex >= i
-          ? node.subtreeEndIndex
-          : i;
+      final isClosed = node.isCollection && ends[i] > i;
+      final end = isClosed ? ends[i] : i;
       final hasNextSibling = parent != null && parent.subtreeEndIndex > end + 1;
       final guideBit = depth > 0 && depth - 1 < kMaxGuideMaskBits
           ? 1 << (depth - 1)
           : 0;
-      final guideMask =
-          (parent?.ancestorGuideMask ?? 0) | (hasNextSibling ? guideBit : 0);
-
       final updated = _reshape(
         node,
+        flatIndex: i,
+        parentId: parent?.id,
         depth: depth,
+        childCount: childCounts[i],
+        subtreeEndIndex: isClosed ? end : null,
         path: path,
         arrayIndex: arrayIndex,
         hasNextSibling: hasNextSibling,
-        ancestorGuideMask: guideMask,
+        ancestorGuideMask:
+            (parent?.ancestorGuideMask ?? 0) | (hasNextSibling ? guideBit : 0),
       );
       nodes[i] = updated;
-      if (updated.isCollection && updated.subtreeEndIndex > i) {
-        parentIndices.add(i);
+      if (isClosed) {
+        parents.add(i);
         arrayCounters.add(_isArrayLike(updated) ? 0 : -1);
-        pathChangedStack.add(pathChanged);
+        pathChanges.add(pathChanged);
       }
     }
 
-    _index = index;
+    _index = JsonNodeIndex(nodes, _nextId);
     _depth = maxDepth;
   }
 
