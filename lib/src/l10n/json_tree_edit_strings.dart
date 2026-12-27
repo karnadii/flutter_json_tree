@@ -134,6 +134,13 @@ class JsonEditorEditStrings {
     this.preview = 'Preview',
     this.previewCountTemplate = '{count} of {total} items',
     this.previewFirstTemplate = 'showing the first {count}',
+    this.importCsv = 'Import CSV',
+    this.importAction = 'Import',
+    this.csvHint = 'Paste CSV or cells of a spreadsheet',
+    this.csvAutomaticTemplate = 'Automatic ({delimiter})',
+    this.csvNestedNames = 'Dots in names make nested objects',
+    this.csvConvertValues = 'Recognize numbers, true, false, and empty cells',
+    this.errorCsvQuote = 'A quote is not closed',
   });
 
   /// Menu label for editing a node.
@@ -491,6 +498,29 @@ class JsonEditorEditStrings {
   /// Template for the note that a preview is cut off, using `{count}`.
   final String previewFirstTemplate;
 
+  /// Title of the CSV import window.
+  final String importCsv;
+
+  /// Button that takes over the rows of the CSV import window.
+  final String importAction;
+
+  /// Placeholder of the text in the CSV import window.
+  final String csvHint;
+
+  /// Choice that finds the separator of a CSV text; `{delimiter}` is replaced
+  /// by the one it found.
+  final String csvAutomaticTemplate;
+
+  /// Checkbox of the CSV import that turns the column `address.city` into an
+  /// object.
+  final String csvNestedNames;
+
+  /// Checkbox of the CSV import; without it every cell is text.
+  final String csvConvertValues;
+
+  /// Error for CSV text with a missing quote.
+  final String errorCsvQuote;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -571,6 +601,10 @@ class JsonEditorEditStrings {
   /// The note that a preview shows only the first [count] items.
   String previewFirst(int count) =>
       previewFirstTemplate.replaceAll('{count}', '$count');
+
+  /// The choice that finds the separator, naming the one found.
+  String csvAutomatic(String delimiter) =>
+      csvAutomaticTemplate.replaceAll('{delimiter}', delimiter);
 
   /// Creates a copy with selected fields replaced.
   JsonEditorEditStrings copyWith({
@@ -692,6 +726,13 @@ class JsonEditorEditStrings {
     String? preview,
     String? previewCountTemplate,
     String? previewFirstTemplate,
+    String? importCsv,
+    String? importAction,
+    String? csvHint,
+    String? csvAutomaticTemplate,
+    String? csvNestedNames,
+    String? csvConvertValues,
+    String? errorCsvQuote,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -827,6 +868,13 @@ class JsonEditorEditStrings {
       preview: preview ?? this.preview,
       previewCountTemplate: previewCountTemplate ?? this.previewCountTemplate,
       previewFirstTemplate: previewFirstTemplate ?? this.previewFirstTemplate,
+      importCsv: importCsv ?? this.importCsv,
+      importAction: importAction ?? this.importAction,
+      csvHint: csvHint ?? this.csvHint,
+      csvAutomaticTemplate: csvAutomaticTemplate ?? this.csvAutomaticTemplate,
+      csvNestedNames: csvNestedNames ?? this.csvNestedNames,
+      csvConvertValues: csvConvertValues ?? this.csvConvertValues,
+      errorCsvQuote: errorCsvQuote ?? this.errorCsvQuote,
     );
   }
 
@@ -952,6 +1000,13 @@ class JsonEditorEditStrings {
           preview == other.preview &&
           previewCountTemplate == other.previewCountTemplate &&
           previewFirstTemplate == other.previewFirstTemplate &&
+          importCsv == other.importCsv &&
+          importAction == other.importAction &&
+          csvHint == other.csvHint &&
+          csvAutomaticTemplate == other.csvAutomaticTemplate &&
+          csvNestedNames == other.csvNestedNames &&
+          csvConvertValues == other.csvConvertValues &&
+          errorCsvQuote == other.errorCsvQuote &&
           allowedValues == other.allowedValues;
 
   @override
@@ -1074,5 +1129,12 @@ class JsonEditorEditStrings {
     preview,
     previewCountTemplate,
     previewFirstTemplate,
+    importCsv,
+    importAction,
+    csvHint,
+    csvAutomaticTemplate,
+    csvNestedNames,
+    csvConvertValues,
+    errorCsvQuote,
   ]);
 }

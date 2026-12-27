@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_document_controller.dart';
@@ -10,14 +8,12 @@ import '../core/json_document.dart';
 import '../core/json_node.dart';
 import '../core/json_transform.dart';
 import '../l10n/json_tree_strings.dart';
-import '../theme/chrome_metrics.dart';
-import '../theme/json_tree_material_theme.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_editor_button.dart';
-import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
+import 'chrome/json_preview_dialog.dart';
 import 'json_code.dart';
 import 'json_value_typing.dart';
 
@@ -293,103 +289,39 @@ class _JsonTransformDialogState extends State<_JsonTransformDialog> {
   @override
   Widget build(BuildContext context) {
     final edit = _strings.edit;
-    final size = MediaQuery.sizeOf(context);
-    final wide = size.width >= 760;
-    final height = math.max(
-      200.0,
-      math.min(size.height * 0.85 - 150, wide ? 520.0 : 2000.0),
-    );
-    return Theme(
-      data: jsonEditorMaterialTheme(context, _style),
-      child: Builder(
-        builder: (context) => CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.enter, control: true):
-                _apply,
-            const SingleActivator(LogicalKeyboardKey.enter, meta: true): _apply,
-          },
-          child: JsonEditorDialog(
-            title: edit.transform,
-            icon: _style.icons.transform,
-            maxWidth: 920,
-            style: _style,
-            strings: _strings,
-            semanticLabel: edit.transform,
-            onClose: () => Navigator.of(context).pop(),
-            actions: [
-              JsonEditorDialogAction(
-                label: edit.cancel,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              JsonEditorDialogAction(
-                key: const ValueKey('jsonTransformApply'),
-                label: edit.apply,
-                variant: JsonEditorButtonVariant.primary,
-                onPressed: _error != null || _transform.isEmpty ? null : _apply,
-              ),
-            ],
-            body: wide
-                ? SizedBox(
-                    height: height,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: 400,
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsetsDirectional.only(end: 16),
-                            child: _builder(context),
-                          ),
-                        ),
-                        Expanded(child: _previewPane(context)),
-                      ],
-                    ),
-                  )
-                : SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _builder(context),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          height: math.min(280, height * 0.5),
-                          child: _previewPane(context),
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
-        ),
+    final result = _result;
+    return JsonPreviewDialog(
+      title: edit.transform,
+      icon: _style.icons.transform,
+      confirmLabel: edit.apply,
+      confirmKey: const ValueKey('jsonTransformApply'),
+      onConfirm: _error != null || _transform.isEmpty ? null : _apply,
+      style: _style,
+      strings: _strings,
+      settings: Builder(builder: _builder),
+      note: [
+        if (result != null)
+          edit.previewCount(count: result.count, total: result.total),
+        if (result != null && result.count > _previewItems)
+          edit.previewFirst(_previewItems),
+      ].join(', '),
+      noteKey: const ValueKey('jsonTransformCount'),
+      isOutdated: _error != null,
+      preview: JsonCode.controlled(
+        document: _preview,
+        showToolbar: false,
+        showSearchBar: false,
+        showStatusBar: false,
+        style: _style,
+        strings: _strings,
       ),
     );
   }
 
-  TextStyle get _textStyle => TextStyle(
-    fontSize: JsonEditorChromeMetrics.from(_style.metrics).fontSize,
-    color: _style.palette.foreground ?? _style.palette.bracket,
-  );
+  TextStyle get _textStyle => JsonPreviewDialog.textStyle(_style);
 
-  Widget _heading(String text, {Widget? trailing}) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            text,
-            style: _textStyle.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: trailing,
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget _heading(String text, {Widget? trailing}) =>
+      JsonDialogHeading(text, style: _style, trailing: trailing);
 
   Widget _builder(BuildContext context) {
     final edit = _strings.edit;
@@ -677,96 +609,12 @@ class _JsonTransformDialogState extends State<_JsonTransformDialog> {
     required bool? value,
     int depth = 0,
     VoidCallback? onChanged,
-  }) => MergeSemantics(
+  }) => JsonDialogCheckRow(
     key: key,
-    child: InkWell(
-      onTap: onChanged,
-      borderRadius: BorderRadius.circular(6),
-      excludeFromSemantics: true,
-      canRequestFocus: false,
-      child: SizedBox(
-        height: math.max(28, _style.metrics.actionExtent + 6),
-        child: Row(
-          children: [
-            SizedBox(width: depth * 18),
-            Checkbox(
-              value: value,
-              tristate: value == null,
-              visualDensity: VisualDensity.compact,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: onChanged == null ? null : (_) => onChanged(),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: onChanged == null
-                    ? _textStyle.copyWith(
-                        color: _textStyle.color!.withValues(alpha: 0.6),
-                      )
-                    : _textStyle,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+    label: label,
+    value: value,
+    depth: depth,
+    onChanged: onChanged,
+    style: _style,
   );
-
-  Widget _previewPane(BuildContext context) {
-    final edit = _strings.edit;
-    final foreground = _textStyle.color!;
-    final result = _result;
-    final note = [
-      if (result != null)
-        edit.previewCount(count: result.count, total: result.total),
-      if (result != null && result.count > _previewItems)
-        edit.previewFirst(_previewItems),
-    ].join(', ');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _heading(
-          edit.preview,
-          trailing: Semantics(
-            liveRegion: true,
-            child: Text(
-              note,
-              key: const ValueKey('jsonTransformCount'),
-              textAlign: TextAlign.end,
-              style: _textStyle.copyWith(
-                color: foreground.withValues(alpha: 0.75),
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: AnimatedOpacity(
-            opacity: _error == null ? 1 : 0.45,
-            duration: const Duration(milliseconds: 120),
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                border: Border.all(color: foreground.withValues(alpha: 0.15)),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: JsonCode.controlled(
-                  document: _preview,
-                  showToolbar: false,
-                  showSearchBar: false,
-                  showStatusBar: false,
-                  style: _style,
-                  strings: _strings,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 }

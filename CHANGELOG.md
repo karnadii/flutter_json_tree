@@ -16,6 +16,10 @@
   - `JsonEditAction.transform` lets `canEdit` refuse it. A `switch` over `JsonEditAction` needs the new case. New icon `JsonEditorIcons.transform` and labels in `JsonEditorEditStrings`.
 - **Code can apply while the user types**: `JsonCodeOptions(autoApply: true)`. After a short pause, or when the user leaves the editor, the change reaches the document, so a Tree beside it follows. Only the value that changed is edited. Each pause is one undo step, which also brings back the text as it was typed. Text that is not valid JSON waits with Revert and Repair in the toolbar.
 - When Code follows an edit made elsewhere, the caret stays at its place in the text and folds stay closed. Before, the caret went to the start and every fold opened.
+- **CSV in and out.** `const JsonCsv().encode(document)` writes an array as CSV and `decode(text)` reads it back with the same types: numbers stay exact, and text that looks like a number stays text. Nested objects become columns like `address.city`, and the separator is found by itself.
+  - `showJsonCsvImportDialog` and `showJsonCsvExportDialog` let the user choose the options and see the result first.
+  - Table has **Export CSV** in its toolbar, and Tree in the menu of an array. Pasting CSV into an empty Tree or Table, or cells of a spreadsheet into Tree, opens the import window.
+  - New icon `JsonEditorIcons.csv` and labels in `JsonEditorStrings` and `JsonEditorEditStrings`.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
 - The default error page names the place in the text and leaves out exception names.

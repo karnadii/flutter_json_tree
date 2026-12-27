@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../../controller/json_document_controller.dart';
+import '../../core/json_csv.dart';
 import '../../core/json_decoder.dart';
 import '../../core/json_edit_validation.dart';
 import '../../core/json_repair.dart';
 import '../../l10n/json_tree_strings.dart';
 import '../../theme/json_tree_style.dart';
+import '../json_csv_dialog.dart';
 import 'json_editor_button.dart';
 import 'json_editor_notice.dart';
 
@@ -103,6 +105,18 @@ class _JsonEmptyDocumentState extends State<JsonEmptyDocument> {
       value = decodeJson(text ?? '');
     } catch (_) {
       // Nothing to read, no permission to read it, or no JSON.
+      if (mounted && text != null && JsonCsv.looksLikeTable(text)) {
+        final rows = await showJsonCsvImportDialog(
+          context,
+          csv: text,
+          style: widget.style,
+          strings: widget.strings,
+        );
+        if (rows != null && mounted && widget.document.document.root == null) {
+          _start(rows);
+        }
+        return;
+      }
       if (mounted) {
         final start = text?.trimLeft() ?? '';
         setState(() {

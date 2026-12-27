@@ -185,7 +185,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 
 ## 0.10.0 — Data workflows and large objects
 
-1. ⬜ Import and export CSV.
+1. ✅ Import and export CSV.
 2. ⬜ Drag rows to reorder them in Tree and Table, and drag to resize Table
    columns.
 3. ⬜ Preview what a find-and-replace will change before applying it.

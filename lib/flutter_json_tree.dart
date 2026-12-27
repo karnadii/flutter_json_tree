@@ -119,6 +119,8 @@ export 'src/widgets/json_tree_slot_builders.dart'
         JsonTreeValueEditorBuilder,
         JsonTreeValueEditorDetails,
         kMaxFullValuePreviewChars;
+export 'src/widgets/json_csv_dialog.dart'
+    show showJsonCsvExportDialog, showJsonCsvImportDialog;
 export 'src/widgets/json_transform_dialog.dart' show showJsonTransformDialog;
 export 'src/widgets/json_value_typing.dart' show JsonValueTyping;
 export 'src/widgets/row_actions.dart' show JsonEditorRowActionsVisibility;

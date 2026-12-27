@@ -44,6 +44,7 @@ import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
 import 'json_mark_style.dart';
 import 'json_editor_date_time_picker.dart';
+import 'json_csv_dialog.dart';
 import 'json_transform_dialog.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_selection_bar.dart';
@@ -2023,6 +2024,23 @@ class _JsonTableState extends State<JsonTable> {
     final current = document.document.nodeById(id);
     if (current == null || !_canTransform(current)) return;
     _finishEdit(document.transform(id, transform));
+  }
+
+  Future<void> _exportCsv(JsonNode target) async {
+    if (!_commitEdits()) return;
+    final document = _doc.document;
+    final copied = await exportJsonCsvToClipboard(
+      context,
+      document: document,
+      node: document.nodeById(target.id) ?? target,
+      style: JsonEditorTheme.resolve(context, style: widget.style),
+      strings: _resolveStrings(context),
+      onFailed: () {
+        if (!mounted) return;
+        setState(() => _noticeMessage = _resolveStrings(context).copyFailed);
+      },
+    );
+    if (copied != null) _showToolbarCopied();
   }
 
   Future<void> _pickColorForCellNode(JsonNode cell, JsonTreeHexColor hex) =>
@@ -4922,6 +4940,15 @@ class _JsonTableState extends State<JsonTable> {
           icon: style.icons.transform,
           enabled: _canTransform(target),
           onInvoke: () => unawaited(_transformTarget(target.id)),
+        ),
+      if (target != null)
+        JsonEditorCommand(
+          id: 'exportCsv',
+          label: strings.exportCsv,
+          icon: style.icons.csv,
+          iconOnly: true,
+          enabled: target.childCount > 0,
+          onInvoke: () => unawaited(_exportCsv(target)),
         ),
     ];
     final showPicker =

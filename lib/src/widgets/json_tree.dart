@@ -35,6 +35,7 @@ import '../theme/json_tree_theme.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_empty_document.dart';
 import 'chrome/json_editor_button.dart';
+import 'json_csv_dialog.dart';
 import 'json_transform_dialog.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
@@ -1877,6 +1878,12 @@ class _JsonTreeState extends State<JsonTree> {
         icon: icons.copyPath,
         onSelected: () => _copyPath(node),
       ),
+      if (_canExportCsv(node))
+        JsonTreeActionSheetAction(
+          label: _strings.exportCsv,
+          icon: icons.csv,
+          onSelected: () => unawaited(_exportCsv(node)),
+        ),
       if (!node.isCollection &&
           !node.isClosingBracket &&
           !node.isCircularReference)
@@ -2723,6 +2730,32 @@ class _JsonTreeState extends State<JsonTree> {
     _restoreTreeFocus();
   }
 
+  bool _canExportCsv(JsonNode node) =>
+      node.isArray && !node.isRangeChunk && node.childCount > 0;
+
+  Future<void> _exportCsv(JsonNode node) async {
+    final copied = await exportJsonCsvToClipboard(
+      context,
+      document: _documentController.document,
+      node: node,
+      style: _style,
+      strings: _strings,
+      onFailed: () {
+        if (mounted) _showNotice(_strings.copyFailed);
+      },
+    );
+    if (!mounted) return;
+    if (copied != null) _showToolbarCopied();
+    _restoreTreeFocus();
+  }
+
+  JsonTreeContextMenuItem _exportCsvMenuItem(JsonNode node) =>
+      JsonTreeContextMenuItem(
+        label: _strings.exportCsv,
+        icon: _style.icons.csv,
+        onSelected: () => unawaited(_exportCsv(node)),
+      );
+
   void _extractNode(JsonNode node) {
     if (!_canEditAction(node, JsonEditAction.extractSubtree)) return;
     final result = controller.extractSubtree(node.id);
@@ -3066,13 +3099,31 @@ class _JsonTreeState extends State<JsonTree> {
     final document = controller.document;
     final generation = _documentController.loadGeneration;
     final targetId = node.id;
-    final payload = await readJsonTreeClipboard(
+    var payload = await readJsonTreeClipboard(
       maxDepth: widget.maxParseDepth,
       maxNodes: widget.maxParseNodes,
     );
     if (payload == null) return;
     if (!_stillBoundTo(binding, document, generation)) return;
     if (controller.isEditing) return;
+    if (payload.isSpreadsheet && mounted) {
+      final rows = await showJsonCsvImportDialog(
+        context,
+        csv: payload.text,
+        style: _style,
+        strings: _strings,
+      );
+      if (!mounted) return;
+      _restoreTreeFocus();
+      if (rows == null || !_stillBoundTo(binding, document, generation)) {
+        return;
+      }
+      final target = document.nodeById(targetId);
+      final list = target == null
+          ? null
+          : _insertionTarget(target, inside: inside)?.collection;
+      payload = payload.withRows(rows, asItems: list?.isArray ?? false);
+    }
     final currentTarget = document.nodeById(targetId);
     if (currentTarget == null ||
         widget.readOnly ||
@@ -4603,6 +4654,7 @@ class _JsonTreeState extends State<JsonTree> {
           onSelected: () => _copyValue(node),
         ),
         if (!node.isRangeChunk) _copyPathMenuItem(node),
+        if (_canExportCsv(node)) _exportCsvMenuItem(node),
         if (node.isCollection && !node.isRangeChunk) ...[
           const JsonTreeContextMenuItem.divider(),
           JsonTreeContextMenuItem(
@@ -4703,6 +4755,7 @@ class _JsonTreeState extends State<JsonTree> {
         onSelected: () => _copyValue(node),
       ),
       if (!node.isRangeChunk) _copyPathMenuItem(node),
+      if (_canExportCsv(node)) _exportCsvMenuItem(node),
       const JsonTreeContextMenuItem.divider(),
       if (_canEditAction(node, JsonEditAction.duplicate))
         JsonTreeContextMenuItem(
@@ -5070,6 +5123,7 @@ class _JsonTreeState extends State<JsonTree> {
               ),
           ],
         ),
+      if (_canExportCsv(node)) _exportCsvMenuItem(node),
       if (node.depth > 0 && !node.isRangeChunk)
         JsonTreeContextMenuItem(
           label: strings.expandPath,

@@ -7,6 +7,7 @@
 /// no Flutter widget imports.
 library;
 
+export 'src/core/json_csv.dart' show JsonCsv;
 export 'src/core/json_diff.dart'
     show JsonArrayMatching, JsonDiff, JsonDiffEntry, JsonDiffKind;
 export 'src/core/json_document.dart' show JsonDocument;

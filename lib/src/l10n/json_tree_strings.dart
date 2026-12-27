@@ -130,6 +130,14 @@ class JsonEditorStrings {
     this.removed = 'Removed',
     this.changed = 'Changed',
     this.hasDifferencesInside = 'Differences inside',
+    this.exportCsv = 'Export CSV',
+    this.csvDelimiter = 'Separator',
+    this.csvComma = 'Comma',
+    this.csvSemicolon = 'Semicolon',
+    this.csvTab = 'Tab',
+    this.csvVerticalBar = 'Vertical bar',
+    this.csvHeader = 'First line has the column names',
+    this.csvNestedColumns = 'Nested objects get their own columns',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -479,6 +487,31 @@ class JsonEditorStrings {
   /// Spoken for a closed object or array that contains differences.
   final String hasDifferencesInside;
 
+  /// Command and title of the CSV export window.
+  final String exportCsv;
+
+  /// Heading of the choice between comma, semicolon, tab, and vertical bar in
+  /// the CSV windows.
+  final String csvDelimiter;
+
+  /// A comma between CSV cells.
+  final String csvComma;
+
+  /// A semicolon between CSV cells.
+  final String csvSemicolon;
+
+  /// A tab between CSV cells.
+  final String csvTab;
+
+  /// A vertical bar between CSV cells.
+  final String csvVerticalBar;
+
+  /// Checkbox for a CSV header.
+  final String csvHeader;
+
+  /// Checkbox of the CSV export for columns like `address.city`.
+  final String csvNestedColumns;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -712,6 +745,14 @@ class JsonEditorStrings {
     String? removed,
     String? changed,
     String? hasDifferencesInside,
+    String? exportCsv,
+    String? csvDelimiter,
+    String? csvComma,
+    String? csvSemicolon,
+    String? csvTab,
+    String? csvVerticalBar,
+    String? csvHeader,
+    String? csvNestedColumns,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -838,6 +879,14 @@ class JsonEditorStrings {
       removed: removed ?? this.removed,
       changed: changed ?? this.changed,
       hasDifferencesInside: hasDifferencesInside ?? this.hasDifferencesInside,
+      exportCsv: exportCsv ?? this.exportCsv,
+      csvDelimiter: csvDelimiter ?? this.csvDelimiter,
+      csvComma: csvComma ?? this.csvComma,
+      csvSemicolon: csvSemicolon ?? this.csvSemicolon,
+      csvTab: csvTab ?? this.csvTab,
+      csvVerticalBar: csvVerticalBar ?? this.csvVerticalBar,
+      csvHeader: csvHeader ?? this.csvHeader,
+      csvNestedColumns: csvNestedColumns ?? this.csvNestedColumns,
       edit: edit ?? this.edit,
     );
   }
@@ -959,6 +1008,14 @@ class JsonEditorStrings {
           removed == other.removed &&
           changed == other.changed &&
           hasDifferencesInside == other.hasDifferencesInside &&
+          exportCsv == other.exportCsv &&
+          csvDelimiter == other.csvDelimiter &&
+          csvComma == other.csvComma &&
+          csvSemicolon == other.csvSemicolon &&
+          csvTab == other.csvTab &&
+          csvVerticalBar == other.csvVerticalBar &&
+          csvHeader == other.csvHeader &&
+          csvNestedColumns == other.csvNestedColumns &&
           edit == other.edit;
 
   @override
@@ -1076,6 +1133,14 @@ class JsonEditorStrings {
     removed,
     changed,
     hasDifferencesInside,
+    exportCsv,
+    csvDelimiter,
+    csvComma,
+    csvSemicolon,
+    csvTab,
+    csvVerticalBar,
+    csvHeader,
+    csvNestedColumns,
     edit,
   ]);
 }

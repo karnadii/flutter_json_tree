@@ -21,6 +21,7 @@ Light and dark themes follow your app theme.
 - **Exact numbers:** big integers, trailing zeros, and exponents are shown and saved exactly as written, also on the web.
 - **Repair:** broken JSON opens as text with a Repair button that fixes comments, commas, quotes, cut-off text, and more.
 - **Transform:** filter, sort, and pick fields of an array, with a preview, as one undo step.
+- **CSV:** import and export with a preview, and paste from a spreadsheet.
 - **Compare:** differences between two documents, marked in every view, with next and previous.
 - **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Hex colors get a color picker and ISO date/time strings get a date and time picker, each opened from a small icon beside the value.
 - **Search and replace:** literal, whole-word, case-sensitive, and regular-expression search in every view, plus filter-to-matches in Tree and Table.
@@ -127,6 +128,22 @@ controller.transform(
 ```
 
 `showJsonTransformDialog` opens the window for your own button and returns the `JsonTransform`.
+
+## CSV
+
+```dart
+final csv = const JsonCsv().encode(controller.document);
+final rows = const JsonCsv().decode(csv); // finds the separator by itself
+```
+
+`JsonCsv` has options for the separator, the header, nested columns like `address.city`, and whether cells become numbers and booleans. To let the user choose, open a window with a preview:
+
+```dart
+final rows = await showJsonCsvImportDialog(context, csv: fileText);
+if (rows != null) controller.setRoot(rows);
+```
+
+`showJsonCsvExportDialog` returns the text to save. Excel reads it as UTF-8 only when the file starts with `\uFEFF`.
 
 ## Search, JSONPath, and copy
 

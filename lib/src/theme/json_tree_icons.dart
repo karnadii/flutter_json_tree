@@ -56,6 +56,7 @@ final class JsonEditorIcons {
     this.dateTimePicker = Icons.event_rounded,
     this.sort = Icons.sort_by_alpha_rounded,
     this.transform = Icons.tune_rounded,
+    this.csv = Icons.grid_on_rounded,
     this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
     this.error = Icons.error_rounded,
     this.warning = Icons.warning_amber_rounded,
@@ -212,6 +213,9 @@ final class JsonEditorIcons {
   /// Icon for filtering, sorting, and reshaping a collection.
   final IconData transform;
 
+  /// Icon for importing and exporting CSV.
+  final IconData csv;
+
   /// Icon for extracting a subtree as a new document.
   final IconData extractSubtree;
 
@@ -279,6 +283,7 @@ final class JsonEditorIcons {
     IconData? dateTimePicker,
     IconData? sort,
     IconData? transform,
+    IconData? csv,
     IconData? extractSubtree,
     IconData? error,
     IconData? warning,
@@ -336,6 +341,7 @@ final class JsonEditorIcons {
       dateTimePicker: dateTimePicker ?? this.dateTimePicker,
       sort: sort ?? this.sort,
       transform: transform ?? this.transform,
+      csv: csv ?? this.csv,
       extractSubtree: extractSubtree ?? this.extractSubtree,
       error: error ?? this.error,
       warning: warning ?? this.warning,
@@ -397,6 +403,7 @@ final class JsonEditorIcons {
           dateTimePicker == other.dateTimePicker &&
           sort == other.sort &&
           transform == other.transform &&
+          csv == other.csv &&
           extractSubtree == other.extractSubtree &&
           error == other.error &&
           warning == other.warning &&
@@ -454,6 +461,7 @@ final class JsonEditorIcons {
     dateTimePicker,
     sort,
     transform,
+    csv,
     extractSubtree,
     error,
     warning,

@@ -118,6 +118,25 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
     }
   }
 
+  Future<void> _importCsv(_Panel panel) async {
+    if (!_finishEdits(panel)) return;
+    final rows = await showJsonCsvImportDialog(context);
+    if (rows == null || !mounted) return;
+    // One step for undo, unlike loading a new document.
+    panel.document.setRoot(rows);
+  }
+
+  Future<void> _exportCsv(_Panel panel) async {
+    if (!_finishEdits(panel)) return;
+    final csv = await showJsonCsvExportDialog(
+      context,
+      document: panel.document.document,
+    );
+    if (csv == null) return;
+    await Clipboard.setData(ClipboardData(text: csv));
+    if (mounted) _say('Copied to the clipboard');
+  }
+
   Future<void> _copyText(_Panel panel) async {
     if (!_finishEdits(panel)) return;
     final text = panel.document.encode(indent: '  ');
@@ -159,6 +178,8 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
     style: widget.style,
     onCopyText: () => unawaited(_copyText(panel)),
     onPaste: () => unawaited(_paste(panel)),
+    onImportCsv: () => unawaited(_importCsv(panel)),
+    onExportCsv: () => unawaited(_exportCsv(panel)),
     onSave: (document) => _say('${panel.name} saved'),
   );
 
@@ -310,6 +331,8 @@ class _PanelView extends StatelessWidget {
     required this.style,
     required this.onCopyText,
     required this.onPaste,
+    required this.onImportCsv,
+    required this.onExportCsv,
     required this.onSave,
   });
 
@@ -317,6 +340,8 @@ class _PanelView extends StatelessWidget {
   final JsonEditorStyle? style;
   final VoidCallback onCopyText;
   final VoidCallback onPaste;
+  final VoidCallback onImportCsv;
+  final VoidCallback onExportCsv;
   final JsonEditorSaveCallback onSave;
 
   @override
@@ -345,6 +370,14 @@ class _PanelView extends StatelessWidget {
                 PopupMenuItem(
                   value: onCopyText,
                   child: const Text('Copy document'),
+                ),
+                PopupMenuItem(
+                  value: onImportCsv,
+                  child: const Text('Import CSV'),
+                ),
+                PopupMenuItem(
+                  value: onExportCsv,
+                  child: const Text('Export CSV'),
                 ),
               ],
             ),
