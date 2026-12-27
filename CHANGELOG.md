@@ -96,7 +96,7 @@ The README has [times for 1, 10, and 100 MB](README.md#large-documents). Compare
 ### Look and accessibility
 
 - **Fingers hit what they aim at**: on touch every button, check box, and value icon reacts in an area of 48 pixels, and Table rows are 48 high.
-- **Large text fits**: with text at twice its size the selection bars, find bars, pickers, and Table headers no longer cut off controls. Selection bars move actions to a menu, and the icon of a value no longer grows twice.
+- **Large text fits**: with text at twice its size the selection bars, find bars, pickers, and Table headers no longer cut off controls. Selection bars move actions to a menu, a message puts its button on a line of its own where it is narrow, and the icon of a value no longer grows twice.
 - **Low screens show data first**: in a pane lower than 240 pixels, such as a phone on its side with the keyboard open, the status bar and most pinned rows of Tree make room for rows, and an open find bar scrolls instead of covering them. A `statusBarBuilder` always shows.
 - Hints, line numbers, brackets, and every value color reach a contrast of 4.5 to 1, also on selected rows.
 - **A partial style follows the app**: `JsonEditorStyle(metrics: ...)` used the standalone light colors even in a dark app, and `JsonEditorStyle(palette: ...)` used desktop sizes on a phone. A part left out now comes from the registered `JsonEditorTheme`, then from the app's color scheme, platform, and window width. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the old look.
