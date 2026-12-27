@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../core/json_suggestions.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
@@ -116,7 +117,7 @@ class _JsonCodeSuggestionListState extends State<JsonCodeSuggestionList> {
     return Stack(
       children: [
         Positioned(
-          left: math.min(left, bounds.right - width).clamp(bounds.left, left),
+          left: math.max(bounds.left, math.min(left, bounds.right - width)),
           top: isBelow ? bottom + _gap : top - _gap - height,
           width: width,
           height: height,
@@ -179,7 +180,7 @@ class _JsonCodeSuggestionListState extends State<JsonCodeSuggestionList> {
             children: [
               Expanded(
                 child: Text(
-                  suggestion.label,
+                  drawableText(suggestion.label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: style.measurementTextStyle.copyWith(
@@ -197,7 +198,7 @@ class _JsonCodeSuggestionListState extends State<JsonCodeSuggestionList> {
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 140),
                   child: Text(
-                    note,
+                    drawableText(note),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

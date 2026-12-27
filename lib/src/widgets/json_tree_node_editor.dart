@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
 import '../core/json_number.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_edit_strings.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_icons.dart';
@@ -217,9 +218,11 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     super.initState();
     final initial = widget.details.initial;
     _kind = initial.kind;
-    _keyController = TextEditingController(text: initial.key ?? '');
+    _keyController = TextEditingController(
+      text: drawableText(initial.key ?? ''),
+    );
     _valueController = TextEditingController(
-      text: _textFor(initial.kind, initial.exactValue),
+      text: drawableText(_textFor(initial.kind, initial.exactValue)),
     );
     _boolean = initial.value is bool ? initial.value! as bool : false;
   }
@@ -237,11 +240,22 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     _ => '',
   };
 
+  /// What [controller] says, or [initial] when that is what it still shows.
+  static String _typed(TextEditingController controller, Object? initial) =>
+      initial is String && controller.text == drawableText(initial)
+      ? initial
+      : controller.text;
+
   JsonTreeEditDraft _draft() => JsonTreeEditDraft(
-    key: widget.showKeyField ? _keyController.text : null,
+    key: widget.showKeyField
+        ? _typed(_keyController, widget.details.initial.key)
+        : null,
     kind: _kind,
     value: switch (_kind) {
-      JsonNodeKind.string => _valueController.text,
+      JsonNodeKind.string => _typed(
+        _valueController,
+        widget.details.initial.exactValue,
+      ),
       JsonNodeKind.number => parseJsonNumber(_valueController.text),
       JsonNodeKind.boolean => _boolean,
       _ => null,

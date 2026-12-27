@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../l10n/json_tree_strings.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/color_contrast.dart';
@@ -112,7 +113,7 @@ class JsonEditorNotice extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  message,
+                  drawableText(message),
                   key: messageKey,
                   style: TextStyle(fontSize: chrome.fontSize, color: textColor),
                 ),

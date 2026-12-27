@@ -47,6 +47,7 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
+import 'chrome/json_pane_search_bar.dart';
 import 'chrome/json_save_shortcut.dart';
 import 'code_perf_counters.dart';
 import 'json_code_suggestion_list.dart';
@@ -1459,6 +1460,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           query: _session.searchQuery,
           options: _session.searchOptions,
           source: value.text,
+          // Saving the draft below notifies. Until then the session holds the
+          // text from before this change.
+          notify: false,
         ),
       );
     }
@@ -3410,10 +3414,12 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   }
 
   void _previewReplace(String replacement) {
+    // The window can outlive this pane.
+    final session = _session;
     showJsonReplacePreviewDialog(
       context,
-      session: _session,
-      preview: () => _session.previewReplaceAll(replacement),
+      session: session,
+      preview: () => session.previewReplaceAll(replacement),
       style: widget.style,
       strings: widget.strings,
     );
@@ -4337,63 +4343,70 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                     else if (!_locked && _showsDraftCommands(stale))
                       _commitStrip(context, strings, style, stale),
                     if (widget.showSearchBar && _session.searchVisible)
-                      Builder(
-                        builder: (context) {
-                          final defaultSearchBar = JsonFindBar(
-                            query: _session.searchQuery,
-                            options: _session.searchOptions,
-                            error: _session.searchError,
-                            totalMatches: _session.searchMatchCount,
-                            currentMatchIndex: _session.currentSearchMatchIndex,
-                            onQueryChanged: _onFindQuery,
-                            onOptionsChanged: _onFindOptions,
-                            onPreviousMatch: _previousFindMatch,
-                            onNextMatch: _nextFindMatch,
-                            onClose: _closeFind,
-                            enableReplace: _editing && !_locked,
-                            replaceExpanded: _replaceExpanded,
-                            onReplaceExpandedChanged: (value) =>
-                                setState(() => _replaceExpanded = value),
-                            onReplace: (replacement) =>
-                                _session.replaceCurrent(replacement).count,
-                            onReplaceAll: (replacement) =>
-                                _session.replaceAll(replacement).count,
-                            onPreviewReplace: _previewReplace,
-                            canReplace:
-                                _editing &&
-                                !_locked &&
-                                _session.searchMatchCount > 0,
-                            canReplaceAll:
-                                _editing &&
-                                !_locked &&
-                                _session.searchMatchCount > 0,
-                            hintText: strings.codeSearchHint,
-                            style: style,
-                            strings: strings,
-                            textController: _searchText,
-                            focusNode: _searchFocus,
-                            replaceController: _replaceText,
-                            replaceFocusNode: _replaceFocus,
-                          );
-                          final builder = widget.searchBarBuilder;
-                          return builder?.call(
-                                context,
-                                JsonCodeSearchBarDetails(
-                                  session: _session,
-                                  focusNode: _searchFocus,
-                                  replaceFocusNode: _replaceFocus,
-                                  close: _closeFind,
-                                  style: style,
-                                  strings: strings,
-                                  enableReplace: _editing && !_locked,
-                                  isReplaceExpanded: _replaceExpanded,
-                                  setReplaceExpanded: (value) =>
-                                      setState(() => _replaceExpanded = value),
-                                ),
-                                defaultSearchBar,
-                              ) ??
-                              defaultSearchBar;
-                        },
+                      JsonPaneSearchBar(
+                        paneHeight: constraints.maxHeight,
+                        hasToolbar: widget.showToolbar,
+                        style: style,
+                        child: Builder(
+                          builder: (context) {
+                            final defaultSearchBar = JsonFindBar(
+                              query: _session.searchQuery,
+                              options: _session.searchOptions,
+                              error: _session.searchError,
+                              totalMatches: _session.searchMatchCount,
+                              currentMatchIndex:
+                                  _session.currentSearchMatchIndex,
+                              onQueryChanged: _onFindQuery,
+                              onOptionsChanged: _onFindOptions,
+                              onPreviousMatch: _previousFindMatch,
+                              onNextMatch: _nextFindMatch,
+                              onClose: _closeFind,
+                              enableReplace: _editing && !_locked,
+                              replaceExpanded: _replaceExpanded,
+                              onReplaceExpandedChanged: (value) =>
+                                  setState(() => _replaceExpanded = value),
+                              onReplace: (replacement) =>
+                                  _session.replaceCurrent(replacement).count,
+                              onReplaceAll: (replacement) =>
+                                  _session.replaceAll(replacement).count,
+                              onPreviewReplace: _previewReplace,
+                              canReplace:
+                                  _editing &&
+                                  !_locked &&
+                                  _session.searchMatchCount > 0,
+                              canReplaceAll:
+                                  _editing &&
+                                  !_locked &&
+                                  _session.searchMatchCount > 0,
+                              hintText: strings.codeSearchHint,
+                              style: style,
+                              strings: strings,
+                              textController: _searchText,
+                              focusNode: _searchFocus,
+                              replaceController: _replaceText,
+                              replaceFocusNode: _replaceFocus,
+                            );
+                            final builder = widget.searchBarBuilder;
+                            return builder?.call(
+                                  context,
+                                  JsonCodeSearchBarDetails(
+                                    session: _session,
+                                    focusNode: _searchFocus,
+                                    replaceFocusNode: _replaceFocus,
+                                    close: _closeFind,
+                                    style: style,
+                                    strings: strings,
+                                    enableReplace: _editing && !_locked,
+                                    isReplaceExpanded: _replaceExpanded,
+                                    setReplaceExpanded: (value) => setState(
+                                      () => _replaceExpanded = value,
+                                    ),
+                                  ),
+                                  defaultSearchBar,
+                                ) ??
+                                defaultSearchBar;
+                          },
+                        ),
                       ),
                     JsonDuplicateKeysNotice(
                       document: _doc,

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_node.dart';
 import '../core/json_tree_format.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
@@ -138,6 +139,13 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
     });
   }
 
+  String _crumbLabel(JsonNode node) {
+    if (node.key case final key?) return drawableText(key);
+    if (node.arrayIndex case final index?) return '[$index]';
+    final root = widget.format.rootLabel;
+    return root != null && root.isNotEmpty ? root : r'$';
+  }
+
   @override
   Widget build(BuildContext context) {
     final style = JsonEditorTheme.resolve(context, style: widget.style);
@@ -224,16 +232,7 @@ class _JsonTreeStatusBarState extends State<JsonTreeStatusBar> {
                             padding: chrome.breadcrumbItemPadding,
                             alignment: touch ? Alignment.center : null,
                             child: Text(
-                              ancestors[i].key ??
-                                  (ancestors[i].arrayIndex != null
-                                      ? '[${ancestors[i].arrayIndex}]'
-                                      : (widget.format.rootLabel != null &&
-                                                widget
-                                                    .format
-                                                    .rootLabel!
-                                                    .isNotEmpty
-                                            ? widget.format.rootLabel!
-                                            : r'$')),
+                              _crumbLabel(ancestors[i]),
                               style: TextStyle(
                                 color: i == ancestors.length - 1
                                     ? baseColor

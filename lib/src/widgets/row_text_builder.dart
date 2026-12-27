@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
 import '../core/json_tree_format.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'json_editor_value_display.dart';
@@ -708,6 +709,7 @@ List<TextSpan> buildHighlightedSpans({
   required Color matchColor,
   Color? matchTextColor,
 }) {
+  text = drawableText(text);
   if (text.isEmpty || searchRegExp == null) {
     return [TextSpan(text: text, style: style)];
   }
@@ -751,7 +753,7 @@ InlineSpan _span(
     style = style.copyWith(backgroundColor: matchColor, color: matchTextColor);
   }
   return TextSpan(
-    text: text,
+    text: drawableText(text),
     style: style,
     recognizer: segment.recognizer,
     mouseCursor: segment.recognizer != null ? SystemMouseCursors.click : null,

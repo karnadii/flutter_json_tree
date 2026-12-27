@@ -465,7 +465,7 @@ class JsonEditorToolbar extends StatelessWidget {
               final iconGap = buttonMetrics.iconGap;
               final historyShown = !readOnly;
               final historyWidth = historyShown
-                  ? buttonExtent * 2 + iconGap + 11
+                  ? buttonExtent * 2 + labeledGap + 11
                   : 0.0;
               final primaryIndex = commands.indexWhere((c) => c.primary);
               final pinned = <JsonEditorCommand>{
@@ -538,6 +538,8 @@ class JsonEditorToolbar extends StatelessWidget {
               var showRedo = historyShown;
               var overflowedUndo = false;
               var overflowedRedo = false;
+              // Set when the mode actions have to be narrower than they want.
+              double? modeLimit;
               if (!labeledStage) {
                 double iconTotal() {
                   final widths = <double>[
@@ -583,6 +585,10 @@ class JsonEditorToolbar extends StatelessWidget {
                 if (iconTotal() > available && showUndo) {
                   showUndo = false;
                   overflowedUndo = true;
+                }
+                final excess = iconTotal() - available;
+                if (excess > 0 && modeActions.isNotEmpty) {
+                  modeLimit = math.max(buttonExtent, modeWidth - excess);
                 }
               }
               final hasOverflow =
@@ -696,9 +702,25 @@ class JsonEditorToolbar extends StatelessWidget {
                 if (visibleUnpinned.isNotEmpty) {
                   children.add(groupDivider());
                 }
-                for (var i = 0; i < modeActions.length; i++) {
-                  if (i > 0) addGap();
-                  children.add(modeActions[i]);
+                if (modeLimit != null) {
+                  children.add(
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: modeLimit),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: iconGap,
+                        children: [
+                          for (final action in modeActions)
+                            Flexible(child: action),
+                        ],
+                      ),
+                    ),
+                  );
+                } else {
+                  for (var i = 0; i < modeActions.length; i++) {
+                    if (i > 0) addGap();
+                    children.add(modeActions[i]);
+                  }
                 }
               }
               if (hasOverflow) {

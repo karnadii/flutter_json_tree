@@ -15,6 +15,7 @@ import '../core/json_node.dart';
 import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/indent_guide_painter.dart';
 import '../painters/selection_highlight_painter.dart';
@@ -1044,7 +1045,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
               available != null &&
               _isRowTruncated(available)
           ? (fullValue.length > _tooltipMaxChars
-                ? '${fullValue.substring(0, _tooltipMaxChars)}…'
+                ? '${textStart(fullValue, _tooltipMaxChars)}…'
                 : fullValue)
           : null;
       if (problemText.isEmpty && truncatedText == null) return;
@@ -1164,7 +1165,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                     vertical: 6,
                   ),
                   child: Text(
-                    message,
+                    drawableText(message),
                     style: TextStyle(
                       fontFamily: metrics.fontFamily,
                       fontFamilyFallback: metrics.fontFamilyFallback,
@@ -1211,7 +1212,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.string:
         final s = node.value as String;
         if (s.length > _semanticValueMaxChars) {
-          parts.add('"${s.substring(0, _semanticValueMaxChars)}…"');
+          parts.add('"${textStart(s, _semanticValueMaxChars)}…"');
         } else {
           parts.add('"$s"');
         }
@@ -2020,7 +2021,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           selected: widget.enableSelection && !node.isClosingBracket
               ? isSelected
               : null,
-          label: _semanticLabel(diagnostics, valueDisplay, mark),
+          label: drawableText(_semanticLabel(diagnostics, valueDisplay, mark)),
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             if (!node.isClosingBracket)
               CustomSemanticsAction(

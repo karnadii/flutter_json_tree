@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'text_boundaries.dart';
+
 /// What is wrong in text that is not JSON.
 ///
 /// [JsonSyntaxError.token] holds the part of the text that the message names.
@@ -221,7 +223,7 @@ class _Explainer {
     source: source,
     offset: from,
     length: to - from,
-    token: token,
+    token: drawableText(token),
   );
 
   JsonSyntaxError _text() {
@@ -407,9 +409,7 @@ class _Explainer {
     if (next.isEmpty) {
       return _error(JsonSyntaxErrorCode.emptyText, position, position);
     }
-    final end = _isSurrogate(next.codeUnitAt(0)) && position + 1 < source.length
-        ? position + 2
-        : position + 1;
+    final end = _characterEnd(position);
     return _error(
       JsonSyntaxErrorCode.unexpectedCharacter,
       position,
@@ -467,8 +467,7 @@ class _Explainer {
 
   /// The string, word, or character at [offset], for a message.
   String _tokenAt(int offset) {
-    final code = source.codeUnitAt(offset);
-    if (code == 0x22) {
+    if (source.codeUnitAt(offset) == 0x22) {
       var end = offset + 1;
       while (end < source.length && end - offset <= _maxToken) {
         final unit = source.codeUnitAt(end++);
@@ -480,8 +479,11 @@ class _Explainer {
     final end = _wordEnd(offset);
     return end > offset
         ? _short(source.substring(offset, end))
-        : String.fromCharCode(code);
+        : source.substring(offset, _characterEnd(offset));
   }
+
+  int _characterEnd(int offset) =>
+      _isPair(source, offset) ? offset + 2 : offset + 1;
 
   static const int _maxToken = 24;
 
@@ -489,7 +491,7 @@ class _Explainer {
   static String _short(String token) {
     if (token.length <= _maxToken) return token;
     var end = _maxToken - 1;
-    if (_isSurrogate(token.codeUnitAt(end - 1))) end--;
+    if (_isPair(token, end - 1)) end--;
     return '${token.substring(0, end)}…';
   }
 }
@@ -498,6 +500,12 @@ bool _isSpace(int unit) =>
     unit == 0x20 || unit == 0x0A || unit == 0x0D || unit == 0x09;
 
 bool _isSurrogate(int unit) => unit >= 0xD800 && unit <= 0xDFFF;
+
+/// Whether the character at [offset] takes two units.
+bool _isPair(String text, int offset) =>
+    offset + 1 < text.length &&
+    text.codeUnitAt(offset) & 0xFC00 == 0xD800 &&
+    text.codeUnitAt(offset + 1) & 0xFC00 == 0xDC00;
 
 /// Letters, digits, and what numbers and names have between them.
 bool _isWord(int unit) =>

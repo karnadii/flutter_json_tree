@@ -9,6 +9,7 @@ import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
 import '../core/json_node.dart';
 import '../core/json_path_format.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_material_theme.dart';
@@ -163,6 +164,8 @@ class _JsonReferenceDialogState extends State<_JsonReferenceDialog> {
     Navigator.of(context).pop(reference == widget.initial ? null : reference);
   }
 
+  static const double _minBodyHeight = 280;
+
   @override
   Widget build(BuildContext context) {
     final style = widget.style;
@@ -189,15 +192,23 @@ class _JsonReferenceDialogState extends State<_JsonReferenceDialog> {
             style: style,
             strings: widget.strings,
             onClose: () => Navigator.of(context).pop(),
-            body: SizedBox(
-              height: math.max(180, math.min(size.height * 0.85, 640) - 150),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _result(node),
-                  const SizedBox(height: 12),
-                  Expanded(child: tree!),
-                ],
+            // A low window scrolls, so the tree below the search field keeps
+            // room for a few rows.
+            body: SingleChildScrollView(
+              primary: false,
+              child: SizedBox(
+                height: math.max(
+                  _minBodyHeight,
+                  math.min(size.height * 0.85, 640) - 150,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _result(node),
+                    const SizedBox(height: 12),
+                    Expanded(child: tree!),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -239,7 +250,7 @@ class _JsonReferenceDialogState extends State<_JsonReferenceDialog> {
               // The document itself is an empty pointer.
               : reference.isEmpty
               ? '""'
-              : reference,
+              : drawableText(reference),
           key: const ValueKey('jsonReferencePickerResult'),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,

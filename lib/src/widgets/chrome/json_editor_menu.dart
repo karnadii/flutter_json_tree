@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/json_tree_style.dart';
 import '../../theme/json_tree_theme.dart';
@@ -327,7 +328,11 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
-          child: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          child: Text(
+            drawableText(item.label),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         if (activator == null && item.shortcutHint != null) ...[
           const SizedBox(width: 24),
@@ -458,8 +463,11 @@ Future<JsonEditorMenuItem?> showJsonEditorPositionedMenu(
         item
       else
         item._withOnInvoke(() {
-          selected = item;
-          item.onInvoke?.call();
+          // The view that opened the menu can go away below it.
+          if (context.mounted) {
+            selected = item;
+            item.onInvoke?.call();
+          }
           WidgetsBinding.instance.addPostFrameCallback((_) => complete());
         }),
   ];

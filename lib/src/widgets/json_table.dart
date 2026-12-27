@@ -31,6 +31,7 @@ import '../core/json_path_format.dart';
 import '../core/json_replaced_part.dart';
 import '../core/json_search_options.dart';
 import '../core/search_pattern.dart';
+import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
@@ -43,6 +44,7 @@ import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
+import 'chrome/json_pane_search_bar.dart';
 import 'chrome/json_empty_document.dart';
 import 'chrome/json_save_shortcut.dart';
 import 'chrome/json_selection_bar_row.dart';
@@ -414,6 +416,17 @@ class JsonTable extends StatefulWidget {
 
   @override
   State<JsonTable> createState() => _JsonTableState();
+}
+
+/// Puts [child] in the middle, and lets it scroll where it does not fit.
+class _Centered extends StatelessWidget {
+  const _Centered({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Center(child: SingleChildScrollView(primary: false, child: child));
 }
 
 /// One flattened leaf column: a property path from a row object.
@@ -864,7 +877,7 @@ class _JsonTableState extends State<JsonTable> {
     for (final text in texts.take(8)) {
       painter
         ..text = TextSpan(
-          text: text.length > 200 ? text.substring(0, 200) : text,
+          text: drawableText(textStart(text, 200)),
           style: textStyle,
         )
         ..layout();
@@ -1852,7 +1865,7 @@ class _JsonTableState extends State<JsonTable> {
     if (!_canEditCell(row, column, cell) || !_leaveCell()) return;
     // Editing a cell hides the Find panel (query and matches are kept).
     _session.setSearchVisibleSilently(false);
-    final text = cell == null ? '' : _cellDisplayText(cell);
+    final text = cell == null ? '' : drawableText(_cellDisplayText(cell));
     _session.setActiveRow(row.id);
     _editingInitialValue = cell?.exactValue;
     _editingInitialCaptured = cell != null;
@@ -2073,7 +2086,9 @@ class _JsonTableState extends State<JsonTable> {
         _reject(_resolveStrings(context).edit.permissionRestricted);
         return;
       }
-      if (sameExactScalar(node.exactValue, parsed.value)) {
+      final value = node.value;
+      if (sameExactScalar(node.exactValue, parsed.value) ||
+          value is String && parsed.value == drawableText(value)) {
         _cancelEdit();
         return;
       }
@@ -2617,7 +2632,7 @@ class _JsonTableState extends State<JsonTable> {
           Widget tooltipFor(String? message, Widget child) => message == null
               ? child
               : Tooltip(
-                  message: message,
+                  message: drawableText(message),
                   waitDuration: const Duration(milliseconds: 500),
                   child: child,
                 );
@@ -2678,7 +2693,7 @@ class _JsonTableState extends State<JsonTable> {
                         ?leading,
                         Expanded(
                           child: Text(
-                            label,
+                            drawableText(label),
                             maxLines: 1,
                             textAlign: onTap == null
                                 ? TextAlign.center
@@ -2797,7 +2812,7 @@ class _JsonTableState extends State<JsonTable> {
                                     ? accent.withValues(alpha: 0.18)
                                     : null,
                                 child: Text(
-                                  value,
+                                  drawableText(value),
                                   style: style.booleanTextStyle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -3219,9 +3234,9 @@ class _JsonTableState extends State<JsonTable> {
                                             maxWidth: 340,
                                           ),
                                           child: Tooltip(
-                                            message: path,
+                                            message: drawableText(path),
                                             child: Text(
-                                              path,
+                                              drawableText(path),
                                               textDirection: TextDirection.ltr,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
@@ -3382,110 +3397,119 @@ class _JsonTableState extends State<JsonTable> {
                     if (widget.showSearchBar &&
                         _session.searchVisible &&
                         editing == null)
-                      Builder(
-                        builder: (context) {
-                          final defaultSearchBar = JsonFindBar(
-                            query: _session.searchQuery,
-                            options: _session.searchOptions,
-                            error: _session.searchError,
-                            totalMatches: _session.searchMatchCount,
-                            currentMatchIndex: _session.currentSearchMatchIndex,
-                            onQueryChanged: _onTableFindQuery,
-                            onOptionsChanged: _onTableFindOptions,
-                            onPreviousMatch: _previousTableMatch,
-                            onNextMatch: _nextTableMatch,
-                            onClose: _closeTableFind,
-                            enableReplace: !widget.readOnly,
-                            replaceExpanded: _replaceExpanded,
-                            onReplaceExpandedChanged: (value) =>
-                                setState(() => _replaceExpanded = value),
-                            onReplace: (replacement) =>
-                                _session.replaceCurrent(replacement).count,
-                            onReplaceAll: (replacement) =>
-                                _session.replaceAll(replacement).count,
-                            onPreviewReplace: _previewReplace,
-                            canReplace:
-                                !widget.readOnly &&
-                                _session.searchMatchCount > 0,
-                            canReplaceAll:
-                                !widget.readOnly &&
-                                _session.searchMatchCount > 0,
-                            hintText: strings.tableSearchHint,
-                            scope: JsonEditorMenuButton(
-                              label: _searchScopeLabel(columns, strings),
-                              tooltip: _searchScopeLabel(columns, strings),
-                              variant: JsonEditorButtonVariant.outline,
-                              size: JsonEditorButtonSize.forBar(
-                                context,
-                                style: style,
-                              ),
-                              labelMode: JsonEditorButtonLabelMode.always,
-                              ellipsize: true,
-                              style: style,
-                              itemsBuilder: (context) => [
-                                JsonEditorMenuItem(
-                                  label: strings.tableSearchAllColumns,
-                                  selected:
-                                      _session.searchColumnId == null ||
-                                      !columns.any(
-                                        (c) => c.id == _session.searchColumnId,
-                                      ),
-                                  onInvoke: () {
-                                    _clearNoticeAndMutate(
-                                      () => _session.setSearchColumn(null),
-                                    );
-                                  },
+                      JsonPaneSearchBar(
+                        paneHeight: constraints.maxHeight,
+                        hasToolbar: widget.showToolbar,
+                        style: style,
+                        child: Builder(
+                          builder: (context) {
+                            final defaultSearchBar = JsonFindBar(
+                              query: _session.searchQuery,
+                              options: _session.searchOptions,
+                              error: _session.searchError,
+                              totalMatches: _session.searchMatchCount,
+                              currentMatchIndex:
+                                  _session.currentSearchMatchIndex,
+                              onQueryChanged: _onTableFindQuery,
+                              onOptionsChanged: _onTableFindOptions,
+                              onPreviousMatch: _previousTableMatch,
+                              onNextMatch: _nextTableMatch,
+                              onClose: _closeTableFind,
+                              enableReplace: !widget.readOnly,
+                              replaceExpanded: _replaceExpanded,
+                              onReplaceExpandedChanged: (value) =>
+                                  setState(() => _replaceExpanded = value),
+                              onReplace: (replacement) =>
+                                  _session.replaceCurrent(replacement).count,
+                              onReplaceAll: (replacement) =>
+                                  _session.replaceAll(replacement).count,
+                              onPreviewReplace: _previewReplace,
+                              canReplace:
+                                  !widget.readOnly &&
+                                  _session.searchMatchCount > 0,
+                              canReplaceAll:
+                                  !widget.readOnly &&
+                                  _session.searchMatchCount > 0,
+                              hintText: strings.tableSearchHint,
+                              scope: JsonEditorMenuButton(
+                                label: _searchScopeLabel(columns, strings),
+                                tooltip: _searchScopeLabel(columns, strings),
+                                variant: JsonEditorButtonVariant.outline,
+                                size: JsonEditorButtonSize.forBar(
+                                  context,
+                                  style: style,
                                 ),
-                                for (final column in columns)
+                                labelMode: JsonEditorButtonLabelMode.always,
+                                ellipsize: true,
+                                style: style,
+                                itemsBuilder: (context) => [
                                   JsonEditorMenuItem(
-                                    label: column.label,
+                                    label: strings.tableSearchAllColumns,
                                     selected:
-                                        column.id == _session.searchColumnId,
+                                        _session.searchColumnId == null ||
+                                        !columns.any(
+                                          (c) =>
+                                              c.id == _session.searchColumnId,
+                                        ),
                                     onInvoke: () {
                                       _clearNoticeAndMutate(
-                                        () =>
-                                            _session.setSearchColumn(column.id),
+                                        () => _session.setSearchColumn(null),
                                       );
                                     },
                                   ),
+                                  for (final column in columns)
+                                    JsonEditorMenuItem(
+                                      label: column.label,
+                                      selected:
+                                          column.id == _session.searchColumnId,
+                                      onInvoke: () {
+                                        _clearNoticeAndMutate(
+                                          () => _session.setSearchColumn(
+                                            column.id,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
+                              filterToMatches: _session.filterToMatches,
+                              onFilterToMatchesChanged: (value) =>
+                                  _session.setFilterToMatches(value),
+                              trailing: [
+                                if (hiddenCount > 0)
+                                  Text(
+                                    strings.tableHiddenColumns(hiddenCount),
+                                    style: cellTextStyle.copyWith(color: muted),
+                                  ),
                               ],
-                            ),
-                            filterToMatches: _session.filterToMatches,
-                            onFilterToMatchesChanged: (value) =>
-                                _session.setFilterToMatches(value),
-                            trailing: [
-                              if (hiddenCount > 0)
-                                Text(
-                                  strings.tableHiddenColumns(hiddenCount),
-                                  style: cellTextStyle.copyWith(color: muted),
-                                ),
-                            ],
-                            style: style,
-                            strings: strings,
-                            textController: _searchText,
-                            focusNode: _searchFocus,
-                            replaceController: _replaceText,
-                            replaceFocusNode: _replaceFocus,
-                          );
-                          final builder = widget.searchBarBuilder;
-                          return builder?.call(
-                                context,
-                                JsonTableSearchBarDetails(
-                                  session: _session,
-                                  focusNode: _searchFocus,
-                                  replaceFocusNode: _replaceFocus,
-                                  close: _closeTableFind,
-                                  style: style,
-                                  strings: strings,
-                                  enableReplace: !widget.readOnly,
-                                  isReplaceExpanded: _replaceExpanded,
-                                  setReplaceExpanded: (value) =>
-                                      setState(() => _replaceExpanded = value),
-                                ),
-                                defaultSearchBar,
-                              ) ??
-                              defaultSearchBar;
-                        },
+                              style: style,
+                              strings: strings,
+                              textController: _searchText,
+                              focusNode: _searchFocus,
+                              replaceController: _replaceText,
+                              replaceFocusNode: _replaceFocus,
+                            );
+                            final builder = widget.searchBarBuilder;
+                            return builder?.call(
+                                  context,
+                                  JsonTableSearchBarDetails(
+                                    session: _session,
+                                    focusNode: _searchFocus,
+                                    replaceFocusNode: _replaceFocus,
+                                    close: _closeTableFind,
+                                    style: style,
+                                    strings: strings,
+                                    enableReplace: !widget.readOnly,
+                                    isReplaceExpanded: _replaceExpanded,
+                                    setReplaceExpanded: (value) => setState(
+                                      () => _replaceExpanded = value,
+                                    ),
+                                  ),
+                                  defaultSearchBar,
+                                ) ??
+                                defaultSearchBar;
+                          },
+                        ),
                       ),
                     JsonDuplicateKeysNotice(
                       document: _doc,
@@ -3530,7 +3554,7 @@ class _JsonTableState extends State<JsonTable> {
                       const SizedBox.shrink()
                     else if (rows.isEmpty)
                       Expanded(
-                        child: Center(
+                        child: _Centered(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -3552,7 +3576,7 @@ class _JsonTableState extends State<JsonTable> {
                         _session.filterToMatches &&
                         _session.searchQuery.isNotEmpty)
                       Expanded(
-                        child: Center(
+                        child: _Centered(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -4197,10 +4221,12 @@ class _JsonTableState extends State<JsonTable> {
   }
 
   void _previewReplace(String replacement) {
+    // The window can outlive this pane.
+    final session = _session;
     showJsonReplacePreviewDialog(
       context,
-      session: _session,
-      preview: () => _session.previewReplaceAll(replacement),
+      session: session,
+      preview: () => session.previewReplaceAll(replacement),
       style: widget.style,
       strings: widget.strings,
     );
@@ -6392,6 +6418,9 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     final canInsert = widget.canAct(JsonEditAction.insertAfter);
     final canDuplicate = widget.canAct(JsonEditAction.duplicate);
     final canRemove = widget.canAct(JsonEditAction.remove);
+    final moveItems = _moveItems(row);
+    // This row can scroll away below the sheet, but the table has to stay.
+    final table = context.findAncestorStateOfType<_JsonTableState>();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -6424,7 +6453,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                 }
               },
             ),
-          for (final item in _moveItems(row))
+          for (final item in moveItems)
             JsonTreeActionSheetAction(
               label: item.label,
               icon: item.icon!,
@@ -6444,6 +6473,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
           ),
         ],
         viewerActions: const [],
+        isOpenerMounted: () => table?.mounted ?? false,
         removeAction: canRemove
             ? JsonTreeActionSheetAction(
                 label: strings.edit.remove,
@@ -6931,7 +6961,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
           '${column.label}, ${custom?.text ?? display}$markLabel';
       Widget text = custom == null
           ? Text(
-              display,
+              drawableText(display),
               semanticsLabel: semanticsLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -6969,7 +6999,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
               widget.layout.widths[columnIndex] - 20;
       cellChild = mayClip
           ? Tooltip(
-              message: display,
+              message: drawableText(display),
               waitDuration: const Duration(milliseconds: 450),
               excludeFromSemantics: true,
               child: text,

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_compare_controller.dart';
 import '../core/json_diff.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
@@ -111,7 +112,7 @@ class JsonCompareBar extends StatelessWidget {
                     child: Semantics(
                       liveRegion: true,
                       child: Text(
-                        text,
+                        drawableText(text),
                         key: const ValueKey('jsonCompareCount'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

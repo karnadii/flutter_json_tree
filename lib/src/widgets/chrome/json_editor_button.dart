@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../theme/color_contrast.dart';
 import '../../theme/json_tree_metrics.dart';
 import '../../theme/json_tree_style.dart';
@@ -516,7 +517,7 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
               Flexible(
                 fit: widget.fill ? FlexFit.tight : FlexFit.loose,
                 child: Text(
-                  widget.label!,
+                  drawableText(widget.label!),
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
@@ -527,7 +528,7 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
               ConstrainedBox(
                 constraints: BoxConstraints(minWidth: reserved),
                 child: Text(
-                  widget.label!,
+                  drawableText(widget.label!),
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.visible,
@@ -658,7 +659,9 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
 
     // The tooltip sits inside, where its text cannot name what surrounds the
     // button and is not read next to the same label.
-    if (showTooltip) result = Tooltip(message: accessibleName, child: result);
+    if (showTooltip) {
+      result = Tooltip(message: drawableText(accessibleName), child: result);
+    }
     return Semantics(
       container: true,
       button: true,

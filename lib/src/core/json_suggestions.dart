@@ -406,12 +406,17 @@ class _Scanner {
     final frame = _frames.lastOrNull;
     if (frame == null || frame.state != _State.key) return _value();
     final raw = text.substring(start, end);
-    try {
-      frame.key = raw.contains(r'\')
-          ? jsonDecode(raw) as String
-          : raw.substring(1, end - start - 1);
-    } on FormatException {
-      frame.key = raw;
+    if (raw.length < 2 || !raw.endsWith('"')) {
+      // The key has no end yet.
+      frame.key = raw.substring(1);
+    } else {
+      try {
+        frame.key = raw.contains(r'\')
+            ? jsonDecode(raw) as String
+            : raw.substring(1, raw.length - 1);
+      } on FormatException {
+        frame.key = raw;
+      }
     }
     frame.keys.add(frame.key);
     frame.state = _State.colon;

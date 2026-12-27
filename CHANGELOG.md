@@ -80,6 +80,7 @@ The README has [times for 1, 10, and 100 MB](README.md#large-documents). Compare
 - **Copying from read-only Code**: text dragged over several lines came out on one line, and Select all copied only the lines on screen. The read-only view now uses the same text field as the editor, so mouse, keyboard, and touch selection copy the exact text, however long the document is. Its text is announced as a read-only text field.
 - **Selecting in large Code documents**: above 240 lines the first mouse drag did nothing, and a drag could not leave the part loaded into the text field. Dragging, double and triple click, Shift+click, and scrolling while dragging now work over the whole document. The touch menu's Copy, Cut, and Select all do too.
 - **Folded rows stay folded after a Code edit**: Apply in Code, `setValue` on an object or array, paste over a value, and extracting a subtree gave every entry a new node id, so Tree expanded everything and lost its selection, and Table lost its place. Entries found again under the same key, or at the same place in an array, now keep their ids.
+- **A letter typed in Code during a search** could disappear when it was the first one after switching views.
 - Tree text selection (`enableTextSelection`) copies each row on its own line.
 - Read-only Code keeps its folds and scroll position when you switch to another view and back, and when a pane becomes editable or read-only.
 - When Code follows an edit made elsewhere, the caret stays at its place in the text and folds stay closed. Before, the caret went to the start and every fold opened.
@@ -96,7 +97,7 @@ The README has [times for 1, 10, and 100 MB](README.md#large-documents). Compare
 
 - **Fingers hit what they aim at**: on touch every button, check box, and value icon reacts in an area of 48 pixels, and Table rows are 48 high.
 - **Large text fits**: with text at twice its size the selection bars, find bars, pickers, and Table headers no longer cut off controls. Selection bars move actions to a menu, and the icon of a value no longer grows twice.
-- **Low screens show data first**: in a pane lower than 240 pixels, such as a phone on its side with the keyboard open, the status bar and most pinned rows of Tree make room for rows. A `statusBarBuilder` always shows.
+- **Low screens show data first**: in a pane lower than 240 pixels, such as a phone on its side with the keyboard open, the status bar and most pinned rows of Tree make room for rows, and an open find bar scrolls instead of covering them. A `statusBarBuilder` always shows.
 - Hints, line numbers, brackets, and every value color reach a contrast of 4.5 to 1, also on selected rows.
 - **A partial style follows the app**: `JsonEditorStyle(metrics: ...)` used the standalone light colors even in a dark app, and `JsonEditorStyle(palette: ...)` used desktop sizes on a phone. A part left out now comes from the registered `JsonEditorTheme`, then from the app's color scheme, platform, and window width. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the old look.
 - **Value types are easier to tell apart**: with the colors of the app, booleans were drawn in the error color and numbers looked like `null`. Strings, numbers, and booleans now keep the teal, blue, and orange of the standalone palette in a tone for the background, and every syntax color clears WCAG 4.5:1. Pass `string:`, `number:`, or `boolean:` to `JsonEditorPalette.fromColorScheme` for other colors.
@@ -112,6 +113,9 @@ The README has [times for 1, 10, and 100 MB](README.md#large-documents). Compare
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
 - The default error page names the place in the text and leaves out exception names.
+- JSON that holds half of an emoji, such as `"\ud83d"`, showed an error in Tree and Table. It is now drawn as `�` and stays as it is in the document.
+- The list picker in the Table toolbar gets narrower on a phone instead of pushing Save off the screen.
+- A menu that is still open when its view goes away closes without an error.
 
 ## 0.7.1
 

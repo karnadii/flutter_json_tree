@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../l10n/json_tree_strings.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/json_tree_style.dart';
@@ -191,7 +192,7 @@ class JsonEditorDialog extends StatelessWidget {
                   ],
                   Expanded(
                     child: Text(
-                      titleText,
+                      drawableText(titleText),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

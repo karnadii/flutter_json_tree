@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../l10n/json_tree_strings.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/json_tree_material_theme.dart';
@@ -301,7 +302,7 @@ class JsonDialogCheckRow extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  label,
+                  drawableText(label),
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                   style: onChanged == null

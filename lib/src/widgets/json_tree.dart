@@ -28,6 +28,7 @@ import '../core/json_path_format.dart';
 import '../core/json_schema.dart' show propertySchemaForKey;
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
@@ -39,6 +40,7 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
+import 'chrome/json_pane_search_bar.dart';
 import 'chrome/json_empty_document.dart';
 import 'chrome/json_save_shortcut.dart';
 import 'json_csv_dialog.dart';
@@ -1758,8 +1760,11 @@ class _JsonTreeState extends State<JsonTree> {
     JsonNode node, {
     JsonTreeContextMenuTarget target = JsonTreeContextMenuTarget.row,
   }) async {
-    final edit = _strings.edit;
-    final icons = _style.icons;
+    // The sheet can outlive this pane, so it must not ask it for these.
+    final strings = _strings;
+    final style = _style;
+    final edit = strings.edit;
+    final icons = style.icons;
     final multi = _isMultiSelection(node);
     final count = controller.selectionCount;
     final path = controller.document.formatPath(
@@ -1903,13 +1908,13 @@ class _JsonTreeState extends State<JsonTree> {
         : _canEditAction(node, JsonEditAction.remove);
     final viewer = <JsonTreeActionSheetAction>[
       JsonTreeActionSheetAction(
-        label: _strings.copyPath,
+        label: strings.copyPath,
         icon: icons.copyPath,
         onSelected: () => _copyPath(node),
       ),
       if (_canExportCsv(node))
         JsonTreeActionSheetAction(
-          label: _strings.exportCsv,
+          label: strings.exportCsv,
           icon: icons.csv,
           onSelected: () => unawaited(_exportCsv(node)),
         ),
@@ -1917,15 +1922,15 @@ class _JsonTreeState extends State<JsonTree> {
           !node.isClosingBracket &&
           !node.isCircularReference)
         JsonTreeActionSheetAction(
-          label: _strings.showFullValue,
+          label: strings.showFullValue,
           icon: icons.showFullValue,
           onSelected: () => unawaited(_showFullValue(node)),
         ),
       if (node.isCollection)
         JsonTreeActionSheetAction(
           label: controller.isExpanded(node)
-              ? _strings.collapseSubtree
-              : _strings.expandSubtree,
+              ? strings.collapseSubtree
+              : strings.expandSubtree,
           icon: controller.isExpanded(node)
               ? icons.collapseSubtree
               : icons.expandSubtree,
@@ -1934,15 +1939,15 @@ class _JsonTreeState extends State<JsonTree> {
         ),
       if (controller.hasSelection)
         JsonTreeActionSheetAction(
-          label: _strings.copySelectedCount(controller.selectionCount),
+          label: strings.copySelectedCount(controller.selectionCount),
           icon: icons.copySelected,
           onSelected: _copySelection,
         ),
       if (widget.options.enableSelection && !node.isClosingBracket)
         JsonTreeActionSheetAction(
           label: controller.isSelected(node)
-              ? _strings.deselect
-              : _strings.select,
+              ? strings.deselect
+              : strings.select,
           icon: controller.isSelected(node)
               ? icons.checkboxChecked
               : icons.checkboxUnchecked,
@@ -1973,12 +1978,12 @@ class _JsonTreeState extends State<JsonTree> {
         isScrollControlled: true,
         useSafeArea: true,
         backgroundColor:
-            _style.palette.background ?? Theme.of(context).colorScheme.surface,
+            style.palette.background ?? Theme.of(context).colorScheme.surface,
         builder: (sheetContext) => JsonTreeActionSheet(
           title: node.key ?? path,
           subtitle: node.key == null ? null : path,
-          style: _style,
-          strings: _strings,
+          style: style,
+          strings: strings,
           actions: actions,
           clipboardActions: clipboard,
           removeAction: canRemove
@@ -1989,6 +1994,7 @@ class _JsonTreeState extends State<JsonTree> {
                 )
               : null,
           viewerActions: viewer,
+          isOpenerMounted: () => mounted,
         ),
       );
     } finally {
@@ -2481,6 +2487,9 @@ class _JsonTreeState extends State<JsonTree> {
         ? _requiredHintsFor(parent)
         : null;
     JsonNodeId? appliedId;
+    // The editor can outlive this pane. It then keeps what was typed, but has
+    // nowhere to put it.
+    final strings = _strings;
     await showJsonTreeNodeEditor(
       context: context,
       node: target,
@@ -2500,14 +2509,17 @@ class _JsonTreeState extends State<JsonTree> {
       requiredHints: requiredHints,
       chooserFor: target == null
           ? null
-          : (text) => _chooserFor(target, draft: text),
-      validate: (draft) => _validateEditorDraft(
-        draft,
-        node: target,
-        parent: parent,
-        index: index,
-      ),
+          : (text) => mounted ? _chooserFor(target, draft: text) : null,
+      validate: (draft) => mounted
+          ? _validateEditorDraft(
+              draft,
+              node: target,
+              parent: parent,
+              index: index,
+            )
+          : strings.draftOutdated,
       submit: (draft) {
+        if (!mounted) return strings.draftOutdated;
         final result = _submitEditorDraft(
           draft,
           node: target,
@@ -2518,7 +2530,7 @@ class _JsonTreeState extends State<JsonTree> {
         return result.error;
       },
       style: _style,
-      strings: _strings,
+      strings: strings,
     );
     if (!mounted) return;
     final id = appliedId;
@@ -3788,7 +3800,7 @@ class _JsonTreeState extends State<JsonTree> {
         ? storedPermission
         : null;
     _inlineDirty = false;
-    _draftKey = node.key ?? '';
+    _draftKey = drawableText(node.key ?? '');
     _draftValue = _initialDraftValue(node);
     _initialValueText = _draftValue;
     _inlineError = null;
@@ -3831,7 +3843,7 @@ class _JsonTreeState extends State<JsonTree> {
     if (_inlineProvisional) return '';
     switch (node.kind) {
       case JsonNodeKind.string:
-        return node.value as String;
+        return drawableText(node.value as String);
       case JsonNodeKind.number:
       case JsonNodeKind.boolean:
         return '${node.exactValue}';
@@ -3904,10 +3916,15 @@ class _JsonTreeState extends State<JsonTree> {
     return parsed.error;
   }
 
+  bool _isKeyUnchanged(JsonNode node) {
+    final key = node.key;
+    return key == null || _draftKey == drawableText(key);
+  }
+
   /// The edit the active draft would produce, or `null` when nothing changed.
   JsonEdit? _pendingInlineEdit(JsonNode node) {
     if (_inlineField == JsonTreeEditField.key) {
-      if (node.key == null || _draftKey == node.key) return null;
+      if (_isKeyUnchanged(node)) return null;
       return JsonRenameKeyEdit(targetId: node.id, newKey: _draftKey);
     }
     final parsed = parseJsonInlineValue(
@@ -3949,7 +3966,7 @@ class _JsonTreeState extends State<JsonTree> {
 
   /// Dry-run validation of the key draft, for Tab and commit.
   String? _keyValidationError(JsonNode node) {
-    if (node.key == null || _draftKey == node.key) return null;
+    if (_isKeyUnchanged(node)) return null;
     final result = _controller.validateEdit(
       JsonRenameKeyEdit(targetId: node.id, newKey: _draftKey),
     );
@@ -4003,7 +4020,7 @@ class _JsonTreeState extends State<JsonTree> {
     }
 
     final edits = <JsonEdit>[];
-    if (node.key != null && _draftKey != node.key) {
+    if (!_isKeyUnchanged(node)) {
       if (!_canEditAction(node, JsonEditAction.editKey)) {
         _showInlineError(_strings.edit.permissionRestricted);
         return;
@@ -4298,9 +4315,9 @@ class _JsonTreeState extends State<JsonTree> {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 340),
                           child: Tooltip(
-                            message: path,
+                            message: drawableText(path),
                             child: Text(
-                              path,
+                              drawableText(path),
                               textDirection: TextDirection.ltr,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -4323,7 +4340,7 @@ class _JsonTreeState extends State<JsonTree> {
                                 vertical: 2,
                               ),
                               child: Text(
-                                badgeLabel,
+                                drawableText(badgeLabel),
                                 style: TextStyle(
                                   fontFamily: fontFamily,
                                   fontSize: chrome.secondaryFontSize,
@@ -6514,7 +6531,13 @@ class _JsonTreeState extends State<JsonTree> {
         builder: (context, constraints) => Column(
           children: [
             ?toolbar,
-            ?searchBar,
+            if (searchBar case final bar?)
+              JsonPaneSearchBar(
+                paneHeight: constraints.maxHeight,
+                hasToolbar: toolbar != null,
+                style: _style,
+                child: bar,
+              ),
             JsonDuplicateKeysNotice(
               document: _documentController,
               style: _style,

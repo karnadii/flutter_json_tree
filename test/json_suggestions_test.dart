@@ -150,6 +150,9 @@ void main() {
     test('work while the text around is broken', () {
       expect(_labels('{"name": "a"\n  "tag|"\n}', schema: _schema), ['tags']);
       expect(_labels('{"address": {"c|', schema: _schema), ['city']);
+      // A quote that stands alone on its line.
+      expect(_labels('{"\n  , "tag|"\n}', schema: _schema), ['tags']);
+      expect(_labels('{"tag|"\n  , "', schema: _schema), ['tags']);
       expect(_pickFirst('{"na|\n}', schema: _schema), '{"name": "|"\n}');
     });
   });

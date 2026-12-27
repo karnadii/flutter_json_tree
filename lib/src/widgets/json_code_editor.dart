@@ -960,7 +960,9 @@ class _WindowBuffer extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final displayed = display.length == text.length ? display : text;
+    final displayed = drawableText(
+      display.length == text.length ? display : text,
+    );
     final composing = value.composing;
     if (withComposing &&
         value.isComposingRangeValid &&
