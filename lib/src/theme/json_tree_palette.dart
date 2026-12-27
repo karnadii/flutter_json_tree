@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/json_diff.dart' show JsonDiffKind;
 import 'color_contrast.dart';
 
 /// Syntax, highlight, focus, and selection colors for a JSON tree.
@@ -31,6 +32,9 @@ final class JsonEditorPalette {
     this.link,
     this.error,
     this.circularReference,
+    this.added,
+    this.removed,
+    this.changed,
   });
 
   /// Builds a palette from a Material [ColorScheme], honoring overrides.
@@ -63,6 +67,9 @@ final class JsonEditorPalette {
     Color? link,
     Color? error,
     Color? circularReference,
+    Color? added,
+    Color? removed,
+    Color? changed,
   }) {
     final surface = background ?? scheme.surface;
     // What the text is really drawn on when the app's surface is translucent.
@@ -102,6 +109,9 @@ final class JsonEditorPalette {
       link: link ?? scheme.primary,
       error: error ?? scheme.error,
       circularReference: circularReference ?? scheme.outline,
+      added: added,
+      removed: removed,
+      changed: changed,
     );
   }
 
@@ -134,6 +144,9 @@ final class JsonEditorPalette {
     Color? link,
     Color? error,
     Color? circularReference,
+    Color? added,
+    Color? removed,
+    Color? changed,
   }) {
     Color? find(List<String> keys) {
       for (final token in keys) {
@@ -216,6 +229,9 @@ final class JsonEditorPalette {
           error ??
           (isDarkSurface ? const Color(0xFFF28B82) : const Color(0xFFB3261E)),
       circularReference: circularReference ?? find(const ['comment']),
+      added: added,
+      removed: removed,
+      changed: changed,
     );
   }
 
@@ -285,6 +301,27 @@ final class JsonEditorPalette {
   /// Color used for circular reference markers (defaults to [nullValue]).
   final Color? circularReference;
 
+  /// Color of added nodes in a comparison, drawn thin behind them.
+  ///
+  /// A green that suits the background when unset; see [markColor].
+  final Color? added;
+
+  /// Color of removed nodes in a comparison (a red when unset).
+  final Color? removed;
+
+  /// Color of changed nodes in a comparison (an amber when unset).
+  final Color? changed;
+
+  /// The color for [kind] on a light or dark background.
+  Color markColor(JsonDiffKind kind, {required bool isDark}) => switch (kind) {
+    JsonDiffKind.added =>
+      added ?? (isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A)),
+    JsonDiffKind.removed =>
+      removed ?? (isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626)),
+    JsonDiffKind.changed =>
+      changed ?? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706)),
+  };
+
   static const _darkString = Color(0xFF80CBC4);
   static const _darkNumber = Color(0xFF90CAF9);
   static const _darkBoolean = Color(0xFFFFB74D);
@@ -329,6 +366,9 @@ final class JsonEditorPalette {
     ValueGetter<Color?>? link,
     ValueGetter<Color?>? error,
     ValueGetter<Color?>? circularReference,
+    ValueGetter<Color?>? added,
+    ValueGetter<Color?>? removed,
+    ValueGetter<Color?>? changed,
   }) {
     return JsonEditorPalette(
       background: background == null ? this.background : background(),
@@ -362,6 +402,9 @@ final class JsonEditorPalette {
       circularReference: circularReference == null
           ? this.circularReference
           : circularReference(),
+      added: added == null ? this.added : added(),
+      removed: removed == null ? this.removed : removed(),
+      changed: changed == null ? this.changed : changed(),
     );
   }
 
@@ -398,6 +441,9 @@ final class JsonEditorPalette {
       link: mix(a.link, b.link),
       error: mix(a.error, b.error),
       circularReference: mix(a.circularReference, b.circularReference),
+      added: mix(a.added, b.added),
+      removed: mix(a.removed, b.removed),
+      changed: mix(a.changed, b.changed),
     );
   }
 
@@ -486,7 +532,10 @@ final class JsonEditorPalette {
           actionBackground == other.actionBackground &&
           link == other.link &&
           error == other.error &&
-          circularReference == other.circularReference;
+          circularReference == other.circularReference &&
+          added == other.added &&
+          removed == other.removed &&
+          changed == other.changed;
 
   @override
   int get hashCode => Object.hashAll([
@@ -511,5 +560,8 @@ final class JsonEditorPalette {
     link,
     error,
     circularReference,
+    added,
+    removed,
+    changed,
   ]);
 }

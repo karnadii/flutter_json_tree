@@ -5,6 +5,11 @@
   - An editable `JsonEditor.source` or `JsonCode.source` opens text that is not valid JSON in Code instead of an error page. Pass an `errorBuilder` to keep an error page. Tree and Table offer the repair on their error page, and pasting into an empty document does too.
   - `JsonEditorController.openText(text)` does the same for your own Open button, and `JsonCodeSession.setDraft(text)` puts any text into the editor.
   - New strings: `repair`, `repairedOne`, `repairedTemplate`, `repairFailed`.
+- **Two documents can be compared.** `JsonDiff.between(left, right)` in the core library finds what was added, removed, and changed. Key order, whitespace, and `1` against `1.0` are no differences. Array items pair up by an id key or by content, so one insertion does not mark everything after it; `JsonArrayMatching` changes that.
+  - `JsonCompareController(left: ..., right: ...)` marks the differences in Tree, Code, and Table while both documents are edited, and `next()` and `previous()` show them on both sides.
+  - `JsonCompareBar` shows the count with buttons to step through. The two-panel sample has a Compare switch.
+  - `JsonDocumentController.marks` marks any nodes in every view, for example from your own server, and `revealNode(node)` scrolls every view to a node.
+  - New colors `JsonEditorPalette.added`, `removed`, and `changed`, and strings for the bar and for screen readers.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
 - The default error page names the place in the text and leaves out exception names.

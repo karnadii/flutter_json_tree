@@ -755,12 +755,14 @@ class _JsonTreeState extends State<JsonTree> {
     _controller.addListener(_onControllerChanged);
     _controller.revealListenable.addListener(_onRevealChanged);
     _controller.editingListenable.addListener(_onEditingChanged);
+    _documentController.core.revealListenable.addListener(_onDocumentReveal);
   }
 
   void _detachControllerListeners() {
     _controller.removeListener(_onControllerChanged);
     _controller.revealListenable.removeListener(_onRevealChanged);
     _controller.editingListenable.removeListener(_onEditingChanged);
+    _documentController.core.revealListenable.removeListener(_onDocumentReveal);
   }
 
   /// Drops all per-document row state without touching controller ownership.
@@ -1227,9 +1229,15 @@ class _JsonTreeState extends State<JsonTree> {
     return math.max(1, (height / _rowHeight(context)).floor());
   }
 
+  void _onDocumentReveal() {
+    final node = _documentController.core.revealTarget;
+    if (node != null && mounted) controller.revealNode(node, focus: false);
+  }
+
   /// Reveal requests have their own monotonic channel so repeated reveals of
   /// the same node are never swallowed by the generic controller listener.
   void _onRevealChanged() {
+    final takesFocus = controller.revealTakesFocus;
     final reveal = controller.takeRevealId();
     if (reveal == null) return;
     final node = controller.document.nodeById(reveal);
@@ -1241,6 +1249,7 @@ class _JsonTreeState extends State<JsonTree> {
         // An active inline editor or search field owns focus; revealing only
         // scrolls in that case.
         final keepFocus =
+            !takesFocus ||
             controller.isEditing ||
             _searchFocus.hasFocus ||
             _replaceFocus.hasFocus;

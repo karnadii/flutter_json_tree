@@ -6,6 +6,7 @@ import '../core/json_edit.dart';
 import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
@@ -150,6 +151,24 @@ final class JsonDocumentController extends ChangeNotifier {
   /// The effective schema applying to [node], or `null` when no schema is
   /// set or the path crosses a combinator. Used for editor suggestions.
   Object? schemaForNode(JsonNode node) => _core.schemaForNode(node);
+
+  /// Nodes to point out in every view of this document, for example the
+  /// differences from another one.
+  ///
+  /// Marks go by node id, so they stay on their nodes through edits. A load
+  /// removes them. `JsonCompareController` sets them for two documents and
+  /// keeps them up to date.
+  JsonNodeMarks get marks => _core.marks;
+
+  set marks(JsonNodeMarks value) => _core.marks = value;
+
+  /// Asks every view of this document on screen to show [node].
+  ///
+  /// Tree opens the collections around it, Code its folds, and Table shows
+  /// the array it is in. The keyboard focus stays where it is. Does nothing
+  /// when the node is not part of the document. Code does not move while it
+  /// has a draft that is not applied.
+  void revealNode(JsonNode node) => _core.revealNode(node);
 
   /// Installs a pre-parsed document as a fresh load.
   ///

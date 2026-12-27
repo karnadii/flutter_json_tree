@@ -21,6 +21,7 @@ export 'flutter_json_tree_core.dart';
 
 export 'src/controller/json_code_session.dart'
     show JsonCodeDraftFailure, JsonCodeDraftResult, JsonCodeSession;
+export 'src/controller/json_compare_controller.dart' show JsonCompareController;
 export 'src/controller/json_document_controller.dart'
     show JsonDocumentController;
 export 'src/controller/json_editor_controller.dart' show JsonEditorController;
@@ -55,6 +56,7 @@ export 'src/theme/json_tree_style.dart'
 export 'src/theme/json_tree_theme.dart' show JsonEditorTheme;
 export 'src/theme/json_tree_token_styles.dart' show JsonEditorTokenStyles;
 export 'src/widgets/json_code.dart' show JsonCode;
+export 'src/widgets/json_compare_bar.dart' show JsonCompareBar;
 export 'src/widgets/json_editor.dart' show JsonEditor;
 export 'src/widgets/json_editor_modes.dart' show JsonEditorMode, JsonModeToggle;
 export 'src/widgets/json_editor_options.dart'

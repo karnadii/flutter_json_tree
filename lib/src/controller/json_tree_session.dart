@@ -4,6 +4,7 @@ import '../core/json_document.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_schema.dart' show JsonSchemaDiagnostic;
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
@@ -522,6 +523,10 @@ final class JsonTreeSession extends ChangeNotifier
   /// order. Empty when no schema is set on the document controller.
   List<JsonSchemaDiagnostic> get diagnostics => _engine.diagnostics;
 
+  /// How to show [node] when nodes are marked.
+  @internal
+  JsonNodeMark markOf(JsonNode node) => _engine.markOf(node);
+
   /// Diagnostics attached to [node] (empty for chunk rows and clean nodes).
   List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
       _engine.diagnosticsForNode(node);
@@ -637,7 +642,14 @@ final class JsonTreeSession extends ChangeNotifier
   /// node is revealed twice. If an active search hides the node (notably
   /// in filter-to-matches mode), the search is cleared and expansion
   /// restored first.
-  void revealNode(JsonNode node) => _engine.revealNode(node);
+  ///
+  /// With [focus], the row also takes the keyboard focus.
+  void revealNode(JsonNode node, {bool focus = true}) =>
+      _engine.revealNode(node, focus: focus);
+
+  /// Whether the pending [revealNode] asked for the keyboard focus.
+  @internal
+  bool get revealTakesFocus => _engine.revealTakesFocus;
 
   /// Consumes the pending reveal request.
   @internal

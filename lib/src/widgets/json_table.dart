@@ -23,6 +23,7 @@ import '../core/json_document.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_number.dart';
 import '../core/json_path_format.dart';
 import '../core/json_search_options.dart';
@@ -40,6 +41,7 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
+import 'json_mark_style.dart';
 import 'json_editor_date_time_picker.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_selection_bar.dart';
@@ -624,7 +626,7 @@ class _JsonTableState extends State<JsonTable> {
       _sessionBinding?.release();
       _sessionBinding = null;
     }
-    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+    if (_listenedDocument case final document?) _unlisten(document);
     _transitionGuardBinding?.release();
     _transitionGuardBinding = null;
   }
@@ -634,7 +636,7 @@ class _JsonTableState extends State<JsonTable> {
     super.activate();
     if (!_bound || !_lifecycleSuspended) return;
     _lifecycleSuspended = false;
-    _listenedDocument?.documentListenable.addListener(_onDocumentChanged);
+    if (_listenedDocument case final document?) _listen(document);
     final session = _sessionState;
     if (session == null) return;
     final JsonPaneBinding binding;
@@ -675,7 +677,7 @@ class _JsonTableState extends State<JsonTable> {
     _tableVScroll.removeListener(_onVerticalScroll);
     _viewRevision.dispose();
     _colRangeTick.dispose();
-    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+    if (_listenedDocument case final document?) _unlisten(document);
     _cellText.dispose();
     _cellFocus.dispose();
     _gridFocus.dispose();
@@ -1235,10 +1237,10 @@ class _JsonTableState extends State<JsonTable> {
       _sessionState = null;
       _bound = false;
     }
-    previousDocument?.documentListenable.removeListener(_onDocumentChanged);
+    if (previousDocument != null) _unlisten(previousDocument);
     _listenedDocument = document;
     _document = document;
-    document.documentListenable.addListener(_onDocumentChanged);
+    _listen(document);
     _paneListenable = Listenable.merge([
       document.documentListenable,
       document.metadataListenable,
@@ -1404,6 +1406,66 @@ class _JsonTableState extends State<JsonTable> {
     if (nodeMissing || rowMissing || freshLoad) {
       setState(_resetEdit);
     }
+  }
+
+  void _listen(JsonDocumentController document) {
+    document.documentListenable.addListener(_onDocumentChanged);
+    document.core.revealListenable.addListener(_onReveal);
+  }
+
+  void _unlisten(JsonDocumentController document) {
+    document.documentListenable.removeListener(_onDocumentChanged);
+    document.core.revealListenable.removeListener(_onReveal);
+  }
+
+  /// Scrolls to the node of `JsonDocumentController.revealNode`, in the array
+  /// on screen or the closest one around the node.
+  void _onReveal() {
+    final node = _doc.core.revealTarget;
+    // An open cell stays where it is.
+    if (!mounted || node == null || _editingColumn != null) return;
+    final document = _doc.document;
+    final around = <JsonNode>[];
+    for (JsonNode? n = node; n != null; n = document.parentOf(n)) {
+      around.add(n);
+    }
+    var target = around.indexWhere((n) => n.id == _session.targetId);
+    if (target < 0) {
+      target = around.indexWhere(
+        (n) => n.isArray && _allChildrenObjects(document.nodes, n),
+      );
+      if (target < 0 ||
+          !_selectTargetFromSession(_pathOf(document, around[target]))
+              .succeeded) {
+        return;
+      }
+    }
+    if (target == 0) return;
+    final row = around[target - 1];
+    final cell = [
+      for (final n in around.take(target - 1).toList().reversed)
+        n.key ?? n.arrayIndex,
+    ];
+    if (_session.filterToMatches &&
+        !_lastDisplayedRows.any((shown) => shown.id == row.id)) {
+      _session.setFilterToMatches(false);
+    }
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted) return;
+        _scrollToCell(
+          row.id,
+          _lastColumns.indexWhere((column) {
+            final segments = column.segments;
+            if (segments.isEmpty || segments.length > cell.length) return false;
+            for (var i = 0; i < segments.length; i++) {
+              if (segments[i] != cell[i]) return false;
+            }
+            return true;
+          }),
+        );
+      })
+      ..ensureVisualUpdate();
   }
 
   static bool _allChildrenObjects(List<JsonNode> nodes, JsonNode parent) {
@@ -2705,6 +2767,7 @@ class _JsonTableState extends State<JsonTable> {
                     rowHeight: rowHeight,
                     indexWidth: indexWidth,
                     alternate: index.isOdd,
+                    markOf: _doc.core.markIndex.markOf,
                     canEditCell: (column, cell) =>
                         _canEditCell(row, column, cell),
                     canAct: (action) => _allowed(row, action),
@@ -3624,27 +3687,35 @@ class _JsonTableState extends State<JsonTable> {
       if (!mounted) return;
       final match = _session.currentSearchMatch;
       if (match == null) return;
-      final rowIndex = _lastDisplayedRows.indexWhere(
-        (row) => row.id == match.rowId,
+      _scrollToCell(
+        match.rowId,
+        _lastColumns.indexWhere((column) => column.id == match.columnId),
       );
-      final columnIndex = _lastColumns.indexWhere(
-        (column) => column.id == match.columnId,
+    });
+  }
+
+  /// Scrolls to a displayed row, and to a column unless it is negative.
+  void _scrollToCell(JsonNodeId rowId, int columnIndex) {
+    final rowIndex = _lastDisplayedRows.indexWhere((row) => row.id == rowId);
+    if (rowIndex < 0) return;
+    if (_tableVScroll.hasClients) {
+      final position = _tableVScroll.position;
+      final target =
+          rowIndex * _lastRowHeight - position.viewportDimension * 0.35;
+      _tableVScroll.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
       );
-      if (rowIndex < 0) return;
-      if (_tableVScroll.hasClients) {
-        final position = _tableVScroll.position;
-        final target =
-            rowIndex * _lastRowHeight - position.viewportDimension * 0.35;
-        _tableVScroll.jumpTo(
-          target.clamp(position.minScrollExtent, position.maxScrollExtent),
-        );
-      }
-      if (_tableHScroll.hasClients && columnIndex >= 0) {
-        final position = _tableHScroll.position;
-        final target = _lastIndexWidth + columnIndex * _lastColumnWidth - 40;
+    }
+    if (_tableHScroll.hasClients && columnIndex >= 0) {
+      final position = _tableHScroll.position;
+      final start = _lastIndexWidth + columnIndex * _lastColumnWidth;
+      final end = start + _lastColumnWidth;
+      if (start < position.pixels ||
+          end > position.pixels + position.viewportDimension) {
+        final target = columnIndex == 0 ? 0.0 : start - 40;
         _tableHScroll.jumpTo(target.clamp(0.0, position.maxScrollExtent));
       }
-    });
+    }
   }
 
   /// Resolves a search [match] against the current document.
@@ -5471,6 +5542,7 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.rowHeight,
     required this.indexWidth,
     required this.alternate,
+    required this.markOf,
     required this.canEditCell,
     required this.canAct,
     required this.canActNode,
@@ -5531,6 +5603,7 @@ class _JsonTreeTableRow extends StatefulWidget {
   final double rowHeight;
   final double indexWidth;
   final bool alternate;
+  final JsonNodeMark Function(JsonNode node) markOf;
   final bool Function(_TableColumn column, JsonNode? cell) canEditCell;
   final bool Function(JsonEditAction action) canAct;
   final bool Function(JsonNode node, JsonEditAction action) canActNode;
@@ -6110,17 +6183,36 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         ? rowTheme.rowAlternateDecoration
         : rowTheme.rowPlainDecoration;
 
+    final rowMark = widget.markOf(row);
+    final markStyle = JsonMarkStyle.of(context, widget.style);
+    final rowMarkBar = markStyle.bar(rowMark);
+
     final colCount = widget.columns.length;
     Widget buildCellAt(int columnIndex) => _buildCell(
       columnIndex: columnIndex,
       column: widget.columns[columnIndex],
       cell: widget.cells[columnIndex],
       rowTheme: rowTheme,
+      rowMark: rowMark,
+      markStyle: markStyle,
     );
 
     final Widget indexContent = DecoratedBox(
       key: const ValueKey('jsonTableRowIndex'),
-      decoration: rowTheme.indexCellDecoration,
+      decoration: rowMarkBar == null
+          ? rowTheme.indexCellDecoration
+          : BoxDecoration(
+              color:
+                  markStyle.fill(rowMark) ?? rowTheme.indexCellDecoration.color,
+              border: BorderDirectional(
+                start: BorderSide(
+                  color: rowMarkBar,
+                  width: JsonMarkStyle.barWidth,
+                ),
+                end: (rowTheme.indexCellDecoration.border! as BorderDirectional)
+                    .end,
+              ),
+            ),
       child: SizedBox(
         width: widget.indexWidth,
         height: widget.rowHeight,
@@ -6349,6 +6441,8 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     required _TableColumn column,
     required JsonNode? cell,
     required _TableRowThemeData rowTheme,
+    required JsonNodeMark rowMark,
+    required JsonMarkStyle markStyle,
   }) {
     final style = widget.style;
     final strings = widget.strings;
@@ -6370,7 +6464,15 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     final isCellHovered =
         !isEditing && !isCellMenuTarget && _hoveredColumnIndex == columnIndex;
     final focusRing = widget.style.palette.focusRing;
-    final BoxDecoration decoration;
+    final mark = cell == null ? rowMark : widget.markOf(cell);
+    final markLabel = switch (mark) {
+      (kind: final kind?, isCurrent: _, hasInside: _) =>
+        ', ${strings.differenceName(kind)}',
+      (kind: _, isCurrent: _, hasInside: true) when cell != null =>
+        ', ${strings.hasDifferencesInside}',
+      _ => '',
+    };
+    BoxDecoration decoration;
     if (isEditing) {
       decoration = rowTheme.editingCellDecoration;
     } else if (isCellMenuTarget) {
@@ -6407,6 +6509,13 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     } else {
       decoration = rowTheme.defaultCellDecoration;
     }
+    final markFill = markStyle.fill(mark);
+    if (markFill != null && !isEditing && !isActiveMatch) {
+      final under = decoration.color;
+      decoration = decoration.copyWith(
+        color: under == null ? markFill : Color.alphaBlend(markFill, under),
+      );
+    }
     final canEdit = !widget.readOnly && widget.canEditCell(column, cell);
     final isNumber = cell?.kind == JsonNodeKind.number;
     final Widget cellChild;
@@ -6414,7 +6523,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       final showAddHint = canEdit && (_hovered || _focused);
       final hint = canEdit ? strings.edit.insert : strings.tableMissing;
       cellChild = Semantics(
-        label: '${column.label}, $hint',
+        label: '${column.label}, $hint$markLabel',
         excludeSemantics: true,
         child: Tooltip(
           message: hint,
@@ -6472,7 +6581,8 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             )
           : null;
       // Name the column: a screen reader reaches cells one by one.
-      final semanticsLabel = '${column.label}, ${custom?.text ?? display}';
+      final semanticsLabel =
+          '${column.label}, ${custom?.text ?? display}$markLabel';
       Widget text = custom == null
           ? Text(
               display,
@@ -6552,6 +6662,21 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
           }
         },
         child: body,
+      );
+    }
+    if (cell != null && mark.hasInside) {
+      body = Stack(
+        fit: StackFit.expand,
+        children: [
+          body,
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: JsonMarkStyle.barWidth,
+            child: ColoredBox(color: markStyle.bar(mark)!),
+          ),
+        ],
       );
     }
     return SizedBox(

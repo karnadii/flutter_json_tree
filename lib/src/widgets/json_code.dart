@@ -22,9 +22,13 @@ import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_encoder.dart';
 import '../core/json_equality.dart';
+import '../core/json_diff.dart' show JsonDiffKind;
+import '../core/json_node.dart';
+import '../core/json_node_marks.dart';
 import '../core/json_repair.dart';
 import '../core/json_search_options.dart';
 import '../core/text_boundaries.dart';
+import '../core/json_source_map.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
@@ -39,6 +43,7 @@ import 'json_editor_options.dart';
 import 'json_find_bar.dart';
 import 'json_editor_toolbar.dart';
 import 'json_editor_viewport.dart';
+import 'json_mark_style.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
@@ -48,6 +53,7 @@ import 'chrome/json_save_shortcut.dart';
 import 'json_tree_slot_builders.dart';
 
 part 'json_code_editor.dart';
+part 'json_code_marks.dart';
 part 'json_code_pointer.dart';
 
 /// JSON text presentation with syntax highlighting, folds, and draft editing.
@@ -1576,10 +1582,10 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _sessionState = null;
       _bound = false;
     }
-    previousDocument?.documentListenable.removeListener(_onDocumentChanged);
+    if (previousDocument != null) _unlisten(previousDocument);
     _listenedDocument = document;
     _document = document;
-    document.documentListenable.addListener(_onDocumentChanged);
+    _listen(document);
     _outerListenable = Listenable.merge([
       document.documentListenable,
       document.metadataListenable,
@@ -1964,7 +1970,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _sessionBinding?.release();
       _sessionBinding = null;
     }
-    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+    if (_listenedDocument case final document?) _unlisten(document);
   }
 
   @override
@@ -1973,7 +1979,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     if (!_bound || !_lifecycleSuspended) return;
     _lifecycleSuspended = false;
     final document = _listenedDocument;
-    document?.documentListenable.addListener(_onDocumentChanged);
+    if (document != null) _listen(document);
     final session = _sessionState;
     if (session == null) return;
     final JsonPaneBinding binding;
@@ -2005,7 +2011,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       }
     }
     _sessionState = null;
-    _listenedDocument?.documentListenable.removeListener(_onDocumentChanged);
+    if (_listenedDocument case final document?) _unlisten(document);
     _text.removeListener(_onTextChanged);
     _window.removeListener(_onWindowChanged);
     _editorScroll.removeListener(_onEditorScrolled);
@@ -2210,6 +2216,61 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final value = source.toJson(exactNumbers: true);
     _baselineValueCache = (source: source, value: value);
     return value;
+  }
+
+  void _listen(JsonDocumentController document) {
+    document.documentListenable.addListener(_onDocumentChanged);
+    document.core.revealListenable.addListener(_onReveal);
+  }
+
+  void _unlisten(JsonDocumentController document) {
+    document.documentListenable.removeListener(_onDocumentChanged);
+    document.core.revealListenable.removeListener(_onReveal);
+  }
+
+  _CodeMarks? _marksCache;
+
+  /// The document's marks in the text on screen.
+  ///
+  /// `null` while the draft is not applied: its lines are not the lines of
+  /// the document.
+  _CodeMarks? _marks({bool evenIfEmpty = false}) {
+    final index = _doc.core.markIndex;
+    if (index.marks.isEmpty && !evenIfEmpty) return null;
+    final lines = _text.lines;
+    final cached = _marksCache;
+    if (cached != null &&
+        identical(cached.index, index) &&
+        identical(cached.source, lines.source)) {
+      return cached;
+    }
+    if (_editing &&
+        (!identical(_draftSource, _doc.document) ||
+            !_isPristine(_doc.document))) {
+      return null;
+    }
+    return _marksCache = _CodeMarks.locate(index, lines);
+  }
+
+  /// Scrolls to the node of `JsonDocumentController.revealNode`.
+  void _onReveal() {
+    final node = _doc.core.revealTarget;
+    if (!mounted || node == null) return;
+    // The text can still be the one before the last edit.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _document == null) return;
+      final offset = _marks(evenIfEmpty: true)?.offsetOf(node);
+      if (offset == null) return;
+      final opened = _text.lines.openFoldsWhere(
+        (line, fold) => offset >= fold.start && offset < fold.end,
+      );
+      if (opened > 0) {
+        setState(() {});
+        _saveDraft();
+      }
+      _scrollToOffset(offset);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// Starts over from the current document.
@@ -3094,9 +3155,13 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       ),
     );
     _saveDraft();
-    final line = _text.lines.lineAt(match.start);
+    _scrollToOffset(match.start);
+  }
+
+  void _scrollToOffset(int offset) {
+    final line = _text.lines.lineAt(offset);
     final display = _text.lines.displayIndexOf(line);
-    final column = match.start - _text.lines.starts[line];
+    final column = offset - _text.lines.starts[line];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _jumpReveal(
@@ -3106,6 +3171,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         column * _charAdvance,
       );
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _jumpReveal(
@@ -4057,6 +4123,14 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     // copying the match list for every rendered line.
     final searchMatches = _session.searchMatches;
     final currentMatchIndex = _session.currentSearchMatchIndex;
+    final marks = _marks();
+    final markStyle = JsonMarkStyle.of(context, theme);
+    JsonNodeMark markOf(int line) =>
+        marks?.markOf(
+          line,
+          lines.isCollapsed(line) ? lines.folds[line] : null,
+        ) ??
+        JsonMarkIndex.unmarked;
     final muted = foreground.withValues(alpha: 0.56);
     final border = foreground.withValues(alpha: 0.12);
     final activeLineFill = foreground.withValues(alpha: 0.045);
@@ -4079,17 +4153,28 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           fontWeight: isErrorLine || isCurrentLine ? FontWeight.w600 : null,
         ),
       );
+      final mark = markOf(line);
+      final markBar = markStyle.bar(mark);
       final body = Container(
         width: gutter,
         height: lineHeight,
         decoration: BoxDecoration(
           color: isErrorLine
               ? errorColor.withValues(alpha: 0.14)
-              : isCurrentLine
-              ? foreground.withValues(alpha: 0.08)
-              : null,
+              : markStyle.fill(mark) ??
+                    (isCurrentLine ? foreground.withValues(alpha: 0.08) : null),
           border: gutter == 0 ? null : Border(right: BorderSide(color: border)),
         ),
+        foregroundDecoration: markBar == null || gutter == 0
+            ? null
+            : BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: markBar,
+                    width: JsonMarkStyle.barWidth,
+                  ),
+                ),
+              ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
@@ -4220,6 +4305,18 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         row = ColoredBox(color: activeLineFill, child: row);
       } else if (errorLine == line) {
         row = ColoredBox(color: errorColor.withValues(alpha: 0.07), child: row);
+      }
+      if (markStyle.fill(markOf(line)) case final fill?) {
+        // The gutter has the tint already.
+        row = Stack(
+          children: [
+            Positioned.fill(
+              left: gutter,
+              child: ColoredBox(color: fill),
+            ),
+            row,
+          ],
+        );
       }
       if (!guidesOn) return row;
       return Stack(
@@ -4382,6 +4479,22 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             ),
           ),
         );
+        // Neighboring lines with one tint are one box.
+        final markRuns = <({int start, int end, Color fill})>[];
+        if (marks != null) {
+          for (var i = 0; i < windowLines.length; i++) {
+            final fill = markStyle.fill(markOf(windowLines[i]));
+            if (fill == null) continue;
+            final last = markRuns.lastOrNull;
+            final joins = last != null && last.end == i && last.fill == fill;
+            if (joins) markRuns.removeLast();
+            markRuns.add((
+              start: joins ? last.start : i,
+              end: i + 1,
+              fill: fill,
+            ));
+          }
+        }
         final windowBox = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -4403,6 +4516,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                 onKeyEvent: _onEditorKey,
                 child: RepaintBoundary(
                   child: Stack(
+                    clipBehavior: Clip.none,
                     children: [
                       if (_editing && _text.text.isEmpty)
                         ExcludeSemantics(
@@ -4412,6 +4526,16 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                               color: base.color!.withValues(alpha: 0.5),
                             ),
                             strutStyle: strut,
+                          ),
+                        ),
+                      for (final run in markRuns)
+                        Positioned(
+                          top: run.start * lineHeight,
+                          left: -10,
+                          right: 0,
+                          height: (run.end - run.start) * lineHeight,
+                          child: IgnorePointer(
+                            child: ColoredBox(color: run.fill),
                           ),
                         ),
                       if (current >= 0)

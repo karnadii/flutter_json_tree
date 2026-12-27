@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import '../core/json_diff.dart' show JsonDiffKind;
 import '../core/json_duplicate_key.dart';
 import 'json_tree_edit_strings.dart';
 
@@ -119,6 +120,16 @@ class JsonEditorStrings {
         'Repaired {count} places. Check the text before you apply it.',
     this.repairedOne = 'Repaired 1 place. Check the text before you apply it.',
     this.repairFailed = 'This text cannot be repaired automatically.',
+    this.noDifferences = 'No differences',
+    this.differenceOne = '1 difference',
+    this.differencesTemplate = '{count} differences',
+    this.currentDifferenceTemplate = '{current} of {count} differences',
+    this.nextDifference = 'Next difference',
+    this.previousDifference = 'Previous difference',
+    this.added = 'Added',
+    this.removed = 'Removed',
+    this.changed = 'Changed',
+    this.hasDifferencesInside = 'Differences inside',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -438,6 +449,36 @@ class JsonEditorStrings {
   /// Shown when the text is too far from JSON to repair.
   final String repairFailed;
 
+  /// Shown when two compared documents hold the same data.
+  final String noDifferences;
+
+  /// [differenceCount] for one difference.
+  final String differenceOne;
+
+  /// Template for [differenceCount], using the `{count}` placeholder.
+  final String differencesTemplate;
+
+  /// Template for [currentDifference], using `{current}` and `{count}`.
+  final String currentDifferenceTemplate;
+
+  /// Tooltip for moving to the next difference between two documents.
+  final String nextDifference;
+
+  /// Tooltip for moving to the previous difference.
+  final String previousDifference;
+
+  /// Name of a node that only the second document has.
+  final String added;
+
+  /// Name of a node that only the first document has.
+  final String removed;
+
+  /// Name of a node with another value in the other document.
+  final String changed;
+
+  /// Spoken for a closed object or array that contains differences.
+  final String hasDifferencesInside;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -507,6 +548,24 @@ class JsonEditorStrings {
       codeLineColumnTemplate
           .replaceAll('{line}', '$line')
           .replaceAll('{column}', '$column');
+
+  /// How many differences two documents have, for [count] of at least one.
+  String differenceCount(int count) => count == 1
+      ? differenceOne
+      : differencesTemplate.replaceAll('{count}', '$count');
+
+  /// The position among [count] differences; [current] starts at one.
+  String currentDifference({required int current, required int count}) =>
+      currentDifferenceTemplate
+          .replaceAll('{current}', '$current')
+          .replaceAll('{count}', '$count');
+
+  /// The name of a kind of difference.
+  String differenceName(JsonDiffKind kind) => switch (kind) {
+    JsonDiffKind.added => added,
+    JsonDiffKind.removed => removed,
+    JsonDiffKind.changed => changed,
+  };
 
   /// The notice after a repair of [count] places.
   String repaired(int count) => count == 1
@@ -643,6 +702,16 @@ class JsonEditorStrings {
     String? repairedTemplate,
     String? repairedOne,
     String? repairFailed,
+    String? noDifferences,
+    String? differenceOne,
+    String? differencesTemplate,
+    String? currentDifferenceTemplate,
+    String? nextDifference,
+    String? previousDifference,
+    String? added,
+    String? removed,
+    String? changed,
+    String? hasDifferencesInside,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -758,6 +827,17 @@ class JsonEditorStrings {
       repairedTemplate: repairedTemplate ?? this.repairedTemplate,
       repairedOne: repairedOne ?? this.repairedOne,
       repairFailed: repairFailed ?? this.repairFailed,
+      noDifferences: noDifferences ?? this.noDifferences,
+      differenceOne: differenceOne ?? this.differenceOne,
+      differencesTemplate: differencesTemplate ?? this.differencesTemplate,
+      currentDifferenceTemplate:
+          currentDifferenceTemplate ?? this.currentDifferenceTemplate,
+      nextDifference: nextDifference ?? this.nextDifference,
+      previousDifference: previousDifference ?? this.previousDifference,
+      added: added ?? this.added,
+      removed: removed ?? this.removed,
+      changed: changed ?? this.changed,
+      hasDifferencesInside: hasDifferencesInside ?? this.hasDifferencesInside,
       edit: edit ?? this.edit,
     );
   }
@@ -869,6 +949,16 @@ class JsonEditorStrings {
           repairedTemplate == other.repairedTemplate &&
           repairedOne == other.repairedOne &&
           repairFailed == other.repairFailed &&
+          noDifferences == other.noDifferences &&
+          differenceOne == other.differenceOne &&
+          differencesTemplate == other.differencesTemplate &&
+          currentDifferenceTemplate == other.currentDifferenceTemplate &&
+          nextDifference == other.nextDifference &&
+          previousDifference == other.previousDifference &&
+          added == other.added &&
+          removed == other.removed &&
+          changed == other.changed &&
+          hasDifferencesInside == other.hasDifferencesInside &&
           edit == other.edit;
 
   @override
@@ -976,6 +1066,16 @@ class JsonEditorStrings {
     repairedTemplate,
     repairedOne,
     repairFailed,
+    noDifferences,
+    differenceOne,
+    differencesTemplate,
+    currentDifferenceTemplate,
+    nextDifference,
+    previousDifference,
+    added,
+    removed,
+    changed,
+    hasDifferencesInside,
     edit,
   ]);
 }

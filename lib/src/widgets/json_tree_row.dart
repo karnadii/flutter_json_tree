@@ -12,6 +12,7 @@ import '../controller/json_tree_editing_target.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
@@ -22,6 +23,7 @@ import '../theme/color_contrast.dart';
 import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import 'json_editor_value_display.dart';
+import 'json_mark_style.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_inline_editor.dart';
 import 'json_tree_row_data.dart';
@@ -1172,12 +1174,15 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   String _semanticLabel(
     List<JsonSchemaDiagnostic> diagnostics,
     JsonEditorValueDisplay? display,
+    JsonNodeMark mark,
   ) {
     final node = widget.node;
     final strings = widget.strings;
     final parts = <String>[];
     if (node.depth > 0) parts.add('${strings.depth} ${node.depth}');
-    if (node.key != null) {
+    if (node.rangeLabel case final range?) {
+      parts.add(range);
+    } else if (node.key != null) {
       parts.add(node.key!);
     } else if (node.arrayIndex != null) {
       parts.add('[${node.arrayIndex}]');
@@ -1219,6 +1224,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     }
     for (final diagnostic in diagnostics) {
       parts.add(diagnostic.message);
+    }
+    if (mark.kind case final kind?) {
+      parts.add(strings.differenceName(kind));
+    } else if (mark.hasInside && !widget.session.isExpanded(node)) {
+      parts.add(strings.hasDifferencesInside);
     }
     return parts.join(', ');
   }
@@ -1387,6 +1397,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final diagnostics = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
         : widget.session.diagnosticsForNode(node);
+    final mark = widget.session.markOf(node);
     final rowBg = widget.style.palette.background ?? scheme.surface;
     final errorColor = widget.style.palette.error ?? scheme.error;
     Color warningColor = const Color(0xFFB45309);
@@ -1821,7 +1832,20 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         !widget.isSticky &&
         widget.visibleIndex + 1 < visibleNodes.length &&
         _nodeInScope(visibleNodes[widget.visibleIndex + 1], activeScope);
+    final markStyle = JsonMarkStyle.of(context, widget.style);
+    final markFill = markStyle.fill(mark);
+    // An open collection shows its marks itself.
+    final markBar = mark.hasInside && expanded ? null : markStyle.bar(mark);
     final decorated = <Widget>[
+      if (markFill != null) Positioned.fill(child: ColoredBox(color: markFill)),
+      if (markBar != null)
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: JsonMarkStyle.barWidth,
+          child: ColoredBox(color: markBar),
+        ),
       if (visuallySelected)
         Positioned.fill(
           child: CustomPaint(
@@ -1981,7 +2005,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           selected: widget.enableSelection && !node.isClosingBracket
               ? isSelected
               : null,
-          label: _semanticLabel(diagnostics, valueDisplay),
+          label: _semanticLabel(diagnostics, valueDisplay, mark),
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             if (!node.isClosingBracket)
               CustomSemanticsAction(

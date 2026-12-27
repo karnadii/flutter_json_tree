@@ -11,6 +11,7 @@ import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_equality.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
@@ -207,6 +208,49 @@ class JsonDocumentCore extends ChangeNotifier {
     _schema = value;
   }
 
+  JsonNodeMarks _marks = JsonNodeMarks.none;
+  JsonMarkIndex? _markIndex;
+
+  /// Nodes every view points out.
+  JsonNodeMarks get marks => _marks;
+
+  set marks(JsonNodeMarks value) {
+    if (identical(value, _marks) || value.isEmpty && _marks.isEmpty) return;
+    _marks = value;
+    _metadataVersion.value++;
+    notifyListeners();
+  }
+
+  /// [marks] resolved against the current document.
+  JsonMarkIndex get markIndex {
+    final cached = _markIndex;
+    if (cached != null &&
+        identical(cached.document, _document) &&
+        identical(cached.marks, _marks)) {
+      return cached;
+    }
+    return _markIndex = JsonMarkIndex(_document, _marks);
+  }
+
+  final ValueNotifier<int> _revealVersion = ValueNotifier<int>(0);
+  JsonNode? _revealTarget;
+
+  /// Fires for every [revealNode].
+  Listenable get revealListenable => _revealVersion;
+
+  /// The node of the last [revealNode], if it still exists.
+  JsonNode? get revealTarget => switch (_revealTarget) {
+    final node? => _document.nodeById(node.id),
+    null => null,
+  };
+
+  /// Asks every mounted view to show [node].
+  void revealNode(JsonNode node) {
+    if (_document.nodeById(node.id) == null) return;
+    _revealTarget = node;
+    _revealVersion.value++;
+  }
+
   /// Problems found by validating the current document against [schema],
   /// in document order. Empty when no schema is set.
   List<JsonSchemaDiagnostic> get diagnostics => _diagnostics;
@@ -363,6 +407,8 @@ class JsonDocumentCore extends ChangeNotifier {
     _loadRequestGeneration++;
     _history.clear();
     _document = document;
+    // Node ids start over, so old marks would land on other nodes.
+    _marks = JsonNodeMarks.none;
     _duplicateKeyWarning = document.duplicateKeys;
     _nextNodeId = document.nextId;
     _revalidateSchema();
@@ -940,6 +986,7 @@ class JsonDocumentCore extends ChangeNotifier {
     _provisionalDiscarders.clear();
     _documentVersion.dispose();
     _metadataVersion.dispose();
+    _revealVersion.dispose();
     super.dispose();
   }
 }

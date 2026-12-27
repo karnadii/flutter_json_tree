@@ -9,6 +9,7 @@ import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_encoder.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart';
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
@@ -147,6 +148,9 @@ class JsonTreeEngine extends ChangeNotifier {
 
   /// Number of warning-severity diagnostics.
   int get warningCount => _core.warningCount;
+
+  /// How to show [node] when nodes are marked.
+  JsonNodeMark markOf(JsonNode node) => _core.markIndex.markOf(node);
 
   /// Diagnostics attached to [node] (empty for chunk rows and clean nodes).
   List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
@@ -729,6 +733,7 @@ class JsonTreeEngine extends ChangeNotifier {
       // Negative, document-independent ids: chunk rows never collide with
       // real node ids and fail `nodeById` lookups by construction.
       id: JsonNodeId(-1 - (parent.id.index * 1000003 + start)),
+      rangeFlatIndex: firstChild.flatIndex,
       arrayIndex: parent.isArray ? start : null,
       kind: parent.kind,
       value: null,
@@ -1177,7 +1182,9 @@ class JsonTreeEngine extends ChangeNotifier {
   /// Every call schedules a scroll-into-view request, even when the same node
   /// is revealed twice. If an active search hides the node (notably in filter-to-matches
   /// mode), the search is cleared and expansion restored first.
-  void revealNode(JsonNode node) {
+  ///
+  /// With [focus], the row also takes the keyboard focus.
+  void revealNode(JsonNode node, {bool focus = true}) {
     if (!_isCurrentNode(node)) return;
     var clearedSearch = false;
     if (_search.isFiltered && visibleIndexOf(node) < 0) {
@@ -1200,16 +1207,22 @@ class JsonTreeEngine extends ChangeNotifier {
       if (_search.isFiltered) _search.invalidateCollectionCache();
       _updateVisibleNodes();
     }
+    _revealTakesFocus = focus;
     _reveal.value = node.id;
     _revealVersion.value++;
     notifyListeners();
   }
+
+  /// Whether the pending [revealNode] asked for the keyboard focus.
+  bool get revealTakesFocus => _revealTakesFocus;
+  bool _revealTakesFocus = true;
 
   /// Consumes the pending reveal request.
   @internal
   JsonNodeId? takeRevealId() {
     final id = _reveal.value;
     _reveal.value = null;
+    _revealTakesFocus = true;
     return id;
   }
 

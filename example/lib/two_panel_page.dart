@@ -50,6 +50,9 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
     mode: JsonEditorMode.tree,
   );
 
+  /// Marks the differences while "Compare" is on.
+  JsonCompareController? _compare;
+
   bool _sameDocument = false;
   bool _showRight = false;
   double _split = 0.5;
@@ -66,7 +69,8 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
 
   @override
   void dispose() {
-    // The editors borrow the documents, so they go first.
+    // The comparison and the editors borrow the documents, so they go first.
+    _compare?.dispose();
     _left.editor.dispose();
     _right.editor.dispose();
     _mirror.editor.dispose();
@@ -123,7 +127,31 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
 
   void _setSameDocument(bool value) {
     if (!_finishEdits(_left) || !_finishEdits(_second)) return;
+    if (value) _setCompare(false);
     setState(() => _sameDocument = value);
+  }
+
+  void _setCompare(bool value) {
+    if (value == (_compare != null)) return;
+    if (value && !(_finishEdits(_left) && _finishEdits(_right))) return;
+    setState(() {
+      _compare?.dispose();
+      _compare = value
+          ? (JsonCompareController(left: _leftDocument, right: _rightDocument)
+              ..addListener(_showCurrentSide))
+          : null;
+    });
+    _compare?.next();
+  }
+
+  /// With one panel on screen, shows the one that has the difference.
+  void _showCurrentSide() {
+    final current = _compare?.current;
+    if (current == null || current.left != null && current.right != null) {
+      return;
+    }
+    final showRight = current.right != null;
+    if (showRight != _showRight) setState(() => _showRight = showRight);
   }
 
   Widget _panel(_Panel panel) => _PanelView(
@@ -138,12 +166,22 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       scrolledUnderElevation: 0,
-      title: const Text('Two panels'),
+      // The two switches need the room on a phone.
+      title: MediaQuery.sizeOf(context).width < 480
+          ? null
+          : const Text('Two panels'),
       bottom: const PreferredSize(
         preferredSize: Size.fromHeight(1),
         child: Divider(height: 1, thickness: 1),
       ),
       actions: [
+        FilterChip(
+          label: const Text('Compare'),
+          tooltip: 'Mark the differences between the two documents',
+          selected: _compare != null,
+          onSelected: _sameDocument ? null : _setCompare,
+        ),
+        const SizedBox(width: 8),
         FilterChip(
           label: const Text('Same document'),
           tooltip: 'Show the left document in both panels',
@@ -154,10 +192,22 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
       ],
     ),
     body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, constraints) => constraints.maxWidth >= 760
-            ? _wide(constraints.maxWidth)
-            : _narrow(),
+      child: Column(
+        children: [
+          if (_compare case final compare?)
+            JsonCompareBar(
+              controller: compare,
+              style: widget.style,
+              onClose: () => _setCompare(false),
+            ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => constraints.maxWidth >= 760
+                  ? _wide(constraints.maxWidth)
+                  : _narrow(),
+            ),
+          ),
+        ],
       ),
     ),
   );

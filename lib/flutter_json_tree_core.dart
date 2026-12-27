@@ -7,6 +7,8 @@
 /// no Flutter widget imports.
 library;
 
+export 'src/core/json_diff.dart'
+    show JsonArrayMatching, JsonDiff, JsonDiffEntry, JsonDiffKind;
 export 'src/core/json_document.dart' show JsonDocument;
 export 'src/core/json_document_change.dart'
     show JsonChangeSource, JsonDocumentChange;
@@ -36,6 +38,7 @@ export 'src/core/json_edit_validation.dart'
         JsonEditValidationSource,
         JsonEditValidator;
 export 'src/core/json_node.dart' show JsonNode, JsonNodeId, JsonNodeKind;
+export 'src/core/json_node_marks.dart' show JsonNodeMarks;
 export 'src/core/json_number.dart' show JsonNumber;
 export 'src/core/json_parser.dart'
     show kDefaultNestedJsonStringMaxLength, kMaxJsonDepth, kMaxJsonNodes;

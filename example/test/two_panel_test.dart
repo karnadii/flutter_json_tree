@@ -97,6 +97,46 @@ void main() {
     expect(editorOf(tester, 1).document.encode(), '{"a":1}');
   });
 
+  testWidgets('compares the panels and steps through differences', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tapTip(tester, 'Copy left to right');
+    await tester.tap(find.text('Compare'));
+    await tester.pumpAndSettle();
+    expect(find.text('No differences'), findsOneWidget);
+    final right = editorOf(tester, 1).document;
+    right.setValue(right.document.nodeAtPath(['name'])!.id, 'Bob');
+    await tester.pumpAndSettle();
+    expect(find.text('1 difference'), findsOneWidget);
+    await tapTip(tester, 'Next difference');
+    expect(find.text('1 of 1 differences'), findsOneWidget);
+    expect(right.marks.current, isNotNull);
+    // Both panels on one document have nothing to compare.
+    await tester.tap(find.text('Same document'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JsonCompareBar), findsNothing);
+    expect(right.marks.isEmpty, isTrue);
+  });
+
+  testWidgets('a phone switches to the panel that has the difference', (
+    tester,
+  ) async {
+    await pump(tester, width: 400);
+    await tapTip(tester, 'Copy left to right');
+    await tester.tap(find.text('Compare'));
+    await tester.pumpAndSettle();
+    final left = editorOf(tester, 0).document;
+    left.remove(left.document.nodeAtPath(['big'])!.id);
+    await tester.pumpAndSettle();
+    IndexedStack stack() => tester.widget(find.byType(IndexedStack));
+    await tester.tap(find.text('Left'));
+    await tester.pumpAndSettle();
+    expect(stack().index, 0);
+    await tapTip(tester, 'Next difference');
+    expect(stack().index, 1);
+  });
+
   testWidgets('one document in both panels stays in step', (tester) async {
     await pump(tester);
     await tester.tap(find.text('Same document'));

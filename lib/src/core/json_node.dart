@@ -107,6 +107,7 @@ final class JsonNode {
     required int rangeStart,
     required int rangeEnd,
     required String rangeLabel,
+    int? rangeFlatIndex,
     int childCount,
     int subtreeEndIndex,
     bool hasNextSibling,
@@ -187,6 +188,11 @@ final class JsonNode {
   /// Human-readable slice label such as `[0 … 99]`, or `null` for real
   /// document nodes.
   String? get rangeLabel => null;
+
+  /// Flat index of the first child this synthetic range row stands for, or
+  /// `null` for real document nodes.
+  @internal
+  int? get rangeFlatIndex => null;
 
   /// Whether this is a synthetic chunked-range row (see [rangeStart]).
   bool get isRangeChunk => rangeStart != null;
@@ -384,6 +390,7 @@ final class _JsonRangeChunkNode extends JsonNode {
     required this.rangeStart,
     required this.rangeEnd,
     required this.rangeLabel,
+    this.rangeFlatIndex,
     super.childCount,
     super.subtreeEndIndex,
     super.hasNextSibling,
@@ -399,6 +406,9 @@ final class _JsonRangeChunkNode extends JsonNode {
 
   @override
   final String rangeLabel;
+
+  @override
+  final int? rangeFlatIndex;
 }
 
 /// Whether a nested-JSON string node ([JsonNode.hasNestedJson]) originated
