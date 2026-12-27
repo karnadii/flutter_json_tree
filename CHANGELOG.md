@@ -1,101 +1,96 @@
-## Unreleased
+## 0.10.0
+
+The largest release so far: repair, compare, transform, CSV, two panels, and full keyboard editing, with exact numbers underneath.
+
+Most apps can update from 0.7.1 without changes. Renamed members keep working and show a deprecation warning. The [migration guide](MIGRATION.md#from-07-to-010) lists the names and the few changes without an old name.
+
+### Changes that can affect your app
+
+- A `switch` without a default case needs new cases for `JsonEdit` (`JsonSetRootEdit`), `JsonEditAction` (`move`, `transform`), and `JsonPathFormat` (`jsonPointer`, `jsonPointerFragment`). A `canEdit` callback gets the two new actions as well.
+- A `JsonEditorStyle` with only some parts set follows the app for the rest. See [Look](#look-and-accessibility).
+- An editable `JsonEditor.source` or `JsonCode.source` opens text that is not valid JSON in Code instead of an error page. Pass an `errorBuilder` to keep an error page.
+
+### New: whole documents
 
 - **Broken JSON can be repaired**: `repairJson(text)` in the core library turns almost-valid JSON into JSON and lists what it changed. It handles comments, missing and extra commas, single quotes, unquoted keys and text, `True` and `None`, unescaped quotes and line breaks in strings, cut-off text, mixed-up brackets, Markdown code blocks, function calls around the JSON, and one value per line. Everything that was valid keeps its text and layout.
-  - Code offers **Repair** beside its error message (`JsonCodeSession.repair()`). The result is a draft: it can be undone, and nothing changes before Apply.
-  - An editable `JsonEditor.source` or `JsonCode.source` opens text that is not valid JSON in Code instead of an error page. Pass an `errorBuilder` to keep an error page. Tree and Table offer the repair on their error page, and pasting into an empty document does too.
-  - `JsonEditorController.openText(text)` does the same for your own Open button, and `JsonCodeSession.setDraft(text)` puts any text into the editor.
-  - New strings: `repair`, `repairedOne`, `repairedTemplate`, `repairFailed`.
+  - Code offers **Repair** beside its error message (`JsonCodeSession.repair()`). The result is a draft: it can be undone, and nothing changes before Apply. Tree and Table offer it on their error page and when pasting into an empty document.
+  - `JsonEditorController.openText(text)` opens valid and broken text from your own Open button, and `JsonCodeSession.setDraft(text)` puts any text into the editor.
 - **Two documents can be compared.** `JsonDiff.between(left, right)` in the core library finds what was added, removed, and changed. Key order, whitespace, and `1` against `1.0` are no differences. Array items pair up by an id key or by content, so one insertion does not mark everything after it; `JsonArrayMatching` changes that.
-  - `JsonCompareController(left: ..., right: ...)` marks the differences in Tree, Code, and Table while both documents are edited, and `next()` and `previous()` show them on both sides.
-  - `JsonCompareBar` shows the count with buttons to step through. The two-panel sample has a Compare switch.
+  - `JsonCompareController(left: ..., right: ...)` marks the differences in Tree, Code, and Table while both documents are edited, and `next()` and `previous()` show them on both sides. `JsonCompareBar` shows the count with buttons to step through.
   - `JsonDocumentController.marks` marks any nodes in every view, for example from your own server, and `revealNode(node)` scrolls every view to a node.
-  - New colors `JsonEditorPalette.added`, `removed`, and `changed`, and strings for the bar and for screen readers.
+  - New colors `JsonEditorPalette.added`, `removed`, and `changed`.
+- **Transform** filters, sorts, and reshapes an array or object as one step that can be undone. Editable Tree and Table have it in the toolbar, and Tree in the row menu. The window builds the filter from conditions or as JSONPath, sorts by any field, also a nested one, keeps the fields you choose, and shows the result before you apply it. `JsonDocumentController.transform(id, JsonTransform(...))` does the same from code, and `showJsonTransformDialog` opens the window from your own button.
 - **JSONPath has filters, slices, and unions** and follows RFC 9535: `$.books[?@.price < 10 && @.stock]`, `$.books[1:3]`, `$['a', 'b']`, and the functions `length`, `count`, `match`, `search`, and `value`. Mistakes throw a `FormatException` that explains them and has the offset.
-- **Transform** filters, sorts, and reshapes an array or object as one step that can be undone. Editable Tree and Table have it in the toolbar, and Tree in the row menu. The window builds the filter from conditions or as JSONPath, sorts by any field, also a nested one, keeps the fields you choose, and shows the result before you apply it.
-  - `JsonTransform` with `JsonDocumentController.transform(id, transform)` does the same from code, and `showJsonTransformDialog` opens the window from your own button.
-  - `JsonEditAction.transform` lets `canEdit` refuse it. A `switch` over `JsonEditAction` needs the new case. New icon `JsonEditorIcons.transform` and labels in `JsonEditorEditStrings`.
-- **Code can apply while the user types**: `JsonCodeOptions(autoApply: true)`. After a short pause, or when the user leaves the editor, the change reaches the document, so a Tree beside it follows. Only the value that changed is edited. Each pause is one undo step, which also brings back the text as it was typed. Text that is not valid JSON waits with Revert and Repair in the toolbar.
-- When Code follows an edit made elsewhere, the caret stays at its place in the text and folds stay closed. Before, the caret went to the start and every fold opened.
 - **CSV in and out.** `const JsonCsv().encode(document)` writes an array as CSV and `decode(text)` reads it back with the same types: numbers stay exact, and text that looks like a number stays text. Nested objects become columns like `address.city`, and the separator is found by itself.
-  - `showJsonCsvImportDialog` and `showJsonCsvExportDialog` let the user choose the options and see the result first.
-  - Table has **Export CSV** in its toolbar, and Tree in the menu of an array. Pasting CSV into an empty Tree or Table, or cells of a spreadsheet into Tree, opens the import window.
-  - New icon `JsonEditorIcons.csv` and labels in `JsonEditorStrings` and `JsonEditorEditStrings`.
-- **Rows can be dragged.** In Tree a handle on the row moves it, or the whole selection, to another place, also in another object or array. In Table the row number does. `Alt` + `Up`/`Down` and Move up and Move down in the menus do the same without a pointer. Dragging scrolls at the edges, `Escape` cancels, and a move is one undo step.
-  - `JsonEditAction.move` lets `canEdit` refuse it. A `switch` over `JsonEditAction` needs the new case.
-  - `JsonMoveEdit.index` and `JsonDocumentController.move(index:)` now also place a key in an object. Before, the index was ignored there and the key went to the end.
-- **Table columns can be resized**: drag the edge of a header, double-tap it to fit the content, or press `Shift` with an arrow key on the header. `JsonTableSession.columnWidths`, `setColumnWidth`, and `setColumnWidths` read, save, and restore the widths, and `JsonTableOptions(resizableColumns: false)` turns it off.
-- **Find and replace has a preview.** A button beside Replace all lists every change with the old and the new text, marks what cannot be replaced and why, and replaces only what stays checked.
-  - `JsonPaneSession.previewReplaceAll(text)` returns the list for a window of your own, and `showJsonReplacePreviewDialog` opens the built-in one.
-  - In Table, Replace all still changes nothing when one cell cannot be replaced. The preview leaves such cells out and replaces the others.
-  - New icon `JsonEditorIcons.previewReplace`, `JsonFindBar.onPreviewReplace`, and labels in `JsonEditorEditStrings`.
-- **Durations have a picker** like dates and colors do. Text such as `PT1H30M` gets it by itself. For numbers, `durationFormat` in `JsonTreeOptions` and `JsonTableOptions` says which ones are durations and in which unit, and the picker writes the same unit back. `JsonDurationFormat.ofKey` reads the unit from keys such as `timeoutMs`.
-  - The icon says how long it is, so `5400000` reads as `1h 30m`, also in a read-only view.
-  - `JsonDurationFormat` in the core library converts between Dart's `Duration` and JSON.
-  - New icon `JsonEditorIcons.durationPicker` and labels in `JsonEditorEditStrings`.
-- **References can be picked and followed.** A string such as `#/components/schemas/Pet` gets a link icon. It opens a small Tree with a search field to pick another node, and in a read-only view it goes to the node. Both are in the menus of Tree and Table.
-  - `referenceFormat` in `JsonTreeOptions` and `JsonTableOptions` says which strings are references and how they are written: as a JSON Pointer, in a URI or not, or as JSONPath. `(_) => null` turns it off.
-  - `JsonDocument.nodeAtPointer(pointer)` finds a node by JSON Pointer (RFC 6901), and `JsonPathFormat.jsonPointer` and `jsonPointerFragment` write one, also for Copy path. A `switch` over `JsonPathFormat` needs the two new cases.
-  - New icons `JsonEditorIcons.referencePicker` and `goToReference`, and labels in `JsonEditorStrings` and `JsonEditorEditStrings`.
-- **Pages for very large objects in Tree** (`JsonTreeOptions.chunkSize`) now work with everything else:
-  - Search looks inside closed pages, counts every match, and opens the pages that have one. Before, it only saw the pages that were open. Clearing the search closes them again.
-  - The row of a page names the first and last key, such as `{entries maple … oak}`. `JsonEditorStrings.chunkRangeLabel` has the new optional parameters `firstKey` and `lastKey`.
-  - Moving a row into a closed page opens it, and selecting across a closed page includes its entries. Before, they were left out.
-  - The keyboard can stay on the row of a page: the arrow keys open it, go in, and go back out, and Copy copies its entries.
-  - Changing a value no longer rebuilds all rows, and opening a page is faster in objects with many thousand keys.
-- In Tree, going to a search match or a path in a closed part below the screen stopped before it got there.
-- A `$ref` in a JSON Schema can be percent-encoded, as in `#/$defs/whole%20number`. Before, it was reported as missing.
-- The up and down arrow keys count the hour and minute in the date and time picker.
-- Searching through `JsonCodeSession` and `JsonTableSession`, as a search bar of your own does, now scrolls to the match. Only the built-in bar did. Stepping to the only match again scrolls back to it in every pane.
-- `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
-- New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
-- The default error page names the place in the text and leaves out exception names.
+  - Table has **Export CSV** in its toolbar, and Tree in the menu of an array. Pasting CSV into an empty Tree or Table, or cells of a spreadsheet into Tree, opens the import window. `showJsonCsvImportDialog` and `showJsonCsvExportDialog` open both windows from your own buttons.
+- **Start from nothing**: an editable view of an empty document was a dead end. Tree now offers a new object, a new array, or the JSON on the clipboard (also with `Ctrl`/`Cmd`+`V`), Table offers the clipboard, and Code opens an empty editor. `JsonEditor(readOnly: false)` and `.source(source: '')` start this way. `setRoot(value)` makes a value the whole document as one step that can be undone.
 
-## 0.8.0
+### New: editing
 
-Most apps can update without changes: renamed members keep working and show a deprecation warning. The [migration guide](MIGRATION.md#from-07-to-08) lists the names and the few changes without an old name.
-
-- **Start from nothing**: an editable view of an empty document was a dead end. Tree now offers a new object, a new array, or the JSON on the clipboard (also with `Ctrl`/`Cmd`+`V`), Table offers the clipboard, and Code opens an empty editor. `JsonEditor(readOnly: false)` and `.source(source: '')` start this way.
-  - `setRoot(value)` on `JsonDocumentController` and `JsonDocument` makes a value the whole document as one step that can be undone. It is the new `JsonSetRootEdit`; a `switch` over `JsonEdit` without a default case needs one.
-  - Table keeps undo and redo within reach when the document is empty or has no table.
 - **Table from the keyboard**: arrow keys move between editable cells, also to rows and columns that are not on screen. Typing replaces a value, `F2` edits it, and the cell gets the focus back afterwards. `Ctrl`/`Cmd` with `Z`, `C`, `A`, and `D`, `Delete`, and `Escape` do what they do in Tree.
-- **Long lists of allowed values can be searched**: a schema `enum` with more than eight values opens a list with a search field in the inline editor and the edit dialog. Table cells now offer the allowed values too.
-- **One toolbar for every mode**: `JsonEditorController.activeSession` is the pane on screen as a `JsonPaneSession`: undo, redo, search, replace, and copy, without a `switch` over the mode. The three sessions implement it, and their results implement `JsonPaneResult`.
+- **Rows can be dragged.** In Tree a handle on the row moves it, or the whole selection, to another place, also in another object or array. In Table the row number does. `Alt` + `Up`/`Down` and Move up and Move down in the menus do the same without a pointer. Dragging scrolls at the edges, `Escape` cancels, and a move is one undo step. `JsonMoveEdit.index` and `JsonDocumentController.move(index:)` now also place a key in an object.
+- **Table columns can be resized**: drag the edge of a header, double-tap it to fit the content, or press `Shift` with an arrow key on the header. `JsonTableSession.columnWidths`, `setColumnWidth`, and `setColumnWidths` read, save, and restore the widths, and `JsonTableOptions(resizableColumns: false)` turns it off.
+- **Code can apply while the user types**: `JsonCodeOptions(autoApply: true)`. After a short pause, or when the user leaves the editor, the change reaches the document, so a Tree beside it follows. Only the value that changed is edited, and each pause is one undo step.
+- **Find and replace has a preview.** A button beside Replace all lists every change with the old and the new text, marks what cannot be replaced and why, and replaces only what stays checked. `JsonPaneSession.previewReplaceAll(text)` returns the list for a window of your own, and `showJsonReplacePreviewDialog` opens the built-in one.
+- **Durations have a picker** like dates and colors do. Text such as `PT1H30M` gets it by itself. For numbers, `durationFormat` in `JsonTreeOptions` and `JsonTableOptions` says which ones are durations and in which unit, and the picker writes the same unit back. `JsonDurationFormat.ofKey` reads the unit from keys such as `timeoutMs`. The icon says how long it is, so `5400000` reads as `1h 30m`, also in a read-only view.
+- **References can be picked and followed.** A string such as `#/components/schemas/Pet` gets a link icon. It opens a small Tree with a search field to pick another node, and in a read-only view it goes to the node. `referenceFormat` in the options says which strings are references and how they are written: as a JSON Pointer, in a URI or not, or as JSONPath. `(_) => null` turns it off. `JsonDocument.nodeAtPointer(pointer)` finds a node by JSON Pointer (RFC 6901).
+- **Long lists of allowed values can be searched**: a schema `enum` with more than eight values opens a list with a search field. Table cells now offer the allowed values too.
 - **Saving includes what is being typed**: `Ctrl`/`Cmd`+`S` saves when `onSave` is set. It first finishes an open edit or applies the Code draft, and saves nothing when that text is not valid. The Save button does the same. `commitEdits()` on the editor controller and the sessions does this for your own buttons.
-- **A click beside the content focuses the view**: shortcuts reached the view used before, or none. In Code, a click below the last line now moves the caret to the end; it used to do nothing, or took the focus away.
-- The Find button of Code and Table closes the find bar it opened, as in Tree. Commands that need rows are off while Tree is empty, and the fold commands while there is nothing to fold.
-- **Fold everything in Code**: the toolbar has Expand all and Collapse all, and `JsonCodeSession` has `expandAll()` and `collapseAll()`. Collapse all keeps the outermost object or array open.
-- Read-only Code keeps its folds and scroll position when you switch to another view and back, and folds stay when a pane becomes editable.
-- `JsonCodeOptions.showLineNumbers` and `enableFolding` turn off the two parts of the gutter. With both off, the text starts at the edge.
-- `JsonEditorCommand.iconOnly` keeps a toolbar command to its icon, so the others keep their labels.
-- **One name for one idea**: selection, row actions, search counters, and the mode toggle had different names per view. See the table in the [migration guide](MIGRATION.md#from-07-to-08). Old names keep working until 1.0.0 and show a deprecation warning.
+- **Fold everything in Code**: the toolbar has Expand all and Collapse all, and `JsonCodeSession` has `expandAll()` and `collapseAll()`. `JsonCodeOptions.showLineNumbers` and `enableFolding` turn off the two parts of the gutter.
+- **Pages for very large objects in Tree** (`JsonTreeOptions.chunkSize`) work with search, which counts every match and opens the pages that have one, with moving and selecting rows, and with the keyboard. The row of an object page names its first and last key, such as `{entries maple … oak}`.
+- The up and down arrow keys count the hour and minute in the date and time picker.
+
+### New: building your own editor
+
+- **One toolbar for every mode**: `JsonEditorController.activeSession` is the pane on screen as a `JsonPaneSession`: undo, redo, search, replace, and copy, without a `switch` over the mode. The three sessions implement it, and their results implement `JsonPaneResult`. The [two-panel sample](example/lib/two_panel_page.dart) builds an editor with its own bars this way.
+- **One name for one idea**: selection, row actions, search counters, and the mode toggle had different names per view. See the table in the [migration guide](MIGRATION.md#from-07-to-010). Old names keep working until 1.0.0.
   - `JsonTableOptions.enableRowSelection` is `enableSelection`, and `JsonTreeOptions.showDefaultRowActions` is `showRowActions`.
   - `JsonTableSession` uses the names of `JsonTreeSession`: `hasSelection`, `selectionCount`, `selectAll()`, `clearSelection()`, `duplicateSelected()`, `removeSelected()`, `encodeSelection()`.
   - `JsonTreeSession` uses the names of the other sessions: `searchMatchCount`, `currentSearchMatchIndex`, `setFilterToMatches()`.
   - `JsonModeToggle(viewMode:)` is `mode:`. `JsonTableOptions.onCopyValue` and `onCopyPath` give way to `onJsonCopied` and `onPathCopied`.
   - `JsonCodeDraftResult.failure` and `JsonTableEditResult.failure` need a reason. Session members that only the views call are marked internal.
-- **A partial style follows the app**: `JsonEditorStyle(metrics: ...)` used the standalone light colors even in a dark app, and `JsonEditorStyle(palette: ...)` used desktop sizes on a phone. A part left out now comes from the registered `JsonEditorTheme`, then from the app's color scheme, platform, and window width. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the old look.
-- **Value types are easier to tell apart**: with the colors of the app, booleans were drawn in the error color and numbers looked like `null`. Strings, numbers, and booleans now keep the teal, blue, and orange of the standalone palette in a tone for the background, and every syntax color clears WCAG 4.5:1. Pass `string:`, `number:`, or `boolean:` to `JsonEditorPalette.fromColorScheme` for other colors.
-- The find field of Table and Code shows a search started with `session.search(...)`.
-- Status bars give each item the width it needs and cut only the longest one when space runs out.
-- Tree applies a change of `JsonTreeOptions.format` or `JsonTreeOptions.indentWidth` without a style change.
+- `JsonEditorCommand.iconOnly` keeps a toolbar command to its icon, so the others keep their labels.
+- New icons in `JsonEditorIcons` and labels in `JsonEditorStrings` and `JsonEditorEditStrings` for all of the above. They have English defaults.
 
-## 0.7.2
+### Fixed: nothing gets lost
 
 - **Exact numbers**: numbers a Dart `num` cannot hold keep their source text. `12345678901234567890`, `1.10`, `1e2`, and `1e400` are now shown, searched, edited, copied, and saved exactly as written in every view, also on the web. Before, opening and saving a document rewrote them (`12345678901234567000.0`, `1.1`, `100.0`, `null`).
   - `JsonNode.numberText` returns the exact text. `JsonNode.value` still returns the nearest `num`.
   - `toJson(exactNumbers: true)` returns the new `JsonNumber` for numbers that would change. Without it the result is the same as before.
   - Pass a `JsonNumber('12345678901234567890')` to any edit or loader to write an exact number.
-- **Repeated keys are reported**: `{"a": 1, "a": 2}` opens as `{"a": 2}`, and until now nothing said that a value was dropped. Every view now shows a dismissible warning with the first repeated key and its line, and the Code status bar marks a key repeated while typing. `JsonDocument.duplicateKeys` lists them as `JsonDuplicateKey` for apps that want to ask before saving. New strings: `duplicateKey`, `duplicateKeyTemplate`, `duplicateKeysTemplate`.
-- **Edits survive a parent rebuild**: `JsonTree(data: {'a': 1}, readOnly: false)` threw away edits, undo history, and expansion each time its parent rebuilt, because the new map was a different instance. Data that equals the previous data, or the document reported by `onChanged`, no longer reloads. This matches what the `.source` constructors did for equal text. To reset to the original data, change the widget's `key`.
-- Owned widgets now apply `maxParseDepth` and `maxParseNodes` to later edits too, not only to the first load.
+- **Repeated keys are reported**: `{"a": 1, "a": 2}` opens as `{"a": 2}`, and until now nothing said that a value was dropped. Every view now shows a dismissible warning with the first repeated key and its line, and the Code status bar marks a key repeated while typing. `JsonDocument.duplicateKeys` lists them for apps that want to ask before saving.
+- **Edits survive a parent rebuild**: `JsonTree(data: {'a': 1}, readOnly: false)` threw away edits, undo history, and expansion each time its parent rebuilt, because the new map was a different instance. Data that equals the previous data, or the document reported by `onChanged`, no longer reloads. To reset to the original data, change the widget's `key`.
 - **Copying from read-only Code**: text dragged over several lines came out on one line, and Select all copied only the lines on screen. The read-only view now uses the same text field as the editor, so mouse, keyboard, and touch selection copy the exact text, however long the document is. Its text is announced as a read-only text field.
 - **Selecting in large Code documents**: above 240 lines the first mouse drag did nothing, and a drag could not leave the part loaded into the text field. Dragging, double and triple click, Shift+click, and scrolling while dragging now work over the whole document. The touch menu's Copy, Cut, and Select all do too.
-- Switching `JsonCode` between read-only and editable keeps the scroll position.
-- Tree text selection (`enableTextSelection`) copies each row on its own line.
 - **Folded rows stay folded after a Code edit**: Apply in Code, `setValue` on an object or array, paste over a value, and extracting a subtree gave every entry a new node id, so Tree expanded everything and lost its selection, and Table lost its place. Entries found again under the same key, or at the same place in an array, now keep their ids.
+- Tree text selection (`enableTextSelection`) copies each row on its own line.
+- Read-only Code keeps its folds and scroll position when you switch to another view and back, and when a pane becomes editable or read-only.
+- When Code follows an edit made elsewhere, the caret stays at its place in the text and folds stay closed. Before, the caret went to the start and every fold opened.
+
+### Fixed: search and focus
+
+- **A click beside the content focuses the view**: shortcuts reached the view used before, or none. In Code, a click below the last line now moves the caret to the end; it used to do nothing, or took the focus away.
+- In Tree, going to a search match or a path in a closed part below the screen stopped before it got there.
+- Searching through `JsonCodeSession` and `JsonTableSession`, as a search bar of your own does, now scrolls to the match and fills the built-in find field. Stepping to the only match again scrolls back to it in every pane.
+- The Find button of Code and Table closes the find bar it opened, as in Tree. Commands that need rows are off while Tree is empty, and the fold commands while there is nothing to fold.
 - A double click on a Tree row is recognized by the time of the clicks, so it also works while the app is busy.
-- **Screen readers read everything once**: Tree rows, the mode toggle, Table headers, and icon buttons announced their text twice, and a status bar or tooltip text became the name of the whole pane. Table cells now name their column, the Code editor and its fold buttons have a name and a role, and a Tree row with a link has an `openLink` action (new string).
+
+### Look and accessibility
+
+- **A partial style follows the app**: `JsonEditorStyle(metrics: ...)` used the standalone light colors even in a dark app, and `JsonEditorStyle(palette: ...)` used desktop sizes on a phone. A part left out now comes from the registered `JsonEditorTheme`, then from the app's color scheme, platform, and window width. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the old look.
+- **Value types are easier to tell apart**: with the colors of the app, booleans were drawn in the error color and numbers looked like `null`. Strings, numbers, and booleans now keep the teal, blue, and orange of the standalone palette in a tone for the background, and every syntax color clears WCAG 4.5:1. Pass `string:`, `number:`, or `boolean:` to `JsonEditorPalette.fromColorScheme` for other colors.
+- **Screen readers read everything once**: Tree rows, the mode toggle, Table headers, and icon buttons announced their text twice, and a status bar or tooltip text became the name of the whole pane. Table cells now name their column, the Code editor and its fold buttons have a name and a role, and a Tree row with a link has an `openLink` action.
+- Status bars give each item the width it needs and cut only the longest one when space runs out.
 - `JsonModeToggle` and menus use the app's font instead of the platform default, and the find bar's `Aa` and `.*` use `JsonEditorMetrics.fontFamily`.
+
+### Fixed: smaller things
+
+- Owned widgets apply `maxParseDepth` and `maxParseNodes` to later edits too, not only to the first load.
+- Tree applies a change of `JsonTreeOptions.format` or `JsonTreeOptions.indentWidth` without a style change.
+- A `$ref` in a JSON Schema can be percent-encoded, as in `#/$defs/whole%20number`. Before, it was reported as missing.
+- `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
+- New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
+- The default error page names the place in the text and leaves out exception names.
 
 ## 0.7.1
 

@@ -137,10 +137,10 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Align Code indentation guides with rendered whitespace, including on WebAssembly.
 - ✅ Reformat read-only Code when the indent setting changes, preserving collapsed folds.
 
-## 0.7.2 — Nothing gets lost
+## 0.7.2 — Nothing gets lost (part of 0.10.0)
 
-Fixes found in a review of the API and every view before 1.0. Compatible with
-0.7.1.
+Fixes found in a review of the API and every view before 1.0. This and the next
+two sections were never released separately; they ship together with 0.10.0.
 
 - ✅ Keep numbers exactly as written, in every view and on the web
 - ✅ Warn when a source repeats an object key
@@ -149,7 +149,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 - ✅ Keep folded and selected rows when a whole value is replaced
 - ✅ Announce every control and row once, with its name
 
-## 0.8.0 — Consistent names, empty documents, and editing polish
+## 0.8.0 — Consistent names, empty documents, and editing polish (part of 0.10.0)
 
 1. ✅ Give one name to one idea: selection, row actions, search counters, and
    the mode toggle are named differently per view today. Old names stay as
@@ -171,7 +171,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
    that follows a click. The compare view of 0.9.0 gets its place in this
    sample.
 
-## 0.9.0 — Repair, compare, and transform
+## 0.9.0 — Repair, compare, and transform (part of 0.10.0)
 
 1. ✅ Repair almost-valid JSON: comments, trailing commas, single quotes,
    unquoted keys, Python literals, cut-off text.
@@ -197,7 +197,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 
 ## 1.0.0 — Stable API commitment
 
-- ⬜ Remove the names deprecated in 0.8.0.
+- ⬜ Remove the names deprecated in 0.10.0.
 - ⬜ Verify that the sample two-panel editor and 0.10 consumer code work
   unchanged before committing to the stable API.
 

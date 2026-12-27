@@ -1,5 +1,5 @@
 name: flutter_json_tree
-version: 0.8.0
+version: 0.10.0
 description: Embeddable JSON editor and studio for Flutter with tree, code, and table views, find and replace, undo and redo, JSONPath queries, and JSON Schema validation.
 repository: https://github.com/karnadii/flutter_json_tree
 issue_tracker: https://github.com/karnadii/flutter_json_tree/issues
@@ -19,6 +19,8 @@ screenshots:
     path: screenshots/table.png
   - description: Two editors over one document, code beside a table
     path: screenshots/two-panels.png
+  - description: Two versions of a document compared side by side
+    path: screenshots/compare.png
 
 environment:
   sdk: ^3.13.0

@@ -30,6 +30,15 @@ void main() {
         fullValueBuilder: (context, details) => const SizedBox.shrink(),
         valueEditorBuilder: (context, details, defaultEditor) => defaultEditor,
         noMatchesBuilder: (context, query) => const SizedBox.shrink(),
+        durationFormat: (_) => null,
+        referenceFormat: (_) => null,
+      );
+      expect(full.copyWith().durationFormat, isNotNull);
+      expect(full.copyWith(durationFormat: () => null).durationFormat, isNull);
+      expect(full.copyWith().referenceFormat, isNotNull);
+      expect(
+        full.copyWith(referenceFormat: () => null).referenceFormat,
+        isNull,
       );
       // Omitting a parameter keeps the current value.
       expect(full.copyWith().indentWidth, 20);
@@ -96,6 +105,13 @@ void main() {
         onCopyValue: onCopy,
         onCopyPath: onCopy,
         copyIndent: '  ',
+        durationFormat: (_) => null,
+        referenceFormat: (_) => null,
+      );
+      expect(full.copyWith(durationFormat: () => null).durationFormat, isNull);
+      expect(
+        full.copyWith(referenceFormat: () => null).referenceFormat,
+        isNull,
       );
       expect(full.copyWith().targetPath, ['items', 0]);
       expect(full.copyWith().copyIndent, '  ');

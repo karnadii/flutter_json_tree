@@ -1,10 +1,14 @@
 # Migration guide
 
-## From 0.7 to 0.8
+## From 0.7 to 0.10
+
+Most apps can update without changes. (0.8 and 0.9 were never published.)
+
+### New names
 
 One idea now has one name in every view. The old names still work, show a deprecation warning, and will be removed in 1.0.0.
 
-| 0.7 | 0.8 |
+| 0.7 | 0.10 |
 |---|---|
 | `JsonTableOptions(enableRowSelection: true)` | `JsonTableOptions(enableSelection: true)`, as in `JsonTreeOptions` |
 | `JsonTreeOptions(showDefaultRowActions: false)` | `JsonTreeOptions(showRowActions: false)`, as in `JsonTableOptions` |
@@ -31,7 +35,7 @@ JsonTable.controlled(
 );
 if (table.hasRowSelection) table.removeSelectedRows();
 
-// 0.8
+// 0.10
 JsonTable.controlled(
   document: document,
   session: table,
@@ -41,9 +45,9 @@ JsonTable.controlled(
 if (table.hasSelection) table.removeSelected();
 ```
 
-Changes with no old name to fall back on:
+### Changes with no old name to fall back on
 
-- `JsonEdit` has a new kind, `JsonSetRootEdit`, for `setRoot(value)` and the first value of an empty document. A `switch` that listed every kind needs one more case, or better, a default:
+- Three types have new values: `JsonEdit` has `JsonSetRootEdit`, `JsonEditAction` has `move` and `transform`, and `JsonPathFormat` has `jsonPointer` and `jsonPointerFragment`. A `switch` that listed every one needs more cases, or better, a default:
 
   ```dart
   final label = switch (edit) {
@@ -54,6 +58,18 @@ Changes with no old name to fall back on:
   ```
 
 - A `JsonEditorStyle` follows the app for the parts it leaves out. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the light colors or desktop sizes of 0.7.
+- A `canEdit` callback also gets `JsonEditAction.move` and `transform`. One that names the actions it refuses should name these too if they are not allowed:
+
+  ```dart
+  // Values can change, but the structure stays.
+  canEdit: (node, action) =>
+      action == JsonEditAction.editValue || action == JsonEditAction.editKey,
+  ```
+
+- An editable `JsonEditor.source` or `JsonCode.source` opens text that is not valid JSON in Code, where it can be repaired. Pass an `errorBuilder` to keep an error page.
+- JSONPath filters, slices, and unions used to throw a `FormatException` and now work.
+- A number too large for a Dart `num`, such as `1e999`, is written back as it was instead of as `null`. `JsonNode.value` still returns the nearest `num`.
+- Read-only Code shows its text in one `TextField`, so that all of it can be selected and copied. Widget tests that looked for its lines with `find.text` can read the `TextField` instead.
 - `JsonCodeDraftResult.failure(...)` and `JsonTableEditResult.failure(...)` need a reason; `null` is no longer accepted.
 - `resetForNewLoad`, `clearDraft`, `targetLoadGeneration`, and `baselineLoadGeneration` on the Code and Table sessions are internal. The view calls them itself. Use `JsonCodeSession.revert()` to discard a draft.
 

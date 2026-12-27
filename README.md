@@ -118,6 +118,8 @@ Column(
 );
 ```
 
+![Two versions of an order, with the differences marked](screenshots/compare.png)
+
 Any view works on either side, editable or not, and the marks follow every edit. Dispose the comparison before the documents.
 
 `JsonDiff.between(a, b)` gives you the list of differences without a widget. Key order, whitespace, and how a number is written do not count. Array items pair up by a unique `id`, `_id`, `uuid`, or `key`, and otherwise by content; pass `JsonArrayMatching` for other keys or to pair by position.
