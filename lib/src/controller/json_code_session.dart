@@ -528,12 +528,19 @@ final class JsonCodeSession extends ChangeNotifier
   String _currentSearchSource() =>
       _searchSourceHandler?.call() ?? _draft?.text ?? _lastSearchSource ?? '';
 
+  /// Counts the steps through the matches and the changed searches, so the
+  /// mounted pane scrolls to the match whoever asked for it.
+  @internal
+  int get searchSteps => _searchSteps;
+  int _searchSteps = 0;
+
   /// Applies search [query] (and optionally [options]) immediately against
   /// the live draft source, notifying listeners on change.
   @override
   void search(String query, {JsonSearchOptions? options}) {
     final nextOptions = options ?? _searchOptions;
     if (query == _searchQuery && nextOptions == _searchOptions) return;
+    _searchSteps++;
     updateSearch(
       query: query,
       options: nextOptions,
@@ -547,6 +554,7 @@ final class JsonCodeSession extends ChangeNotifier
   @override
   void setSearchOptions(JsonSearchOptions options) {
     if (options == _searchOptions) return;
+    _searchSteps++;
     updateSearch(
       query: _searchQuery,
       options: options,
@@ -645,11 +653,10 @@ final class JsonCodeSession extends ChangeNotifier
   @override
   bool nextMatch() {
     if (_searchMatches.isEmpty) return false;
-    final next = (_currentSearchMatchIndex + 1) % _searchMatches.length;
-    if (next != _currentSearchMatchIndex) {
-      _currentSearchMatchIndex = next;
-      notifyListeners();
-    }
+    _currentSearchMatchIndex =
+        (_currentSearchMatchIndex + 1) % _searchMatches.length;
+    _searchSteps++;
+    notifyListeners();
     return true;
   }
 
@@ -658,17 +665,15 @@ final class JsonCodeSession extends ChangeNotifier
   @override
   bool previousMatch() {
     if (_searchMatches.isEmpty) return false;
-    final previous = _currentSearchMatchIndex <= 0
+    _currentSearchMatchIndex = _currentSearchMatchIndex <= 0
         ? _searchMatches.length - 1
         : _currentSearchMatchIndex - 1;
-    if (previous != _currentSearchMatchIndex) {
-      _currentSearchMatchIndex = previous;
-      notifyListeners();
-    }
+    _searchSteps++;
+    notifyListeners();
     return true;
   }
 
-  /// Makes the match at [index] active (clamped) and notifies listeners.
+  /// Makes the match at [index] active (clamped) and scrolls to it.
   void selectSearchMatch(int index) {
     if (_searchMatches.isEmpty) {
       if (_currentSearchMatchIndex != -1) {
@@ -678,8 +683,8 @@ final class JsonCodeSession extends ChangeNotifier
       return;
     }
     final clamped = index.clamp(0, _searchMatches.length - 1);
-    if (clamped == _currentSearchMatchIndex) return;
     _currentSearchMatchIndex = clamped;
+    _searchSteps++;
     notifyListeners();
   }
 

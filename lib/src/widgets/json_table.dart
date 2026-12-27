@@ -651,6 +651,7 @@ class _JsonTableState extends State<JsonTable> {
       return;
     }
     session.addListener(_onSessionChanged);
+    _seenSearchSteps = session.searchSteps;
     _sessionBinding = binding;
     final guard = _transitionGuard;
     if (guard != null) {
@@ -1084,10 +1085,17 @@ class _JsonTableState extends State<JsonTable> {
   /// Sessions notify on query/options/scope/filter/sort/target changes;
   /// selection-only notifications memoize to a no-op. Silent session
   /// writes inside the derivation never notify, so this cannot recurse.
+  /// `JsonTableSession.searchSteps` that this pane scrolled for.
+  int _seenSearchSteps = 0;
+
   void _onSessionChanged() {
     if (!mounted || _notifyingDerived || _sessionState == null) return;
     if (_document != null) _ensureDerived(_doc.document);
     _viewRevision.value++;
+    if (_seenSearchSteps != _session.searchSteps) {
+      _seenSearchSteps = _session.searchSteps;
+      _revealTableMatch();
+    }
   }
 
   /// Returns the derived snapshot for [document], recomputing only when a
@@ -1410,6 +1418,7 @@ class _JsonTableState extends State<JsonTable> {
       rethrow;
     }
     session.addListener(_onSessionChanged);
+    _seenSearchSteps = session.searchSteps;
     if (widget.initiallySearchVisible) session.setSearchVisibleSilently(true);
     _searchText.text = session.searchQuery;
     _sessionState = session;
@@ -3452,7 +3461,6 @@ class _JsonTableState extends State<JsonTable> {
                                     _clearNoticeAndMutate(
                                       () => _session.setSearchColumn(null),
                                     );
-                                    _revealTableMatch();
                                   },
                                 ),
                                 for (final column in columns)
@@ -3465,7 +3473,6 @@ class _JsonTableState extends State<JsonTable> {
                                         () =>
                                             _session.setSearchColumn(column.id),
                                       );
-                                      _revealTableMatch();
                                     },
                                   ),
                               ],
@@ -3918,22 +3925,18 @@ class _JsonTableState extends State<JsonTable> {
 
   void _onTableFindQuery(String query) {
     _clearNoticeAndMutate(() => _session.search(query));
-    _revealTableMatch();
   }
 
   void _onTableFindOptions(JsonSearchOptions options) {
     _clearNoticeAndMutate(() => _session.setSearchOptions(options));
-    _revealTableMatch();
   }
 
   void _nextTableMatch() {
     _session.nextMatch();
-    _revealTableMatch();
   }
 
   void _previousTableMatch() {
     _session.previousMatch();
-    _revealTableMatch();
   }
 
   /// Scrolls both axes to the active match's cell (runs after the build

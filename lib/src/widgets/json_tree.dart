@@ -464,6 +464,9 @@ class _JsonTreeState extends State<JsonTree> {
   bool _isReplaceExpanded = false;
   JsonNodeId? _pendingFocusId;
   JsonNodeId? _lastScrolledMatchId;
+
+  /// Steps through the matches that this pane scrolled for.
+  int _seenSearchSteps = 0;
   double? _measuredRowHeight;
   TextStyle? _measuredTextStyle;
   TextScaler? _measuredTextScaler;
@@ -1288,8 +1291,10 @@ class _JsonTreeState extends State<JsonTree> {
     final visibleIndex = matches[matchIndex];
     if (visibleIndex >= controller.visibleNodes.length) return;
     final id = controller.visibleNodes[visibleIndex].id;
-    if (id == _lastScrolledMatchId) return;
+    final steps = controller.searchSteps;
+    if (id == _lastScrolledMatchId && steps == _seenSearchSteps) return;
     _lastScrolledMatchId = id;
+    _seenSearchSteps = steps;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final current = controller.currentMatchIndex;

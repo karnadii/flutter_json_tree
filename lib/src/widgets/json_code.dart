@@ -1648,6 +1648,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       rethrow;
     }
     session.addListener(_onSessionChanged);
+    _seenSearchSteps = session.searchSteps;
     if (widget.initiallySearchVisible) session.setSearchVisibleSilently(true);
     _searchText.text = session.searchQuery;
     _sessionState = session;
@@ -2027,11 +2028,18 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     }
   }
 
+  /// `JsonCodeSession.searchSteps` that this pane scrolled for.
+  int _seenSearchSteps = 0;
+
   /// Reacts to external session changes: a draft saved into the session
   /// for the current baseline is adopted into the live editor. The
   /// widget's own saves save the live text, so they never re-adopt.
   void _onSessionChanged() {
     if (!mounted || _sessionState == null) return;
+    if (_seenSearchSteps != _session.searchSteps) {
+      _seenSearchSteps = _session.searchSteps;
+      _revealCurrentMatch();
+    }
     if (_editing) {
       final draft = _session.draft;
       final baseline = _session.baselineDocument;
@@ -2112,6 +2120,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       return;
     }
     session.addListener(_onSessionChanged);
+    _seenSearchSteps = session.searchSteps;
     _sessionBinding = binding;
     _scheduleSessionStateNotify();
   }
@@ -3199,25 +3208,21 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   void _onFindQuery(String query) {
     _session.search(query);
     _syncChromeVersions();
-    _revealCurrentMatch();
   }
 
   void _onFindOptions(JsonSearchOptions options) {
     _session.setSearchOptions(options);
     _syncChromeVersions();
-    _revealCurrentMatch();
   }
 
   void _nextFindMatch() {
     _session.nextMatch();
     _syncChromeVersions();
-    _revealCurrentMatch();
   }
 
   void _previousFindMatch() {
     _session.previousMatch();
     _syncChromeVersions();
-    _revealCurrentMatch();
   }
 
   /// Replaces the active match in the draft only (one typing-undo step).

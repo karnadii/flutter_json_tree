@@ -649,6 +649,12 @@ final class JsonTableSession extends ChangeNotifier
       ? _searchMatches[_currentSearchMatchIndex]
       : null;
 
+  /// Counts the steps through the matches and the changed searches, so the
+  /// mounted pane scrolls to the match whoever asked for it.
+  @internal
+  int get searchSteps => _searchSteps;
+  int _searchSteps = 0;
+
   /// Sets the search query (and optionally options) immediately and notifies
   /// listeners on change.
   ///
@@ -661,6 +667,7 @@ final class JsonTableSession extends ChangeNotifier
     _searchQuery = query;
     if (optionsChanged) _searchOptions = options;
     _currentSearchMatchIndex = -1;
+    _searchSteps++;
     notifyListeners();
   }
 
@@ -671,6 +678,7 @@ final class JsonTableSession extends ChangeNotifier
     if (_searchOptions == options) return;
     _searchOptions = options;
     _currentSearchMatchIndex = -1;
+    _searchSteps++;
     notifyListeners();
   }
 
@@ -690,6 +698,7 @@ final class JsonTableSession extends ChangeNotifier
     }
     _searchColumnId = columnId;
     _currentSearchMatchIndex = -1;
+    _searchSteps++;
     notifyListeners();
     return const JsonTableColumnResult.success();
   }
@@ -771,11 +780,10 @@ final class JsonTableSession extends ChangeNotifier
   @override
   bool nextMatch() {
     if (_searchMatches.isEmpty) return false;
-    final next = (_currentSearchMatchIndex + 1) % _searchMatches.length;
-    if (next != _currentSearchMatchIndex) {
-      _currentSearchMatchIndex = next;
-      notifyListeners();
-    }
+    _currentSearchMatchIndex =
+        (_currentSearchMatchIndex + 1) % _searchMatches.length;
+    _searchSteps++;
+    notifyListeners();
     return true;
   }
 
@@ -785,13 +793,11 @@ final class JsonTableSession extends ChangeNotifier
   @override
   bool previousMatch() {
     if (_searchMatches.isEmpty) return false;
-    final previous = _currentSearchMatchIndex <= 0
+    _currentSearchMatchIndex = _currentSearchMatchIndex <= 0
         ? _searchMatches.length - 1
         : _currentSearchMatchIndex - 1;
-    if (previous != _currentSearchMatchIndex) {
-      _currentSearchMatchIndex = previous;
-      notifyListeners();
-    }
+    _searchSteps++;
+    notifyListeners();
     return true;
   }
 

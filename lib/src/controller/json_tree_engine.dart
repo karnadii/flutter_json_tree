@@ -1518,16 +1518,19 @@ class JsonTreeEngine extends ChangeNotifier {
     _search.restoreCollapsedIds(_expansion.restoreCollapsedIds);
   }
 
+  /// Counts the steps through the matches, so the pane scrolls back to the
+  /// only match when the user steps again.
+  int get searchSteps => _searchSteps;
+  int _searchSteps = 0;
+
   /// Moves to the next visible match, wrapping once. Returns `false` when
   /// there is no match.
   bool nextMatch() {
     if (_search.visibleMatchIndices.isEmpty) return false;
-    final before = _search.currentMatchIndex;
     _search.nextMatch();
-    if (_search.currentMatchIndex != before) {
-      _searchVersion.value++;
-      notifyListeners();
-    }
+    _searchSteps++;
+    _searchVersion.value++;
+    notifyListeners();
     return true;
   }
 
@@ -1535,12 +1538,10 @@ class JsonTreeEngine extends ChangeNotifier {
   /// when there is no match.
   bool previousMatch() {
     if (_search.visibleMatchIndices.isEmpty) return false;
-    final before = _search.currentMatchIndex;
     _search.previousMatch();
-    if (_search.currentMatchIndex != before) {
-      _searchVersion.value++;
-      notifyListeners();
-    }
+    _searchSteps++;
+    _searchVersion.value++;
+    notifyListeners();
     return true;
   }
 
