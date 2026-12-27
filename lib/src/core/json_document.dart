@@ -441,7 +441,11 @@ final class JsonDocument {
 
   /// Evaluates a JSONPath [expression] against this document.
   ///
-  /// Throws a [FormatException] for malformed or unsupported expressions.
+  /// Follows RFC 9535, with names, indices, slices (`[1:3]`), filters
+  /// (`[?@.price < 10 && @.stock]`), several selectors (`['a', 'b']`), and
+  /// `..` for every level. No node is returned twice.
+  ///
+  /// Throws a [FormatException] that explains the mistake and its place.
   List<JsonNode> queryJsonPath(String expression) =>
       evaluateJsonPath(_nodes, expression);
 

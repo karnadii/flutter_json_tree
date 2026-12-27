@@ -178,7 +178,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 2. ✅ Build a pure-Dart structural diff for additions, removals, and changes,
    with documented array matching, then a view for two documents with next and
    previous change.
-3. ⬜ Extend JSONPath with filters, slices, and unions.
+3. ✅ Extend JSONPath with filters, slices, and unions.
 4. ⬜ Transform with a preview: filter, sort by a nested field, and pick
    fields, applied as one undoable edit.
 5. ⬜ Optional live editing in Code, without an Apply step.

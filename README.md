@@ -111,12 +111,24 @@ Any view works on either side, editable or not, and the marks follow every edit.
 
 ```dart
 final names = document.queryJsonPath(r'$.users[*].name');
+final cheap = document.queryJsonPath(r'$.books[?@.price < 10 && @.stock]');
 
 final session = editor.treeSession;
 session.search(r'^user_\d+$', options: const JsonSearchOptions(regex: true));
 session.setFilterToMatches(true);
 session.revealJsonPath(r'$.users[-1].name');
 ```
+
+JSONPath follows RFC 9535:
+
+| Selector | Finds |
+| --- | --- |
+| `$.users[0].name`, `$['a.b']` | One member or item; `[-1]` is the last |
+| `$.users[*]`, `$..name` | Every child, or the name on every level |
+| `$.users[1:3]`, `$.users[::-1]` | A slice: start, end, and step |
+| `$['a', 'b']`, `$[0, 2:4]` | Several at once |
+| `$.books[?@.price < 10 && @.stock]` | Items for which the filter is true |
+| `$..[?search(@.name, '^A')]` | Text by pattern; also `match`, `length`, `count`, and `value` |
 
 ## Theming
 
