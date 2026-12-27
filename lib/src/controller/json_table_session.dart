@@ -6,6 +6,9 @@ import '../core/json_search_options.dart';
 import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
+import 'json_pane_session.dart';
+import 'json_replace_preview.dart';
+import 'json_table_columns.dart';
 
 /// Typed identity of a column within the active Table target.
 ///
@@ -264,8 +267,8 @@ enum JsonTableEditFailure {
 
 /// Outcome of a headless Table edit action
 /// ([JsonTableSession.replaceCurrent], [JsonTableSession.replaceAll],
-/// [JsonTableSession.duplicateSelectedRows],
-/// [JsonTableSession.removeSelectedRows]).
+/// [JsonTableSession.duplicateSelected],
+/// [JsonTableSession.removeSelected]).
 ///
 /// On success, [failure] is `null` and [count] is the number of text
 /// occurrences replaced (find-and-replace) or rows affected
@@ -273,7 +276,7 @@ enum JsonTableEditFailure {
 /// is `0`, and [message] carries the localized detail the mounted pane
 /// surfaced in its notice strip when there is one.
 @immutable
-final class JsonTableEditResult {
+final class JsonTableEditResult implements JsonPaneResult {
   /// A successful action affecting [count] occurrences/rows.
   const JsonTableEditResult.success({
     this.count = 0,
@@ -284,19 +287,21 @@ final class JsonTableEditResult {
 
   /// A failed action with the given [failure] reason.
   const JsonTableEditResult.failure(
-    this.failure, {
+    JsonTableEditFailure this.failure, {
     this.count = 0,
     this.message,
     this.editResult,
   }) : succeeded = false;
 
   /// Whether the action succeeded.
+  @override
   final bool succeeded;
 
   /// Why the action failed, or `null` on success.
   final JsonTableEditFailure? failure;
 
   /// Number of replaced occurrences or affected rows (`0` on failure).
+  @override
   final int count;
 
   /// Localized detail for [failure], when available.
@@ -304,6 +309,7 @@ final class JsonTableEditResult {
 
   /// The document edit result for applied batches and rejections, or
   /// `null`.
+  @override
   final JsonEditResult? editResult;
 
   @override
@@ -346,10 +352,10 @@ final class JsonTableEditResult {
 /// session when none is supplied; `JsonEditorController` keeps one lazy
 /// session for its table mode.
 ///
-/// The session also carries the headless actions ([encodeSelectedRows],
+/// The session also carries the headless actions ([encodeSelection],
 /// [copyTargetText], [encodeActiveRow], [activeRowId] / [setActiveRow],
-/// [replaceCurrent], [replaceAll], [duplicateSelectedRows],
-/// [removeSelectedRows], [selectAllDisplayedRows], and the status
+/// [replaceCurrent], [replaceAll], [duplicateSelected],
+/// [removeSelected], [selectAll], and the status
 /// getters [formattedTargetPath] / [rowCount] / [displayedRowCount]) so
 /// an app can hide every built-in bar and drive the pane from its own UI
 /// with a `ListenableBuilder`; the mounted pane registers the handlers
@@ -358,7 +364,7 @@ final class JsonTableEditResult {
 /// actions return a [JsonTableEditFailure.notMounted] failure (see
 /// [isMounted]).
 final class JsonTableSession extends ChangeNotifier
-    implements JsonBoundSession {
+    implements JsonPaneSession, JsonBoundSession {
   /// Creates a session bound to [document] for life.
   ///
   /// The session adopts [document]'s load generation changes (a fresh load
@@ -379,6 +385,7 @@ final class JsonTableSession extends ChangeNotifier
   JsonPaneBinding? _activeBinding;
 
   /// The document controller this session is bound to.
+  @override
   JsonDocumentController get documentController => _documentController;
 
   /// Whether this session has been disposed.
@@ -555,6 +562,7 @@ final class JsonTableSession extends ChangeNotifier
   bool get sortAscending => _sortAscending;
 
   /// Load generation the target was chosen in.
+  @internal
   int? get targetLoadGeneration => _targetLoadGeneration;
 
   /// Identity of the document controller the target, sort, and row
@@ -598,12 +606,15 @@ final class JsonTableSession extends ChangeNotifier
   int _currentSearchMatchIndex = -1;
 
   /// Whether a `JsonTable` pane is currently mounted for this session.
+  @override
   bool get isMounted => _activeBinding != null;
 
   /// Current Table search query (per pane; never shared with tree/code).
+  @override
   String get searchQuery => _searchQuery;
 
   /// Current Table search options.
+  @override
   JsonSearchOptions get searchOptions => _searchOptions;
 
   /// Search scope column ID, or `null` for all displayed columns.
@@ -613,9 +624,11 @@ final class JsonTableSession extends ChangeNotifier
   bool get filterToMatches => _filterToMatches;
 
   /// Whether the Find panel is shown for this pane.
+  @override
   bool get searchVisible => _searchVisible;
 
   /// Invalid-pattern message for the current search, or `null`.
+  @override
   String? get searchError => _searchError.isEmpty ? null : _searchError;
 
   /// Current matches in displayed-row-then-column order.
@@ -623,9 +636,11 @@ final class JsonTableSession extends ChangeNotifier
       List<JsonTableSearchMatch>.unmodifiable(_searchMatches);
 
   /// Number of current matches.
+  @override
   int get searchMatchCount => _searchMatches.length;
 
   /// Index of the active match, or `-1` when there is none.
+  @override
   int get currentSearchMatchIndex => _currentSearchMatchIndex;
 
   /// The active match, or `null` when there is none.
@@ -635,26 +650,36 @@ final class JsonTableSession extends ChangeNotifier
       ? _searchMatches[_currentSearchMatchIndex]
       : null;
 
+  /// Counts the steps through the matches and the changed searches, so the
+  /// mounted pane scrolls to the match whoever asked for it.
+  @internal
+  int get searchSteps => _searchSteps;
+  int _searchSteps = 0;
+
   /// Sets the search query (and optionally options) immediately and notifies
   /// listeners on change.
   ///
   /// The mounted pane rederives matches synchronously; the active match
   /// resets to the first match on a query or option change.
+  @override
   void search(String query, {JsonSearchOptions? options}) {
     final optionsChanged = options != null && options != _searchOptions;
     if (query == _searchQuery && !optionsChanged) return;
     _searchQuery = query;
     if (optionsChanged) _searchOptions = options;
     _currentSearchMatchIndex = -1;
+    _searchSteps++;
     notifyListeners();
   }
 
   /// Sets the search options, preserving the current query, and notifies
   /// listeners on change.
+  @override
   void setSearchOptions(JsonSearchOptions options) {
     if (_searchOptions == options) return;
     _searchOptions = options;
     _currentSearchMatchIndex = -1;
+    _searchSteps++;
     notifyListeners();
   }
 
@@ -674,12 +699,14 @@ final class JsonTableSession extends ChangeNotifier
     }
     _searchColumnId = columnId;
     _currentSearchMatchIndex = -1;
+    _searchSteps++;
     notifyListeners();
     return const JsonTableColumnResult.success();
   }
 
   /// Clears the search query, matches, and active match index while keeping
   /// the current search options and scope.
+  @override
   void clearSearch() {
     final changed =
         _searchQuery.isNotEmpty ||
@@ -702,6 +729,7 @@ final class JsonTableSession extends ChangeNotifier
   }
 
   /// Sets Find-panel visibility and notifies listeners on change.
+  @override
   void setSearchVisible(bool visible) {
     if (_searchVisible == visible) return;
     _searchVisible = visible;
@@ -750,28 +778,27 @@ final class JsonTableSession extends ChangeNotifier
   /// Moves to the next match (wrapping once) and notifies listeners.
   ///
   /// Returns `false` when there is no match; otherwise `true`.
+  @override
   bool nextMatch() {
     if (_searchMatches.isEmpty) return false;
-    final next = (_currentSearchMatchIndex + 1) % _searchMatches.length;
-    if (next != _currentSearchMatchIndex) {
-      _currentSearchMatchIndex = next;
-      notifyListeners();
-    }
+    _currentSearchMatchIndex =
+        (_currentSearchMatchIndex + 1) % _searchMatches.length;
+    _searchSteps++;
+    notifyListeners();
     return true;
   }
 
   /// Moves to the previous match (wrapping once) and notifies listeners.
   ///
   /// Returns `false` when there is no match; otherwise `true`.
+  @override
   bool previousMatch() {
     if (_searchMatches.isEmpty) return false;
-    final previous = _currentSearchMatchIndex <= 0
+    _currentSearchMatchIndex = _currentSearchMatchIndex <= 0
         ? _searchMatches.length - 1
         : _currentSearchMatchIndex - 1;
-    if (previous != _currentSearchMatchIndex) {
-      _currentSearchMatchIndex = previous;
-      notifyListeners();
-    }
+    _searchSteps++;
+    notifyListeners();
     return true;
   }
 
@@ -817,10 +844,10 @@ final class JsonTableSession extends ChangeNotifier
       _selectedRowIdsSnapshot ??= Set<JsonNodeId>.unmodifiable(_selectedRowIds);
 
   /// Number of selected rows.
-  int get selectedRowCount => _selectedRowIds.length;
+  int get selectionCount => _selectedRowIds.length;
 
   /// Whether any row is selected.
-  bool get hasRowSelection => _selectedRowIds.isNotEmpty;
+  bool get hasSelection => _selectedRowIds.isNotEmpty;
 
   /// Anchor row id for Shift-click ranges, or `null`.
   JsonNodeId? get selectionAnchorId => _selectionAnchorId;
@@ -880,7 +907,7 @@ final class JsonTableSession extends ChangeNotifier
   }
 
   /// Clears the row selection and anchor and notifies listeners.
-  void clearRowSelection() {
+  void clearSelection() {
     if (_selectedRowIds.isEmpty && _selectionAnchorId == null) return;
     _selectedRowIds.clear();
     _selectionAnchorId = null;
@@ -951,15 +978,17 @@ final class JsonTableSession extends ChangeNotifier
   // methods. When no pane is mounted for this session the encode
   // getters return `null`, the edit actions return a
   // [JsonTableEditFailure.notMounted] failure, and
-  // [selectAllDisplayedRows] is a no-op.
+  // [selectAll] is a no-op.
   // ---------------------------------------------------------------------
 
   String? Function({String? indent})? _encodeSelectedRowsHandler;
   String? Function({String? indent})? _encodeActiveRowHandler;
   String? Function()? _copyTargetTextHandler;
+  bool Function()? _commitEditsHandler;
   JsonTableTargetResult Function(List<Object> path)? _selectTargetHandler;
   JsonTableEditResult Function(String)? _replaceCurrentHandler;
   JsonTableEditResult Function(String)? _replaceAllHandler;
+  JsonReplacePreview Function(String)? _previewReplaceHandler;
   JsonTableEditResult Function()? _duplicateSelectedRowsHandler;
   JsonTableEditResult Function()? _removeSelectedRowsHandler;
   void Function()? _selectAllDisplayedRowsHandler;
@@ -976,15 +1005,17 @@ final class JsonTableSession extends ChangeNotifier
   /// binding intact.
   @internal
   JsonPaneBinding registerHeadlessHandlers({
-    required String? Function({String? indent}) encodeSelectedRows,
+    required String? Function({String? indent}) encodeSelection,
     required String? Function({String? indent}) encodeActiveRow,
     required String? Function() copyTargetText,
+    required bool Function() commitEdits,
     required JsonTableTargetResult Function(List<Object> path) selectTarget,
     required JsonTableEditResult Function(String) replaceCurrent,
     required JsonTableEditResult Function(String) replaceAll,
-    required JsonTableEditResult Function() duplicateSelectedRows,
-    required JsonTableEditResult Function() removeSelectedRows,
-    required void Function() selectAllDisplayedRows,
+    required JsonReplacePreview Function(String) previewReplace,
+    required JsonTableEditResult Function() duplicateSelected,
+    required JsonTableEditResult Function() removeSelected,
+    required void Function() selectAll,
     required JsonTableEditResult Function({required bool redo}) undo,
     required bool Function() canUndo,
     required bool Function() canRedo,
@@ -998,15 +1029,17 @@ final class JsonTableSession extends ChangeNotifier
         'Create a separate JsonTableSession for each mounted pane.',
       );
     }
-    _encodeSelectedRowsHandler = encodeSelectedRows;
+    _encodeSelectedRowsHandler = encodeSelection;
     _encodeActiveRowHandler = encodeActiveRow;
     _copyTargetTextHandler = copyTargetText;
+    _commitEditsHandler = commitEdits;
     _selectTargetHandler = selectTarget;
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
-    _duplicateSelectedRowsHandler = duplicateSelectedRows;
-    _removeSelectedRowsHandler = removeSelectedRows;
-    _selectAllDisplayedRowsHandler = selectAllDisplayedRows;
+    _previewReplaceHandler = previewReplace;
+    _duplicateSelectedRowsHandler = duplicateSelected;
+    _removeSelectedRowsHandler = removeSelected;
+    _selectAllDisplayedRowsHandler = selectAll;
     _undoHandler = undo;
     _canUndoHandler = canUndo;
     _canRedoHandler = canRedo;
@@ -1017,9 +1050,11 @@ final class JsonTableSession extends ChangeNotifier
       _encodeSelectedRowsHandler = null;
       _encodeActiveRowHandler = null;
       _copyTargetTextHandler = null;
+      _commitEditsHandler = null;
       _selectTargetHandler = null;
       _replaceCurrentHandler = null;
       _replaceAllHandler = null;
+      _previewReplaceHandler = null;
       _duplicateSelectedRowsHandler = null;
       _removeSelectedRowsHandler = null;
       _selectAllDisplayedRowsHandler = null;
@@ -1038,19 +1073,20 @@ final class JsonTableSession extends ChangeNotifier
   /// produces multiline zero-indent JSON; spaces indent. The built-in
   /// Copy action uses [copyTargetText] with the pane's configured
   /// `JsonTableOptions.copyIndent`.
-  String? encodeSelectedRows({String? indent}) =>
+  String? encodeSelection({String? indent}) =>
       _encodeSelectedRowsHandler?.call(indent: indent);
 
   /// Encodes the active row (see [activeRowId]) as JSON, or `null` when no
   /// active row is currently displayed or no pane is mounted. [indent]
-  /// follows [encodeSelectedRows]: omitted/null compact, empty string
+  /// follows [encodeSelection]: omitted/null compact, empty string
   /// multiline zero-indent, spaces indent.
   String? encodeActiveRow({String? indent}) =>
       _encodeActiveRowHandler?.call(indent: indent);
 
-  /// The text the built-in toolbar Copy copies: [encodeSelectedRows]
+  /// The text the built-in toolbar Copy copies: [encodeSelection]
   /// when any displayed rows are selected, else [encodeActiveRow],
   /// else `null` (Copy disabled — never a document-order fallback).
+  @override
   String? copyTargetText() => _copyTargetTextHandler?.call();
 
   /// Replaces the active search match's cell as one atomic edit and
@@ -1060,6 +1096,7 @@ final class JsonTableSession extends ChangeNotifier
   /// `canEdit`, and value-typing checks: a denied, stale, or invalid
   /// cell changes nothing and surfaces through the result (and the
   /// mounted pane's notice strip).
+  @override
   JsonTableEditResult replaceCurrent(String replacement) =>
       _replaceCurrentHandler?.call(replacement) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
@@ -1069,19 +1106,31 @@ final class JsonTableSession extends ChangeNotifier
   /// This is the find bar's Replace all action: every cell is checked
   /// against a snapshot first, so any denied/invalid cell rolls the
   /// whole batch back.
+  @override
   JsonTableEditResult replaceAll(String replacement) =>
       _replaceAllHandler?.call(replacement) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
 
+  /// What a find-and-replace of every match would change.
+  ///
+  /// Unlike [replaceAll], which changes nothing when one cell cannot be
+  /// replaced, applying the preview leaves such cells out.
+  @override
+  JsonReplacePreview previewReplaceAll(String replacement) =>
+      _previewReplaceHandler?.call(replacement) ??
+      emptyReplacePreview(
+        const JsonTableEditResult.failure(JsonTableEditFailure.notMounted),
+      );
+
   /// Duplicates every selected displayed row as one atomic edit (the
   /// selection bar's Duplicate action).
-  JsonTableEditResult duplicateSelectedRows() =>
+  JsonTableEditResult duplicateSelected() =>
       _duplicateSelectedRowsHandler?.call() ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
 
   /// Removes every selected displayed row as one atomic edit and
   /// clears the row selection (the selection bar's Remove action).
-  JsonTableEditResult removeSelectedRows() =>
+  JsonTableEditResult removeSelected() =>
       _removeSelectedRowsHandler?.call() ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
 
@@ -1091,23 +1140,60 @@ final class JsonTableSession extends ChangeNotifier
   /// A no-op when row selection is disabled in the mounted pane or no
   /// pane is mounted. (The header checkbox's select-all toggle routes
   /// through this method when not every displayed row is selected.)
-  void selectAllDisplayedRows() => _selectAllDisplayedRowsHandler?.call();
+  void selectAll() => _selectAllDisplayedRowsHandler?.call();
+
+  /// The old name of [selectionCount].
+  @Deprecated('Use selectionCount. Will be removed in 1.0.0.')
+  int get selectedRowCount => selectionCount;
+
+  /// The old name of [hasSelection].
+  @Deprecated('Use hasSelection. Will be removed in 1.0.0.')
+  bool get hasRowSelection => hasSelection;
+
+  /// The old name of [clearSelection].
+  @Deprecated('Use clearSelection. Will be removed in 1.0.0.')
+  void clearRowSelection() => clearSelection();
+
+  /// The old name of [selectAll].
+  @Deprecated('Use selectAll. Will be removed in 1.0.0.')
+  void selectAllDisplayedRows() => selectAll();
+
+  /// The old name of [encodeSelection].
+  @Deprecated('Use encodeSelection. Will be removed in 1.0.0.')
+  String? encodeSelectedRows({String? indent}) =>
+      encodeSelection(indent: indent);
+
+  /// The old name of [duplicateSelected].
+  @Deprecated('Use duplicateSelected. Will be removed in 1.0.0.')
+  JsonTableEditResult duplicateSelectedRows() => duplicateSelected();
+
+  /// The old name of [removeSelected].
+  @Deprecated('Use removeSelected. Will be removed in 1.0.0.')
+  JsonTableEditResult removeSelectedRows() => removeSelected();
 
   /// Whether document history can be undone through this pane.
+  @override
   bool get canUndo => _canUndoHandler?.call() ?? false;
 
   /// Whether document history can be redone through this pane.
+  @override
   bool get canRedo => _canRedoHandler?.call() ?? false;
+
+  /// Commits an open cell; `false` when its value is not accepted.
+  @override
+  bool commitEdits() => _commitEditsHandler?.call() ?? true;
 
   /// Undoes the last shared document edit through this pane.
   ///
   /// Fails with `notMounted`, `readOnly`, `permissionRestricted`,
   /// `nothingToUndo`, or `cellEditOpen` without changing the document.
+  @override
   JsonTableEditResult undo() =>
       _undoHandler?.call(redo: false) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
 
   /// Redoes the last undone shared document edit through this pane.
+  @override
   JsonTableEditResult redo() =>
       _undoHandler?.call(redo: true) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
@@ -1187,6 +1273,55 @@ final class JsonTableSession extends ChangeNotifier
     _sortAscending = nextAscending;
     notifyListeners();
     return const JsonTableColumnResult.success();
+  }
+
+  final Map<String, double> _columnWidths = {};
+
+  /// Widths of the columns that were resized, by [JsonTableColumn.label].
+  ///
+  /// The other columns have the width of `JsonTableOptions.columnWidth`.
+  /// Widths stay when the target or the document changes, so columns with the
+  /// same name keep them. Save them to restore the layout later with
+  /// [setColumnWidths].
+  Map<String, double> get columnWidths => Map.unmodifiable(_columnWidths);
+
+  /// The width the column called [label] was given, or `null`.
+  @internal
+  double? columnWidthOf(String label) => _columnWidths[label];
+
+  /// Makes the column called [label] this wide, or gives it the width of the
+  /// options again with `null`.
+  ///
+  /// The width is limited to what a user can drag it to.
+  void setColumnWidth(String label, double? width) {
+    final next = width == null ? null : _validColumnWidth(width);
+    if (_columnWidths[label] == next) return;
+    if (next == null) {
+      _columnWidths.remove(label);
+    } else {
+      _columnWidths[label] = next;
+    }
+    notifyListeners();
+  }
+
+  /// Replaces every width in [columnWidths]; an empty map resets them.
+  void setColumnWidths(Map<String, double> widths) {
+    final next = {
+      for (final MapEntry(:key, :value) in widths.entries)
+        key: _validColumnWidth(value),
+    };
+    if (mapEquals(next, _columnWidths)) return;
+    _columnWidths
+      ..clear()
+      ..addAll(next);
+    notifyListeners();
+  }
+
+  static double _validColumnWidth(double width) {
+    if (!width.isFinite || width <= 0) {
+      throw ArgumentError.value(width, 'width', 'must be finite and positive');
+    }
+    return width.clamp(kMinJsonTableColumnWidth, kMaxJsonTableColumnWidth);
   }
 
   /// Applies a resolved target selection from the mounted pane and notifies
@@ -1282,6 +1417,7 @@ final class JsonTableSession extends ChangeNotifier
   /// Clears the target, sort, row selection, and stale search matches.
   /// The search query/options/scope/filter preferences are kept and
   /// recomputed against the new document by the mounted widget.
+  @internal
   void resetForNewLoad() {
     if (_resetForNewLoadState()) notifyListeners();
   }

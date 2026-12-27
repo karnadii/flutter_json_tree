@@ -50,6 +50,7 @@ class JsonFindBar extends StatefulWidget {
     this.onReplaceExpandedChanged,
     this.onReplace,
     this.onReplaceAll,
+    this.onPreviewReplace,
     this.canReplace = false,
     this.canReplaceAll = false,
     this.hintText,
@@ -120,6 +121,11 @@ class JsonFindBar extends StatefulWidget {
 
   /// Replaces every match; returns the replaced count.
   final JsonFindReplaceAction? onReplaceAll;
+
+  /// Shows what replacing every match with the given text would change.
+  ///
+  /// When `null`, the bar has no preview button.
+  final ValueChanged<String>? onPreviewReplace;
 
   /// Whether replacing the current match is available right now.
   final bool canReplace;
@@ -206,6 +212,10 @@ class _JsonFindBarState extends State<JsonFindBar> {
   bool _hasReplaceText = false;
   bool _replaceExpanded = false;
 
+  /// The query this bar last sent, to tell a search started elsewhere (such
+  /// as `session.search`) from the echo of its own.
+  late String _sentQuery = widget.query;
+
   JsonEditorStrings get _resolvedStrings =>
       widget.strings ??
       Localizations.of<JsonEditorStrings>(context, JsonEditorStrings) ??
@@ -219,6 +229,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
     super.initState();
     _ownsText = widget.textController == null;
     _text = widget.textController ?? TextEditingController(text: widget.query);
+    if (_text.text != widget.query) _showQuery();
     _ownsFocus = widget.focusNode == null;
     _focus = widget.focusNode ?? FocusNode(debugLabel: 'JsonFindBar');
     _hasFocus = _focus.hasFocus;
@@ -274,12 +285,24 @@ class _JsonFindBarState extends State<JsonFindBar> {
     if (!widget.enableReplace && _replaceExpanded) {
       _replaceExpanded = false;
     }
-    if (_text.text != widget.query && !_focus.hasFocus) {
-      _text.value = TextEditingValue(
-        text: widget.query,
-        selection: TextSelection.collapsed(offset: widget.query.length),
-      );
+    final startedElsewhere =
+        widget.query != old.query && widget.query != _sentQuery;
+    if (_text.text != widget.query && (!_focus.hasFocus || startedElsewhere)) {
+      _showQuery();
     }
+  }
+
+  void _showQuery() {
+    _sentQuery = widget.query;
+    _text.value = TextEditingValue(
+      text: widget.query,
+      selection: TextSelection.collapsed(offset: widget.query.length),
+    );
+  }
+
+  void _sendQuery(String query) {
+    _sentQuery = query;
+    widget.onQueryChanged(query);
   }
 
   @override
@@ -315,7 +338,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
 
   void _clear() {
     _text.clear();
-    widget.onQueryChanged('');
+    _sendQuery('');
   }
 
   void _setReplaceExpanded(bool value, {bool moveFocus = true}) {
@@ -345,11 +368,16 @@ class _JsonFindBarState extends State<JsonFindBar> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    // `Ctrl`/`Cmd`+`Enter` confirms the window or draft around the bar.
+    if (keyboard.isControlPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.f3) {
-      if (HardwareKeyboard.instance.isShiftPressed) {
+      if (keyboard.isShiftPressed) {
         widget.onPreviousMatch();
       } else {
         widget.onNextMatch();
@@ -495,7 +523,8 @@ class _JsonFindBarState extends State<JsonFindBar> {
                     child: Text(
                       label,
                       style: TextStyle(
-                        fontFamily: 'monospace',
+                        fontFamily: style.metrics.fontFamily,
+                        fontFamilyFallback: style.metrics.fontFamilyFallback,
                         fontSize: size * 0.85,
                         fontWeight: FontWeight.w600,
                         height: 1.0,
@@ -635,7 +664,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
                         controller: _text,
                         focusNode: _focus,
                         cursorColor: accent,
-                        onChanged: widget.onQueryChanged,
+                        onChanged: _sendQuery,
                         decoration: InputDecoration(
                           border: InputBorder.none,
                           hintText: widget.hintText ?? strings.searchHint,
@@ -765,6 +794,19 @@ class _JsonFindBarState extends State<JsonFindBar> {
               onPressed: widget.canReplaceAll ? _performReplaceAll : null,
               style: style,
             ),
+            if (widget.onPreviewReplace case final preview?) ...[
+              const SizedBox(width: 4),
+              JsonEditorIconButton(
+                key: const ValueKey('jsonFindPreviewReplace'),
+                icon: style.icons.previewReplace,
+                tooltip: strings.edit.previewReplace,
+                size: barSize,
+                onPressed: widget.totalMatches > 0
+                    ? () => preview(_replace.text)
+                    : null,
+                style: style,
+              ),
+            ],
           ],
         );
 

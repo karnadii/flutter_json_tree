@@ -747,7 +747,7 @@ void main() {
             document: document,
             session: session,
             readOnly: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -814,7 +814,7 @@ void main() {
             document: document,
             session: session,
             readOnly: true,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -840,7 +840,7 @@ void main() {
       expect(session.sortAscending, isTrue);
       expect(session.searchColumnId, isNull);
       expect(session.activeRowId, isNull);
-      expect(session.selectedRowCount, 0);
+      expect(session.selectionCount, 0);
       expect(session.searchQuery, '3');
       expect(session.searchMatchCount, 0);
       expect(

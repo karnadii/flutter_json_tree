@@ -1,8 +1,8 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../core/json_csv.dart';
+import '../core/json_decoder.dart';
 import '../core/json_document.dart';
 import '../core/json_edit_validation.dart';
 
@@ -39,7 +39,7 @@ class _ClipboardMemo {
   /// Decodes the entries, at paste time rather than at copy time.
   List<JsonTreeClipboardEntry> decodeEntries() => [
     for (final entry in entries)
-      (key: entry.key, value: jsonDecode(entry.encodedJson)),
+      (key: entry.key, value: decodeJson(entry.encodedJson)),
   ];
 }
 
@@ -99,6 +99,30 @@ class JsonTreeClipboardPayload {
   /// Set when the text is valid JSON but exceeds the document limits. In that
   /// case [entries] is empty and nothing must be pasted.
   final JsonEditErrorCode? errorCode;
+
+  /// Whether [text] holds cells copied from a spreadsheet, which come as
+  /// lines with tabs.
+  bool get isSpreadsheet =>
+      !fromMemo &&
+      errorCode == null &&
+      entries.length == 1 &&
+      identical(entries.single.value, text) &&
+      text.contains('\t') &&
+      JsonCsv.detectDelimiter(text) == '\t' &&
+      JsonCsv.looksLikeTable(text);
+
+  /// The payload for the [rows] read from [text], as one array or
+  /// [asItems] of the array they go into.
+  JsonTreeClipboardPayload withRows(
+    List<Object?> rows, {
+    required bool asItems,
+  }) => JsonTreeClipboardPayload(
+    text: text,
+    entries: asItems
+        ? [for (final row in rows) (key: null, value: row)]
+        : [(key: null, value: rows)],
+    fromMemo: false,
+  );
 }
 
 /// Reads the system clipboard and resolves it into pasteable entries.
@@ -198,14 +222,14 @@ Future<JsonTreeClipboardPayload?> readJsonTreeClipboard({
 ({Object? value, JsonEditErrorCode? limitError}) _parseClipboardJson(
   ({String text, int maxDepth, int maxNodes}) request,
 ) {
-  final decoded = jsonDecode(request.text);
+  final decoded = decodeJson(request.text);
   try {
     return (
       value: JsonDocument.fromValue(
         decoded,
         maxDepth: request.maxDepth,
         maxNodes: request.maxNodes,
-      ).toJson(),
+      ).toJson(exactNumbers: true),
       limitError: null,
     );
   } on FormatException catch (error) {

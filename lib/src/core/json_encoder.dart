@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import 'json_node.dart';
+import 'json_number.dart';
 
 /// Encodes [node] (and, for collections, its whole subtree) as JSON.
 ///
@@ -72,6 +73,71 @@ String encodeJsonArray(
   if (indent != null) buffer.write('\n');
   buffer.write(']');
   return buffer.toString();
+}
+
+/// Encodes a Dart JSON [value] like `jsonEncode`, writing each [JsonNumber]
+/// exactly.
+///
+/// [indent] formats the output the same way as [encodeJsonNode]. [value] must
+/// be acyclic, as decoded JSON always is. Encoding is iterative, so nesting
+/// depth never consumes the call stack.
+@internal
+String encodeJsonValue(Object? value, {String? indent}) {
+  final buffer = StringBuffer();
+  final stack = <_ValueFrame>[];
+  final prefixes = <String>['\n'];
+
+  void newline(int depth) {
+    if (indent == null) return;
+    while (prefixes.length <= depth) {
+      prefixes.add('${prefixes.last}$indent');
+    }
+    buffer.write(prefixes[depth]);
+  }
+
+  void write(Object? current) {
+    if (current is Map) {
+      buffer.write('{');
+      stack.add(_ValueFrame(entries: current.entries.iterator, isObject: true));
+    } else if (current is List) {
+      buffer.write('[');
+      stack.add(_ValueFrame(entries: current.iterator, isObject: false));
+    } else {
+      _writePrimitive(buffer, current);
+    }
+  }
+
+  write(value);
+  while (stack.isNotEmpty) {
+    final frame = stack.last;
+    if (!frame.entries.moveNext()) {
+      stack.removeLast();
+      if (!frame.first) newline(stack.length);
+      buffer.write(frame.isObject ? '}' : ']');
+      continue;
+    }
+    if (!frame.first) buffer.write(',');
+    frame.first = false;
+    newline(stack.length);
+    final current = frame.entries.current;
+    if (frame.isObject) {
+      final entry = current! as MapEntry<Object?, Object?>;
+      _writeJsonString(buffer, '${entry.key}');
+      buffer.write(indent == null ? ':' : ': ');
+      write(entry.value);
+    } else {
+      write(current);
+    }
+  }
+  return buffer.toString();
+}
+
+class _ValueFrame {
+  _ValueFrame({required this.entries, required this.isObject});
+
+  final Iterator<Object?> entries;
+  final bool isObject;
+  bool first = true;
 }
 
 void _rejectClosingBracket(JsonNode node) {
@@ -162,7 +228,7 @@ void _write(
           );
           return;
         }
-        _writePrimitive(target, current.value);
+        _writePrimitive(target, current.exactValue);
         return;
     }
   }
@@ -250,6 +316,8 @@ void _writePrimitive(StringBuffer buffer, Object? value) {
   } else if (value is num) {
     // JSON has no representation for NaN/Infinity; follow JS convention.
     buffer.write(value.isFinite ? value : 'null');
+  } else if (value is JsonNumber) {
+    buffer.write(value.source);
   } else if (value is String) {
     _writeJsonString(buffer, value);
   } else {

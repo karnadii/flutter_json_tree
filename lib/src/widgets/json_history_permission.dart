@@ -64,6 +64,9 @@ bool historyEditAllowed({
       );
     case JsonSetValueEdit(:final targetId):
       return allowed(targetId, JsonEditAction.editValue);
+    case JsonSetRootEdit():
+      final root = restored.root ?? current.root;
+      return root != null && allowed(root.id, JsonEditAction.editValue);
     case JsonRenameKeyEdit(:final targetId):
       return allowed(targetId, JsonEditAction.editKey);
     case JsonInsertEdit(:final parentId):
@@ -76,6 +79,11 @@ bool historyEditAllowed({
       final parent = removed == null ? null : restored.parentOf(removed);
       return parent != null && allowed(parent.id, JsonEditAction.insertInside);
     case JsonMoveEdit(:final targetId, :final newParentId):
+      if (!allowed(targetId, JsonEditAction.move)) return false;
+      if (current.nodeById(targetId)?.parentId ==
+          restored.nodeById(targetId)?.parentId) {
+        return true;
+      }
       // The node is cut from its current parent in both directions; the
       // restored document describes the destination parent after an undo.
       final cutNode = current.nodeById(targetId);

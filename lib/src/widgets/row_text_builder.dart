@@ -602,7 +602,7 @@ String defaultRowValueText({
     case JsonNodeKind.number:
     case JsonNodeKind.boolean:
     case JsonNodeKind.nullValue:
-      return '${node.value}';
+      return '${node.exactValue}';
     case JsonNodeKind.object:
     case JsonNodeKind.array:
       if (node.rangeLabel != null) return node.rangeLabel!;
@@ -681,7 +681,7 @@ _RowSegment _valueSegment(
         );
       }
     case num():
-      text = value.toString();
+      text = '${node.exactValue}';
       textStyle = style.numberTextStyle;
     case bool():
       text = value.toString();

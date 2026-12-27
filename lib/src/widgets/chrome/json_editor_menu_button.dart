@@ -32,6 +32,7 @@ class JsonEditorMenuButton extends StatelessWidget {
     this.enabled = true,
     this.reserveLabels = const [],
     this.ellipsize = false,
+    this.fill = false,
     this.controller,
     this.onClose,
     this.style,
@@ -86,6 +87,10 @@ class JsonEditorMenuButton extends StatelessWidget {
   /// Whether a too-long label truncates with an ellipsis.
   final bool ellipsize;
 
+  /// Whether the trigger looks like a select field (see
+  /// [JsonEditorButton.fill]).
+  final bool fill;
+
   /// Optional external menu controller.
   final MenuController? controller;
 
@@ -120,6 +125,7 @@ class JsonEditorMenuButton extends StatelessWidget {
           expanded: menu.isOpen,
           reserveLabels: reserveLabels,
           ellipsize: ellipsize,
+          fill: fill,
           style: resolved,
           onPressed: enabled
               ? () => menu.isOpen ? menu.close() : menu.open()

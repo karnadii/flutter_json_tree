@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:meta/meta.dart';
 
 import 'json_document.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_node.dart';
+import 'json_number.dart';
 import 'json_parser.dart';
 
 /// Applies a [JsonEdit] to a [JsonDocument] with incremental re-flattening.
@@ -198,7 +201,7 @@ class JsonDocumentEditor {
 
   /// Checks whether [value] is a scalar that never changes tree structure.
   bool _isPlainScalarValue(Object? value) {
-    if (value == null || value is bool) return true;
+    if (value == null || value is bool || value is JsonNumber) return true;
     if (value is num) return value.isFinite;
     if (value is! String) return false;
     if (_document.parseNestedJsonStrings &&
@@ -223,7 +226,7 @@ class JsonDocumentEditor {
         if (target == null || target.isClosingBracket || target.isCollection) {
           return null;
         }
-        if (!_isPlainScalarValue(edit.value)) return null;
+        if (!_isPlainScalarValue(edit.exactValue)) return null;
       } else if (edit is JsonRenameKeyEdit) {
         hasRenames = true;
         final target = _node(edit.targetId);
@@ -256,8 +259,8 @@ class JsonDocumentEditor {
       if (edit is JsonSetValueEdit) {
         final index = _node(edit.targetId)!.flatIndex;
         _nodes[index] = _nodes[index].copyWith(
-          kind: _kindOfValue(edit.value),
-          value: edit.value,
+          kind: _kindOfValue(edit.exactValue),
+          value: edit.exactValue,
           hasNestedJson: false,
           subtreeEndIndex: -1,
           childCount: 0,
@@ -298,7 +301,7 @@ class JsonDocumentEditor {
 
   JsonNodeKind _kindOfValue(Object? value) => switch (value) {
     String() => JsonNodeKind.string,
-    num() => JsonNodeKind.number,
+    num() || JsonNumber() => JsonNodeKind.number,
     bool() => JsonNodeKind.boolean,
     _ => JsonNodeKind.nullValue,
   };
@@ -433,7 +436,7 @@ class JsonDocumentEditor {
 
   JsonEditValidationResult _validate(JsonEdit edit) {
     switch (edit) {
-      case JsonSetValueEdit(:final targetId, :final value):
+      case JsonSetValueEdit(:final targetId, exactValue: final value):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
         if (target.isClosingBracket) return _invalidTarget;
@@ -443,6 +446,15 @@ class JsonDocumentEditor {
           rootKey: target.key,
           baseDepth: target.depth,
           replacing: _subtreeSize(target),
+        );
+
+      case JsonSetRootEdit(exactValue: final value):
+        return _prepareFragment(
+          value,
+          rootId: _document.root?.id ?? JsonNodeId(_nextId++),
+          rootKey: null,
+          baseDepth: 0,
+          replacing: _nodes.length,
         );
 
       case JsonRenameKeyEdit(:final targetId, :final newKey):
@@ -457,7 +469,7 @@ class JsonDocumentEditor {
 
       case JsonInsertEdit(
         :final parentId,
-        :final value,
+        exactValue: final value,
         :final key,
         :final index,
       ):
@@ -512,7 +524,8 @@ class JsonDocumentEditor {
           if (existing != null && existing.id != target.id) {
             return _duplicateKey;
           }
-        } else if (index != null && (index < 0 || index > parent.childCount)) {
+        }
+        if (index != null && (index < 0 || index > parent.childCount)) {
           return _indexOutOfRange;
         }
         return _valid;
@@ -541,7 +554,7 @@ class JsonDocumentEditor {
       case JsonChangeTypeEdit(
         :final targetId,
         :final newKind,
-        :final initialValue,
+        exactInitialValue: final initialValue,
       ):
         final target = _node(targetId);
         if (target == null) return _nodeNotFound;
@@ -585,7 +598,7 @@ class JsonDocumentEditor {
         final root = _document.root;
         if (root == null) return _nodeNotFound;
         return _prepareFragment(
-          _document.subtreeJsonValue(target),
+          _document.subtreeJsonValue(target, exactNumbers: true),
           rootId: root.id,
           rootKey: root.key,
           baseDepth: root.depth,
@@ -710,7 +723,7 @@ class JsonDocumentEditor {
     JsonNodeKind.object => value is Map,
     JsonNodeKind.array => value is List,
     JsonNodeKind.string => value is String,
-    JsonNodeKind.number => value is num,
+    JsonNodeKind.number => value is num || value is JsonNumber,
     JsonNodeKind.boolean => value is bool,
     _ => false,
   };
@@ -842,7 +855,7 @@ class JsonDocumentEditor {
       if (edit.newKey == target.key) return target.id;
     } else if (edit is JsonChangeTypeEdit) {
       final target = _node(edit.targetId)!;
-      if (edit.newKind == target.kind && edit.initialValue == null) {
+      if (edit.newKind == target.kind && edit.exactInitialValue == null) {
         return target.id;
       }
     }
@@ -850,6 +863,26 @@ class JsonDocumentEditor {
     switch (edit) {
       case JsonSetValueEdit(:final targetId):
         return _applyValue(_node(targetId)!);
+
+      case JsonSetRootEdit():
+        final root = _document.root;
+        if (root != null) return _applyValue(root);
+        final scalar = _preparedScalar;
+        _nodes.addAll(
+          scalar == null
+              ? _prepared!
+              : [
+                  JsonNode(
+                    id: JsonNodeId(_nextId - 1),
+                    kind: scalar.kind,
+                    value: scalar.value,
+                    depth: 0,
+                    path: r'$',
+                  ),
+                ],
+        );
+        _rebuild();
+        return _nodes.first.id;
 
       case JsonRenameKeyEdit(:final targetId, :final newKey):
         final target = _node(targetId)!;
@@ -915,8 +948,8 @@ class JsonDocumentEditor {
       case JsonSortEdit(:final targetId, :final mode, :final descending):
         return _applySort(targetId, mode, descending: descending);
 
-      case JsonExtractSubtreeEdit():
-        return _applyValue(_document.root!);
+      case JsonExtractSubtreeEdit(:final targetId):
+        return _applyValue(_document.root!, replaced: _node(targetId));
 
       case JsonBatchEdit():
         // Batches are expanded by [run] before they reach a single-edit
@@ -928,7 +961,11 @@ class JsonDocumentEditor {
   }
 
   /// Replaces a node's subtree with the prepared fragment, preserving its id.
-  JsonNodeId _applyValue(JsonNode target) {
+  ///
+  /// Entries of the new value that were already part of [replaced] (by
+  /// default [target] itself) keep their ids too, so expansion and selection
+  /// survive replacing a whole collection.
+  JsonNodeId _applyValue(JsonNode target, {JsonNode? replaced}) {
     final start = target.flatIndex;
     final stop = _clampEnd(_subtreeEnd(target));
 
@@ -966,7 +1003,7 @@ class JsonDocumentEditor {
       // metadata stay valid.
       _nodes[start] = target.copyWith(
         kind: fragment.first.kind,
-        value: fragment.first.value,
+        value: fragment.first.exactValue,
         hasNestedJson: false,
         subtreeEndIndex: -1,
         childCount: 0,
@@ -975,9 +1012,99 @@ class JsonDocumentEditor {
       return target.id;
     }
 
+    _keepIds((replaced ?? target).flatIndex, fragment);
     _nodes.replaceRange(start, stop, fragment);
     _rebuild();
     return target.id;
+  }
+
+  /// Gives the nodes of [fragment] the ids of the entries they replace in the
+  /// subtree at [oldRoot]. The fragment root keeps its own id.
+  ///
+  /// Object entries match by key. Array items match by index after skipping
+  /// the unchanged items at both ends, so inserting or removing an item does
+  /// not shift the ids of its neighbours.
+  void _keepIds(int oldRoot, List<JsonNode> fragment) {
+    // Fragment nodes were parsed inside a wrapper list, so their subtree
+    // ends are one higher than their fragment index.
+    int newEnd(int index) => fragment[index].subtreeEndIndex >= 0
+        ? fragment[index].subtreeEndIndex - 1
+        : index;
+    int oldEnd(int index) => _nodes[index].subtreeEndIndex >= 0
+        ? _nodes[index].subtreeEndIndex
+        : index;
+    void keep(int from, int to) =>
+        fragment[to] = fragment[to].copyWith(id: _nodes[from].id);
+
+    bool sameSubtree(int a, int b) {
+      final length = oldEnd(a) - a;
+      if (newEnd(b) - b != length) return false;
+      for (var i = 0; i <= length; i++) {
+        final x = _nodes[a + i];
+        final y = fragment[b + i];
+        if (x.kind != y.kind ||
+            (i > 0 && x.key != y.key) ||
+            !sameExactScalar(x.exactValue, y.exactValue)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    List<int> children(int index, int end, int Function(int) endOf) => [
+      for (var i = index + 1; i < end; i = endOf(i) + 1) i,
+    ];
+
+    final pending = <(int, int)>[(oldRoot, 0)];
+    void match(int from, int to) {
+      keep(from, to);
+      if (sameSubtree(from, to)) {
+        for (var i = 1; i <= newEnd(to) - to; i++) {
+          keep(from + i, to + i);
+        }
+      } else {
+        pending.add((from, to));
+      }
+    }
+
+    while (pending.isNotEmpty) {
+      final (from, to) = pending.removeLast();
+      final before = _nodes[from];
+      final after = fragment[to];
+      if (before.kind != after.kind || !after.isCollection) continue;
+      final olds = children(from, oldEnd(from), oldEnd);
+      final news = children(to, newEnd(to), newEnd);
+      if (_isObjectLike(after)) {
+        final byKey = {for (final old in olds) _nodes[old].key: old};
+        for (final entry in news) {
+          final old = byKey[fragment[entry].key];
+          if (old != null) match(old, entry);
+        }
+      } else {
+        final shared = math.min(olds.length, news.length);
+        var head = 0;
+        while (head < shared && sameSubtree(olds[head], news[head])) {
+          match(olds[head], news[head]);
+          head++;
+        }
+        var tail = 0;
+        while (tail < shared - head &&
+            sameSubtree(
+              olds[olds.length - 1 - tail],
+              news[news.length - 1 - tail],
+            )) {
+          match(olds[olds.length - 1 - tail], news[news.length - 1 - tail]);
+          tail++;
+        }
+        for (var i = head; i < shared - tail; i++) {
+          match(olds[i], news[i]);
+        }
+      }
+      if (_nodes[oldEnd(from)].isClosingBracket &&
+          fragment[newEnd(to)].isClosingBracket) {
+        keep(oldEnd(from), newEnd(to));
+      }
+    }
   }
 
   JsonNodeId _applyMove(
@@ -992,11 +1119,10 @@ class JsonDocumentEditor {
     final stop = _clampEnd(_subtreeEnd(target));
     final removedLen = stop - start;
 
-    final arrayParent = _isArrayLike(parent);
     final effectiveCount = target.parentId == parent.id
         ? parent.childCount - 1
         : parent.childCount;
-    var destination = arrayParent ? index : null;
+    var destination = index;
     if (destination != null && destination > effectiveCount) {
       destination = effectiveCount;
     }
@@ -1098,7 +1224,7 @@ class JsonDocumentEditor {
       JsonNodeKind.nullValue => 0,
       JsonNodeKind.boolean =>
         a.value == b.value ? 0 : (a.value == false ? -1 : 1),
-      JsonNodeKind.number => (a.value as num).compareTo(b.value as num),
+      JsonNodeKind.number => compareJsonNumbers(a.exactValue!, b.exactValue!),
       JsonNodeKind.string || JsonNodeKind.circularReference => _stringValueOf(
         a,
       ).compareTo(_stringValueOf(b)),

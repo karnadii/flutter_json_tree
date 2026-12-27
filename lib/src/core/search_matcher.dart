@@ -43,7 +43,7 @@ class SearchMatcher {
       case JsonNodeKind.number:
       case JsonNodeKind.boolean:
       case JsonNodeKind.nullValue:
-        return '$key${node.value}';
+        return '$key${node.exactValue}';
       case JsonNodeKind.circularReference:
         return '$key${strings.circularReference}';
       case JsonNodeKind.object:

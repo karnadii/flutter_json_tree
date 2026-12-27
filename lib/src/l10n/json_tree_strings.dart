@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import '../core/json_diff.dart' show JsonDiffKind;
+import '../core/json_duplicate_key.dart';
 import 'json_tree_edit_strings.dart';
 
 /// Localizable strings used by `JsonTree`.
@@ -107,6 +109,42 @@ class JsonEditorStrings {
     this.line = 'line',
     this.lines = 'lines',
     this.tableShownTemplate = '{count} shown',
+    this.duplicateKey = 'Duplicate key',
+    this.duplicateKeyTemplate = '"{key}" appears more than once ({position}). Only its last value is kept.',
+    this.duplicateKeysTemplate = '{count} repeated keys, the first is "{key}" ({position}). Only the last value of each is kept.',
+    this.openLink = 'Open link',
+    this.emptyHint = 'Start with an object or an array, or paste JSON.',
+    this.codeHint = 'Type or paste JSON',
+    this.repair = 'Repair',
+    this.repairedTemplate =
+        'Repaired {count} places. Check the text before you apply it.',
+    this.repairedOne = 'Repaired 1 place. Check the text before you apply it.',
+    this.repairFailed = 'This text cannot be repaired automatically.',
+    this.noDifferences = 'No differences',
+    this.differenceOne = '1 difference',
+    this.differencesTemplate = '{count} differences',
+    this.currentDifferenceTemplate = '{current} of {count} differences',
+    this.nextDifference = 'Next difference',
+    this.previousDifference = 'Previous difference',
+    this.added = 'Added',
+    this.removed = 'Removed',
+    this.changed = 'Changed',
+    this.hasDifferencesInside = 'Differences inside',
+    this.exportCsv = 'Export CSV',
+    this.csvDelimiter = 'Separator',
+    this.csvComma = 'Comma',
+    this.csvSemicolon = 'Semicolon',
+    this.csvTab = 'Tab',
+    this.csvVerticalBar = 'Vertical bar',
+    this.csvHeader = 'First line has the column names',
+    this.csvNestedColumns = 'Nested objects get their own columns',
+    this.columnWider = 'Make the column wider',
+    this.columnNarrower = 'Make the column narrower',
+    this.columnFit = 'Fit the column to its content',
+    this.copyPathAsJsonPointer = 'Copy path (JSON Pointer)',
+    this.copyPathAsJsonPointerFragment = 'Copy path (#/ JSON Pointer)',
+    this.goToReference = 'Go to reference',
+    this.referenceNotFound = 'Nothing is at this reference',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -394,6 +432,114 @@ class JsonEditorStrings {
   /// Template for [tableShownCount], using the `{count}` placeholder.
   final String tableShownTemplate;
 
+  /// Code status-bar label while the draft repeats an object key.
+  final String duplicateKey;
+
+  /// Template for [duplicateKeysWarning] with one repeated key, using `{key}`
+  /// and `{position}` (see [codeLineColumn]).
+  final String duplicateKeyTemplate;
+
+  /// Template for [duplicateKeysWarning] with several repeated keys, using
+  /// `{count}`, `{key}`, and `{position}`.
+  final String duplicateKeysTemplate;
+
+  /// Screen-reader action that opens the link in a Tree row.
+  final String openLink;
+
+  /// Text under [emptyTitle] when the empty document can be edited.
+  final String emptyHint;
+
+  /// Hint shown in the Code editor of an empty document.
+  final String codeHint;
+
+  /// Button that turns almost-valid JSON into JSON.
+  final String repair;
+
+  /// Template for [repaired] with several repaired places, using `{count}`.
+  final String repairedTemplate;
+
+  /// [repaired] with one repaired place.
+  final String repairedOne;
+
+  /// Shown when the text is too far from JSON to repair.
+  final String repairFailed;
+
+  /// Shown when two compared documents hold the same data.
+  final String noDifferences;
+
+  /// [differenceCount] for one difference.
+  final String differenceOne;
+
+  /// Template for [differenceCount], using the `{count}` placeholder.
+  final String differencesTemplate;
+
+  /// Template for [currentDifference], using `{current}` and `{count}`.
+  final String currentDifferenceTemplate;
+
+  /// Tooltip for moving to the next difference between two documents.
+  final String nextDifference;
+
+  /// Tooltip for moving to the previous difference.
+  final String previousDifference;
+
+  /// Name of a node that only the second document has.
+  final String added;
+
+  /// Name of a node that only the first document has.
+  final String removed;
+
+  /// Name of a node with another value in the other document.
+  final String changed;
+
+  /// Spoken for a closed object or array that contains differences.
+  final String hasDifferencesInside;
+
+  /// Command and title of the CSV export window.
+  final String exportCsv;
+
+  /// Heading of the choice between comma, semicolon, tab, and vertical bar in
+  /// the CSV windows.
+  final String csvDelimiter;
+
+  /// A comma between CSV cells.
+  final String csvComma;
+
+  /// A semicolon between CSV cells.
+  final String csvSemicolon;
+
+  /// A tab between CSV cells.
+  final String csvTab;
+
+  /// A vertical bar between CSV cells.
+  final String csvVerticalBar;
+
+  /// Checkbox for a CSV header.
+  final String csvHeader;
+
+  /// Checkbox of the CSV export for columns like `address.city`.
+  final String csvNestedColumns;
+
+  /// Screen reader action on a table header.
+  final String columnWider;
+
+  /// Screen reader action on a table header.
+  final String columnNarrower;
+
+  /// Screen reader action on a table header.
+  final String columnFit;
+
+  /// Copies the path as a JSON Pointer.
+  final String copyPathAsJsonPointer;
+
+  /// Copies the path as a JSON Pointer that starts with `#`.
+  final String copyPathAsJsonPointerFragment;
+
+  /// Shows the node that a reference such as `#/users/0` names.
+  final String goToReference;
+
+  /// Shown when a reference names no node.
+  final String referenceNotFound;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -401,16 +547,39 @@ class JsonEditorStrings {
   static const JsonEditorStrings defaults = JsonEditorStrings();
 
   /// Returns the label for a chunked range row (for example `[0 … 99]` for
-  /// arrays or `{entries 100 … 199}` for objects).
+  /// arrays or `{entries maple … oak}` for objects).
+  ///
+  /// An object shows its [firstKey] and [lastKey] in the range, or the
+  /// positions [start] and [end] without them.
   String chunkRangeLabel({
     required bool isObject,
     required int start,
     required int end,
+    String? firstKey,
+    String? lastKey,
   }) {
-    final range = chunkRangeTemplate
-        .replaceAll('{start}', '$start')
-        .replaceAll('{end}', '$end');
-    return isObject ? '{$chunkEntriesLabel $range}' : '[$range]';
+    if (!isObject) return '[${_chunkRange('$start', '$end')}]';
+    if (firstKey == null || lastKey == null) {
+      return '{$chunkEntriesLabel ${_chunkRange('$start', '$end')}}';
+    }
+    final keys = start == end
+        ? _shortKey(firstKey)
+        : _chunkRange(_shortKey(firstKey), _shortKey(lastKey));
+    return '{$chunkEntriesLabel $keys}';
+  }
+
+  /// Fills both placeholders at once, since a key can hold `{end}` itself.
+  String _chunkRange(String start, String end) =>
+      chunkRangeTemplate.replaceAllMapped(
+        RegExp(r'\{(start|end)\}'),
+        (match) => match[1] == 'start' ? start : end,
+      );
+
+  static String _shortKey(String key) {
+    final line = key.replaceAll(RegExp(r'\s+'), ' ');
+    return line.length <= 24
+        ? line
+        : '${String.fromCharCodes(line.runes.take(23))}…';
   }
 
   /// Returns the singular or plural label for [count] children.
@@ -463,6 +632,47 @@ class JsonEditorStrings {
       codeLineColumnTemplate
           .replaceAll('{line}', '$line')
           .replaceAll('{column}', '$column');
+
+  /// How many differences two documents have, for [count] of at least one.
+  String differenceCount(int count) => count == 1
+      ? differenceOne
+      : differencesTemplate.replaceAll('{count}', '$count');
+
+  /// The position among [count] differences; [current] starts at one.
+  String currentDifference({required int current, required int count}) =>
+      currentDifferenceTemplate
+          .replaceAll('{current}', '$current')
+          .replaceAll('{count}', '$count');
+
+  /// The name of a kind of difference.
+  String differenceName(JsonDiffKind kind) => switch (kind) {
+    JsonDiffKind.added => added,
+    JsonDiffKind.removed => removed,
+    JsonDiffKind.changed => changed,
+  };
+
+  /// The notice after a repair of [count] places.
+  String repaired(int count) => count == 1
+      ? repairedOne
+      : repairedTemplate.replaceAll('{count}', '$count');
+
+  /// Returns the warning for source text that repeats object [keys].
+  ///
+  /// [keys] must not be empty.
+  String duplicateKeysWarning(List<JsonDuplicateKey> keys) {
+    final first = keys.first;
+    final key = first.key.length > 40
+        ? '${String.fromCharCodes(first.key.runes.take(40))}…'
+        : first.key;
+    // The key goes in last: it is the only part that may contain braces.
+    return (keys.length == 1 ? duplicateKeyTemplate : duplicateKeysTemplate)
+        .replaceAll('{count}', keys.length < 100 ? '${keys.length}' : '100+')
+        .replaceAll(
+          '{position}',
+          codeLineColumn(line: first.line, column: first.column),
+        )
+        .replaceAll('{key}', key);
+  }
 
   /// Returns the Code status-bar line count (for example `1 line`).
   String codeLineCount(int count) => '$count ${count == 1 ? line : lines}';
@@ -566,6 +776,41 @@ class JsonEditorStrings {
     String? line,
     String? lines,
     String? tableShownTemplate,
+    String? duplicateKey,
+    String? duplicateKeyTemplate,
+    String? duplicateKeysTemplate,
+    String? openLink,
+    String? emptyHint,
+    String? codeHint,
+    String? repair,
+    String? repairedTemplate,
+    String? repairedOne,
+    String? repairFailed,
+    String? noDifferences,
+    String? differenceOne,
+    String? differencesTemplate,
+    String? currentDifferenceTemplate,
+    String? nextDifference,
+    String? previousDifference,
+    String? added,
+    String? removed,
+    String? changed,
+    String? hasDifferencesInside,
+    String? exportCsv,
+    String? csvDelimiter,
+    String? csvComma,
+    String? csvSemicolon,
+    String? csvTab,
+    String? csvVerticalBar,
+    String? csvHeader,
+    String? csvNestedColumns,
+    String? columnWider,
+    String? columnNarrower,
+    String? columnFit,
+    String? copyPathAsJsonPointer,
+    String? copyPathAsJsonPointerFragment,
+    String? goToReference,
+    String? referenceNotFound,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -670,6 +915,45 @@ class JsonEditorStrings {
       line: line ?? this.line,
       lines: lines ?? this.lines,
       tableShownTemplate: tableShownTemplate ?? this.tableShownTemplate,
+      duplicateKey: duplicateKey ?? this.duplicateKey,
+      duplicateKeyTemplate: duplicateKeyTemplate ?? this.duplicateKeyTemplate,
+      duplicateKeysTemplate:
+          duplicateKeysTemplate ?? this.duplicateKeysTemplate,
+      openLink: openLink ?? this.openLink,
+      emptyHint: emptyHint ?? this.emptyHint,
+      codeHint: codeHint ?? this.codeHint,
+      repair: repair ?? this.repair,
+      repairedTemplate: repairedTemplate ?? this.repairedTemplate,
+      repairedOne: repairedOne ?? this.repairedOne,
+      repairFailed: repairFailed ?? this.repairFailed,
+      noDifferences: noDifferences ?? this.noDifferences,
+      differenceOne: differenceOne ?? this.differenceOne,
+      differencesTemplate: differencesTemplate ?? this.differencesTemplate,
+      currentDifferenceTemplate:
+          currentDifferenceTemplate ?? this.currentDifferenceTemplate,
+      nextDifference: nextDifference ?? this.nextDifference,
+      previousDifference: previousDifference ?? this.previousDifference,
+      added: added ?? this.added,
+      removed: removed ?? this.removed,
+      changed: changed ?? this.changed,
+      hasDifferencesInside: hasDifferencesInside ?? this.hasDifferencesInside,
+      exportCsv: exportCsv ?? this.exportCsv,
+      csvDelimiter: csvDelimiter ?? this.csvDelimiter,
+      csvComma: csvComma ?? this.csvComma,
+      csvSemicolon: csvSemicolon ?? this.csvSemicolon,
+      csvTab: csvTab ?? this.csvTab,
+      csvVerticalBar: csvVerticalBar ?? this.csvVerticalBar,
+      csvHeader: csvHeader ?? this.csvHeader,
+      csvNestedColumns: csvNestedColumns ?? this.csvNestedColumns,
+      columnWider: columnWider ?? this.columnWider,
+      columnNarrower: columnNarrower ?? this.columnNarrower,
+      columnFit: columnFit ?? this.columnFit,
+      copyPathAsJsonPointer:
+          copyPathAsJsonPointer ?? this.copyPathAsJsonPointer,
+      copyPathAsJsonPointerFragment:
+          copyPathAsJsonPointerFragment ?? this.copyPathAsJsonPointerFragment,
+      goToReference: goToReference ?? this.goToReference,
+      referenceNotFound: referenceNotFound ?? this.referenceNotFound,
       edit: edit ?? this.edit,
     );
   }
@@ -771,6 +1055,42 @@ class JsonEditorStrings {
           line == other.line &&
           lines == other.lines &&
           tableShownTemplate == other.tableShownTemplate &&
+          duplicateKey == other.duplicateKey &&
+          duplicateKeyTemplate == other.duplicateKeyTemplate &&
+          duplicateKeysTemplate == other.duplicateKeysTemplate &&
+          openLink == other.openLink &&
+          emptyHint == other.emptyHint &&
+          codeHint == other.codeHint &&
+          repair == other.repair &&
+          repairedTemplate == other.repairedTemplate &&
+          repairedOne == other.repairedOne &&
+          repairFailed == other.repairFailed &&
+          noDifferences == other.noDifferences &&
+          differenceOne == other.differenceOne &&
+          differencesTemplate == other.differencesTemplate &&
+          currentDifferenceTemplate == other.currentDifferenceTemplate &&
+          nextDifference == other.nextDifference &&
+          previousDifference == other.previousDifference &&
+          added == other.added &&
+          removed == other.removed &&
+          changed == other.changed &&
+          hasDifferencesInside == other.hasDifferencesInside &&
+          exportCsv == other.exportCsv &&
+          csvDelimiter == other.csvDelimiter &&
+          csvComma == other.csvComma &&
+          csvSemicolon == other.csvSemicolon &&
+          csvTab == other.csvTab &&
+          csvVerticalBar == other.csvVerticalBar &&
+          csvHeader == other.csvHeader &&
+          csvNestedColumns == other.csvNestedColumns &&
+          columnWider == other.columnWider &&
+          columnNarrower == other.columnNarrower &&
+          columnFit == other.columnFit &&
+          copyPathAsJsonPointer == other.copyPathAsJsonPointer &&
+          copyPathAsJsonPointerFragment ==
+              other.copyPathAsJsonPointerFragment &&
+          goToReference == other.goToReference &&
+          referenceNotFound == other.referenceNotFound &&
           edit == other.edit;
 
   @override
@@ -868,6 +1188,41 @@ class JsonEditorStrings {
     line,
     lines,
     tableShownTemplate,
+    duplicateKey,
+    duplicateKeyTemplate,
+    duplicateKeysTemplate,
+    openLink,
+    emptyHint,
+    codeHint,
+    repair,
+    repairedTemplate,
+    repairedOne,
+    repairFailed,
+    noDifferences,
+    differenceOne,
+    differencesTemplate,
+    currentDifferenceTemplate,
+    nextDifference,
+    previousDifference,
+    added,
+    removed,
+    changed,
+    hasDifferencesInside,
+    exportCsv,
+    csvDelimiter,
+    csvComma,
+    csvSemicolon,
+    csvTab,
+    csvVerticalBar,
+    csvHeader,
+    csvNestedColumns,
+    columnWider,
+    columnNarrower,
+    columnFit,
+    copyPathAsJsonPointer,
+    copyPathAsJsonPointerFragment,
+    goToReference,
+    referenceNotFound,
     edit,
   ]);
 }

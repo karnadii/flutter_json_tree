@@ -418,13 +418,13 @@ void main() {
       expect(result.editResult?.applied, isTrue);
       expect(document.encode(), '{"a":"bar","b":"bar"}');
       expect(controller.searchQuery, 'foo');
-      expect(controller.visibleMatchCount, 0);
+      expect(controller.searchMatchCount, 0);
       expect(document.undoCount, 1);
 
       expect(document.undo(), isTrue);
       expect(document.encode(), '{"a":"foo","b":"foo"}');
       expect(controller.searchQuery, 'foo');
-      expect(controller.visibleMatchCount, 2);
+      expect(controller.searchMatchCount, 2);
 
       expect(document.redo(), isTrue);
       expect(document.encode(), '{"a":"bar","b":"bar"}');
@@ -442,19 +442,19 @@ void main() {
       });
       await _mountTreeSession(tester, document, controller);
       controller.search('aaa');
-      expect(controller.visibleMatchCount, 3);
-      expect(controller.currentMatchIndex, 0);
+      expect(controller.searchMatchCount, 3);
+      expect(controller.currentSearchMatchIndex, 0);
 
       final first = controller.replaceCurrent('bbb');
       expect(first.succeeded, isTrue);
       expect(first.count, 1);
-      expect(controller.visibleMatchCount, 2);
-      expect(controller.currentMatchIndex, 0);
+      expect(controller.searchMatchCount, 2);
+      expect(controller.currentSearchMatchIndex, 0);
       expect(document.undoCount, 1);
 
       expect(controller.replaceCurrent('bbb').count, 1);
       expect(controller.replaceCurrent('bbb').count, 1);
-      expect(controller.visibleMatchCount, 0);
+      expect(controller.searchMatchCount, 0);
       expect(document.encode(), '["bbb","bbb","bbb"]');
     });
 

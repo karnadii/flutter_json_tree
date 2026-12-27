@@ -290,6 +290,20 @@ class _CodeLines {
     return true;
   }
 
+  /// Collapses every fold but the one around the whole document, so its
+  /// entries stay in sight. Returns whether anything changed.
+  bool collapseAll() {
+    final before = _collapsed.length;
+    final outer = folds[0];
+    for (final line in folds.keys) {
+      if (line == 0 && outer!.lastLine == starts.length - 1) continue;
+      _collapsed.add(line);
+    }
+    if (_collapsed.length == before) return false;
+    _invalidateDerived();
+    return true;
+  }
+
   /// Expands every fold.
   void clearCollapsed() {
     if (_collapsed.isEmpty) return;
@@ -834,6 +848,25 @@ class _CodeBuffer extends TextEditingController {
     } finally {
       _pendingHint = null;
     }
+  }
+
+  void setAllFolded(bool folded) {
+    if (folded) {
+      if (!lines.collapseAll()) return;
+      // The caret cannot stay inside a fold.
+      final offset = selection.extentOffset;
+      for (final fold in lines._topLevelCollapsed()) {
+        if (fold.start < offset && offset <= fold.end) {
+          selection = TextSelection.collapsed(offset: fold.start);
+          return;
+        }
+        if (fold.start >= offset) break;
+      }
+    } else {
+      if (!lines.hasCollapsed) return;
+      lines.clearCollapsed();
+    }
+    notifyListeners();
   }
 
   void toggle(int line) {

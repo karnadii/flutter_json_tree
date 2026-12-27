@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import 'json_document.dart';
 import 'json_node.dart';
+import 'json_pointer.dart';
 
 /// Severity of a [JsonSchemaDiagnostic].
 enum JsonSchemaDiagnosticSeverity {
@@ -321,12 +322,10 @@ class _RefResolver {
 
   Object? _resolvePointerUncached(String ref) {
     if (!ref.startsWith('#')) return _unresolved;
-    final pointer = ref.substring(1);
-    if (pointer.isEmpty) return rootSchema;
-    if (!pointer.startsWith('/')) return _unresolved;
+    final segments = parseJsonPointer(ref);
+    if (segments == null) return _unresolved;
     Object? current = rootSchema;
-    for (final rawSegment in pointer.substring(1).split('/')) {
-      final segment = rawSegment.replaceAll('~1', '/').replaceAll('~0', '~');
+    for (final segment in segments) {
       if (current is Map && current.containsKey(segment)) {
         current = current[segment];
       } else if (current is List) {

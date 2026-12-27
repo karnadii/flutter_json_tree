@@ -1,9 +1,12 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/json_decoder.dart';
+import '../core/json_document.dart';
 import '../widgets/json_editor_modes.dart';
 import 'json_code_session.dart';
-import 'json_editor_transition_binding.dart';
 import 'json_document_controller.dart';
+import 'json_editor_transition_binding.dart';
+import 'json_pane_session.dart';
 import 'json_table_session.dart';
 import 'json_tree_session.dart';
 
@@ -21,7 +24,8 @@ import 'json_tree_session.dart';
 /// property. The mounted `JsonEditor` registers a transition guard while an
 /// editor with a possibly-invalid draft is active; a refused request keeps
 /// the current mode, field text, focus, and error untouched. Leaving Code
-/// mode never applies or discards its draft.
+/// mode never discards its draft, and applies it only with
+/// `JsonCodeOptions.autoApply`.
 final class JsonEditorController extends ChangeNotifier {
   /// Creates an editor controller for [document] starting in
   /// [initialMode] (Tree by default).
@@ -65,6 +69,21 @@ final class JsonEditorController extends ChangeNotifier {
   JsonTableSession get tableSession =>
       _tableSession ??= JsonTableSession(document: document);
 
+  /// The session of the current [mode], for controls that work in every mode.
+  JsonPaneSession get activeSession => switch (mode) {
+    JsonEditorMode.tree => treeSession,
+    JsonEditorMode.code => codeSession,
+    JsonEditorMode.table => tableSession,
+  };
+
+  /// Finishes what the user is still typing, in every mode, so [document]
+  /// holds it. See [JsonPaneSession.commitEdits].
+  ///
+  /// Also returns `false` when Code still has a draft that was not applied
+  /// before the user switched to another mode; [hasPendingCodeDraft] tells
+  /// the two apart. Switch to Code to let the user apply or revert it.
+  bool commitEdits() => activeSession.commitEdits() && !hasPendingCodeDraft;
+
   /// Whether the tree session has been created.
   bool get hasTreeSession => _treeSession != null;
 
@@ -92,10 +111,41 @@ final class JsonEditorController extends ChangeNotifier {
   ValueListenable<bool> get pendingCodeDraftListenable => _pendingCodeDraft;
 
   void _onCodeSessionChanged() {
-    final next = _codeSession?.isDiverged ?? false;
+    final session = _codeSession;
+    final next =
+        session != null && session.isDiverged && !session.draftAppliesItself;
     if (next == _pendingCodeDraft.value) return;
     _pendingCodeDraft.value = next;
     notifyListeners();
+  }
+
+  /// Loads [source] into [document], or opens it in Code when it is not
+  /// valid JSON, where the user can fix or repair it.
+  ///
+  /// Returns whether [source] was loaded. When it was not, [document] is
+  /// empty until the user applies the text. Anything that was open before,
+  /// unfinished edits included, is replaced, so call [commitEdits] first to
+  /// keep it. Valid JSON beyond the depth or size limit throws the
+  /// [FormatException] of [JsonDocumentController.load].
+  bool openText(String source) {
+    if (source.trim().isEmpty) {
+      document.setDocument(JsonDocument.empty());
+      return true;
+    }
+    try {
+      document.load(source);
+      return true;
+    } on FormatException {
+      if (isJson(source)) rethrow;
+    }
+    document.setDocument(JsonDocument.empty());
+    codeSession.setDraft(source);
+    if (_mode.value != JsonEditorMode.code) {
+      // No guard: the edit it would protect belongs to the old document.
+      _mode.value = JsonEditorMode.code;
+      notifyListeners();
+    }
+    return false;
   }
 
   /// Requests a switch to [next]. Returns whether the switch happened.

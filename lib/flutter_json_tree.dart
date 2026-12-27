@@ -18,12 +18,16 @@
 library;
 
 export 'flutter_json_tree_core.dart';
-
 export 'src/controller/json_code_session.dart'
     show JsonCodeDraftFailure, JsonCodeDraftResult, JsonCodeSession;
+export 'src/controller/json_compare_controller.dart' show JsonCompareController;
 export 'src/controller/json_document_controller.dart'
     show JsonDocumentController;
 export 'src/controller/json_editor_controller.dart' show JsonEditorController;
+export 'src/controller/json_pane_session.dart'
+    show JsonPaneResult, JsonPaneSession;
+export 'src/controller/json_replace_preview.dart'
+    show JsonReplaceChange, JsonReplacePreview, JsonReplaceProblem;
 export 'src/controller/json_table_session.dart'
     show
         JsonTableColumn,
@@ -53,12 +57,17 @@ export 'src/theme/json_tree_style.dart'
 export 'src/theme/json_tree_theme.dart' show JsonEditorTheme;
 export 'src/theme/json_tree_token_styles.dart' show JsonEditorTokenStyles;
 export 'src/widgets/json_code.dart' show JsonCode;
+export 'src/widgets/json_compare_bar.dart' show JsonCompareBar;
+export 'src/widgets/json_csv_dialog.dart'
+    show showJsonCsvExportDialog, showJsonCsvImportDialog;
 export 'src/widgets/json_editor.dart' show JsonEditor;
 export 'src/widgets/json_editor_modes.dart' show JsonEditorMode, JsonModeToggle;
 export 'src/widgets/json_editor_options.dart'
     show
         JsonCodeOptions,
+        JsonDurationFormatResolver,
         JsonEditorErrorBuilder,
+        JsonReferenceFormatResolver,
         JsonTableOptions,
         JsonTreeOptions,
         JsonTreeRowActionsBuilder,
@@ -73,14 +82,16 @@ export 'src/widgets/json_editor_toolbar.dart'
 export 'src/widgets/json_editor_value_display.dart'
     show JsonEditorValueBuilder, JsonEditorValueDetails, JsonEditorValueDisplay;
 export 'src/widgets/json_find_bar.dart' show JsonFindBar, JsonFindReplaceAction;
+export 'src/widgets/json_replace_preview_dialog.dart'
+    show showJsonReplacePreviewDialog;
 export 'src/widgets/json_table.dart' show JsonTable;
+export 'src/widgets/json_transform_dialog.dart' show showJsonTransformDialog;
 export 'src/widgets/json_tree.dart' show JsonTree;
 export 'src/widgets/json_tree_context_menu.dart'
     show
         JsonTreeContextMenuBuilder,
         JsonTreeContextMenuItem,
         JsonTreeContextMenuTarget;
-export 'src/widgets/json_tree_status_bar.dart' show JsonTreeStatusBar;
 export 'src/widgets/json_tree_row_data.dart'
     show JsonTreeRowBuilder, JsonTreeRowData;
 export 'src/widgets/json_tree_search_bar.dart'
@@ -115,5 +126,6 @@ export 'src/widgets/json_tree_slot_builders.dart'
         JsonTreeValueEditorBuilder,
         JsonTreeValueEditorDetails,
         kMaxFullValuePreviewChars;
+export 'src/widgets/json_tree_status_bar.dart' show JsonTreeStatusBar;
 export 'src/widgets/json_value_typing.dart' show JsonValueTyping;
 export 'src/widgets/row_actions.dart' show JsonEditorRowActionsVisibility;

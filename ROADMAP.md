@@ -137,33 +137,69 @@ Quality-of-life additions on top of 0.4.0.
 - ✅ Align Code indentation guides with rendered whitespace, including on WebAssembly.
 - ✅ Reformat read-only Code when the indent setting changes, preserving collapsed folds.
 
-## 0.8.0 — Shortcuts, showcase controls, and editing polish
+## 0.7.2 — Nothing gets lost (part of 0.10.0)
 
-1. ⬜ Add `Ctrl`/`Cmd`+`A` to select displayed Table rows when focus is on the
-   grid. Keep the text-selection shortcut in search fields and cell editors.
-2. ⬜ Expose the existing Table column-width setting in the showcase.
-3. ⬜ Add showcase controls for Code folding and line numbers.
-4. ⬜ Make long schema enum lists searchable in the value picker.
-5. ⬜ Trial custom chrome and independent panes over one document in real
-   consumer apps. Use the findings to refine the next milestone.
+Fixes found in a review of the API and every view before 1.0. This and the next
+two sections were never released separately; they ship together with 0.10.0.
 
-## 0.9.0 — Editing workflows and large-object navigation
+- ✅ Keep numbers exactly as written, in every view and on the web
+- ✅ Warn when a source repeats an object key
+- ✅ Keep edits when a parent rebuilds with the same data
+- ✅ Copy exact text from Code and Tree, and select across large documents
+- ✅ Keep folded and selected rows when a whole value is replaced
+- ✅ Announce every control and row once, with its name
 
-1. ⬜ Add a duration picker with explicit storage units or ISO 8601 output.
-2. ⬜ Preview which Table cells a find-and-replace operation will change before
-   applying it.
-3. ⬜ Add a reference picker that inserts a JSON Pointer or JSONPath to a node.
-4. ⬜ Add optional pagination for large JSON objects in Tree. Start with
-   previous and next controls and a visible property range for each paginated
-   object. Reuse virtualized rows and the existing collection chunking where
-   practical. Search and path reveal should open the page containing the match,
-   and edits and selections should continue to use stable node IDs across
-   page changes.
-5. ⬜ Resolve consumer trial findings and stabilize the public API.
+## 0.8.0 — Consistent names, empty documents, and editing polish (part of 0.10.0)
+
+1. ✅ Give one name to one idea: selection, row actions, search counters, and
+   the mode toggle are named differently per view today. Old names stay as
+   deprecated aliases until 1.0.
+2. ✅ Start from an empty document in every view: create an object, array, or
+   value, paste JSON, or type it in Code.
+3. ✅ Add `Ctrl`/`Cmd`+`A` to select displayed Table rows when focus is on the
+   grid, with the other shortcuts of Tree, arrow keys between cells, and typing
+   to replace. Keep the text-selection shortcut in search fields and cell
+   editors.
+4. ✅ Make long schema enum lists searchable in the value picker, and offer them
+   in Table cells.
+5. ✅ Showcase: Table column width, Code folding and line numbers, and a real
+   monospace font on the web. Code can hide either and fold everything at once.
+6. ✅ Trial custom chrome and independent panes over one document in a sample
+   two-panel editor (`example/lib/two_panel_page.dart`). What it showed was
+   missing is part of 0.8.0: one session type for every view, a way to finish
+   open edits before saving or copying, `Ctrl`/`Cmd`+`S`, and keyboard focus
+   that follows a click. The compare view of 0.9.0 gets its place in this
+   sample.
+
+## 0.9.0 — Repair, compare, and transform (part of 0.10.0)
+
+1. ✅ Repair almost-valid JSON: comments, trailing commas, single quotes,
+   unquoted keys, Python literals, cut-off text.
+2. ✅ Build a pure-Dart structural diff for additions, removals, and changes,
+   with documented array matching, then a view for two documents with next and
+   previous change.
+3. ✅ Extend JSONPath with filters, slices, and unions.
+4. ✅ Transform with a preview: filter, sort by a nested field, and pick
+   fields, applied as one undoable edit.
+5. ✅ Optional live editing in Code, without an Apply step.
+
+## 0.10.0 — Data workflows and large objects
+
+1. ✅ Import and export CSV.
+2. ✅ Drag rows to reorder them in Tree and Table, and drag to resize Table
+   columns.
+3. ✅ Preview what a find-and-replace will change before applying it.
+4. ✅ Add a duration picker with explicit storage units or ISO 8601 output.
+5. ✅ Add a reference picker that inserts a JSON Pointer or JSONPath to a node.
+6. ✅ Add optional pages for very large objects in Tree. Search and path
+   reveal open the page containing the match, and edits and selections keep
+   using stable node ids across pages.
 
 ## 1.0.0 — Stable API commitment
 
-- ⬜ Verify that 0.9 consumer code works unchanged before committing to the stable API.
+- ⬜ Remove the names deprecated in 0.10.0.
+- ⬜ Verify that the sample two-panel editor and 0.10 consumer code work
+  unchanged before committing to the stable API.
 
 ## Later — Optional multiline wrapping
 
@@ -183,11 +219,3 @@ use, and scroll-position stability during resizing, editing, and search reveal.
    Preserve logical line numbers, fold boundaries, and search offsets across
    visual wraps. Consider edit-mode wrapping once caret reveal and the bounded
    editing window work reliably with variable heights.
-
-## Later — Structural diff
-
-1. ⬜ Build a pure-Dart structural JSON diff engine for additions, removals,
-   changes, and moves. Define array matching and ordering before exposing a
-   public API.
-2. ⬜ Build side-by-side and unified diff views with next and previous change
-   navigation once the engine is ready.

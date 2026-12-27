@@ -512,7 +512,7 @@ void main() {
     JsonCodePerfCounters.reset();
     final position = _horizontalPosition(
       tester,
-      const ValueKey('jsonCodeEditorList'),
+      const ValueKey('jsonCodeList'),
     );
     position.jumpTo(position.maxScrollExtent);
     await tester.pump();
@@ -655,7 +655,7 @@ void main() {
     expect(session.draft!.text, controller.document.encode(indent: '  '));
   });
 
-  testWidgets('viewer rows render a bounded slice of a long line', (
+  testWidgets('rows outside the window render a slice of a long line', (
     tester,
   ) async {
     JsonCodePerfCounters.renderedLineMaxCharsOverride = 40;
@@ -666,11 +666,20 @@ void main() {
     });
     _useSurface(tester);
     final controller = JsonDocumentController()
-      ..loadValue({'big': '${'x' * 8000}MIDDLE${'y' * 8000}'});
+      ..loadValue({
+        'rows': List.generate(400, (i) => i),
+        'big': '${'x' * 8000}MIDDLE${'y' * 8000}',
+      });
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _wrap(JsonCode.controlled(document: controller, readOnly: true)),
     );
+    await tester.pump();
+    // The window still sits at the top: the last rows are plain text.
+    final vertical = tester
+        .widget<CustomScrollView>(find.byKey(const ValueKey('jsonCodeList')))
+        .controller!;
+    vertical.jumpTo(vertical.position.maxScrollExtent);
     await tester.pump();
     final before = _longestRenderedText(tester);
     expect(before.length, lessThanOrEqualTo(40));
@@ -688,6 +697,7 @@ void main() {
     expect(after, isNot(before));
     expect(after.length, lessThanOrEqualTo(40));
     expect(after, 'y' * 40);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('one syntax decode per draft revision', (tester) async {
@@ -788,7 +798,10 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text(JsonEditorStrings.defaults.invalidJson), findsOneWidget);
+    expect(
+      find.textContaining(JsonEditorStrings.defaults.invalidJson),
+      findsOneWidget,
+    );
     final valid = session.draft!.text.replaceFirst('oops', '1');
     tester.testTextInput.updateEditingValue(
       TextEditingValue(

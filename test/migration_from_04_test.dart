@@ -70,7 +70,7 @@ void main() {
     final state = key.currentState!;
 
     expect(state.searchNames('Zoe'), ['Ada', 'Zoe']);
-    expect(state.session.visibleMatchCount, greaterThan(0));
+    expect(state.session.searchMatchCount, greaterThan(0));
     expect(state.session.filterToMatches, isTrue);
 
     final age = state.document.queryFirstJsonPath(r'$.users[0].age')!;

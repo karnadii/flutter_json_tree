@@ -201,7 +201,7 @@ void main() {
               selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               selectionBarPlacement: JsonEditorSelectionBarPlacement.docked,
             ),
           ),
@@ -535,7 +535,7 @@ void main() {
         '{broken',
       );
       await tester.pump();
-      expect(find.text('Invalid JSON'), findsOneWidget);
+      expect(find.text('Invalid JSON (Ln 1, Col 2)'), findsOneWidget);
       expect(find.text('Ln 1, Col 8'), findsOneWidget);
       expect(find.text('1 line'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -614,7 +614,7 @@ void main() {
             style: JsonEditorStyle(
               selectionIndicator: JsonEditorSelectionIndicator.checkbox,
             ),
-            options: JsonTableOptions(enableRowSelection: true),
+            options: JsonTableOptions(enableSelection: true),
           ),
         ),
       );

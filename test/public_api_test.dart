@@ -35,7 +35,8 @@ void main() {
     await tester.pumpWidget(_wrap(JsonCode(data: {'a': 1})));
     await tester.pumpAndSettle();
     expect(find.textContaining('"a"'), findsWidgets);
-    expect(find.byType(TextField), findsNothing); // read-only by default
+    // Read-only by default.
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
 
     await tester.pumpWidget(
       _wrap(

@@ -226,11 +226,16 @@ class SearchState {
 
   /// Recomputes matches and expands ancestors of matching nodes.
   ///
+  /// [openMatches] can show more of an expanded ancestor: it gets the
+  /// ancestor and a test for the children that match or hold a match.
+  ///
   /// Returns `true` when expansion changed.
   bool updateMatchesAndPaths(
     JsonDocument document, {
     required bool Function(JsonNode) isExpanded,
     required bool Function(JsonNode) setExpanded,
+    bool Function(JsonNode parent, bool Function(JsonNode child) hasMatch)?
+    openMatches,
   }) {
     _matchPathIds.clear();
     _matchPathsBuilt = false;
@@ -244,6 +249,8 @@ class SearchState {
     final buildPaths = filterToMatches;
     var expansionChanged = false;
     final matchedSubtree = List<bool>.filled(len, false);
+    bool hasMatch(JsonNode child) =>
+        flags[child.flatIndex] == true || matchedSubtree[child.flatIndex];
     for (var i = len - 1; i >= 0; i--) {
       final node = document.nodes[i];
       var selfMatch = matches(node, isExpanded: isExpanded(node));
@@ -263,6 +270,9 @@ class SearchState {
             invalidateCollectionCache(node);
             selfMatch = matches(node, isExpanded: true);
           }
+        }
+        if (descendantMatch && (openMatches?.call(node, hasMatch) ?? false)) {
+          expansionChanged = true;
         }
         if (buildPaths) {
           final end = node.subtreeEndIndex;
@@ -340,9 +350,11 @@ class SearchState {
     final flagsLen = flags?.length ?? 0;
     for (var i = 0; i < visibleNodes.length; i++) {
       final node = visibleNodes[i];
+      // A chunk row is no data. Its children are counted when it is open.
+      if (node.isRangeChunk) continue;
       final flat = node.flatIndex;
       bool matched;
-      if (!node.isRangeChunk && flags != null && flat >= 0 && flat < flagsLen) {
+      if (flags != null && flat >= 0 && flat < flagsLen) {
         final cached = flags[flat];
         if (cached != null) {
           matched = cached;

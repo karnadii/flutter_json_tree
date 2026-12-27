@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,6 +32,21 @@ Future<void> _sendEnter(WidgetTester tester) async {
   await tester.sendKeyEvent(LogicalKeyboardKey.enter);
   await tester.pump();
 }
+
+/// The code as displayed, with folded content left out.
+String _shownText(WidgetTester tester) {
+  final field = find.byKey(const ValueKey('jsonCodeField'));
+  return tester
+      .widget<TextField>(field)
+      .controller!
+      .buildTextSpan(context: tester.element(field), withComposing: false)
+      .toPlainText();
+}
+
+double _lineHeight(WidgetTester tester) => tester
+    .state<EditableTextState>(find.byType(EditableText))
+    .renderEditable
+    .preferredLineHeight;
 
 void main() {
   group('Phase 4: Code guides and indentation', () {
@@ -96,15 +110,15 @@ void main() {
         session.search('target');
         await tester.pumpAndSettle();
         final oldOffset = session.searchMatches.single.start;
-        expect(find.text('  "target": 2'), findsOneWidget);
+        expect(_shownText(tester), contains('\n  "target": 2'));
         await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
         await tester.pump();
-        expect(find.textContaining('inner'), findsNothing);
+        expect(_shownText(tester), isNot(contains('inner')));
 
         await tester.pumpWidget(viewer(4));
         await tester.pumpAndSettle();
-        expect(find.text('    "target": 2'), findsOneWidget);
-        expect(find.textContaining('inner'), findsNothing);
+        expect(_shownText(tester), contains('\n    "target": 2'));
+        expect(_shownText(tester), isNot(contains('inner')));
         final newOffset = session.searchMatches.single.start;
         expect(newOffset, greaterThan(oldOffset));
         expect(newOffset, session.copyTargetText()!.indexOf('target'));
@@ -474,21 +488,40 @@ void main() {
       );
       await tester.pump();
       final guides = find.byKey(const ValueKey('jsonCodeIndentGuides'));
-      // One guide painter per visible viewer row (8 lines unfolded).
-      expect(guides.evaluate().length, 8);
-      expect(find.textContaining('deep'), findsOneWidget);
+      int guideLines() {
+        final canvas = TestRecordingCanvas();
+        tester
+            .widget<CustomPaint>(guides)
+            .painter!
+            .paint(canvas, tester.getSize(guides));
+        return canvas.invocations
+            .where((call) => call.invocation.memberName == #drawLine)
+            .length;
+      }
+
+      final unfolded = guideLines();
+      expect(unfolded, greaterThan(0));
+      expect(
+        tester.getSize(guides).height,
+        closeTo(8 * _lineHeight(tester), 1),
+      );
+      expect(_shownText(tester), contains('deep'));
       // Fold the "outer" collection (line 1): its inner lines leave the
       // visible set, so their guides go with them.
       await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
       await tester.pump();
-      expect(guides.evaluate().length, 4);
-      expect(find.textContaining('deep'), findsNothing);
-      expect(find.textContaining('inner'), findsNothing);
-      expect(find.textContaining('outer'), findsWidgets);
+      expect(guideLines(), lessThan(unfolded));
+      expect(
+        tester.getSize(guides).height,
+        closeTo(4 * _lineHeight(tester), 1),
+      );
+      expect(_shownText(tester), isNot(contains('deep')));
+      expect(_shownText(tester), isNot(contains('inner')));
+      expect(_shownText(tester), contains('outer'));
       // Unfolding restores the rows and their guides.
       await tester.tap(find.byKey(const ValueKey('jsonCodeFold-1')));
       await tester.pump();
-      expect(guides.evaluate().length, 8);
+      expect(guideLines(), unfolded);
     });
 
     testWidgets('editor guides survive folding a region', (tester) async {
@@ -599,39 +632,16 @@ void main() {
           ),
         );
 
-        final CustomPaint guides;
-        final RenderBox text;
-        final List<TextBox> boxes;
-        if (readOnly) {
-          final line = find.byWidgetPredicate(
-            (widget) =>
-                widget is RichText &&
-                widget.text.toPlainText().contains('"deep"'),
-          );
-          final paragraph = tester.renderObject<RenderParagraph>(line);
-          text = paragraph;
-          boxes = paragraph.getBoxesForSelection(
-            const TextSelection(baseOffset: 0, extentOffset: 6),
-          );
-          guides = tester.widget<CustomPaint>(
-            find.descendant(
-              of: find.ancestor(of: line, matching: find.byType(Stack)).first,
-              matching: find.byKey(const ValueKey('jsonCodeIndentGuides')),
-            ),
-          );
-        } else {
-          final editable = tester
-              .state<EditableTextState>(find.byType(EditableText))
-              .renderEditable;
-          final start = _fieldText(tester).indexOf('        "deep"');
-          text = editable;
-          boxes = editable.getBoxesForSelection(
-            TextSelection(baseOffset: start, extentOffset: start + 6),
-          );
-          guides = tester.widget<CustomPaint>(
-            find.byKey(const ValueKey('jsonCodeIndentGuides')),
-          );
-        }
+        final text = tester
+            .state<EditableTextState>(find.byType(EditableText))
+            .renderEditable;
+        final start = _fieldText(tester).indexOf('        "deep"');
+        final boxes = text.getBoxesForSelection(
+          TextSelection(baseOffset: start, extentOffset: start + 6),
+        );
+        final guides = tester.widget<CustomPaint>(
+          find.byKey(const ValueKey('jsonCodeIndentGuides')),
+        );
 
         final guideBox = tester.renderObject<RenderBox>(find.byWidget(guides));
         final canvas = TestRecordingCanvas();

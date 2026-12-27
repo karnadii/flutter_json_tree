@@ -449,7 +449,7 @@ void main() {
         document: controller,
         session: session,
         readOnly: true,
-        options: const JsonTableOptions(enableRowSelection: true),
+        options: const JsonTableOptions(enableSelection: true),
       ),
     );
 
@@ -529,13 +529,13 @@ void main() {
     session.setFilterToMatches(false);
     await pumpFrame(tester);
     final selectWatch = Stopwatch()..start();
-    session.selectAllDisplayedRows();
+    session.selectAll();
     await pumpFrame(tester);
     selectWatch.stop();
     summary['selectAllUs'] = selectWatch.elapsedMicroseconds;
-    summary['selectedRows'] = session.selectedRowCount;
+    summary['selectedRows'] = session.selectionCount;
 
-    expect(session.selectedRowCount, 10000);
+    expect(session.selectionCount, 10000);
     final position = panePosition(tester, JsonTable);
     final scrollSamples = <int>[];
     for (var i = 1; i <= 10; i++) {
@@ -548,15 +548,15 @@ void main() {
     summary['scrollWithSelection'] = stats(scrollSamples);
 
     final copyWatch = Stopwatch()..start();
-    final copied = session.encodeSelectedRows();
+    final copied = session.encodeSelection();
     copyWatch.stop();
     summary['encodeSelectedUs'] = copyWatch.elapsedMicroseconds;
     expect((jsonDecode(copied!) as List).first['id'], 9999);
-    session.clearRowSelection();
+    session.clearSelection();
     await pumpFrame(tester);
-    summary['selectedAfterClear'] = session.selectedRowCount;
+    summary['selectedAfterClear'] = session.selectionCount;
 
-    expect(session.selectedRowCount, 0);
+    expect(session.selectionCount, 0);
     record('tableInteractions', summary);
     expect(tester.takeException(), isNull);
   });
@@ -599,7 +599,7 @@ void main() {
       await pumpFrame(tester);
       watch.stop();
       summary['searchUs'] = watch.elapsedMicroseconds;
-      summary['searchMatches'] = session.visibleMatchCount;
+      summary['searchMatches'] = session.searchMatchCount;
       session.clearSearch();
       await pumpFrame(tester);
 
@@ -607,7 +607,7 @@ void main() {
       session.setExpanded(items, false);
       await pumpFrame(tester);
       watch = Stopwatch()..start();
-      session.filterToMatches = true; // forces a full traversal
+      session.setFilterToMatches(true); // forces a full traversal
       watch.stop();
       summary['collapsedFullTraversalUs'] = watch.elapsedMicroseconds;
       summary['collapsedTraversalVisits'] = session.engine.lastTraversalVisits;

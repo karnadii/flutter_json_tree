@@ -6,9 +6,11 @@ import '../core/json_edit.dart';
 import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
+import '../core/json_transform.dart';
 import 'json_bound_session.dart';
 import 'json_document_core.dart';
 
@@ -150,6 +152,24 @@ final class JsonDocumentController extends ChangeNotifier {
   /// The effective schema applying to [node], or `null` when no schema is
   /// set or the path crosses a combinator. Used for editor suggestions.
   Object? schemaForNode(JsonNode node) => _core.schemaForNode(node);
+
+  /// Nodes to point out in every view of this document, for example the
+  /// differences from another one.
+  ///
+  /// Marks go by node id, so they stay on their nodes through edits. A load
+  /// removes them. `JsonCompareController` sets them for two documents and
+  /// keeps them up to date.
+  JsonNodeMarks get marks => _core.marks;
+
+  set marks(JsonNodeMarks value) => _core.marks = value;
+
+  /// Asks every view of this document on screen to show [node].
+  ///
+  /// Tree opens the collections around it, Code its folds, and Table shows
+  /// the array it is in. The keyboard focus stays where it is. Does nothing
+  /// when the node is not part of the document. Code does not move while it
+  /// has a draft that is not applied.
+  void revealNode(JsonNode node) => _core.revealNode(node);
 
   /// Installs a pre-parsed document as a fresh load.
   ///
@@ -354,6 +374,13 @@ final class JsonDocumentController extends ChangeNotifier {
     maxNodes: maxNodes,
   );
 
+  /// Makes [value] the whole document as one step that can be undone.
+  ///
+  /// Unlike [loadValue], this keeps the history and the ids of entries that
+  /// stay. It also gives an empty document its first value.
+  JsonEditResult setRoot(Object? value, {JsonEditValidator? validator}) =>
+      applyEdit(JsonSetRootEdit(value), validator: validator);
+
   /// Replaces [id]'s value with [value].
   JsonEditResult setValue(
     JsonNodeId id,
@@ -392,7 +419,7 @@ final class JsonDocumentController extends ChangeNotifier {
 
   /// Moves [id] under [newParentId].
   ///
-  /// [index] selects the destination position in array parents and [newKey]
+  /// [index] selects the position in the new parent, without the node, and [newKey]
   /// renames an object property.
   JsonEditResult move(
     JsonNodeId id,
@@ -461,6 +488,17 @@ final class JsonDocumentController extends ChangeNotifier {
     maxNodes: maxNodes,
   );
 
+  /// Filters, sorts, or reshapes the array or object [id] as one step that
+  /// can be undone.
+  ///
+  /// Returns an applied result without a change when [transform] is empty.
+  /// Throws a [FormatException] when its filter is malformed.
+  JsonEditResult transform(
+    JsonNodeId id,
+    JsonTransform transform, {
+    JsonEditValidator? validator,
+  }) => _core.transform(id, transform, validator: validator);
+
   /// Applies [transform] to the JSON value of every canonical match of
   /// [expression] as a single undo step.
   ///
@@ -490,7 +528,10 @@ final class JsonDocumentController extends ChangeNotifier {
   bool redo() => _core.redo();
 
   /// Converts the current document back to Dart JSON values.
-  Object? toJson() => _core.toJson();
+  ///
+  /// See [JsonDocument.toJson] for [exactNumbers].
+  Object? toJson({bool exactNumbers = false}) =>
+      _core.toJson(exactNumbers: exactNumbers);
 
   /// Encodes the current document as JSON, optionally pretty-printed.
   String encode({String? indent}) => _core.encode(indent: indent);
@@ -514,6 +555,10 @@ final class JsonDocumentController extends ChangeNotifier {
 
   /// Returns the node with [id], or `null` when it no longer exists.
   JsonNode? nodeById(JsonNodeId id) => _core.nodeById(id);
+
+  /// Whether [dispose] ran, for panes that finish work after a frame.
+  @internal
+  bool get isDisposed => _disposed;
 
   @override
   void dispose() {

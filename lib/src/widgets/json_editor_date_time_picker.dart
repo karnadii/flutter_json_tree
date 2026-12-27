@@ -1,15 +1,12 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
-import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
-import 'json_editor_value_display.dart';
+import 'chrome/json_stepper_field.dart';
 
 /// The date and clock components of a supported ISO-style JSON string.
 @internal
@@ -76,70 +73,6 @@ class JsonEditorDateTime {
         : '${pad(time.hour)}:${pad(time.minute)}$suffix';
     return '$dateText$separator$timeText';
   }
-}
-
-/// Builds a compact inline calendar icon [JsonEditorValueDisplay] when [node]
-/// is a supported date, time, or date-time string, or `null` otherwise.
-///
-/// When [onPick] is non-null, tapping the icon opens the date and time picker.
-@internal
-JsonEditorValueDisplay? buildJsonEditorDateTimeIcon({
-  required JsonNode node,
-  required JsonEditorStyle style,
-  required JsonEditorStrings strings,
-  required double fontSize,
-  required double rowHeight,
-  void Function(JsonNode node, JsonEditorDateTime dateTime)? onPick,
-}) {
-  if (node.kind != JsonNodeKind.string) return null;
-  final raw = node.value as String?;
-  // Cheap prefilter before the regular expression: every supported shape is
-  // short and starts with a digit.
-  if (raw == null || raw.length < 5 || raw.length > 40) return null;
-  final first = raw.codeUnitAt(0);
-  if (first < 0x30 || first > 0x39) return null;
-  final dateTime = JsonEditorDateTime.tryParse(raw);
-  if (dateTime == null) return null;
-
-  final iconSize = (fontSize * 1.1)
-      .clamp(11.0, math.max(11.0, rowHeight - 4))
-      .toDouble();
-  final foreground = style.palette.foreground ?? style.palette.bracket;
-  Widget icon = Icon(
-    style.icons.dateTimePicker,
-    size: iconSize,
-    color: onPick == null
-        ? foreground.withValues(alpha: 0.5)
-        : foreground.withValues(alpha: 0.7),
-  );
-
-  final key = ValueKey('jsonDateTimeIcon-${node.id.index}');
-  if (onPick != null) {
-    icon = Tooltip(
-      message: strings.edit.pickDateTime,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          key: key,
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onPick(node, dateTime),
-          child: icon,
-        ),
-      ),
-    );
-  } else {
-    icon = KeyedSubtree(key: key, child: icon);
-  }
-
-  return JsonEditorValueDisplay(
-    leading: WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 6),
-        child: icon,
-      ),
-    ),
-  );
 }
 
 /// Shows the date/time editor and returns its formatted string on Apply.
@@ -384,86 +317,29 @@ class _JsonEditorDateTimeDialogState extends State<_JsonEditorDateTimeDialog> {
       required String increaseLabel,
       required String decreaseLabel,
       required int max,
-    }) {
-      void step(int delta) {
-        final current = _readTimePart(controller, max) ?? (delta > 0 ? max : 0);
-        setState(() => controller.text = _pad((current + delta) % (max + 1)));
-      }
-
-      const stepperWidth = 28.0;
-      const stepperInset = 2.0;
-      return Expanded(
-        child: Stack(
-          children: [
-            TextField(
-              key: key,
-              controller: controller,
-              style: textStyle,
-              textAlign: TextAlign.center,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(2),
-              ],
-              decoration: InputDecoration(
-                labelText: label,
-                contentPadding: const EdgeInsetsDirectional.fromSTEB(
-                  12,
-                  12,
-                  stepperWidth + stepperInset + 4,
-                  12,
-                ),
-                border: const OutlineInputBorder(),
-                enabledBorder: _readTimePart(controller, max) == null
-                    ? OutlineInputBorder(
-                        borderSide: BorderSide(
-                          color:
-                              _style.palette.error ??
-                              Theme.of(context).colorScheme.error,
-                        ),
-                      )
-                    : null,
-                isDense: true,
-              ),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _submit(),
-            ),
-            PositionedDirectional(
-              end: stepperInset,
-              top: stepperInset,
-              bottom: stepperInset,
-              width: stepperWidth,
-              child: TextFieldTapRegion(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: JsonEditorIconButton(
-                        icon: Icons.keyboard_arrow_up_rounded,
-                        tooltip: increaseLabel,
-                        size: JsonEditorButtonSize.xxs,
-                        style: _style,
-                        onPressed: () => step(1),
-                      ),
-                    ),
-                    Expanded(
-                      child: JsonEditorIconButton(
-                        icon: Icons.keyboard_arrow_down_rounded,
-                        tooltip: decreaseLabel,
-                        size: JsonEditorButtonSize.xxs,
-                        style: _style,
-                        onPressed: () => step(-1),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    }) => Expanded(
+      child: JsonStepperField(
+        fieldKey: key,
+        controller: controller,
+        label: label,
+        increaseLabel: increaseLabel,
+        decreaseLabel: decreaseLabel,
+        isValid: _readTimePart(controller, max) != null,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(2),
+        ],
+        textStyle: textStyle,
+        style: _style,
+        onStep: (delta) {
+          final current =
+              _readTimePart(controller, max) ?? (delta > 0 ? max : 0);
+          setState(() => controller.text = _pad((current + delta) % (max + 1)));
+        },
+        onChanged: () => setState(() {}),
+        onSubmitted: _submit,
+      ),
+    );
 
     return Row(
       children: [

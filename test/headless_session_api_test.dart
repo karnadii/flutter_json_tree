@@ -317,7 +317,7 @@ void main() {
             showSelectionBar: false,
             showStatusBar: false,
             options: const JsonTableOptions(
-              enableRowSelection: true,
+              enableSelection: true,
               copyIndent: '  ',
             ),
           ),
@@ -348,21 +348,18 @@ void main() {
       expect(jsonDecode(session.encodeActiveRow()!), {'name': 'Bob', 'v': 2});
       expect(session.copyTargetText(), session.encodeActiveRow(indent: '  '));
 
-      session.selectAllDisplayedRows();
+      session.selectAll();
       await tester.pump();
-      expect(session.selectedRowCount, 2);
+      expect(session.selectionCount, 2);
       expect(find.text('Copy selected'), findsNothing);
-      expect(jsonDecode(session.encodeSelectedRows()!), [
+      expect(jsonDecode(session.encodeSelection()!), [
         {'name': 'Ada', 'v': 1},
         {'name': 'Bob', 'v': 2},
       ]);
-      expect(
-        session.copyTargetText(),
-        session.encodeSelectedRows(indent: '  '),
-      );
+      expect(session.copyTargetText(), session.encodeSelection(indent: '  '));
       // Omitted indent is compact; an empty string is multiline zero-indent.
-      expect(session.encodeSelectedRows(), startsWith('[{'));
-      expect(session.encodeSelectedRows(indent: ''), startsWith('[\n{'));
+      expect(session.encodeSelection(), startsWith('[{'));
+      expect(session.encodeSelection(indent: ''), startsWith('[\n{'));
     });
 
     testWidgets('duplicate/remove/replace atomically', (tester) async {
@@ -384,7 +381,7 @@ void main() {
             showSearchBar: false,
             showSelectionBar: false,
             showStatusBar: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -396,7 +393,7 @@ void main() {
 
       final first = controller.document.nodeAtPath([0])!;
       session.selectRows([first.id]);
-      final duplicated = session.duplicateSelectedRows();
+      final duplicated = session.duplicateSelected();
       await tester.pump();
       expect(duplicated.succeeded, isTrue);
       expect(duplicated.count, 1);
@@ -409,11 +406,11 @@ void main() {
 
       final second = controller.document.nodeAtPath([1])!;
       session.setSelectedRows([second.id]);
-      final removed = session.removeSelectedRows();
+      final removed = session.removeSelected();
       await tester.pump();
       expect(removed.succeeded, isTrue);
       expect(removed.count, 1);
-      expect(session.selectedRowCount, 0);
+      expect(session.selectionCount, 0);
       expect(controller.toJson(), [
         {'name': 'cat', 'v': 1},
         {'name': 'cat', 'v': 2},
@@ -451,18 +448,18 @@ void main() {
       addTearDown(unmounted.dispose);
       expect(unmounted.isMounted, isFalse);
       expect(unmounted.copyTargetText(), isNull);
-      expect(unmounted.encodeSelectedRows(), isNull);
+      expect(unmounted.encodeSelection(), isNull);
       expect(unmounted.encodeActiveRow(), isNull);
       expect(
-        unmounted.duplicateSelectedRows().failure,
+        unmounted.duplicateSelected().failure,
         JsonTableEditFailure.notMounted,
       );
       expect(
         unmounted.replaceAll('x').failure,
         JsonTableEditFailure.notMounted,
       );
-      unmounted.selectAllDisplayedRows();
-      expect(unmounted.selectedRowCount, 0);
+      unmounted.selectAll();
+      expect(unmounted.selectionCount, 0);
       expect(unmounted.rowCount, 0);
       expect(unmounted.formattedTargetPath, isNull);
 
@@ -483,7 +480,7 @@ void main() {
             showSearchBar: false,
             showSelectionBar: false,
             showStatusBar: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -493,13 +490,10 @@ void main() {
       session.selectRows([row.id]);
       await tester.pump();
       expect(
-        session.duplicateSelectedRows().failure,
+        session.duplicateSelected().failure,
         JsonTableEditFailure.readOnly,
       );
-      expect(
-        session.removeSelectedRows().failure,
-        JsonTableEditFailure.readOnly,
-      );
+      expect(session.removeSelected().failure, JsonTableEditFailure.readOnly);
       session.search('cat');
       await tester.pump();
       expect(session.replaceAll('dog').failure, JsonTableEditFailure.readOnly);
@@ -561,7 +555,7 @@ void main() {
       session.search('Ada');
       await tester.pump();
       expect(session.hasSearchQuery, isTrue);
-      expect(session.visibleMatchCount, 2);
+      expect(session.searchMatchCount, 2);
 
       // Replace the active (first) match, then navigate: advancing
       // wraps through the remaining matches.
@@ -573,13 +567,13 @@ void main() {
 
       session.search('a');
       await tester.pump();
-      final firstIndex = session.currentMatchIndex;
+      final firstIndex = session.currentSearchMatchIndex;
       session.nextMatch();
       await tester.pump();
-      expect(session.currentMatchIndex, isNot(firstIndex));
+      expect(session.currentSearchMatchIndex, isNot(firstIndex));
       session.previousMatch();
       await tester.pump();
-      expect(session.currentMatchIndex, firstIndex);
+      expect(session.currentSearchMatchIndex, firstIndex);
 
       session.search('cat');
       await tester.pump();
@@ -706,7 +700,7 @@ void main() {
             showSearchBar: false,
             showSelectionBar: false,
             showStatusBar: false,
-            tableOptions: const JsonTableOptions(enableRowSelection: true),
+            tableOptions: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -740,8 +734,8 @@ void main() {
       _expectNoBuiltInBars();
       expect(editor.tableSession.rowCount, 1);
       expect(editor.tableSession.formattedTargetPath, r'$.items');
-      editor.tableSession.selectAllDisplayedRows();
-      expect(editor.tableSession.selectedRowCount, 1);
+      editor.tableSession.selectAll();
+      expect(editor.tableSession.selectionCount, 1);
       expect(jsonDecode(editor.tableSession.copyTargetText()!), [
         {'name': 'Grace'},
       ]);
@@ -1090,11 +1084,11 @@ void main() {
         JsonTableEditFailure.notMounted,
       );
       expect(
-        detached.duplicateSelectedRows().failure,
+        detached.duplicateSelected().failure,
         JsonTableEditFailure.notMounted,
       );
       expect(
-        detached.removeSelectedRows().failure,
+        detached.removeSelected().failure,
         JsonTableEditFailure.notMounted,
       );
       expect(detached.undo().failure, JsonTableEditFailure.notMounted);
@@ -1115,7 +1109,7 @@ void main() {
               showSearchBar: false,
               showSelectionBar: false,
               showStatusBar: false,
-              options: const JsonTableOptions(enableRowSelection: true),
+              options: const JsonTableOptions(enableSelection: true),
             ),
           );
       await tester.pumpWidget(table());
@@ -1123,17 +1117,17 @@ void main() {
 
       // No selection is distinct from denial/zero replacements.
       expect(
-        session.duplicateSelectedRows().failure,
+        session.duplicateSelected().failure,
         JsonTableEditFailure.noSelection,
       );
       expect(
-        session.removeSelectedRows().failure,
+        session.removeSelected().failure,
         JsonTableEditFailure.noSelection,
       );
 
       final first = document.document.nodeAtPath([0])!;
       session.selectRows([first.id]);
-      final duplicated = session.duplicateSelectedRows();
+      final duplicated = session.duplicateSelected();
       expect(duplicated.succeeded, isTrue);
       expect(duplicated.count, 1);
       expect(document.document.root!.childCount, 3);
@@ -1141,7 +1135,7 @@ void main() {
 
       final second = document.document.nodeAtPath([1])!;
       session.setSelectedRows([second.id]);
-      final removed = session.removeSelectedRows();
+      final removed = session.removeSelected();
       expect(removed.succeeded, isTrue);
       expect(removed.count, 1);
       expect(document.document.root!.childCount, 2);
@@ -1189,7 +1183,7 @@ void main() {
             showSearchBar: false,
             showSelectionBar: false,
             showStatusBar: false,
-            options: const JsonTableOptions(enableRowSelection: true),
+            options: const JsonTableOptions(enableSelection: true),
           ),
         ),
       );
@@ -1197,7 +1191,7 @@ void main() {
       final row0 = document.document.nodeAtPath([0])!;
       final row1 = document.document.nodeAtPath([1])!;
       denied.setSelectedRows([row0.id, row1.id]);
-      final deniedRemove = denied.removeSelectedRows();
+      final deniedRemove = denied.removeSelected();
       expect(deniedRemove.succeeded, isFalse);
       expect(deniedRemove.failure, JsonTableEditFailure.permissionRestricted);
       expect(deniedRemove.message, isNotNull);
@@ -1221,7 +1215,7 @@ void main() {
       await tester.pump();
       expect(session.replaceAll('x').failure, JsonTableEditFailure.readOnly);
       expect(
-        session.duplicateSelectedRows().failure,
+        session.duplicateSelected().failure,
         JsonTableEditFailure.readOnly,
       );
       expect(session.undo().failure, JsonTableEditFailure.readOnly);

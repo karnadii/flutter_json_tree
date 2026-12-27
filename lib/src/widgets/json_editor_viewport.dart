@@ -18,6 +18,8 @@ class JsonEditorViewport extends StatefulWidget {
     this.horizontalController,
     this.verticalController,
     this.window,
+    this.listBoxKey,
+    this.listGestures = const {},
   });
 
   /// Width of the complete content, including any gutter or action slots.
@@ -61,6 +63,14 @@ class JsonEditorViewport extends StatefulWidget {
   /// mounts its text field here, around the caret, instead of laying out the
   /// whole draft in one paragraph.
   final ({int start, int end, Widget child})? window;
+
+  /// Optional identifier of the box that scrolls horizontally around the
+  /// rows: its x coordinates are content coordinates, its y coordinates
+  /// start at the top of the visible rows.
+  final GlobalKey? listBoxKey;
+
+  /// Gestures recognized over the rows, but not over the scrollbars.
+  final Map<Type, GestureRecognizerFactory> listGestures;
 
   @override
   State<JsonEditorViewport> createState() => _JsonEditorViewportState();
@@ -137,7 +147,13 @@ class _JsonEditorViewportState extends State<JsonEditorViewport> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ?widget.header,
-            Expanded(child: _buildList()),
+            Expanded(
+              child: RawGestureDetector(
+                key: widget.listBoxKey,
+                gestures: widget.listGestures,
+                child: _buildList(),
+              ),
+            ),
           ],
         ),
       ),

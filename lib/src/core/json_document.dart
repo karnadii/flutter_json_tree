@@ -1,16 +1,19 @@
 import 'dart:collection';
-import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import 'json_decoder.dart';
 import 'json_document_editor.dart';
+import 'json_duplicate_key.dart';
 import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_encoder.dart';
 import 'json_node.dart';
+import 'json_number.dart';
 import 'json_parser.dart';
 import 'json_path.dart';
 import 'json_path_format.dart';
+import 'json_pointer.dart';
 
 /// An immutable parsed JSON document.
 ///
@@ -109,6 +112,7 @@ final class JsonDocument {
     this.parseNestedJsonStrings = false,
     this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
   }) : _nodes = nodes,
+       duplicateKeys = const [],
        depth = _computeDepth(nodes),
        _idToIndex = _computeIdToIndex(nodes),
        _nextId = _computeNextId(nodes);
@@ -131,6 +135,7 @@ final class JsonDocument {
     bool copyList = true,
     this.parseNestedJsonStrings = false,
     this.nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    this.duplicateKeys = const [],
   }) : _nodes = copyList
            ? List<JsonNode>.unmodifiable(nodes)
            : UnmodifiableListView(nodes),
@@ -176,6 +181,13 @@ final class JsonDocument {
   /// Maximum string length inspected for nested JSON (see
   /// [parseNestedJsonStrings]).
   final int nestedJsonStringMaxLength;
+
+  /// Object keys the parsed source repeated, in source order.
+  ///
+  /// Only the last value of a repeated key is part of the document, so saving
+  /// it drops the earlier ones. Lists the first 100 repeats. Always empty for
+  /// a document that was wrapped from a value or produced by an edit.
+  final List<JsonDuplicateKey> duplicateKeys;
 
   /// The maximum [JsonNode.depth] among all nodes, or `0` for an empty
   /// document.
@@ -244,6 +256,26 @@ final class JsonDocument {
     }
   }
 
+  /// Returns the node that a JSON Pointer (RFC 6901) names, or `null` when
+  /// there is none or [pointer] is not valid.
+  ///
+  /// Reads `/users/0/name` and the form in a `$ref`, `#/users/0/name`. An
+  /// empty pointer and `#` are the [root].
+  JsonNode? nodeAtPointer(String pointer) {
+    final segments = parseJsonPointer(pointer);
+    var node = root;
+    if (segments == null) return null;
+    for (final segment in segments) {
+      if (node == null) return null;
+      final Object? child = _isArrayLike(node)
+          ? jsonPointerIndex(segment)
+          : segment;
+      if (child == null) return null;
+      node = _childAt(node, child);
+    }
+    return node;
+  }
+
   /// Returns the node at [path], or `null` when any segment does not resolve.
   ///
   /// Each segment is either a [String] object key or an [int] array index,
@@ -256,51 +288,42 @@ final class JsonDocument {
   /// returns `null`.
   JsonNode? nodeAtPath(Iterable<Object> path) {
     var current = root;
-    if (current == null) return null;
     for (final segment in path) {
-      final node = current;
-      if (node == null) return null;
-      if (segment is String) {
-        final objectLike =
-            node.isObject ||
-            (node.kind == JsonNodeKind.string &&
-                node.hasNestedJson &&
-                nestedStringOriginIsObject(node));
-        if (!objectLike) return null;
-        JsonNode? found;
-        for (final child in childrenOf(node)) {
-          if (child.key == segment) {
-            found = child;
-            break;
-          }
-        }
-        if (found == null) return null;
-        current = found;
-      } else if (segment is int) {
-        final arrayLike =
-            node.isArray ||
-            (node.kind == JsonNodeKind.string &&
-                node.hasNestedJson &&
-                !nestedStringOriginIsObject(node));
-        if (!arrayLike || segment < 0 || segment >= node.childCount) {
-          return null;
-        }
-        JsonNode? found;
-        var index = 0;
-        for (final child in childrenOf(node)) {
-          if (index++ == segment) {
-            found = child;
-            break;
-          }
-        }
-        if (found == null) return null;
-        current = found;
-      } else {
-        return null;
-      }
+      if (current == null) return null;
+      current = _childAt(current, segment);
     }
     return current;
   }
+
+  /// The child of [node] with the key or index [segment], or `null`.
+  JsonNode? _childAt(JsonNode node, Object segment) {
+    if (segment is String) {
+      if (!_isObjectLike(node)) return null;
+      for (final child in childrenOf(node)) {
+        if (child.key == segment) return child;
+      }
+    } else if (segment is int) {
+      if (!_isArrayLike(node) || segment < 0 || segment >= node.childCount) {
+        return null;
+      }
+      return childrenOf(node).elementAtOrNull(segment);
+    }
+    return null;
+  }
+
+  /// Whether [node] is an object, also one parsed from a string.
+  bool _isObjectLike(JsonNode node) =>
+      node.isObject ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          nestedStringOriginIsObject(node));
+
+  /// Whether [node] is an array, also one parsed from a string.
+  bool _isArrayLike(JsonNode node) =>
+      node.isArray ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          !nestedStringOriginIsObject(node));
 
   /// Whether [node] lies inside the subtree rooted at [ancestor].
   ///
@@ -344,12 +367,17 @@ final class JsonDocument {
   /// `"[Circular Reference]"` sentinel used by [encodeNode], and non-finite
   /// numbers become `null`, matching JSON encoding.
   ///
+  /// Numbers are plain [num]s, so one that Dart cannot hold exactly is
+  /// rounded. Set [exactNumbers] to receive a [JsonNumber] for those instead;
+  /// passing such a value back to [JsonDocument.fromValue] or an edit keeps
+  /// every digit.
+  ///
   /// The conversion is iterative: values are rebuilt from the flat list with
   /// an explicit value stack, so deeply nested documents cannot overflow the
   /// call stack.
-  Object? toJson() {
+  Object? toJson({bool exactNumbers = false}) {
     if (_nodes.isEmpty) return null;
-    return _buildJsonValue(0, _nodes.length - 1);
+    return _buildJsonValue(0, _nodes.length - 1, exactNumbers);
   }
 
   /// Returns [node]'s subtree as Dart JSON values, with the same semantics
@@ -358,29 +386,29 @@ final class JsonDocument {
   /// A closing-bracket row resolves to the collection it closes. Malformed
   /// subtree bounds fall back to the node itself.
   @internal
-  Object? subtreeJsonValue(JsonNode node) {
+  Object? subtreeJsonValue(JsonNode node, {bool exactNumbers = false}) {
     var root = node;
     if (node.isClosingBracket && node.parentId != null) {
       root = nodeById(node.parentId!) ?? node;
     }
-    if (!root.isCollection) return _jsonValueOf(root);
+    if (!root.isCollection) return _jsonValueOf(root, exactNumbers);
     final end =
         root.subtreeEndIndex >= root.flatIndex &&
             root.subtreeEndIndex < _nodes.length
         ? root.subtreeEndIndex
         : root.flatIndex;
-    return _buildJsonValue(root.flatIndex, end);
+    return _buildJsonValue(root.flatIndex, end, exactNumbers);
   }
 
   /// Builds the JSON value for the inclusive node range `start`..`end`
   /// with the iterative value-stack algorithm used by [toJson].
-  Object? _buildJsonValue(int start, int end) {
+  Object? _buildJsonValue(int start, int end, bool exactNumbers) {
     final values = <_JsonValue>[];
     for (var i = end; i >= start; i--) {
       final node = _nodes[i];
       if (node.isClosingBracket) continue;
       if (!node.isCollection) {
-        values.add(_JsonValue(node.key, _jsonValueOf(node)));
+        values.add(_JsonValue(node.key, _jsonValueOf(node, exactNumbers)));
         continue;
       }
       final count = node.childCount;
@@ -389,9 +417,7 @@ final class JsonDocument {
       if (node.kind == JsonNodeKind.string) {
         // Nested-JSON string: re-serialize its (possibly edited) children
         // back into the string this node stands for.
-        final encoded = jsonEncode(
-          _nestedContainerSlice(node, values, remaining),
-        );
+        final encoded = decodeJson(encodeJsonNode(_nodes, node));
         values.length = remaining;
         values.add(_JsonValue(node.key, encoded));
         continue;
@@ -427,7 +453,11 @@ final class JsonDocument {
 
   /// Evaluates a JSONPath [expression] against this document.
   ///
-  /// Throws a [FormatException] for malformed or unsupported expressions.
+  /// Follows RFC 9535, with names, indices, slices (`[1:3]`), filters
+  /// (`[?@.price < 10 && @.stock]`), several selectors (`['a', 'b']`), and
+  /// `..` for every level. No node is returned twice.
+  ///
+  /// Throws a [FormatException] that explains the mistake and its place.
   List<JsonNode> queryJsonPath(String expression) =>
       evaluateJsonPath(_nodes, expression);
 
@@ -530,6 +560,19 @@ final class JsonDocument {
     return editor.run(edit, validator);
   }
 
+  /// Makes [value] the whole document, also when this one is empty.
+  JsonEditResult setRoot(
+    Object? value, {
+    JsonEditValidator? validator,
+    int maxDepth = kMaxJsonDepth,
+    int maxNodes = kMaxJsonNodes,
+  }) => applyEdit(
+    JsonSetRootEdit(value),
+    validator: validator,
+    maxDepth: maxDepth,
+    maxNodes: maxNodes,
+  );
+
   /// Replaces [id]'s value with [value].
   JsonEditResult setValue(
     JsonNodeId id,
@@ -579,7 +622,7 @@ final class JsonDocument {
 
   /// Moves [id] under [newParentId].
   ///
-  /// [index] selects the destination position in array parents and [newKey]
+  /// [index] selects the position in the new parent, without the node, and [newKey]
   /// renames an object property.
   JsonEditResult move(
     JsonNodeId id,
@@ -811,6 +854,9 @@ final class JsonDocument {
   ///   root is [javaScriptRoot] (default `data`).
   /// - [JsonPathFormat.jq] produces `.users[0].name` and `."first name"`.
   ///   The root is `.`.
+  /// - [JsonPathFormat.jsonPointer] produces `/users/0/name`, and
+  ///   [JsonPathFormat.jsonPointerFragment] `#/users/0/name`. The root is an
+  ///   empty string or `#`.
   String formatPath(
     JsonNode node, {
     JsonPathFormat format = JsonPathFormat.jsonPath,
@@ -847,6 +893,11 @@ final class JsonDocument {
           _writeJqSegment(buffer, segments[i]);
         }
         if (buffer.isEmpty) buffer.write('.');
+      case JsonPathFormat.jsonPointer || JsonPathFormat.jsonPointerFragment:
+        return formatJsonPointer([
+          for (final segment in segments.reversed)
+            segment.key ?? segment.arrayIndex!,
+        ], fragment: format == JsonPathFormat.jsonPointerFragment);
     }
     return buffer.toString();
   }
@@ -903,36 +954,6 @@ void _writeJqSegment(StringBuffer buffer, JsonNode node) {
   }
 }
 
-/// Builds the container a nested-JSON string node re-serializes to, from the
-/// converted children in `values[remaining .. values.length - 1]` (stored in
-/// reverse document order).
-Object _nestedContainerSlice(
-  JsonNode node,
-  List<_JsonValue> values,
-  int remaining,
-) {
-  var isObject = nestedStringOriginIsObject(node);
-  if (!isObject && node.value is! String) {
-    for (var k = values.length - 1; k >= remaining; k--) {
-      if (values[k].key != null) {
-        isObject = true;
-        break;
-      }
-    }
-  }
-  if (isObject) {
-    final map = <String, Object?>{};
-    for (var k = values.length - 1; k >= remaining; k--) {
-      final child = values[k];
-      map[child.key ?? ''] = child.value;
-    }
-    return map;
-  }
-  return <Object?>[
-    for (var k = values.length - 1; k >= remaining; k--) values[k].value,
-  ];
-}
-
 /// A converted JSON value paired with its object key (if any).
 class _JsonValue {
   const _JsonValue(this.key, this.value);
@@ -942,9 +963,9 @@ class _JsonValue {
 }
 
 /// Converts one node's payload to its Dart JSON representation.
-Object? _jsonValueOf(JsonNode node) {
+Object? _jsonValueOf(JsonNode node, bool exactNumbers) {
   if (node.isCircularReference) return '[Circular Reference]';
-  final value = node.value;
+  final value = exactNumbers ? node.exactValue : node.value;
   if (value is num && !value.isFinite) return null;
   return value;
 }

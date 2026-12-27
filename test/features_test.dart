@@ -1377,7 +1377,7 @@ void main() {
 
       controller.search('Referencia');
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
     },
   );
 
@@ -1671,7 +1671,8 @@ void main() {
         ),
       );
       final defaults = await measure(
-        JsonEditorStyle.defaults.copyWith(
+        const JsonEditorStyle(
+          metrics: JsonEditorMetrics.defaults,
           selectionIndicator: JsonEditorSelectionIndicator.checkbox,
         ),
       );

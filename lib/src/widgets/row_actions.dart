@@ -6,6 +6,7 @@ import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
+import 'json_row_drag.dart';
 
 /// Controls when a row's overlay action bar is shown.
 enum JsonEditorRowActionsVisibility {
@@ -28,7 +29,7 @@ enum JsonEditorRowActionsVisibility {
 ///
 /// With no editing callbacks the bar shows the built-in copy actions exactly
 /// as before. When [onEdit], [onInsert], or [onMore] is provided (editable
-/// trees), it switches to a fixed three-slot edit layout so icons never jump
+/// trees), it switches to a fixed four-slot edit layout so icons never jump
 /// horizontally between rows.
 class JsonTreeRowActions extends StatelessWidget {
   /// Creates a row action bar.
@@ -41,7 +42,7 @@ class JsonTreeRowActions extends StatelessWidget {
     required this.height,
     required this.onCopyValue,
     required this.onCopyPath,
-    this.showDefaultRowActions = true,
+    this.showRowActions = true,
     this.rowActionsBuilder,
     this.copiedKind,
     this.isEditable = false,
@@ -49,6 +50,7 @@ class JsonTreeRowActions extends StatelessWidget {
     this.onEdit,
     this.onInsert,
     this.onMore,
+    this.onDragStart,
   });
 
   /// The row's node.
@@ -73,7 +75,7 @@ class JsonTreeRowActions extends StatelessWidget {
   final VoidCallback onCopyPath;
 
   /// Whether built-in copy buttons are shown.
-  final bool showDefaultRowActions;
+  final bool showRowActions;
 
   /// Extra custom actions.
   final List<Widget> Function(BuildContext, JsonNode, Color)? rowActionsBuilder;
@@ -98,6 +100,10 @@ class JsonTreeRowActions extends StatelessWidget {
 
   /// Opens the context menu for this row.
   final VoidCallback? onMore;
+
+  /// Follows the pointer that drags the row by its handle; `null` shows no
+  /// handle.
+  final PointerDownEventListener? onDragStart;
 
   @override
   Widget build(BuildContext context) {
@@ -147,7 +153,29 @@ class JsonTreeRowActions extends StatelessWidget {
 
     final editMode = onEdit != null || onInsert != null || onMore != null;
 
-    if (showDefaultRowActions) {
+    if (showRowActions && editMode && !node.isClosingBracket) {
+      if (onDragStart case final onDragStart?) {
+        actions.addAll([
+          JsonRowDragHandle(
+            tooltip: strings.edit.dragToMove,
+            onPointerDown: onDragStart,
+            child: SizedBox(
+              width: extent,
+              height: buttonHeight,
+              child: Icon(
+                style.icons.dragHandle,
+                size: iconSize,
+                color: iconColor,
+              ),
+            ),
+          ),
+          SizedBox(width: gap),
+        ]);
+      } else if (!isNarrow) {
+        actions.addAll([spacer(), SizedBox(width: gap)]);
+      }
+    }
+    if (showRowActions) {
       if (editMode) {
         if (isNarrow) {
           if (onMore != null) {

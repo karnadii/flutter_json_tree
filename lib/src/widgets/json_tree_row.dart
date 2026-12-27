@@ -3,8 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph, RenderProxyBox;
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
@@ -13,6 +12,7 @@ import '../controller/json_tree_editing_target.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_schema.dart';
 import '../core/json_tree_format.dart';
 import '../l10n/json_tree_strings.dart';
@@ -23,6 +23,7 @@ import '../theme/color_contrast.dart';
 import '../theme/json_editor_guide_style.dart';
 import '../theme/json_tree_style.dart';
 import 'json_editor_value_display.dart';
+import 'json_mark_style.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_inline_editor.dart';
 import 'json_tree_row_data.dart';
@@ -101,7 +102,7 @@ class JsonTreeRow extends StatefulWidget {
     this.isSticky = false,
     this.onStickyTap,
     this.allowValueTooltip = true,
-    this.showDefaultRowActions = true,
+    this.showRowActions = true,
     this.rowActionsBuilder,
     this.rowBuilder,
     this.valueBuilder,
@@ -121,6 +122,7 @@ class JsonTreeRow extends StatefulWidget {
     this.onEdit,
     this.onInsert,
     this.onMore,
+    this.onDragStart,
     this.onDuplicate,
     this.onRemove,
     this.onEditKey,
@@ -278,7 +280,7 @@ class JsonTreeRow extends StatefulWidget {
   final bool allowValueTooltip;
 
   /// Whether default copy actions are shown.
-  final bool showDefaultRowActions;
+  final bool showRowActions;
 
   /// Extra row actions.
   final List<Widget> Function(BuildContext, JsonNode, Color)? rowActionsBuilder;
@@ -337,6 +339,9 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Opens the context menu for this row at the given global position.
   final ValueChanged<Offset?>? onMore;
+
+  /// Called with the pointer that drags this row by its handle.
+  final PointerDownEventListener? onDragStart;
 
   /// Duplicates this row.
   final VoidCallback? onDuplicate;
@@ -506,7 +511,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
   RowSpanDetails? _spanDetails;
   JsonNodeId? _emittedHoverScopeId;
   JsonNodeId? _lastTapNodeId;
-  int _lastTapMicros = 0;
+  Duration _lastTapTime = Duration.zero;
+  Duration _lastPointerTime = Duration.zero;
   Offset? _lastTapPosition;
   Offset? _currentTapPosition;
   PointerDeviceKind? _lastPointerKind;
@@ -680,6 +686,12 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isMetaPressed;
 
+    // Alt with an arrow moves the row instead of the focus.
+    final movesRow =
+        HardwareKeyboard.instance.isAltPressed &&
+        event is! KeyUpEvent &&
+        (key == LogicalKeyboardKey.arrowDown ||
+            key == LogicalKeyboardKey.arrowUp);
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
       widget.onKeyboardActivity?.call();
       final navigation =
@@ -689,12 +701,12 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           key == LogicalKeyboardKey.end ||
           key == LogicalKeyboardKey.pageUp ||
           key == LogicalKeyboardKey.pageDown;
-      if (navigation) {
+      if (navigation && !movesRow) {
         widget.onNavigate(widget.node, key, shift: shift);
         return KeyEventResult.handled;
       }
     }
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && !movesRow) return KeyEventResult.ignored;
 
     if (!widget.readOnly &&
         widget.enableEditShortcuts &&
@@ -703,6 +715,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       final result = widget.onEditKey!(widget.node, event);
       if (result == KeyEventResult.handled) return result;
     }
+    if (movesRow) return KeyEventResult.ignored;
 
     if (!widget.readOnly && widget.enableEditShortcuts && !ctrl) {
       if (key == LogicalKeyboardKey.f2) {
@@ -980,8 +993,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         node.isCircularReference) {
       return null;
     }
-    final value = node.value;
-    return value is String ? value : '$value';
+    return '${node.exactValue}';
   }
 
   void _showValueTooltip(Offset position) {
@@ -1170,12 +1182,18 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     );
   }
 
-  String _semanticLabel(List<JsonSchemaDiagnostic> diagnostics) {
+  String _semanticLabel(
+    List<JsonSchemaDiagnostic> diagnostics,
+    JsonEditorValueDisplay? display,
+    JsonNodeMark mark,
+  ) {
     final node = widget.node;
     final strings = widget.strings;
     final parts = <String>[];
     if (node.depth > 0) parts.add('${strings.depth} ${node.depth}');
-    if (node.key != null) {
+    if (node.rangeLabel case final range?) {
+      parts.add(range);
+    } else if (node.key != null) {
       parts.add(node.key!);
     } else if (node.arrayIndex != null) {
       parts.add('[${node.arrayIndex}]');
@@ -1186,6 +1204,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       parts.add(widget.format.rootLabel!);
     }
     switch (node.kind) {
+      case _ when display?.text != null:
+        parts.add(display!.text!);
       case JsonNodeKind.circularReference:
         parts.add(strings.circularReference);
       case JsonNodeKind.string:
@@ -1198,7 +1218,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       case JsonNodeKind.number:
       case JsonNodeKind.boolean:
       case JsonNodeKind.nullValue:
-        parts.add('${node.value}');
+        parts.add('${node.exactValue}');
       case JsonNodeKind.object:
       case JsonNodeKind.array:
         final kind = node.isObject ? strings.object : strings.array;
@@ -1215,6 +1235,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     }
     for (final diagnostic in diagnostics) {
       parts.add(diagnostic.message);
+    }
+    if (mark.kind case final kind?) {
+      parts.add(strings.differenceName(kind));
+    } else if (mark.hasInside && !widget.session.isExpanded(node)) {
+      parts.add(strings.hasDifferencesInside);
     }
     return parts.join(', ');
   }
@@ -1317,7 +1342,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         height: widget.rowHeight,
         onCopyValue: _copyValue,
         onCopyPath: _copyPath,
-        showDefaultRowActions: widget.showDefaultRowActions,
+        showRowActions: widget.showRowActions,
         rowActionsBuilder: widget.rowActionsBuilder,
         copiedKind: _copiedKind,
         isEditable: widget.isEditable,
@@ -1327,6 +1352,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         onMore: widget.onMore == null
             ? null
             : () => widget.onMore!(_rowActionsMenuPosition()),
+        onDragStart: widget.onDragStart,
       ),
     );
 
@@ -1383,6 +1409,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final diagnostics = widget.isSticky
         ? const <JsonSchemaDiagnostic>[]
         : widget.session.diagnosticsForNode(node);
+    final mark = widget.session.markOf(node);
     final rowBg = widget.style.palette.background ?? scheme.surface;
     final errorColor = widget.style.palette.error ?? scheme.error;
     Color warningColor = const Color(0xFFB45309);
@@ -1574,7 +1601,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       _rowTextContext = null;
       rowContent = customContent;
     } else if (spanDetails != null && _showsEmptyStringAffordance(node)) {
-      rowContent = _buildEmptyStringAffordance(spanDetails.keySpans);
+      rowContent = _buildEmptyStringAffordance(
+        spanDetails.keySpans,
+        leading: valueDisplay?.leading,
+      );
     } else {
       final List<InlineSpan> rowSpans =
           spanDetails?.spans ??
@@ -1593,15 +1623,18 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             textDirection: rowTextDirection,
             errorDecorationColor: squiggleColor,
           );
-      final Widget richText = Builder(
-        builder: (textContext) {
-          _rowTextContext = textContext;
-          return Text.rich(
-            TextSpan(children: rowSpans),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
-        },
+      // The row itself carries the label and the actions.
+      final Widget richText = ExcludeSemantics(
+        child: Builder(
+          builder: (textContext) {
+            _rowTextContext = textContext;
+            return Text.rich(
+              TextSpan(children: rowSpans),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+          },
+        ),
       );
       rowContent =
           tokenRange != null && (tokenFill != null || tokenBorder != null)
@@ -1733,7 +1766,11 @@ class _JsonTreeRowState extends State<JsonTreeRow>
             leadingCheckbox,
           ],
           SizedBox(width: contentGap),
-          Expanded(child: middleContent),
+          Expanded(
+            child: widget.enableTextSelection
+                ? _SelectableRowText(child: middleContent)
+                : middleContent,
+          ),
         ],
       ),
     );
@@ -1810,7 +1847,20 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         !widget.isSticky &&
         widget.visibleIndex + 1 < visibleNodes.length &&
         _nodeInScope(visibleNodes[widget.visibleIndex + 1], activeScope);
+    final markStyle = JsonMarkStyle.of(context, widget.style);
+    final markFill = markStyle.fill(mark);
+    // An open collection shows its marks itself.
+    final markBar = mark.hasInside && expanded ? null : markStyle.bar(mark);
     final decorated = <Widget>[
+      if (markFill != null) Positioned.fill(child: ColoredBox(color: markFill)),
+      if (markBar != null)
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: JsonMarkStyle.barWidth,
+          child: ColoredBox(color: markBar),
+        ),
       if (visuallySelected)
         Positioned.fill(
           child: CustomPaint(
@@ -1970,7 +2020,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           selected: widget.enableSelection && !node.isClosingBracket
               ? isSelected
               : null,
-          label: _semanticLabel(diagnostics),
+          label: _semanticLabel(diagnostics, valueDisplay, mark),
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             if (!node.isClosingBracket)
               CustomSemanticsAction(
@@ -1979,6 +2029,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
                     : widget.strings.copyValue,
               ): _copyValue,
             CustomSemanticsAction(label: widget.strings.copyPath): _copyPath,
+            if (_currentLinkUrl case final url?)
+              CustomSemanticsAction(label: widget.strings.openLink): () =>
+                  widget.onLinkTap?.call(url),
             if (widget.enableSelection && !node.isClosingBracket)
               CustomSemanticsAction(
                 label: isSelected
@@ -2008,7 +2061,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           },
           onTap: node.isCollection ? () => widget.onToggle(node) : null,
           child: Listener(
-            onPointerDown: (event) => _lastPointerKind = event.kind,
+            onPointerDown: (event) {
+              _lastPointerKind = event.kind;
+              _lastPointerTime = event.timeStamp;
+            },
             // One plain detector per row: an invisible InkWell here built a
             // focus node, actions, hover region, and a second detector for
             // every row on every scroll frame.
@@ -2050,7 +2106,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   /// Renders an empty string as a muted dashed-box `""` chip that starts
   /// editing when tapped, so empty strings are easy to spot.
-  Widget _buildEmptyStringAffordance(List<InlineSpan> keySpans) {
+  Widget _buildEmptyStringAffordance(
+    List<InlineSpan> keySpans, {
+    InlineSpan? leading,
+  }) {
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
     final muted = foreground.withValues(alpha: 0.45);
@@ -2058,6 +2117,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       TextSpan(
         children: [
           ...keySpans,
+          ?leading,
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
             child: GestureDetector(
@@ -2083,11 +2143,13 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    return Builder(
-      builder: (textContext) {
-        _rowTextContext = textContext;
-        return spansWidget;
-      },
+    return ExcludeSemantics(
+      child: Builder(
+        builder: (textContext) {
+          _rowTextContext = textContext;
+          return spansWidget;
+        },
+      ),
     );
   }
 
@@ -2188,7 +2250,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         _hitsRange(
           (
             start: details.keyPrefixEndOffset,
-            end: details.keyPrefixEndOffset + 1,
+            // The chip, and an icon before it.
+            end: details.keyPrefixEndOffset + 2,
           ),
           local,
           renderObject,
@@ -2261,7 +2324,9 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     final ctrl = keyboard.isControlPressed || keyboard.isMetaPressed;
     final shift = keyboard.isShiftPressed;
     final position = _currentTapPosition;
-    final now = DateTime.now().microsecondsSinceEpoch;
+    // The time of the press itself: a slow frame between two clicks must not
+    // turn a double click into two single ones.
+    final now = _lastPointerTime;
     final isDoubleTap =
         !widget.readOnly &&
         !widget.enableTextSelection &&
@@ -2270,18 +2335,17 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         position != null &&
         _lastTapNodeId == node.id &&
         _lastTapPosition != null &&
-        now - _lastTapMicros < kDoubleTapTimeout.inMicroseconds &&
+        now - _lastTapTime < kDoubleTapTimeout &&
         (_lastTapPosition! - position).distance < kDoubleTapSlop;
     if (isDoubleTap) {
       _lastTapNodeId = null;
       _lastTapPosition = null;
-      _lastTapMicros = 0;
       _handleDoubleTap(node, position);
       return;
     }
     _lastTapNodeId = node.id;
     _lastTapPosition = position;
-    _lastTapMicros = now;
+    _lastTapTime = now;
     if (widget.enableSelection && (ctrl || shift)) {
       // Modifier clicks never toggle collections; they only change
       // selection (range selection when Shift is held).
@@ -2359,22 +2423,23 @@ class _JsonTreeRowState extends State<JsonTreeRow>
     required Color inactiveColor,
   }) {
     final label = isSelected ? widget.strings.deselect : widget.strings.select;
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        checked: isSelected,
-        label: label,
+    void toggle({bool range = false}) =>
+        widget.onToggleSelection(widget.node, range: range, replace: false);
+    return Semantics(
+      container: true,
+      button: true,
+      checked: isSelected,
+      label: label,
+      excludeSemantics: true,
+      onTap: toggle,
+      child: Tooltip(
+        message: label,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: () => widget.onToggleSelection(
-              widget.node,
-              range: HardwareKeyboard.instance.isShiftPressed,
-              replace: false,
-            ),
+            onTap: () =>
+                toggle(range: HardwareKeyboard.instance.isShiftPressed),
             child: SizedBox(
               width: selectionExtent,
               height: selectionExtent,
@@ -2490,4 +2555,74 @@ class _TokenHighlightPainter extends CustomPainter {
       borderColor != old.borderColor ||
       borderWidth != old.borderWidth ||
       radius != old.radius;
+}
+
+/// Ends the row's text with a line break when a text selection runs past it.
+///
+/// Rows are separate paragraphs, so copying across them would otherwise run
+/// their text together.
+class _SelectableRowText extends StatefulWidget {
+  const _SelectableRowText({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SelectableRowText> createState() => _SelectableRowTextState();
+}
+
+class _SelectableRowTextState extends State<_SelectableRowText> {
+  final _delegate = _RowSelectionDelegate();
+
+  @override
+  void dispose() {
+    _delegate.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SelectionContainer(delegate: _delegate, child: widget.child);
+}
+
+class _RowSelectionDelegate extends StaticSelectionContainerDelegate {
+  /// Whether each selection edge lies below this row.
+  bool _startBelow = false;
+  bool _endBelow = false;
+
+  @override
+  SelectionResult handleSelectionEdgeUpdate(SelectionEdgeUpdateEvent event) {
+    final toLocal = Matrix4.tryInvert(getTransformTo(null));
+    final below =
+        toLocal != null &&
+        hasSize &&
+        MatrixUtils.transformPoint(toLocal, event.globalPosition).dy >
+            containerSize.height;
+    if (event.type == SelectionEventType.startEdgeUpdate) {
+      _startBelow = below;
+    } else {
+      _endBelow = below;
+    }
+    return super.handleSelectionEdgeUpdate(event);
+  }
+
+  @override
+  SelectionResult handleSelectAll(SelectAllSelectionEvent event) {
+    _startBelow = false;
+    _endBelow = true;
+    return super.handleSelectAll(event);
+  }
+
+  @override
+  SelectionResult handleClearSelection(ClearSelectionEvent event) {
+    _startBelow = false;
+    _endBelow = false;
+    return super.handleClearSelection(event);
+  }
+
+  @override
+  SelectedContent? getSelectedContent() {
+    final content = super.getSelectedContent();
+    if (content == null || _startBelow == _endBelow) return content;
+    return SelectedContent(plainText: '${content.plainText}\n');
+  }
 }

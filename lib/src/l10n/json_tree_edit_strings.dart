@@ -109,6 +109,65 @@ class JsonEditorEditStrings {
     this.extractedAnnouncement = 'Extracted as new document',
     this.errorCannotExtractRoot = 'The root node cannot be extracted.',
     this.allowedValues = 'Allowed values',
+    this.newObject = 'New object',
+    this.newArray = 'New array',
+    this.pasteJson = 'Paste JSON',
+    this.errorClipboardNotJson = 'The clipboard has no valid JSON.',
+    this.findValueHint = 'Find a value',
+    this.transform = 'Transform',
+    this.transformFilter = 'Filter',
+    this.addCondition = 'Add condition',
+    this.removeCondition = 'Remove condition',
+    this.editAsJsonPath = 'Edit as JSONPath',
+    this.useConditions = 'Use conditions',
+    this.sortBy = 'Sort by',
+    this.keepOrder = 'Keep the order',
+    this.ascending = 'Ascending',
+    this.descending = 'Descending',
+    this.fields = 'Fields',
+    this.allFields = 'All fields',
+    this.valuesOnly = 'Only the values, without the field name',
+    this.wholeItem = 'Item',
+    this.operatorContains = 'contains',
+    this.operatorExists = 'exists',
+    this.operatorMissing = 'is missing',
+    this.preview = 'Preview',
+    this.previewCountTemplate = '{count} of {total} items',
+    this.previewFirstTemplate = 'showing the first {count}',
+    this.importCsv = 'Import CSV',
+    this.importAction = 'Import',
+    this.csvHint = 'Paste CSV or cells of a spreadsheet',
+    this.csvAutomaticTemplate = 'Automatic ({delimiter})',
+    this.csvNestedNames = 'Dots in names make nested objects',
+    this.csvConvertValues = 'Recognize numbers, true, false, and empty cells',
+    this.errorCsvQuote = 'A quote is not closed',
+    this.moveUp = 'Move up',
+    this.moveDown = 'Move down',
+    this.dragToMove = 'Drag to move',
+    this.previewReplace = 'Preview changes',
+    this.replaceCountTemplate = 'Replace {count}',
+    this.replaceSelectionTemplate = '{selected} of {count} replacements',
+    this.replaceNothing = 'Nothing to replace',
+    this.replaceSelectAll = 'Select all',
+    this.replacedKey = 'key',
+    this.replaceInvalidValue = 'Not a valid value here',
+    this.replaceCollection = 'Objects and arrays stay as they are',
+    this.replaceLineTemplate = 'Line {line}',
+    this.pickDuration = 'Pick duration',
+    this.yearsLabel = 'Years',
+    this.monthsLabel = 'Months',
+    this.daysLabel = 'Days',
+    this.hoursLabel = 'Hours',
+    this.minutesLabel = 'Minutes',
+    this.secondsLabel = 'Seconds',
+    this.millisecondsLabel = 'Milliseconds',
+    this.microsecondsLabel = 'Microseconds',
+    this.storedAsTemplate = 'Stored as: {format}',
+    this.durationTooLong = 'Too long for a number',
+    this.increaseTemplate = 'Increase {name}',
+    this.decreaseTemplate = 'Decrease {name}',
+    this.pickReference = 'Pick reference',
+    this.pickReferenceHint = 'Search or tap to choose',
   });
 
   /// Menu label for editing a node.
@@ -391,6 +450,185 @@ class JsonEditorEditStrings {
   /// Label above schema enum suggestion chips in the node editor.
   final String allowedValues;
 
+  /// Button that starts an empty document with an object.
+  final String newObject;
+
+  /// Button that starts an empty document with an array.
+  final String newArray;
+
+  /// Button that starts an empty document with the JSON on the clipboard.
+  final String pasteJson;
+
+  /// Shown when [pasteJson] finds no JSON on the clipboard.
+  final String errorClipboardNotJson;
+
+  /// Hint of the search field above a long list of allowed values.
+  final String findValueHint;
+
+  /// Title and action for filtering, sorting, and reshaping a collection.
+  final String transform;
+
+  /// Heading of the conditions in the transform window.
+  final String transformFilter;
+
+  /// Adds a condition to the filter.
+  final String addCondition;
+
+  /// Removes a condition from the filter.
+  final String removeCondition;
+
+  /// Switches the filter from conditions to text.
+  final String editAsJsonPath;
+
+  /// Switches the filter from text back to conditions.
+  final String useConditions;
+
+  /// Heading of the sorting in the transform window.
+  final String sortBy;
+
+  /// The choice to sort by nothing.
+  final String keepOrder;
+
+  /// Sorts from the smallest value.
+  final String ascending;
+
+  /// Sorts from the largest value.
+  final String descending;
+
+  /// Heading of the fields to keep in the transform window.
+  final String fields;
+
+  /// The choice to keep every field.
+  final String allFields;
+
+  /// The choice to turn each item into the value of one field.
+  final String valuesOnly;
+
+  /// Stands for an item itself instead of one of its fields.
+  final String wholeItem;
+
+  /// Condition that a text contains another one.
+  final String operatorContains;
+
+  /// Condition that an item has a field.
+  final String operatorExists;
+
+  /// Condition that an item does not have a field.
+  final String operatorMissing;
+
+  /// Heading of the result in the transform window.
+  final String preview;
+
+  /// Template for [previewCount], using `{count}` and `{total}`.
+  final String previewCountTemplate;
+
+  /// Template for the note that a preview is cut off, using `{count}`.
+  final String previewFirstTemplate;
+
+  /// Title of the CSV import window.
+  final String importCsv;
+
+  /// Button that takes over the rows of the CSV import window.
+  final String importAction;
+
+  /// Placeholder of the text in the CSV import window.
+  final String csvHint;
+
+  /// Choice that finds the separator of a CSV text; `{delimiter}` is replaced
+  /// by the one it found.
+  final String csvAutomaticTemplate;
+
+  /// Checkbox of the CSV import that turns the column `address.city` into an
+  /// object.
+  final String csvNestedNames;
+
+  /// Checkbox of the CSV import; without it every cell is text.
+  final String csvConvertValues;
+
+  /// Error for CSV text with a missing quote.
+  final String errorCsvQuote;
+
+  /// Moves a row before the one above it.
+  final String moveUp;
+
+  /// Moves a row after the one below it.
+  final String moveDown;
+
+  /// Tooltip of the handle that moves a row.
+  final String dragToMove;
+
+  /// Tooltip and window title of the preview of a find-and-replace.
+  final String previewReplace;
+
+  /// Confirms the replacements the user kept, with `{count}`.
+  final String replaceCountTemplate;
+
+  /// How many replacements are kept, using `{selected}` and `{count}`.
+  final String replaceSelectionTemplate;
+
+  /// Shown when a find-and-replace changes nothing.
+  final String replaceNothing;
+
+  /// Label of the checkbox that keeps every replacement, or none.
+  final String replaceSelectAll;
+
+  /// Marks a replacement that changes the name of a key.
+  final String replacedKey;
+
+  /// Why a value cannot be replaced: the new text is another kind of value.
+  final String replaceInvalidValue;
+
+  /// Why a table cell cannot be replaced: it holds an object or array.
+  final String replaceCollection;
+
+  /// Says where a replacement in Code is, using `{line}`.
+  final String replaceLineTemplate;
+
+  /// Tooltip and window title of the duration picker.
+  final String pickDuration;
+
+  /// Label of the years field in the duration picker.
+  final String yearsLabel;
+
+  /// Label of the months field in the duration picker.
+  final String monthsLabel;
+
+  /// Label of the days field in the duration picker, and name of the unit.
+  final String daysLabel;
+
+  /// Label of the hours field in the duration picker, and name of the unit.
+  final String hoursLabel;
+
+  /// Label of the minutes field in the duration picker, and name of the unit.
+  final String minutesLabel;
+
+  /// Label of the seconds field in the duration picker, and name of the unit.
+  final String secondsLabel;
+
+  /// Name of the unit in the duration picker.
+  final String millisecondsLabel;
+
+  /// Name of the unit in the duration picker.
+  final String microsecondsLabel;
+
+  /// Says how the duration is stored, using `{format}`.
+  final String storedAsTemplate;
+
+  /// Shown when a duration does not fit in a number.
+  final String durationTooLong;
+
+  /// Tooltip of the button that counts a field up, using `{name}`.
+  final String increaseTemplate;
+
+  /// Tooltip of the button that counts a field down, using `{name}`.
+  final String decreaseTemplate;
+
+  /// Tooltip and window title of the reference picker.
+  final String pickReference;
+
+  /// Shown in the reference picker before a node is chosen.
+  final String pickReferenceHint;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -461,6 +699,44 @@ class JsonEditorEditStrings {
 
   /// Accessible label for editing the key named [key].
   String editKeyOf(String key) => editKeyOfTemplate.replaceAll('{key}', key);
+
+  /// How many items a transform keeps, for example `12 of 300 items`.
+  String previewCount({required int count, required int total}) =>
+      previewCountTemplate
+          .replaceAll('{count}', '$count')
+          .replaceAll('{total}', '$total');
+
+  /// The note that a preview shows only the first [count] items.
+  String previewFirst(int count) =>
+      previewFirstTemplate.replaceAll('{count}', '$count');
+
+  /// The choice that finds the separator, naming the one found.
+  String csvAutomatic(String delimiter) =>
+      csvAutomaticTemplate.replaceAll('{delimiter}', delimiter);
+
+  /// The button that makes [count] replacements.
+  String replaceCount(int count) =>
+      replaceCountTemplate.replaceAll('{count}', '$count');
+
+  /// Says that a replacement is in [line].
+  String replaceLine(int line) =>
+      replaceLineTemplate.replaceAll('{line}', '$line');
+
+  /// How many replacements are kept, for example `3 of 5 replacements`.
+  String replaceSelection({required int selected, required int count}) =>
+      replaceSelectionTemplate
+          .replaceAll('{selected}', '$selected')
+          .replaceAll('{count}', '$count');
+
+  /// Says how the duration is stored, for example `Stored as: Seconds`.
+  String storedAs(String format) =>
+      storedAsTemplate.replaceAll('{format}', format);
+
+  /// Tooltip of the button that counts the field [name] up.
+  String increase(String name) => increaseTemplate.replaceAll('{name}', name);
+
+  /// Tooltip of the button that counts the field [name] down.
+  String decrease(String name) => decreaseTemplate.replaceAll('{name}', name);
 
   /// Creates a copy with selected fields replaced.
   JsonEditorEditStrings copyWith({
@@ -557,6 +833,65 @@ class JsonEditorEditStrings {
     String? extractedAnnouncement,
     String? errorCannotExtractRoot,
     String? allowedValues,
+    String? newObject,
+    String? newArray,
+    String? pasteJson,
+    String? errorClipboardNotJson,
+    String? findValueHint,
+    String? transform,
+    String? transformFilter,
+    String? addCondition,
+    String? removeCondition,
+    String? editAsJsonPath,
+    String? useConditions,
+    String? sortBy,
+    String? keepOrder,
+    String? ascending,
+    String? descending,
+    String? fields,
+    String? allFields,
+    String? valuesOnly,
+    String? wholeItem,
+    String? operatorContains,
+    String? operatorExists,
+    String? operatorMissing,
+    String? preview,
+    String? previewCountTemplate,
+    String? previewFirstTemplate,
+    String? importCsv,
+    String? importAction,
+    String? csvHint,
+    String? csvAutomaticTemplate,
+    String? csvNestedNames,
+    String? csvConvertValues,
+    String? errorCsvQuote,
+    String? moveUp,
+    String? moveDown,
+    String? dragToMove,
+    String? previewReplace,
+    String? replaceCountTemplate,
+    String? replaceSelectionTemplate,
+    String? replaceNothing,
+    String? replaceSelectAll,
+    String? replacedKey,
+    String? replaceInvalidValue,
+    String? replaceCollection,
+    String? replaceLineTemplate,
+    String? pickDuration,
+    String? yearsLabel,
+    String? monthsLabel,
+    String? daysLabel,
+    String? hoursLabel,
+    String? minutesLabel,
+    String? secondsLabel,
+    String? millisecondsLabel,
+    String? microsecondsLabel,
+    String? storedAsTemplate,
+    String? durationTooLong,
+    String? increaseTemplate,
+    String? decreaseTemplate,
+    String? pickReference,
+    String? pickReferenceHint,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -666,6 +1001,67 @@ class JsonEditorEditStrings {
       errorCannotExtractRoot:
           errorCannotExtractRoot ?? this.errorCannotExtractRoot,
       allowedValues: allowedValues ?? this.allowedValues,
+      newObject: newObject ?? this.newObject,
+      newArray: newArray ?? this.newArray,
+      pasteJson: pasteJson ?? this.pasteJson,
+      errorClipboardNotJson:
+          errorClipboardNotJson ?? this.errorClipboardNotJson,
+      findValueHint: findValueHint ?? this.findValueHint,
+      transform: transform ?? this.transform,
+      transformFilter: transformFilter ?? this.transformFilter,
+      addCondition: addCondition ?? this.addCondition,
+      removeCondition: removeCondition ?? this.removeCondition,
+      editAsJsonPath: editAsJsonPath ?? this.editAsJsonPath,
+      useConditions: useConditions ?? this.useConditions,
+      sortBy: sortBy ?? this.sortBy,
+      keepOrder: keepOrder ?? this.keepOrder,
+      ascending: ascending ?? this.ascending,
+      descending: descending ?? this.descending,
+      fields: fields ?? this.fields,
+      allFields: allFields ?? this.allFields,
+      valuesOnly: valuesOnly ?? this.valuesOnly,
+      wholeItem: wholeItem ?? this.wholeItem,
+      operatorContains: operatorContains ?? this.operatorContains,
+      operatorExists: operatorExists ?? this.operatorExists,
+      operatorMissing: operatorMissing ?? this.operatorMissing,
+      preview: preview ?? this.preview,
+      previewCountTemplate: previewCountTemplate ?? this.previewCountTemplate,
+      previewFirstTemplate: previewFirstTemplate ?? this.previewFirstTemplate,
+      importCsv: importCsv ?? this.importCsv,
+      importAction: importAction ?? this.importAction,
+      csvHint: csvHint ?? this.csvHint,
+      csvAutomaticTemplate: csvAutomaticTemplate ?? this.csvAutomaticTemplate,
+      csvNestedNames: csvNestedNames ?? this.csvNestedNames,
+      csvConvertValues: csvConvertValues ?? this.csvConvertValues,
+      errorCsvQuote: errorCsvQuote ?? this.errorCsvQuote,
+      moveUp: moveUp ?? this.moveUp,
+      moveDown: moveDown ?? this.moveDown,
+      dragToMove: dragToMove ?? this.dragToMove,
+      previewReplace: previewReplace ?? this.previewReplace,
+      replaceCountTemplate: replaceCountTemplate ?? this.replaceCountTemplate,
+      replaceSelectionTemplate:
+          replaceSelectionTemplate ?? this.replaceSelectionTemplate,
+      replaceNothing: replaceNothing ?? this.replaceNothing,
+      replaceSelectAll: replaceSelectAll ?? this.replaceSelectAll,
+      replacedKey: replacedKey ?? this.replacedKey,
+      replaceInvalidValue: replaceInvalidValue ?? this.replaceInvalidValue,
+      replaceCollection: replaceCollection ?? this.replaceCollection,
+      replaceLineTemplate: replaceLineTemplate ?? this.replaceLineTemplate,
+      pickDuration: pickDuration ?? this.pickDuration,
+      yearsLabel: yearsLabel ?? this.yearsLabel,
+      monthsLabel: monthsLabel ?? this.monthsLabel,
+      daysLabel: daysLabel ?? this.daysLabel,
+      hoursLabel: hoursLabel ?? this.hoursLabel,
+      minutesLabel: minutesLabel ?? this.minutesLabel,
+      secondsLabel: secondsLabel ?? this.secondsLabel,
+      millisecondsLabel: millisecondsLabel ?? this.millisecondsLabel,
+      microsecondsLabel: microsecondsLabel ?? this.microsecondsLabel,
+      storedAsTemplate: storedAsTemplate ?? this.storedAsTemplate,
+      durationTooLong: durationTooLong ?? this.durationTooLong,
+      increaseTemplate: increaseTemplate ?? this.increaseTemplate,
+      decreaseTemplate: decreaseTemplate ?? this.decreaseTemplate,
+      pickReference: pickReference ?? this.pickReference,
+      pickReferenceHint: pickReferenceHint ?? this.pickReferenceHint,
     );
   }
 
@@ -766,6 +1162,65 @@ class JsonEditorEditStrings {
           extractSubtree == other.extractSubtree &&
           extractedAnnouncement == other.extractedAnnouncement &&
           errorCannotExtractRoot == other.errorCannotExtractRoot &&
+          newObject == other.newObject &&
+          newArray == other.newArray &&
+          pasteJson == other.pasteJson &&
+          errorClipboardNotJson == other.errorClipboardNotJson &&
+          findValueHint == other.findValueHint &&
+          transform == other.transform &&
+          transformFilter == other.transformFilter &&
+          addCondition == other.addCondition &&
+          removeCondition == other.removeCondition &&
+          editAsJsonPath == other.editAsJsonPath &&
+          useConditions == other.useConditions &&
+          sortBy == other.sortBy &&
+          keepOrder == other.keepOrder &&
+          ascending == other.ascending &&
+          descending == other.descending &&
+          fields == other.fields &&
+          allFields == other.allFields &&
+          valuesOnly == other.valuesOnly &&
+          wholeItem == other.wholeItem &&
+          operatorContains == other.operatorContains &&
+          operatorExists == other.operatorExists &&
+          operatorMissing == other.operatorMissing &&
+          preview == other.preview &&
+          previewCountTemplate == other.previewCountTemplate &&
+          previewFirstTemplate == other.previewFirstTemplate &&
+          importCsv == other.importCsv &&
+          importAction == other.importAction &&
+          csvHint == other.csvHint &&
+          csvAutomaticTemplate == other.csvAutomaticTemplate &&
+          csvNestedNames == other.csvNestedNames &&
+          csvConvertValues == other.csvConvertValues &&
+          errorCsvQuote == other.errorCsvQuote &&
+          moveUp == other.moveUp &&
+          moveDown == other.moveDown &&
+          dragToMove == other.dragToMove &&
+          previewReplace == other.previewReplace &&
+          replaceCountTemplate == other.replaceCountTemplate &&
+          replaceSelectionTemplate == other.replaceSelectionTemplate &&
+          replaceNothing == other.replaceNothing &&
+          replaceSelectAll == other.replaceSelectAll &&
+          replacedKey == other.replacedKey &&
+          replaceInvalidValue == other.replaceInvalidValue &&
+          replaceCollection == other.replaceCollection &&
+          replaceLineTemplate == other.replaceLineTemplate &&
+          pickDuration == other.pickDuration &&
+          yearsLabel == other.yearsLabel &&
+          monthsLabel == other.monthsLabel &&
+          daysLabel == other.daysLabel &&
+          hoursLabel == other.hoursLabel &&
+          minutesLabel == other.minutesLabel &&
+          secondsLabel == other.secondsLabel &&
+          millisecondsLabel == other.millisecondsLabel &&
+          microsecondsLabel == other.microsecondsLabel &&
+          storedAsTemplate == other.storedAsTemplate &&
+          durationTooLong == other.durationTooLong &&
+          increaseTemplate == other.increaseTemplate &&
+          decreaseTemplate == other.decreaseTemplate &&
+          pickReference == other.pickReference &&
+          pickReferenceHint == other.pickReferenceHint &&
           allowedValues == other.allowedValues;
 
   @override
@@ -863,5 +1318,64 @@ class JsonEditorEditStrings {
     extractedAnnouncement,
     errorCannotExtractRoot,
     allowedValues,
+    newObject,
+    newArray,
+    pasteJson,
+    errorClipboardNotJson,
+    findValueHint,
+    transform,
+    transformFilter,
+    addCondition,
+    removeCondition,
+    editAsJsonPath,
+    useConditions,
+    sortBy,
+    keepOrder,
+    ascending,
+    descending,
+    fields,
+    allFields,
+    valuesOnly,
+    wholeItem,
+    operatorContains,
+    operatorExists,
+    operatorMissing,
+    preview,
+    previewCountTemplate,
+    previewFirstTemplate,
+    importCsv,
+    importAction,
+    csvHint,
+    csvAutomaticTemplate,
+    csvNestedNames,
+    csvConvertValues,
+    errorCsvQuote,
+    moveUp,
+    moveDown,
+    dragToMove,
+    previewReplace,
+    replaceCountTemplate,
+    replaceSelectionTemplate,
+    replaceNothing,
+    replaceSelectAll,
+    replacedKey,
+    replaceInvalidValue,
+    replaceCollection,
+    replaceLineTemplate,
+    pickDuration,
+    yearsLabel,
+    monthsLabel,
+    daysLabel,
+    hoursLabel,
+    minutesLabel,
+    secondsLabel,
+    millisecondsLabel,
+    microsecondsLabel,
+    storedAsTemplate,
+    durationTooLong,
+    increaseTemplate,
+    decreaseTemplate,
+    pickReference,
+    pickReferenceHint,
   ]);
 }

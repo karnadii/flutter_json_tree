@@ -36,15 +36,18 @@ enum JsonEditorMode {
 /// its guarded `requestMode`, so detachable and built-in switches behave
 /// identically.
 class JsonModeToggle extends StatefulWidget {
-  /// Creates a mode toggle bound to [viewMode] / [onChanged].
+  /// Creates a mode toggle bound to [mode] / [onChanged].
   const JsonModeToggle({
     super.key,
-    required this.viewMode,
+    JsonEditorMode? mode,
+    @Deprecated('Use mode. Will be removed in 1.0.0.') JsonEditorMode? viewMode,
     required this.onChanged,
     this.strings,
     this.style,
     this.hasPendingCodeDraft = false,
-  }) : _controller = null;
+  }) : assert(mode != null || viewMode != null, 'mode is required'),
+       mode = mode ?? viewMode ?? JsonEditorMode.tree,
+       _controller = null;
 
   /// Creates a mode toggle bound to an editor [controller].
   ///
@@ -57,7 +60,7 @@ class JsonModeToggle extends StatefulWidget {
     this.style,
   }) : _controller = controller,
        hasPendingCodeDraft = false,
-       viewMode = JsonEditorMode.tree,
+       mode = JsonEditorMode.tree,
        onChanged = _neverChanges;
 
   static void _neverChanges(JsonEditorMode _) {}
@@ -65,7 +68,11 @@ class JsonModeToggle extends StatefulWidget {
   final JsonEditorController? _controller;
 
   /// The currently active mode (value form only).
-  final JsonEditorMode viewMode;
+  final JsonEditorMode mode;
+
+  /// The old name of [mode].
+  @Deprecated('Use mode. Will be removed in 1.0.0.')
+  JsonEditorMode get viewMode => mode;
 
   /// Called when another mode is tapped (value form only).
   final ValueChanged<JsonEditorMode> onChanged;
@@ -157,7 +164,7 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
     if (controller == null) {
       return _buildToggle(
         context,
-        widget.viewMode,
+        widget.mode,
         widget.onChanged,
         showPendingCodeDraft: widget.hasPendingCodeDraft,
       );
@@ -206,7 +213,12 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
             padding: WidgetStatePropertyAll(
               EdgeInsets.symmetric(horizontal: barMetrics.horizontalPadding),
             ),
-            textStyle: WidgetStatePropertyAll(barMetrics.textStyle),
+            // A button text style replaces the theme's: keep the app's font.
+            textStyle: WidgetStatePropertyAll(
+              Theme.of(context).textTheme.labelLarge
+                      ?.merge(barMetrics.textStyle) ??
+                  barMetrics.textStyle,
+            ),
             foregroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) return accent;
               return foreground.withValues(alpha: 0.78);
@@ -266,9 +278,12 @@ class _JsonModeToggleState extends State<JsonModeToggle> {
                         ],
                       )
                     : Icon(icons[value.index], size: barMetrics.iconSize),
+                // A tooltip repeating the visible label would be read twice.
                 tooltip: value == JsonEditorMode.code && showPendingCodeDraft
                     ? resolved.codePendingDraft
-                    : labels[value.index],
+                    : compact
+                    ? labels[value.index]
+                    : null,
                 label: compact
                     ? null
                     : Text(

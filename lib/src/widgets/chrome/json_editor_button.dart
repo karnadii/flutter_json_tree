@@ -260,6 +260,7 @@ class JsonEditorButton extends StatefulWidget {
     this.labelStyle,
     this.minWidth,
     this.ellipsize = false,
+    this.fill = false,
     this.autofocus = false,
     this.focusNode,
     this.style,
@@ -328,6 +329,10 @@ class JsonEditorButton extends StatefulWidget {
   /// Whether a too-long label truncates with an ellipsis instead of
   /// overflowing; needs a bounded parent width.
   final bool ellipsize;
+
+  /// Whether the label starts at the leading edge and [trailingIcon] sits at
+  /// the other, like in a select field; needs a bounded parent width.
+  final bool fill;
 
   /// Whether the button takes focus when it first appears.
   final bool autofocus;
@@ -465,15 +470,16 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
           ? 0.0
           : _reservedLabelWidth(context, metrics);
       content = Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: widget.fill ? MainAxisSize.max : MainAxisSize.min,
         children: [
           if (_hasIcon) ...[
             _leading(metrics, colors),
             if (widget.label != null) SizedBox(width: metrics.gap),
           ],
           if (widget.label != null)
-            if (widget.ellipsize)
+            if (widget.ellipsize || widget.fill)
               Flexible(
+                fit: widget.fill ? FlexFit.tight : FlexFit.loose,
                 child: Text(
                   widget.label!,
                   maxLines: 1,
@@ -575,7 +581,47 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
 
     if (!_enabled) button = Opacity(opacity: 0.5, child: button);
 
-    Widget result = Semantics(
+    Widget result = FocusableActionDetector(
+      enabled: _enabled,
+      autofocus: widget.autofocus,
+      focusNode: widget.focusNode,
+      mouseCursor: _enabled
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onShowHoverHighlight: (value) {
+        if (_hovered != value && mounted) setState(() => _hovered = value);
+      },
+      onShowFocusHighlight: (value) {
+        if (_focusVisible != value && mounted) {
+          setState(() => _focusVisible = value);
+        }
+      },
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _activate();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: _enabled ? (_) => _setPressed(true) : null,
+        onTapUp: _enabled ? (_) => _setPressed(false) : null,
+        onTapCancel: _enabled ? () => _setPressed(false) : null,
+        onTap: _enabled ? _activate : null,
+        child: Material(type: MaterialType.transparency, child: button),
+      ),
+    );
+
+    // The tooltip sits inside, where its text cannot name what surrounds the
+    // button and is not read next to the same label.
+    if (showTooltip) result = Tooltip(message: accessibleName, child: result);
+    return Semantics(
       container: true,
       button: true,
       enabled: _enabled,
@@ -584,48 +630,8 @@ class _JsonEditorButtonState extends State<JsonEditorButton> {
       label: accessibleName,
       excludeSemantics: true,
       onTap: _enabled ? _activate : null,
-      child: FocusableActionDetector(
-        enabled: _enabled,
-        autofocus: widget.autofocus,
-        focusNode: widget.focusNode,
-        mouseCursor: _enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onShowHoverHighlight: (value) {
-          if (_hovered != value && mounted) setState(() => _hovered = value);
-        },
-        onShowFocusHighlight: (value) {
-          if (_focusVisible != value && mounted) {
-            setState(() => _focusVisible = value);
-          }
-        },
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _activate();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: _enabled ? (_) => _setPressed(true) : null,
-          onTapUp: _enabled ? (_) => _setPressed(false) : null,
-          onTapCancel: _enabled ? () => _setPressed(false) : null,
-          onTap: _enabled ? _activate : null,
-          child: Material(type: MaterialType.transparency, child: button),
-        ),
-      ),
+      child: result,
     );
-
-    if (showTooltip) {
-      result = Tooltip(message: accessibleName, child: result);
-    }
-    return result;
   }
 
   double _reservedLabelWidth(

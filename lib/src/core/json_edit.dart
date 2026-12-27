@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import 'json_node.dart';
+import 'json_number.dart';
 
 /// A declarative edit applied to a `JsonDocument`.
 ///
@@ -8,8 +9,8 @@ import 'json_node.dart';
 /// `JsonDocument.applyEdit` (or one of its convenience methods such as
 /// `JsonDocument.setValue`); the document itself is never mutated.
 ///
-/// Payload values must be JSON-compatible: `null`, `bool`, `num`, `String`,
-/// `Map`, or `List`. Nested payloads are validated iteratively by the editor.
+/// Payload values must be JSON-compatible: `null`, `bool`, `num`, `JsonNumber`,
+/// `String`, `Map`, or `List`. Reading a payload back always gives plain [num]s. Nested payloads are validated iteratively by the editor.
 @immutable
 sealed class JsonEdit {
   /// Base constructor for edit subclasses.
@@ -24,28 +25,68 @@ sealed class JsonEdit {
 final class JsonSetValueEdit extends JsonEdit {
   /// Creates an edit replacing [targetId]'s value with [value].
   ///
+  /// The target keeps its id. When a collection replaces a collection, so do
+  /// the entries found under the same key or at the same place in the array.
+  ///
   /// Collection payloads are deep-copied so later mutations of [value] cannot
   /// change the edit after construction.
   JsonSetValueEdit({required this.targetId, required Object? value})
-    : value = freezeJsonValue(value);
+    : exactValue = freezeJsonValue(value);
 
   /// The node whose value is replaced.
   final JsonNodeId targetId;
 
   /// The new JSON-compatible value, snapshotted at construction.
-  final Object? value;
+  late final Object? value = plainJsonValue(exactValue);
+
+  /// Like [value], keeping every [JsonNumber].
+  @internal
+  final Object? exactValue;
 
   @override
   bool operator ==(Object other) =>
       other is JsonSetValueEdit &&
       other.targetId == targetId &&
-      _jsonValueEquals(other.value, value);
+      _jsonValueEquals(other.exactValue, exactValue);
 
   @override
-  int get hashCode => Object.hash(targetId, _jsonValueHash(value));
+  int get hashCode => Object.hash(targetId, _jsonValueHash(exactValue));
 
   @override
-  String toString() => 'JsonSetValueEdit(targetId: $targetId, value: $value)';
+  String toString() =>
+      'JsonSetValueEdit(targetId: $targetId, value: $exactValue)';
+}
+
+/// Makes [value] the whole document.
+///
+/// The only edit that works on an empty document, where it creates the root.
+/// Undoing that empties the document again. On any other document it equals
+/// a [JsonSetValueEdit] of the root.
+@immutable
+final class JsonSetRootEdit extends JsonEdit {
+  /// Creates an edit that makes [value] the whole document.
+  ///
+  /// Collection payloads are deep-copied so later mutations of [value] cannot
+  /// change the edit after construction.
+  JsonSetRootEdit(Object? value) : exactValue = freezeJsonValue(value);
+
+  /// The new JSON-compatible value, snapshotted at construction.
+  late final Object? value = plainJsonValue(exactValue);
+
+  /// Like [value], keeping every [JsonNumber].
+  @internal
+  final Object? exactValue;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JsonSetRootEdit &&
+      _jsonValueEquals(other.exactValue, exactValue);
+
+  @override
+  int get hashCode => Object.hash(JsonSetRootEdit, _jsonValueHash(exactValue));
+
+  @override
+  String toString() => 'JsonSetRootEdit(value: $exactValue)';
 }
 
 /// Renames the object property at [targetId] to [newKey].
@@ -89,13 +130,17 @@ final class JsonInsertEdit extends JsonEdit {
     required Object? value,
     this.key,
     this.index,
-  }) : value = freezeJsonValue(value);
+  }) : exactValue = freezeJsonValue(value);
 
   /// The collection receiving the new child.
   final JsonNodeId parentId;
 
   /// The new JSON-compatible value, snapshotted at construction.
-  final Object? value;
+  late final Object? value = plainJsonValue(exactValue);
+
+  /// Like [value], keeping every [JsonNumber].
+  @internal
+  final Object? exactValue;
 
   /// Property name for object parents.
   final String? key;
@@ -107,16 +152,17 @@ final class JsonInsertEdit extends JsonEdit {
   bool operator ==(Object other) =>
       other is JsonInsertEdit &&
       other.parentId == parentId &&
-      _jsonValueEquals(other.value, value) &&
+      _jsonValueEquals(other.exactValue, exactValue) &&
       other.key == key &&
       other.index == index;
 
   @override
-  int get hashCode => Object.hash(parentId, _jsonValueHash(value), key, index);
+  int get hashCode =>
+      Object.hash(parentId, _jsonValueHash(exactValue), key, index);
 
   @override
   String toString() =>
-      'JsonInsertEdit(parentId: $parentId, value: $value, key: $key, '
+      'JsonInsertEdit(parentId: $parentId, value: $exactValue, key: $key, '
       'index: $index)';
 }
 
@@ -142,8 +188,9 @@ final class JsonRemoveEdit extends JsonEdit {
 
 /// Moves the subtree at [targetId] under [newParentId].
 ///
-/// [index] selects the destination position for array parents. [newKey]
-/// renames an object property; when omitted, the current key is kept.
+/// [index] selects the position among the children of the new parent, counted
+/// without the moved node itself. [newKey] renames an object property; when
+/// omitted, the current key is kept.
 @immutable
 final class JsonMoveEdit extends JsonEdit {
   /// Creates an edit moving [targetId] under [newParentId].
@@ -160,7 +207,7 @@ final class JsonMoveEdit extends JsonEdit {
   /// The destination collection.
   final JsonNodeId newParentId;
 
-  /// Destination array position; appended when `null`.
+  /// Destination position in the array or object; appended when `null`.
   final int? index;
 
   /// Optional replacement property name for object destinations.
@@ -272,7 +319,7 @@ final class JsonChangeTypeEdit extends JsonEdit {
     required this.targetId,
     required this.newKind,
     Object? initialValue,
-  }) : initialValue = freezeJsonValue(initialValue);
+  }) : exactInitialValue = freezeJsonValue(initialValue);
 
   /// The node whose kind changes.
   final JsonNodeId targetId;
@@ -281,23 +328,27 @@ final class JsonChangeTypeEdit extends JsonEdit {
   final JsonNodeKind newKind;
 
   /// Optional value for the new kind, snapshotted at construction.
-  final Object? initialValue;
+  late final Object? initialValue = plainJsonValue(exactInitialValue);
+
+  /// Like [initialValue], keeping every [JsonNumber].
+  @internal
+  final Object? exactInitialValue;
 
   @override
   bool operator ==(Object other) =>
       other is JsonChangeTypeEdit &&
       other.targetId == targetId &&
       other.newKind == newKind &&
-      _jsonValueEquals(other.initialValue, initialValue);
+      _jsonValueEquals(other.exactInitialValue, exactInitialValue);
 
   @override
   int get hashCode =>
-      Object.hash(targetId, newKind, _jsonValueHash(initialValue));
+      Object.hash(targetId, newKind, _jsonValueHash(exactInitialValue));
 
   @override
   String toString() =>
       'JsonChangeTypeEdit(targetId: $targetId, newKind: $newKind, '
-      'initialValue: $initialValue)';
+      'initialValue: $exactInitialValue)';
 }
 
 /// How a [JsonSortEdit] orders the children of its target collection.

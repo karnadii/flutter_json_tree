@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
@@ -62,23 +65,27 @@ class JsonEditorStatusBar extends StatelessWidget {
         resolvedPadding.vertical +
         // The top border, so a bar with no buttons matches one with buttons.
         1;
-    return Container(
-      key: const ValueKey('jsonEditorStatusBar'),
-      width: double.infinity,
-      constraints: BoxConstraints(minHeight: minHeight),
-      padding: resolvedPadding,
-      alignment: AlignmentDirectional.centerStart,
-      decoration: BoxDecoration(
-        color: barColor,
-        border: Border(
-          top: BorderSide(color: foreground.withValues(alpha: 0.14)),
+    // Its own node: loose text would otherwise name the whole pane.
+    return Semantics(
+      container: true,
+      child: Container(
+        key: const ValueKey('jsonEditorStatusBar'),
+        width: double.infinity,
+        constraints: BoxConstraints(minHeight: minHeight),
+        padding: resolvedPadding,
+        alignment: AlignmentDirectional.centerStart,
+        decoration: BoxDecoration(
+          color: barColor,
+          border: Border(
+            top: BorderSide(color: foreground.withValues(alpha: 0.14)),
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          for (final child in content) child,
-          for (final widget in trailing) widget,
-        ],
+        child: Row(
+          children: [
+            for (final child in content) child,
+            for (final widget in trailing) widget,
+          ],
+        ),
       ),
     );
   }
@@ -146,6 +153,132 @@ class JsonEditorStatusBarSeparator extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Status-bar items on one line, each as wide as its text while there is
+/// room.
+///
+/// When they do not fit, only the widest items shrink, all to the same
+/// width, so a short "Ln 5, Col 2" stays whole while a long message is cut.
+@internal
+class JsonEditorStatusBarItems extends MultiChildRenderObjectWidget {
+  /// Creates a line of status-bar items.
+  const JsonEditorStatusBarItems({super.key, required super.children});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderStatusBarItems(Directionality.of(context));
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderStatusBarItems).textDirection = Directionality.of(
+      context,
+    );
+  }
+}
+
+class _StatusBarItemParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderStatusBarItems extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _StatusBarItemParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _StatusBarItemParentData> {
+  _RenderStatusBarItems(this._textDirection);
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _StatusBarItemParentData) {
+      child.parentData = _StatusBarItemParentData();
+    }
+  }
+
+  /// The width no item may exceed so that all [widths] fit in [available].
+  static double _widthLimit(List<double> widths, double available) {
+    var remaining = available;
+    final sorted = [...widths]..sort();
+    for (var i = 0; i < sorted.length; i++) {
+      final share = remaining / (sorted.length - i);
+      if (sorted[i] > share) return math.max(0, share);
+      remaining -= sorted[i];
+    }
+    return double.infinity;
+  }
+
+  Size _layout(BoxConstraints constraints, ChildLayouter layoutChild) {
+    final loose = BoxConstraints(maxHeight: constraints.maxHeight);
+    final children = getChildrenAsList();
+    final widths = [
+      for (final child in children) child.getDryLayout(loose).width,
+    ];
+    final limit = _widthLimit(widths, constraints.maxWidth);
+    var width = 0.0;
+    var height = 0.0;
+    for (final child in children) {
+      final size = layoutChild(child, loose.copyWith(maxWidth: limit));
+      width += size.width;
+      height = math.max(height, size.height);
+    }
+    return constraints.constrain(Size(width, height));
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _layout(constraints, ChildLayoutHelper.dryLayoutChild);
+
+  @override
+  void performLayout() {
+    size = _layout(constraints, ChildLayoutHelper.layoutChild);
+    final rtl = _textDirection == TextDirection.rtl;
+    var x = rtl ? size.width : 0.0;
+    for (final child in getChildrenAsList()) {
+      if (rtl) x -= child.size.width;
+      (child.parentData! as _StatusBarItemParentData).offset = Offset(
+        x,
+        (size.height - child.size.height) / 2,
+      );
+      if (!rtl) x += child.size.width;
+    }
+  }
+
+  double _sum(double Function(RenderBox child) extent) =>
+      getChildrenAsList().fold(0, (sum, child) => sum + extent(child));
+
+  double _max(double Function(RenderBox child) extent) => getChildrenAsList()
+      .fold(0, (largest, child) => math.max(largest, extent(child)));
+
+  @override
+  double computeMinIntrinsicWidth(double height) => 0;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _sum((child) => child.getMaxIntrinsicWidth(height));
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _max((child) => child.getMinIntrinsicHeight(width));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _max((child) => child.getMaxIntrinsicHeight(width));
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      defaultComputeDistanceToHighestActualBaseline(baseline);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }
 
 /// A compact icon action for a status bar, the same size in every pane.

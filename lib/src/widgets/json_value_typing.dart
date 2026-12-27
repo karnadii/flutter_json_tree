@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 
 import '../core/json_node.dart';
+import '../core/json_number.dart';
 import '../l10n/json_tree_strings.dart';
 
 /// How text typed into an inline editor is converted to a JSON value.
@@ -24,21 +25,15 @@ enum JsonValueTyping {
   infer,
 }
 
-/// Matches the JSON number grammar exactly, rejecting hex, leading `+` or
-/// zeroes, `NaN`, and `Infinity`.
-final RegExp _jsonNumberPattern = RegExp(
-  r'^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$',
-);
-
 /// Parses [text] as a strict finite JSON number, or returns `null`.
 ///
 /// Matches the JSON number grammar exactly, rejecting hex, leading `+` or
-/// zeroes, `NaN`, and `Infinity`.
+/// zeroes, `NaN`, and `Infinity`. The result is a [num], or a [JsonNumber]
+/// when a [num] would not keep every digit.
 @internal
-num? parseJsonNumber(String text) {
-  if (!_jsonNumberPattern.hasMatch(text)) return null;
-  final value = num.tryParse(text);
-  if (value == null || !value.isFinite) return null;
+Object? parseJsonNumber(String text) {
+  final value = tryParseExactJsonNumber(text);
+  if (value == null || !(plainScalar(value)! as num).isFinite) return null;
   return value;
 }
 
@@ -112,6 +107,9 @@ JsonInlineValue parseJsonInlineValue({
     case JsonNodeKind.string:
       return JsonInlineValue.valid(text);
     case JsonNodeKind.number:
+      if (text == node.numberText) {
+        return JsonInlineValue.valid(node.exactValue);
+      }
       final number = parseJsonNumber(text);
       if (number == null) {
         return JsonInlineValue.invalid(strings.edit.invalidNumber);
@@ -128,4 +126,45 @@ JsonInlineValue parseJsonInlineValue({
     case JsonNodeKind.nullValue:
       return _inferInlineValue(text);
   }
+}
+
+/// The value [node] takes when the user converts it to [kind].
+///
+/// Keeps what the old value can express in the new kind (`"12"` becomes `12`,
+/// `true` becomes `1`) and otherwise falls back to that kind's empty value.
+/// [encode] writes the JSON text used when a container becomes a string.
+@internal
+Object? convertedNodeValue(
+  JsonNode node,
+  JsonNodeKind kind, {
+  required String Function(JsonNode node) encode,
+}) {
+  final value = node.exactValue;
+  return switch (kind) {
+    JsonNodeKind.string =>
+      node.isCollection || node.isCircularReference ? encode(node) : '$value',
+    JsonNodeKind.number => switch (value) {
+      num() || JsonNumber() => value,
+      final String text => _numberFromText(text),
+      true => 1,
+      _ => 0,
+    },
+    JsonNodeKind.boolean => switch (plainScalar(value)) {
+      final bool flag => flag,
+      final String text => text == 'true',
+      final num number => number != 0,
+      _ => false,
+    },
+    JsonNodeKind.nullValue => null,
+    JsonNodeKind.object => <String, Object?>{},
+    JsonNodeKind.array => <Object?>[],
+    JsonNodeKind.circularReference || JsonNodeKind.closingBracket => null,
+  };
+}
+
+Object _numberFromText(String text) {
+  final exact = tryParseExactJsonNumber(text.trim());
+  if (exact != null) return exact;
+  final number = num.tryParse(text);
+  return number != null && number.isFinite ? number : 0;
 }

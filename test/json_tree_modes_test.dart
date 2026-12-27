@@ -137,7 +137,7 @@ void main() {
         _wrap(
           StatefulBuilder(
             builder: (context, setState) => JsonModeToggle(
-              viewMode: JsonEditorMode.tree,
+              mode: JsonEditorMode.tree,
               onChanged: (mode) => changed = mode,
             ),
           ),
@@ -184,7 +184,7 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           JsonModeToggle(
-            viewMode: JsonEditorMode.tree,
+            mode: JsonEditorMode.tree,
             onChanged: (_) {},
             hasPendingCodeDraft: true,
           ),
@@ -200,7 +200,7 @@ void main() {
         findsWidgets,
       );
       await tester.pumpWidget(
-        _wrap(JsonModeToggle(viewMode: JsonEditorMode.tree, onChanged: (_) {})),
+        _wrap(JsonModeToggle(mode: JsonEditorMode.tree, onChanged: (_) {})),
       );
       await tester.pumpAndSettle();
       expect(
@@ -475,7 +475,7 @@ void main() {
       await _useTallSurface(tester);
       await tester.pumpWidget(_wrap(JsonCode(data: {'a': 1})));
       await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsNothing);
+      expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
       expect(buttonLabeled('Apply'), findsNothing);
 
       await tester.pumpWidget(
@@ -564,7 +564,7 @@ void main() {
           controller: editor,
           readOnly: false,
           canEdit: gate,
-          treeOptions: const JsonTreeOptions(showDefaultRowActions: false),
+          treeOptions: const JsonTreeOptions(showRowActions: false),
           tableOptions: const JsonTableOptions(showRowActions: false),
         ),
       );
@@ -573,7 +573,7 @@ void main() {
       await tester.pumpAndSettle();
       // A permission gate keeps whole-document code mode locked with a
       // localized, announced reason.
-      expect(find.byType(TextField), findsNothing);
+      expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
       expect(buttonLabeled('Apply'), findsNothing);
       expect(
         find.byKey(const ValueKey('jsonCodePermissionRestricted')),
@@ -1025,10 +1025,9 @@ void main() {
         'tags': ['x'],
       }, readOnly: true);
       final text = tester
-          .widgetList<Text>(find.byType(Text))
-          .where((w) => w.textSpan != null)
-          .map((w) => w.textSpan!.toPlainText())
-          .join('\n');
+          .widget<TextField>(find.byType(TextField))
+          .controller!
+          .text;
       expect(text, contains('"name": "Ada"'));
       expect(text, contains('"age": 36'));
       expect(text, contains('"tags": [\n        "x"\n    ]'));
@@ -1146,7 +1145,7 @@ void main() {
           .state<ScrollableState>(
             find
                 .descendant(
-                  of: find.byKey(const ValueKey('jsonCodeEditorList')),
+                  of: find.byKey(const ValueKey('jsonCodeList')),
                   matching: find.byType(Scrollable),
                 )
                 .first,
@@ -1192,7 +1191,7 @@ void main() {
           .state<ScrollableState>(
             find
                 .descendant(
-                  of: find.byKey(const ValueKey('jsonCodeEditorList')),
+                  of: find.byKey(const ValueKey('jsonCodeList')),
                   matching: find.byType(Scrollable),
                 )
                 .first,
@@ -1378,7 +1377,9 @@ void main() {
         _wrap(JsonCode.controlled(document: controller, readOnly: true)),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsNothing);
+      final viewer = tester.widget<TextField>(find.byType(TextField));
+      expect(viewer.readOnly, isTrue);
+      expect(viewer.controller!.text, '{\n  "a": 1\n}');
       expect(buttonLabeled('Apply'), findsNothing);
       await tester.pumpWidget(
         _wrap(JsonCode.controlled(document: controller, readOnly: false)),
@@ -1394,7 +1395,9 @@ void main() {
 
     testWidgets('read-only code view hides editing', (tester) async {
       await pumpCode(tester, {'a': 1}, readOnly: true);
-      expect(find.byType(TextField), findsNothing);
+      final viewer = tester.widget<TextField>(find.byType(TextField));
+      expect(viewer.readOnly, isTrue);
+      expect(viewer.showCursor, isFalse);
       expect(buttonLabeled('Apply'), findsNothing);
       expect(find.text('Copy JSON'), findsOneWidget);
       expect(find.byKey(const ValueKey('jsonCodeList')), findsOneWidget);
@@ -1415,7 +1418,7 @@ void main() {
       expect(buttonLabeled('Revert'), findsNothing);
       expect(find.text('Cancel'), findsNothing);
       expect(buttonLabeled('Apply'), findsNothing);
-      expect(find.byKey(const ValueKey('jsonCodeList')), findsNothing);
+      expect(field.readOnly, isFalse);
     });
 
     testWidgets('revert restores the draft and stays in the editor', (

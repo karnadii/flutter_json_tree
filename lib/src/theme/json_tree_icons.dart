@@ -54,7 +54,14 @@ final class JsonEditorIcons {
     this.typeArray = Icons.data_array_rounded,
     this.colorPicker = Icons.color_lens_rounded,
     this.dateTimePicker = Icons.event_rounded,
+    this.durationPicker = Icons.timer_outlined,
+    this.referencePicker = Icons.link_rounded,
+    this.goToReference = Icons.arrow_outward_rounded,
     this.sort = Icons.sort_by_alpha_rounded,
+    this.transform = Icons.tune_rounded,
+    this.csv = Icons.grid_on_rounded,
+    this.previewReplace = Icons.checklist_rounded,
+    this.dragHandle = Icons.drag_indicator_rounded,
     this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
     this.error = Icons.error_rounded,
     this.warning = Icons.warning_amber_rounded,
@@ -205,8 +212,29 @@ final class JsonEditorIcons {
   /// Icon for opening the date and time picker.
   final IconData dateTimePicker;
 
+  /// Icon of a duration, which opens the duration picker.
+  final IconData durationPicker;
+
+  /// Icon of a reference to another node, which opens the reference picker.
+  final IconData referencePicker;
+
+  /// Shows the node that a reference names.
+  final IconData goToReference;
+
   /// Icon for sorting a collection's children.
   final IconData sort;
+
+  /// Icon for filtering, sorting, and reshaping a collection.
+  final IconData transform;
+
+  /// Icon for importing and exporting CSV.
+  final IconData csv;
+
+  /// Shows what a find-and-replace will change.
+  final IconData previewReplace;
+
+  /// Handle to drag a row by.
+  final IconData dragHandle;
 
   /// Icon for extracting a subtree as a new document.
   final IconData extractSubtree;
@@ -273,7 +301,14 @@ final class JsonEditorIcons {
     IconData? typeArray,
     IconData? colorPicker,
     IconData? dateTimePicker,
+    IconData? durationPicker,
+    IconData? referencePicker,
+    IconData? goToReference,
     IconData? sort,
+    IconData? transform,
+    IconData? csv,
+    IconData? previewReplace,
+    IconData? dragHandle,
     IconData? extractSubtree,
     IconData? error,
     IconData? warning,
@@ -329,7 +364,14 @@ final class JsonEditorIcons {
       typeArray: typeArray ?? this.typeArray,
       colorPicker: colorPicker ?? this.colorPicker,
       dateTimePicker: dateTimePicker ?? this.dateTimePicker,
+      durationPicker: durationPicker ?? this.durationPicker,
+      referencePicker: referencePicker ?? this.referencePicker,
+      goToReference: goToReference ?? this.goToReference,
       sort: sort ?? this.sort,
+      transform: transform ?? this.transform,
+      csv: csv ?? this.csv,
+      previewReplace: previewReplace ?? this.previewReplace,
+      dragHandle: dragHandle ?? this.dragHandle,
       extractSubtree: extractSubtree ?? this.extractSubtree,
       error: error ?? this.error,
       warning: warning ?? this.warning,
@@ -389,7 +431,14 @@ final class JsonEditorIcons {
           typeArray == other.typeArray &&
           colorPicker == other.colorPicker &&
           dateTimePicker == other.dateTimePicker &&
+          durationPicker == other.durationPicker &&
+          referencePicker == other.referencePicker &&
+          goToReference == other.goToReference &&
           sort == other.sort &&
+          transform == other.transform &&
+          csv == other.csv &&
+          previewReplace == other.previewReplace &&
+          dragHandle == other.dragHandle &&
           extractSubtree == other.extractSubtree &&
           error == other.error &&
           warning == other.warning &&
@@ -445,7 +494,14 @@ final class JsonEditorIcons {
     typeArray,
     colorPicker,
     dateTimePicker,
+    durationPicker,
+    referencePicker,
+    goToReference,
     sort,
+    transform,
+    csv,
+    previewReplace,
+    dragHandle,
     extractSubtree,
     error,
     warning,

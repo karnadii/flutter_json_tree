@@ -5,13 +5,17 @@ import 'package:flutter/foundation.dart';
 
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
+import '../core/json_duplicate_key.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_history.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_equality.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_schema.dart';
+import '../core/json_transform.dart';
 
 /// The single owner of document state behind `JsonDocumentController`.
 ///
@@ -55,6 +59,7 @@ class JsonDocumentCore extends ChangeNotifier {
   JsonEditValidator? _validator;
   ValueChanged<JsonDocumentChange>? _onChanged;
   int _loadGeneration = 0;
+  List<JsonDuplicateKey> _duplicateKeyWarning = const [];
   int _loadRequestGeneration = 0;
   int _contentRevision = 0;
   int _nextNodeId = 0;
@@ -109,6 +114,23 @@ class JsonDocumentCore extends ChangeNotifier {
   /// it).
   @internal
   int get loadGeneration => _loadGeneration;
+
+  /// Repeated source keys of the loaded document that the user has not
+  /// dismissed yet.
+  ///
+  /// Shared by every pane, so switching views neither repeats nor loses the
+  /// warning. Edits keep it: the dropped values are missing until reloading.
+  @internal
+  List<JsonDuplicateKey> get duplicateKeyWarning => _duplicateKeyWarning;
+
+  /// Clears [duplicateKeyWarning].
+  @internal
+  void dismissDuplicateKeyWarning() {
+    if (_duplicateKeyWarning.isEmpty) return;
+    _duplicateKeyWarning = const [];
+    _metadataVersion.value++;
+    notifyListeners();
+  }
 
   /// Monotonic counter incremented on every document change: loads, edits,
   /// undo, and redo.
@@ -185,6 +207,49 @@ class JsonDocumentCore extends ChangeNotifier {
   @internal
   void setSchemaWithoutRevalidate(Object? value) {
     _schema = value;
+  }
+
+  JsonNodeMarks _marks = JsonNodeMarks.none;
+  JsonMarkIndex? _markIndex;
+
+  /// Nodes every view points out.
+  JsonNodeMarks get marks => _marks;
+
+  set marks(JsonNodeMarks value) {
+    if (identical(value, _marks) || value.isEmpty && _marks.isEmpty) return;
+    _marks = value;
+    _metadataVersion.value++;
+    notifyListeners();
+  }
+
+  /// [marks] resolved against the current document.
+  JsonMarkIndex get markIndex {
+    final cached = _markIndex;
+    if (cached != null &&
+        identical(cached.document, _document) &&
+        identical(cached.marks, _marks)) {
+      return cached;
+    }
+    return _markIndex = JsonMarkIndex(_document, _marks);
+  }
+
+  final ValueNotifier<int> _revealVersion = ValueNotifier<int>(0);
+  JsonNode? _revealTarget;
+
+  /// Fires for every [revealNode].
+  Listenable get revealListenable => _revealVersion;
+
+  /// The node of the last [revealNode], if it still exists.
+  JsonNode? get revealTarget => switch (_revealTarget) {
+    final node? => _document.nodeById(node.id),
+    null => null,
+  };
+
+  /// Asks every mounted view to show [node].
+  void revealNode(JsonNode node) {
+    if (_document.nodeById(node.id) == null) return;
+    _revealTarget = node;
+    _revealVersion.value++;
   }
 
   /// Problems found by validating the current document against [schema],
@@ -318,12 +383,34 @@ class JsonDocumentCore extends ChangeNotifier {
     _installFreshLoad(document);
   }
 
+  /// Installs an empty document as a fresh load, remembering the limits and
+  /// nested-string behavior for the value it gets later.
+  void loadEmpty({
+    required int maxDepth,
+    required int maxNodes,
+    required bool parseNestedJsonStrings,
+    required int nestedJsonStringMaxLength,
+  }) {
+    _maxDepth = maxDepth;
+    _maxNodes = maxNodes;
+    setDocument(
+      JsonDocument.fromNodes(
+        const [],
+        parseNestedJsonStrings: parseNestedJsonStrings,
+        nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+      ),
+    );
+  }
+
   void _installFreshLoad(JsonDocument document) {
     _loadGeneration++;
     // Installing a document supersedes any still-running async load.
     _loadRequestGeneration++;
     _history.clear();
     _document = document;
+    // Node ids start over, so old marks would land on other nodes.
+    _marks = JsonNodeMarks.none;
+    _duplicateKeyWarning = document.duplicateKeys;
     _nextNodeId = document.nextId;
     _revalidateSchema();
     _contentRevision++;
@@ -337,12 +424,17 @@ class JsonDocumentCore extends ChangeNotifier {
   /// count; both are remembered as the defaults for later edits. A parse
   /// failure changes nothing: the current document, generation, and any
   /// provisional insert all stay as they were.
+  ///
+  /// With [keepSame], source that parses to exactly the current document also
+  /// changes nothing, so history and view state survive a host echoing an
+  /// edited document back.
   void load(
     String source, {
     int maxDepth = kMaxJsonDepth,
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _installParsed(
     JsonDocument.parse(
       source,
@@ -353,6 +445,7 @@ class JsonDocumentCore extends ChangeNotifier {
     ),
     maxDepth,
     maxNodes,
+    keepSame: keepSame,
   );
 
   /// Wraps an already decoded [value] synchronously and installs the document.
@@ -364,6 +457,7 @@ class JsonDocumentCore extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _installParsed(
     JsonDocument.fromValue(
       value,
@@ -374,11 +468,18 @@ class JsonDocumentCore extends ChangeNotifier {
     ),
     maxDepth,
     maxNodes,
+    keepSame: keepSame,
   );
 
-  void _installParsed(JsonDocument document, int maxDepth, int maxNodes) {
+  void _installParsed(
+    JsonDocument document,
+    int maxDepth,
+    int maxNodes, {
+    required bool keepSame,
+  }) {
     _maxDepth = maxDepth;
     _maxNodes = maxNodes;
+    if (keepSame && sameJsonDocument(document, _document)) return;
     _discardProvisionals();
     _installFreshLoad(document);
   }
@@ -395,6 +496,7 @@ class JsonDocumentCore extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _loadAsync(
     source,
     isSource: true,
@@ -402,6 +504,7 @@ class JsonDocumentCore extends ChangeNotifier {
     maxNodes: maxNodes,
     parseNestedJsonStrings: parseNestedJsonStrings,
     nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+    keepSame: keepSame,
   );
 
   /// Wraps an already decoded [value] on a background isolate (main thread on
@@ -415,6 +518,7 @@ class JsonDocumentCore extends ChangeNotifier {
     int maxNodes = kMaxJsonNodes,
     bool parseNestedJsonStrings = false,
     int nestedJsonStringMaxLength = kDefaultNestedJsonStringMaxLength,
+    bool keepSame = false,
   }) => _loadAsync(
     value,
     isSource: false,
@@ -422,6 +526,7 @@ class JsonDocumentCore extends ChangeNotifier {
     maxNodes: maxNodes,
     parseNestedJsonStrings: parseNestedJsonStrings,
     nestedJsonStringMaxLength: nestedJsonStringMaxLength,
+    keepSame: keepSame,
   );
 
   Future<void> _loadAsync(
@@ -431,6 +536,7 @@ class JsonDocumentCore extends ChangeNotifier {
     required int maxNodes,
     required bool parseNestedJsonStrings,
     required int nestedJsonStringMaxLength,
+    required bool keepSame,
   }) async {
     final generation = ++_loadRequestGeneration;
     final JsonDocument document;
@@ -459,10 +565,7 @@ class JsonDocumentCore extends ChangeNotifier {
       );
     }
     if (generation != _loadRequestGeneration) return;
-    _maxDepth = maxDepth;
-    _maxNodes = maxNodes;
-    _discardProvisionals();
-    _installFreshLoad(document);
+    _installParsed(document, maxDepth, maxNodes, keepSame: keepSame);
   }
 
   /// Runs this core's validator before the per-call [override].
@@ -604,7 +707,7 @@ class JsonDocumentCore extends ChangeNotifier {
 
   /// Moves [id] under [newParentId].
   ///
-  /// [index] selects the destination position in array parents and
+  /// [index] selects the position in the new parent, without the node, and
   /// [newKey] renames an object property.
   @internal
   JsonEditResult move(
@@ -682,6 +785,29 @@ class JsonDocumentCore extends ChangeNotifier {
       validator: validator,
       maxDepth: maxDepth,
       maxNodes: maxNodes,
+    );
+  }
+
+  /// Replaces the collection [id] by its transformed value.
+  JsonEditResult transform(
+    JsonNodeId id,
+    JsonTransform transform, {
+    JsonEditValidator? validator,
+  }) {
+    final node = _document.nodeById(id);
+    if (node != null && transform.isEmpty) {
+      return JsonEditResult(
+        document: _document,
+        edit: const JsonBatchEdit.empty(),
+        validation: const JsonEditValidationResult.valid(),
+      );
+    }
+    return applyEdit(
+      JsonSetValueEdit(
+        targetId: id,
+        value: node == null ? null : transform.applyTo(_document, node).value,
+      ),
+      validator: validator,
     );
   }
 
@@ -784,6 +910,7 @@ class JsonDocumentCore extends ChangeNotifier {
   static JsonNodeId? _undoTargetFor(JsonEdit edit, JsonDocument restored) =>
       switch (edit) {
         JsonSetValueEdit(:final targetId) => targetId,
+        JsonSetRootEdit() => restored.root?.id,
         JsonRenameKeyEdit(:final targetId) => targetId,
         JsonRemoveEdit(:final targetId) => targetId,
         JsonInsertEdit(:final parentId) => parentId,
@@ -808,7 +935,8 @@ class JsonDocumentCore extends ChangeNotifier {
 
   /// Converts the current document back to Dart JSON values.
   @internal
-  Object? toJson() => _document.toJson();
+  Object? toJson({bool exactNumbers = false}) =>
+      _document.toJson(exactNumbers: exactNumbers);
 
   /// Encodes the current document as JSON, optionally pretty-printed.
   @internal
@@ -882,6 +1010,7 @@ class JsonDocumentCore extends ChangeNotifier {
     _provisionalDiscarders.clear();
     _documentVersion.dispose();
     _metadataVersion.dispose();
+    _revealVersion.dispose();
     super.dispose();
   }
 }

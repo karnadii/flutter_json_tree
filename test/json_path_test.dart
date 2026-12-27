@@ -99,21 +99,14 @@ void main() {
       _PathCase('recursive bracket wildcard', r'$..[*]', allDescendants),
       _PathCase('recursive bracket index', r'$..[0]', [user0]),
       _PathCase('recursive bracket negative index', r'$..[-1]', [user1]),
-      _PathCase('union selector throws', r"$['a.b','a']", [], throws: true),
-      _PathCase('two-key union throws', r"$['a','b']", [], throws: true),
-      _PathCase(
-        'recursive union selector throws',
-        r"$..['a.b','a']",
-        [],
-        throws: true,
-      ),
-      _PathCase('array slice throws', r'$.users[0:1]', [], throws: true),
-      _PathCase(
-        'filter expression throws',
-        r'$.users[?@.id==1]',
-        [],
-        throws: true,
-      ),
+      _PathCase('union of keys', r"$['a.b','a']", [dottedKey, objectA]),
+      _PathCase('union keeps the order asked for', r"$['a','a.b']", [
+        objectA,
+        dottedKey,
+      ]),
+      _PathCase('recursive union', r"$..['id','a.b']", [id1, id2, dottedKey]),
+      _PathCase('array slice', r'$.users[0:1]', [user0]),
+      _PathCase('filter', r'$.users[?@.id==1]', [user0]),
       _PathCase('trailing garbage throws', r"$['a'junk]", [], throws: true),
       _PathCase('malformed dot identifier throws', r'$.a]', [], throws: true),
       _PathCase(
@@ -162,7 +155,7 @@ void main() {
   test('invalid syntax is rejected even on an empty document', () {
     final empty = JsonDocument.empty();
     for (final expression in [
-      r"$['a','b']",
+      r"$['a',]",
       r"$['a'junk]",
       r'$.a]',
       'not-jsonpath',
@@ -242,4 +235,195 @@ void main() {
     expect(malformed.queryJsonPath(r"$['a']").map((n) => n.key), ['a']);
     expect(malformed.queryJsonPath(r'$.a..b'), isEmpty);
   }, timeout: const Timeout(Duration(seconds: 5)));
+
+  group('selectors of RFC 9535', () {
+    final numbers = JsonDocument.parse('[0, 1, 2, 3, 4, 5, 6]');
+    String slice(String expression) => numbers
+        .queryJsonPath('\$[$expression]')
+        .map((node) => node.value)
+        .join();
+
+    test('slices', () {
+      expect(slice('1:3'), '12');
+      expect(slice(':2'), '01');
+      expect(slice('5:'), '56');
+      expect(slice('-2:'), '56');
+      expect(slice(':-5'), '01');
+      expect(slice('::3'), '036');
+      expect(slice('1 : 6 : 2'), '135');
+      expect(slice('::-1'), '6543210');
+      expect(slice('5:1:-2'), '53');
+      expect(slice(':3:-1'), '654');
+      expect(slice('::0'), '');
+      expect(slice('9:'), '');
+      expect(slice('-99:99'), '0123456');
+      expect(slice('::'), '0123456');
+    });
+
+    test('several selectors, without repeats', () {
+      expect(slice('6, 0, 0'), '60');
+      expect(slice('0:2, 1:4'), '0123');
+      expect(slice('-1, ::3'), '603');
+      expect(sample.queryJsonPath(r'$.users[1, 0].id').map(_describe), [
+        id2,
+        id1,
+      ]);
+    });
+  });
+
+  group('filters', () {
+    final books = JsonDocument.parse('''
+{
+  "limit": 10,
+  "books": [
+    {"title": "A", "price": 8.95, "tags": ["new", "x"], "stock": null},
+    {"title": "Be", "price": 12, "isbn": "0-553"},
+    {"title": "🙂", "price": 10.0, "tags": [], "author": {"name": "Al"}},
+    "loose"
+  ]
+}''');
+    Iterable<Object?> titles(String filter) => books
+        .queryJsonPath('\$.books[?$filter]')
+        .map(
+          (node) => node.isObject
+              ? books.nodes[node.flatIndex + 1].value
+              : node.value,
+        );
+
+    test('comparisons', () {
+      expect(titles('@.price < 10'), ['A']);
+      expect(titles('@.price <= 10'), ['A', '🙂']);
+      expect(titles('@.price > 10'), ['Be']);
+      expect(titles('@.price >= 10'), ['Be', '🙂']);
+      expect(titles("@.title == 'Be'"), ['Be']);
+      expect(titles('@.title != "Be"'), ['A', '🙂', 'loose']);
+      expect(titles("@ == 'loose'"), ['loose']);
+      expect(titles("@.title > 'A' && @.title < 'C'"), ['Be']);
+      expect(titles("'A' == @.title"), ['A']);
+    });
+
+    test('an empty value is not a missing one', () {
+      expect(titles('@.stock'), ['A']);
+      expect(titles('@.stock == null'), ['A']);
+      expect(titles('!@.stock'), ['Be', '🙂', 'loose']);
+      // Both sides are missing, so they are equal.
+      expect(titles('@.isbn == @.nothing'), ['A', '🙂', 'loose']);
+      expect(titles('@.price < "a"'), isEmpty);
+    });
+
+    test('and, or, not, and parentheses', () {
+      expect(titles("@.title=='A'||@.isbn&&@.price>100"), ['A']);
+      expect(titles("(@.title=='A'||@.isbn)&&@.price>10"), ['Be']);
+      expect(titles('!(@.price > 9)'), ['A', 'loose']);
+      expect(titles('(@.price < 10)'), ['A'], reason: 'old notation');
+    });
+
+    test('paths from the root and into the node', () {
+      expect(titles(r'@.price > $.limit'), ['Be']);
+      expect(titles("@.author.name == 'Al'"), ['🙂']);
+      expect(titles("@.tags[?@ == 'x']"), ['A']);
+      expect(titles("@..name"), ['🙂']);
+      expect(titles("@.tags[0] == 'new'"), ['A']);
+    });
+
+    test('whole objects and arrays', () {
+      final document = JsonDocument.parse(
+        '{"like": {"a": 1, "b": [1, 2]}, "items": '
+        '[{"v": {"b": [1.0, 2], "a": 1}}, {"v": {"a": 1, "b": [2, 1]}}]}',
+      );
+      expect(
+        document.queryJsonPath(r'$.items[?@.v == $.like]').map((n) => n.path),
+        [r"$['items'][0]"],
+      );
+    });
+
+    test('functions', () {
+      expect(titles('length(@.title) == 2'), ['Be']);
+      expect(titles("length(@.title) == 1 && @.title != 'A'"), ['🙂']);
+      expect(titles('length(@.tags) == 0'), ['🙂']);
+      expect(titles('count(@.tags[*]) >= 2'), ['A']);
+      expect(titles('count(@.tags[*]) == 0'), ['Be', '🙂', 'loose']);
+      expect(titles("match(@.isbn, '[0-9]-.*')"), ['Be']);
+      expect(titles("match(@.isbn, '[0-9]')"), isEmpty);
+      expect(titles("search(@.isbn, '55')"), ['Be']);
+      expect(titles("!search(@.title, 'A|B')"), ['🙂', 'loose']);
+      expect(titles("search(@.title, '(')"), isEmpty, reason: 'bad pattern');
+      expect(titles("value(@..name) == 'Al'"), ['🙂']);
+    });
+
+    test('members of an object, and every level', () {
+      expect(books.queryJsonPath(r'$[?@ == 10]').map((node) => node.key), [
+        'limit',
+      ]);
+      expect(
+        books.queryJsonPath(r'$..[?@.price > 9].price').map((n) => n.value),
+        [12, 10.0],
+      );
+    });
+
+    test('exact digits', () {
+      final document = JsonDocument.parse(
+        '[12345678901234567890, 12345678901234567891]',
+      );
+      expect(
+        document.queryJsonPath(r'$[?@ == 12345678901234567891]').single.path,
+        r'$[1]',
+      );
+    });
+
+    test('mistakes are explained, with the place', () {
+      String message(String expression) {
+        try {
+          sample.queryJsonPath(expression);
+        } on FormatException catch (error) {
+          expect(error.offset, isNotNull, reason: expression);
+          return error.message;
+        }
+        fail('$expression was accepted');
+      }
+
+      expect(message(r'$[?@.a = 1]'), contains('"=="'));
+      expect(message(r'$[?@.a =~ /x/]'), contains('search('));
+      expect(message(r'$[?@.a == name]'), contains('quotes'));
+      expect(message(r'$[?@.* == 1]'), contains('several values'));
+      expect(message(r'$[?!@.a == 1]'), contains('parentheses'));
+      expect(message(r'$[?length(@.a)]'), contains('Compare'));
+      expect(message(r'$[?1]'), contains('Compare'));
+      expect(message(r'$[?size(@.a) == 1]'), contains('Unknown function'));
+      expect(message(r'$[?count(1) == 1]'), contains('takes one path'));
+      expect(message(r"$[?match(@.a)]"), contains('pattern'));
+      expect(message(r'$.first-name'), contains("['first-name']"));
+      expect(message(r'$[name]'), contains('quotes'));
+      expect(message('\$[?${'(' * 200}'), contains('parentheses'));
+      for (final expression in [
+        r'$[?]',
+        r'$[?(@.a]',
+        r'$[?@.a==]',
+        r'$[?@.a && ]',
+        r"$[?@.a=='x]",
+        r'$[1:2:3:4]',
+        r'$[?true == match(@.a, "x")]',
+        r"$['\x']",
+        r"$['\u12']",
+        r'$[99999999999999999999]',
+      ]) {
+        message(expression);
+      }
+    });
+
+    test('text of nested JSON strings', () {
+      final document = JsonDocument.parse(
+        r'[{"s": "{\"a\": 1}"}]',
+        parseNestedJsonStrings: true,
+      );
+      expect(document.queryJsonPath(r"$[?search(@.s, 'a')]"), hasLength(1));
+      expect(document.queryJsonPath(r'$[?@.s.a == 1]'), hasLength(1));
+    });
+  });
+
+  test('escapes in keys', () {
+    final document = JsonDocument.fromValue({'a\nb': 1, 'é': 2});
+    expect(document.queryJsonPath(r"$['a\nb']").single.value, 1);
+    expect(document.queryJsonPath(r"$['\u00e9']").single.value, 2);
+  });
 }

@@ -118,27 +118,19 @@ const List<Color> _presetColors = [
   Color(0xFF795548),
 ];
 
-/// Builds a compact inline color swatch [JsonEditorValueDisplay] when [node]
-/// is a valid hex color string, or `null` otherwise.
+/// Builds a compact inline color swatch for [hex].
 ///
 /// When [onPickColor] is non-null, tapping the swatch opens the color picker.
 @internal
-JsonEditorValueDisplay? buildJsonTreeHexColorSwatch({
-  required JsonNode node,
+JsonEditorValueDisplay buildJsonTreeHexColorSwatch({
+  required JsonNodeId nodeId,
+  required JsonTreeHexColor hex,
   required JsonEditorStyle style,
   required JsonEditorStrings strings,
   required double fontSize,
   required double rowHeight,
-  void Function(JsonNode node, JsonTreeHexColor hex)? onPickColor,
+  VoidCallback? onPickColor,
 }) {
-  if (node.kind != JsonNodeKind.string) return null;
-  final raw = node.value as String?;
-  if (raw == null || raw.isEmpty || raw.length > 14) return null;
-  final trimmed = raw.trim();
-  if (!trimmed.startsWith('#')) return null;
-  final hex = parseJsonTreeHexColor(trimmed);
-  if (hex == null) return null;
-
   final swatchSize = (fontSize * 0.85)
       .clamp(10.0, math.max(10.0, rowHeight - 4))
       .toDouble();
@@ -171,16 +163,16 @@ JsonEditorValueDisplay? buildJsonTreeHexColorSwatch({
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
-          key: ValueKey('jsonHexSwatch-${node.id.index}'),
+          key: ValueKey('jsonHexSwatch-${nodeId.index}'),
           behavior: HitTestBehavior.opaque,
-          onTap: () => onPickColor(node, hex),
+          onTap: onPickColor,
           child: swatch,
         ),
       ),
     );
   } else {
     swatch = KeyedSubtree(
-      key: ValueKey('jsonHexSwatch-${node.id.index}'),
+      key: ValueKey('jsonHexSwatch-${nodeId.index}'),
       child: swatch,
     );
   }

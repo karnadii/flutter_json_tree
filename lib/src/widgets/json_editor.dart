@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_document_controller.dart';
+import '../controller/json_editor_controller.dart';
+import '../controller/json_editor_transition_binding.dart';
+import '../controller/json_pane_binding.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit_validation.dart';
-import '../controller/json_editor_controller.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../l10n/json_tree_strings.dart';
@@ -13,14 +15,12 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_code.dart';
 import 'json_document_host.dart';
+import 'json_editor_host_binding.dart';
 import 'json_editor_modes.dart';
 import 'json_editor_options.dart';
 import 'json_editor_toolbar.dart';
 import 'json_table.dart';
 import 'json_tree.dart';
-import 'json_editor_host_binding.dart';
-import '../controller/json_editor_transition_binding.dart';
-import '../controller/json_pane_binding.dart';
 import 'json_tree_slot_builders.dart';
 
 /// Switchable JSON editor hosting Tree, Code, and Table presentations of
@@ -208,6 +208,10 @@ class JsonEditor extends StatefulWidget {
        schema = null;
 
   /// JSON data to display (owned constructor only).
+  ///
+  /// Rebuilding with an equal value, or with the document `onChanged` last
+  /// reported, keeps the user's edits and undo history. To start over from the
+  /// original data, change the widget's [key].
   final Object? data;
 
   /// Whether [data] holds encoded JSON source rather than a decoded value.
@@ -462,6 +466,16 @@ class _JsonEditorState extends State<JsonEditor> {
         validator: widget.validator,
         schema: widget.schema,
         strings: widget.strings,
+        loadingBuilder: widget.loadingBuilder,
+        errorBuilder: widget.errorBuilder,
+        // Text that is not JSON opens in Code, where it can be fixed.
+        onBrokenSource: widget.readOnly || widget.canEdit != null
+            ? null
+            : (document, source) {
+                final editor = _editorFor(document);
+                editor.codeSession.setDraft(source);
+                editor.requestMode(JsonEditorMode.code);
+              },
         builder: (context, document) {
           final editor = supplied != null ? _editor! : _editorFor(document);
           return ListenableBuilder(

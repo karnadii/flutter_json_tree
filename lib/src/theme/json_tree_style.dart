@@ -26,30 +26,36 @@ enum JsonEditorSelectionIndicator {
 /// Colors live in [palette], sizing in [metrics], indentation guides in
 /// [guides], icons in [icons], and optional
 /// per-token text overrides in [tokenStyles].
+///
+/// A part left out follows the app: a pane takes it from the registered
+/// `JsonEditorTheme`, then from the Material color scheme, platform, and
+/// window width. So `JsonEditorStyle(metrics: ...)` keeps readable colors in
+/// a dark app. Read on its own, a missing part is the standalone default,
+/// such as [JsonEditorPalette.defaults].
 @immutable
 final class JsonEditorStyle {
-  /// Creates a style from its composable parts.
+  /// Creates a style from its composable parts, each of which may be left
+  /// out to follow the app.
   const JsonEditorStyle({
-    this.palette = JsonEditorPalette.defaults,
-    this.metrics = JsonEditorMetrics.defaults,
-    this.guides = JsonEditorGuideStyle.defaults,
-    this.icons = JsonEditorIcons.defaults,
-    this.tokenStyles = JsonEditorTokenStyles.defaults,
-    this.selectionIndicator = JsonEditorSelectionIndicator.highlight,
-    this.expandAnimationDuration = const Duration(milliseconds: 150),
+    this._palette,
+    this._metrics,
+    this._guides,
+    this._icons,
+    this._tokenStyles,
+    this._selectionIndicator,
+    this._expandAnimationDuration,
   });
 
   /// Builds a style derived from a Material [ColorScheme].
   factory JsonEditorStyle.fromColorScheme(
     ColorScheme scheme, {
     JsonEditorPalette? palette,
-    JsonEditorMetrics metrics = JsonEditorMetrics.defaults,
-    JsonEditorGuideStyle guides = JsonEditorGuideStyle.defaults,
-    JsonEditorIcons icons = JsonEditorIcons.defaults,
-    JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
-    JsonEditorSelectionIndicator selectionIndicator =
-        JsonEditorSelectionIndicator.highlight,
-    Duration expandAnimationDuration = const Duration(milliseconds: 150),
+    JsonEditorMetrics? metrics,
+    JsonEditorGuideStyle? guides,
+    JsonEditorIcons? icons,
+    JsonEditorTokenStyles? tokenStyles,
+    JsonEditorSelectionIndicator? selectionIndicator,
+    Duration? expandAnimationDuration,
   }) {
     return JsonEditorStyle(
       palette: palette ?? JsonEditorPalette.fromColorScheme(scheme),
@@ -66,13 +72,12 @@ final class JsonEditorStyle {
   factory JsonEditorStyle.fromHighlightTheme(
     Map<String, TextStyle> theme, {
     JsonEditorPalette? palette,
-    JsonEditorMetrics metrics = JsonEditorMetrics.defaults,
-    JsonEditorGuideStyle guides = JsonEditorGuideStyle.defaults,
-    JsonEditorIcons icons = JsonEditorIcons.defaults,
-    JsonEditorTokenStyles tokenStyles = JsonEditorTokenStyles.defaults,
-    JsonEditorSelectionIndicator selectionIndicator =
-        JsonEditorSelectionIndicator.highlight,
-    Duration expandAnimationDuration = const Duration(milliseconds: 150),
+    JsonEditorMetrics? metrics,
+    JsonEditorGuideStyle? guides,
+    JsonEditorIcons? icons,
+    JsonEditorTokenStyles? tokenStyles,
+    JsonEditorSelectionIndicator? selectionIndicator,
+    Duration? expandAnimationDuration,
   }) {
     return JsonEditorStyle(
       palette: palette ?? JsonEditorPalette.fromHighlightTheme(theme),
@@ -111,32 +116,70 @@ final class JsonEditorStyle {
     );
   }
 
-  /// Default standalone style.
+  /// The style with every part left out, so all of it follows the app.
   static const JsonEditorStyle defaults = JsonEditorStyle();
 
+  final JsonEditorPalette? _palette;
+  final JsonEditorMetrics? _metrics;
+  final JsonEditorGuideStyle? _guides;
+  final JsonEditorIcons? _icons;
+  final JsonEditorTokenStyles? _tokenStyles;
+  final JsonEditorSelectionIndicator? _selectionIndicator;
+  final Duration? _expandAnimationDuration;
+
   /// Color palette.
-  final JsonEditorPalette palette;
+  JsonEditorPalette get palette => _palette ?? JsonEditorPalette.defaults;
 
   /// Sizing, typography, and spacing measurements.
-  final JsonEditorMetrics metrics;
+  JsonEditorMetrics get metrics => _metrics ?? JsonEditorMetrics.defaults;
 
   /// Indentation guide appearance.
-  final JsonEditorGuideStyle guides;
+  JsonEditorGuideStyle get guides => _guides ?? JsonEditorGuideStyle.defaults;
 
   /// Customizable icon set.
-  final JsonEditorIcons icons;
+  JsonEditorIcons get icons => _icons ?? JsonEditorIcons.defaults;
 
   /// Optional per-token text style overrides.
   ///
   /// Each override is merged over the palette-derived style for its token, so
   /// it wins for every property it sets.
-  final JsonEditorTokenStyles tokenStyles;
+  JsonEditorTokenStyles get tokenStyles =>
+      _tokenStyles ?? JsonEditorTokenStyles.defaults;
 
   /// Visual indicator mode used for selected rows.
-  final JsonEditorSelectionIndicator selectionIndicator;
+  JsonEditorSelectionIndicator get selectionIndicator =>
+      _selectionIndicator ?? JsonEditorSelectionIndicator.highlight;
 
   /// Chevron transition duration.
-  final Duration expandAnimationDuration;
+  Duration get expandAnimationDuration =>
+      _expandAnimationDuration ?? const Duration(milliseconds: 150);
+
+  /// Whether no part is left out.
+  @internal
+  bool get isComplete =>
+      _palette != null &&
+      _metrics != null &&
+      _guides != null &&
+      _icons != null &&
+      _tokenStyles != null &&
+      _selectionIndicator != null &&
+      _expandAnimationDuration != null;
+
+  /// This style with the parts it leaves out taken from [other].
+  @internal
+  JsonEditorStyle withFallback(JsonEditorStyle? other) {
+    if (other == null || isComplete) return this;
+    return JsonEditorStyle(
+      palette: _palette ?? other._palette,
+      metrics: _metrics ?? other._metrics,
+      guides: _guides ?? other._guides,
+      icons: _icons ?? other._icons,
+      tokenStyles: _tokenStyles ?? other._tokenStyles,
+      selectionIndicator: _selectionIndicator ?? other._selectionIndicator,
+      expandAnimationDuration:
+          _expandAnimationDuration ?? other._expandAnimationDuration,
+    );
+  }
 
   /// [TextStyle] for object keys.
   TextStyle get keyTextStyle => _ResolvedTokenStyles.of(this).keyTextStyle;
@@ -183,14 +226,14 @@ final class JsonEditorStyle {
     Duration? expandAnimationDuration,
   }) {
     return JsonEditorStyle(
-      palette: palette ?? this.palette,
-      metrics: metrics ?? this.metrics,
-      guides: guides ?? this.guides,
-      icons: icons ?? this.icons,
-      tokenStyles: tokenStyles ?? this.tokenStyles,
-      selectionIndicator: selectionIndicator ?? this.selectionIndicator,
+      palette: palette ?? _palette,
+      metrics: metrics ?? _metrics,
+      guides: guides ?? _guides,
+      icons: icons ?? _icons,
+      tokenStyles: tokenStyles ?? _tokenStyles,
+      selectionIndicator: selectionIndicator ?? _selectionIndicator,
       expandAnimationDuration:
-          expandAnimationDuration ?? this.expandAnimationDuration,
+          expandAnimationDuration ?? _expandAnimationDuration,
     );
   }
 
@@ -204,19 +247,44 @@ final class JsonEditorStyle {
     if (b == null) return a;
     if (t <= 0) return a;
     if (t >= 1) return b;
+    // A part both sides leave out keeps following the app.
+    T? both<T>(Object? left, Object? right, T? Function() lerped) =>
+        left == null && right == null ? null : lerped();
     return JsonEditorStyle(
-      palette: JsonEditorPalette.lerp(a.palette, b.palette, t)!,
-      metrics: JsonEditorMetrics.lerp(a.metrics, b.metrics, t)!,
-      guides: JsonEditorGuideStyle.lerp(a.guides, b.guides, t)!,
-      icons: t < 0.5 ? a.icons : b.icons,
-      tokenStyles: JsonEditorTokenStyles.lerp(a.tokenStyles, b.tokenStyles, t)!,
-      selectionIndicator: t < 0.5 ? a.selectionIndicator : b.selectionIndicator,
-      expandAnimationDuration: Duration(
-        milliseconds: lerpDouble(
-          a.expandAnimationDuration.inMilliseconds,
-          b.expandAnimationDuration.inMilliseconds,
-          t,
-        )!.round(),
+      palette: both(
+        a._palette,
+        b._palette,
+        () => JsonEditorPalette.lerp(a.palette, b.palette, t),
+      ),
+      metrics: both(
+        a._metrics,
+        b._metrics,
+        () => JsonEditorMetrics.lerp(a.metrics, b.metrics, t),
+      ),
+      guides: both(
+        a._guides,
+        b._guides,
+        () => JsonEditorGuideStyle.lerp(a.guides, b.guides, t),
+      ),
+      icons: t < 0.5 ? a._icons : b._icons,
+      tokenStyles: both(
+        a._tokenStyles,
+        b._tokenStyles,
+        () => JsonEditorTokenStyles.lerp(a.tokenStyles, b.tokenStyles, t),
+      ),
+      selectionIndicator: t < 0.5
+          ? a._selectionIndicator
+          : b._selectionIndicator,
+      expandAnimationDuration: both(
+        a._expandAnimationDuration,
+        b._expandAnimationDuration,
+        () => Duration(
+          milliseconds: lerpDouble(
+            a.expandAnimationDuration.inMilliseconds,
+            b.expandAnimationDuration.inMilliseconds,
+            t,
+          )!.round(),
+        ),
       ),
     );
   }
@@ -225,23 +293,23 @@ final class JsonEditorStyle {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is JsonEditorStyle &&
-          palette == other.palette &&
-          metrics == other.metrics &&
-          guides == other.guides &&
-          icons == other.icons &&
-          tokenStyles == other.tokenStyles &&
-          selectionIndicator == other.selectionIndicator &&
-          expandAnimationDuration == other.expandAnimationDuration;
+          _palette == other._palette &&
+          _metrics == other._metrics &&
+          _guides == other._guides &&
+          _icons == other._icons &&
+          _tokenStyles == other._tokenStyles &&
+          _selectionIndicator == other._selectionIndicator &&
+          _expandAnimationDuration == other._expandAnimationDuration;
 
   @override
   int get hashCode => Object.hash(
-    palette,
-    metrics,
-    guides,
-    icons,
-    tokenStyles,
-    selectionIndicator,
-    expandAnimationDuration,
+    _palette,
+    _metrics,
+    _guides,
+    _icons,
+    _tokenStyles,
+    _selectionIndicator,
+    _expandAnimationDuration,
   );
 }
 

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -8,16 +8,18 @@ import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_encoder.dart';
 import '../core/json_node.dart';
+import '../core/json_node_marks.dart';
 import '../core/json_schema.dart';
+import '../core/json_search_options.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
-import 'json_tree_editing_target.dart';
-import '../core/json_search_options.dart';
 import '../core/search_matcher.dart';
 import '../l10n/json_tree_strings.dart';
 import 'expansion_state.dart';
 import 'json_document_core.dart';
+import 'json_tree_editing_target.dart';
 import 'search_state.dart';
 import 'selection_state.dart';
 
@@ -148,6 +150,9 @@ class JsonTreeEngine extends ChangeNotifier {
   /// Number of warning-severity diagnostics.
   int get warningCount => _core.warningCount;
 
+  /// How to show [node] when nodes are marked.
+  JsonNodeMark markOf(JsonNode node) => _core.markIndex.markOf(node);
+
   /// Diagnostics attached to [node] (empty for chunk rows and clean nodes).
   List<JsonSchemaDiagnostic> diagnosticsForNode(JsonNode node) =>
       _core.diagnosticsForNode(node);
@@ -220,6 +225,13 @@ class JsonTreeEngine extends ChangeNotifier {
   /// changes.
   final Set<String> _expandedChunks = {};
 
+  /// [_expandedChunks] before the active search opened slices with matches.
+  Set<String>? _chunksBeforeSearch;
+
+  /// The chunkable collections shown so far in this document, so opening one
+  /// slice does not walk every sibling again.
+  final Map<JsonNodeId, _ChunkedCollection> _chunked = {};
+
   /// Chunk size for large collections, or `null` to disable chunked rows.
   ///
   /// When set (and at least 1), an expanded object or array with more
@@ -246,6 +258,11 @@ class JsonTreeEngine extends ChangeNotifier {
     if (checked == _chunkSize) return false;
     _chunkSize = checked;
     _expandedChunks.clear();
+    _chunked.clear();
+    if (_search.isFiltered) {
+      _chunksBeforeSearch = {};
+      _updateMatchesAndPaths();
+    }
     _updateVisibleNodes();
     return true;
   }
@@ -361,12 +378,11 @@ class JsonTreeEngine extends ChangeNotifier {
   /// primitive row, the node count is unchanged, and the edited row keeps
   /// its id, parent, depth, path, key, index, and primitive kind. Structural
   /// edits, batches, loads, undo/redo (no hint), nested-JSON documents,
-  /// active search/filter, chunks, and provisional inserts all fall back to
-  /// the full path. Unaffected node instances are reused by the document
+  /// active search/filter, and provisional inserts all fall back to the full
+  /// path. Unaffected node instances are reused by the document
   /// editor, so only the visible reference to the edited row and the cached
   /// selection view need refreshing.
   bool _tryApplyScalarEdit(JsonDocumentChange change, JsonDocument next) {
-    if (_chunkSize != null) return false;
     if (_search.isFiltered || _search.filterToMatches) return false;
     if (next.parseNestedJsonStrings || _document.parseNestedJsonStrings) {
       return false;
@@ -396,17 +412,7 @@ class JsonTreeEngine extends ChangeNotifier {
       return false;
     }
 
-    // Visible rows are id-sorted by flat index and never chunk rows here.
-    var low = 0;
-    var high = _visibleNodes.length;
-    while (low < high) {
-      final mid = (low + high) >> 1;
-      if (_visibleNodes[mid].flatIndex < index) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
+    final row = _visibleRowAt(index);
     _document = next;
     _allNodesView = null;
     _visibleNodesView = null;
@@ -417,8 +423,11 @@ class JsonTreeEngine extends ChangeNotifier {
     _expansion.replaceDocument(next);
     _selection.replaceDocument(next);
     _search.replaceDocumentForEdit(next, index);
-    if (low < _visibleNodes.length && _visibleNodes[low].id == edit.targetId) {
-      _visibleNodes[low] = after;
+    if (row < _visibleNodes.length && _visibleNodes[row].id == edit.targetId) {
+      _visibleNodes[row] = after;
+    }
+    if (_chunked[after.parentId]?.children case final siblings?) {
+      siblings[_positionOf(after, siblings)] = after;
     }
     _lastScalarEdit = (
       nodeId: edit.targetId,
@@ -494,12 +503,14 @@ class JsonTreeEngine extends ChangeNotifier {
     _matchIndicesView = null;
     _treeGuideSource = null;
     _treeGuideFlags = null;
+    _chunked.clear();
 
     if (resetView) {
       _searchDebounce?.cancel();
       _searchDebounce = null;
       _editingTarget.value = null;
       _expandedChunks.clear();
+      _chunksBeforeSearch = null;
       _expansion.setDocument(next);
       _selection.setDocument(next);
       // A pending reveal from the previous document must never scroll to a
@@ -581,6 +592,8 @@ class JsonTreeEngine extends ChangeNotifier {
     final nextFormat = format ?? _format;
 
     final bracketsChanged = nextFormat.showBrackets != _format.showBrackets;
+    // Chunk rows hold their label.
+    final labelsChanged = _chunkSize != null && nextStrings != _strings;
     final matcherChanged = nextStrings != _strings || nextFormat != _format;
 
     if (!bracketsChanged && !matcherChanged) return;
@@ -598,10 +611,13 @@ class JsonTreeEngine extends ChangeNotifier {
       return;
     }
 
-    if (_search.isFiltered) {
-      _updateMatchesAndPaths();
+    if (_search.isFiltered || labelsChanged) {
+      if (_search.isFiltered) {
+        _updateMatchesAndPaths();
+        _searchVersion.value++;
+      }
+      if (labelsChanged) _chunked.clear();
       _updateVisibleNodes();
-      _searchVersion.value++;
       notifyListeners();
     }
   }
@@ -715,6 +731,43 @@ class JsonTreeEngine extends ChangeNotifier {
         node.childCount > size;
   }
 
+  /// The children of the chunkable collection [parent] and its chunk rows.
+  _ChunkedCollection _chunkedOf(JsonNode parent) =>
+      _chunked.putIfAbsent(parent.id, () {
+        final children = _document.childrenOf(parent).toList(growable: false);
+        return (
+          children: children,
+          chunks: [
+            for (var start = 0; start < children.length; start += _chunkSize!)
+              _makeChunkNode(
+                parent,
+                children[start],
+                children[math.min(start + _chunkSize!, children.length) - 1],
+                start,
+                math.min(_chunkSize!, children.length - start),
+              ),
+          ],
+        );
+      });
+
+  /// Position of [child] in [children], which are in document order.
+  static int _positionOf(JsonNode child, List<JsonNode> children) {
+    var low = 0;
+    var high = children.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (children[mid].flatIndex < child.flatIndex) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
+  /// Distance between the ids for the chunk rows of two collections.
+  static const _chunkIdStride = 1000003;
+
   /// Builds a synthetic range row for the slice `[start .. start + count - 1]`
   /// of [parent].
   JsonNode _makeChunkNode(
@@ -728,7 +781,8 @@ class JsonTreeEngine extends ChangeNotifier {
     return JsonNode.rangeChunk(
       // Negative, document-independent ids: chunk rows never collide with
       // real node ids and fail `nodeById` lookups by construction.
-      id: JsonNodeId(-1 - (parent.id.index * 1000003 + start)),
+      id: JsonNodeId(-1 - (parent.id.index * _chunkIdStride + start)),
+      flatIndex: firstChild.flatIndex,
       arrayIndex: parent.isArray ? start : null,
       kind: parent.kind,
       value: null,
@@ -747,6 +801,8 @@ class JsonTreeEngine extends ChangeNotifier {
         isObject: parent.isObject,
         start: start,
         end: end,
+        firstKey: firstChild.key,
+        lastKey: lastChild.key,
       ),
     );
   }
@@ -759,7 +815,6 @@ class JsonTreeEngine extends ChangeNotifier {
   /// row reveals its slice when expanded. Closing rows of nested-JSON
   /// strings are never emitted.
   void _updateVisibleNodesChunked() {
-    final size = _chunkSize!;
     final visible = <JsonNode>[];
     final root = _document.root;
     if (root == null) {
@@ -789,30 +844,17 @@ class JsonTreeEngine extends ChangeNotifier {
       }
       if (!node.isCollection || _expansion.isCollapsed(node)) continue;
       stack.add((node: node, exit: true));
-      final children = _document.childrenOf(node).toList();
       if (!_isChunkable(node)) {
+        final children = _document.childrenOf(node).toList();
         for (var i = children.length - 1; i >= 0; i--) {
           stack.add((node: children[i], exit: false));
         }
       } else {
-        for (
-          var start = ((children.length - 1) ~/ size) * size;
-          start >= 0;
-          start -= size
-        ) {
-          final sliceEnd = start + size > children.length
-              ? children.length
-              : start + size;
-          final chunk = _makeChunkNode(
-            node,
-            children[start],
-            children[sliceEnd - 1],
-            start,
-            sliceEnd - start,
-          );
-          if (_expandedChunks.contains(_chunkKey(node.id, start))) {
-            for (var j = sliceEnd - 1; j >= start; j--) {
-              stack.add((node: children[j], exit: false));
+        final (:children, :chunks) = _chunkedOf(node);
+        for (final chunk in chunks.reversed) {
+          if (_isChunkExpanded(chunk)) {
+            for (var i = chunk.rangeEnd!; i >= chunk.rangeStart!; i--) {
+              stack.add((node: children[i], exit: false));
             }
           }
           stack.add((node: chunk, exit: false));
@@ -834,24 +876,10 @@ class JsonTreeEngine extends ChangeNotifier {
     var parent = _document.parentOf(child);
     while (parent != null) {
       if (_isChunkable(parent)) {
-        if (parent.isArray && child.arrayIndex != null) {
-          final key = _chunkKey(parent.id, (child.arrayIndex! ~/ size) * size);
-          if (_expandedChunks.add(key)) changed = true;
-        } else {
-          var ordinal = 0;
-          var found = false;
-          for (final candidate in _document.childrenOf(parent)) {
-            if (identical(candidate, child)) {
-              found = true;
-              break;
-            }
-            ordinal++;
-          }
-          if (found) {
-            final key = _chunkKey(parent.id, (ordinal ~/ size) * size);
-            if (_expandedChunks.add(key)) changed = true;
-          }
-        }
+        final position =
+            child.arrayIndex ?? _positionOf(child, _chunkedOf(parent).children);
+        final key = _chunkKey(parent.id, (position ~/ size) * size);
+        if (_expandedChunks.add(key)) changed = true;
       }
       child = parent;
       parent = _document.parentOf(parent);
@@ -864,51 +892,95 @@ class JsonTreeEngine extends ChangeNotifier {
       _document,
       isExpanded: isExpanded,
       setExpanded: (node) => _expansion.setExpanded(node, true),
+      openMatches: _chunkSize == null ? null : _expandChunksWithMatches,
     );
     if (changed) _expansionVersion.value++;
   }
 
-  /// Index of [node] in [visibleNodes], or `-1` when hidden.
-  int visibleIndexOf(JsonNode node) {
-    if (_chunkSize != null) {
-      // Chunk rows share their first child's flatIndex, so the binary
-      // search invariant does not hold; scan by identity instead.
-      for (var i = 0; i < _visibleNodes.length; i++) {
-        if (identical(_visibleNodes[i], node)) return i;
+  /// Expands the chunk slices of [parent] that hold a match.
+  bool _expandChunksWithMatches(
+    JsonNode parent,
+    bool Function(JsonNode child) hasMatch,
+  ) {
+    if (!_isChunkable(parent)) return false;
+    final (:children, :chunks) = _chunkedOf(parent);
+    var changed = false;
+    for (final chunk in chunks) {
+      final start = chunk.rangeStart!;
+      if (children.getRange(start, chunk.rangeEnd! + 1).any(hasMatch) &&
+          _expandedChunks.add(_chunkKey(parent.id, start))) {
+        changed = true;
       }
-      return -1;
     }
+    return changed;
+  }
+
+  /// First visible row at or after [flatIndex] that is not a chunk row.
+  int _visibleRowAt(int flatIndex) {
     var low = 0;
     var high = _visibleNodes.length;
     while (low < high) {
       final mid = (low + high) >> 1;
-      if (_visibleNodes[mid].flatIndex < node.flatIndex) {
+      if (_visibleNodes[mid].flatIndex < flatIndex) {
         low = mid + 1;
       } else {
         high = mid;
       }
     }
-    return low < _visibleNodes.length && identical(_visibleNodes[low], node)
-        ? low
+    // A chunk row has the flat index of its first child and comes before it.
+    if (low < _visibleNodes.length && _visibleNodes[low].isRangeChunk) low++;
+    return low;
+  }
+
+  /// Index of [node] in [visibleNodes], or `-1` when hidden.
+  int visibleIndexOf(JsonNode node) {
+    final row = _visibleRowAt(node.flatIndex);
+    if (node.isRangeChunk) {
+      // Chunk rows are rebuilt with the visible rows, so go by the id.
+      return row > 0 && _visibleNodes[row - 1].id == node.id ? row - 1 : -1;
+    }
+    return row < _visibleNodes.length && identical(_visibleNodes[row], node)
+        ? row
         : -1;
   }
 
-  /// Resolves [node]'s visible index strictly before [maxExclusive].
-  ///
-  /// Uses binary search outside chunked mode and scans backwards from
-  /// [maxExclusive] in chunked mode so sticky-ancestor lookups inspect nearby
-  /// preceding rows instead of scanning from index 0.
+  /// The node with [id], or the chunk row that has it.
   @internal
-  int visibleIndexOfBefore(JsonNode node, int maxExclusive) {
-    if (_chunkSize == null) return visibleIndexOf(node);
-    final limit = maxExclusive < _visibleNodes.length
-        ? maxExclusive
-        : _visibleNodes.length;
-    for (var i = limit - 1; i >= 0; i--) {
-      if (identical(_visibleNodes[i], node)) return i;
-    }
-    return -1;
+  JsonNode? rowById(JsonNodeId id) {
+    if (id.index >= 0) return _document.nodeById(id);
+    final position = -1 - id.index;
+    final chunks = _chunked[JsonNodeId(position ~/ _chunkIdStride)]?.chunks;
+    if (chunks == null) return null;
+    final slice = position % _chunkIdStride ~/ _chunkSize!;
+    return slice < chunks.length && chunks[slice].id == id
+        ? chunks[slice]
+        : null;
   }
+
+  /// The closest visible row around [row]: the chunk row that it is in, its
+  /// parent, or one further out.
+  @internal
+  JsonNode? visibleRowAround(JsonNode row) {
+    var child = row;
+    var parent = _document.parentOf(child);
+    while (parent != null) {
+      if (!child.isRangeChunk && _isChunkable(parent)) {
+        final (:children, :chunks) = _chunkedOf(parent);
+        final chunk =
+            chunks[(child.arrayIndex ?? _positionOf(child, children)) ~/
+                _chunkSize!];
+        if (visibleIndexOf(chunk) >= 0) return chunk;
+      }
+      if (visibleIndexOf(parent) >= 0) return parent;
+      child = parent;
+      parent = _document.parentOf(parent);
+    }
+    return null;
+  }
+
+  /// Whether [node] is a chunk row on screen or a node of this document.
+  bool _isCurrentRow(JsonNode node) =>
+      node.isRangeChunk ? visibleIndexOf(node) >= 0 : _isCurrentNode(node);
 
   /// Index in [visibleNodes] of the last visible row inside [node]'s subtree.
   ///
@@ -1162,10 +1234,11 @@ class JsonTreeEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Expands every ancestor of [node].
+  /// Expands every ancestor of [node], and the chunk slices it is in.
   void expandAncestors(JsonNode node) {
     if (!_isCurrentNode(node)) return;
-    if (!_expansion.expandAncestors(node)) return;
+    final changedAncestors = _expansion.expandAncestors(node);
+    if (!_expandChunksOnPath(node) && !changedAncestors) return;
     _expansionVersion.value++;
     if (_search.isFiltered) _search.invalidateCollectionCache();
     _updateVisibleNodes();
@@ -1177,7 +1250,9 @@ class JsonTreeEngine extends ChangeNotifier {
   /// Every call schedules a scroll-into-view request, even when the same node
   /// is revealed twice. If an active search hides the node (notably in filter-to-matches
   /// mode), the search is cleared and expansion restored first.
-  void revealNode(JsonNode node) {
+  ///
+  /// With [focus], the row also takes the keyboard focus.
+  void revealNode(JsonNode node, {bool focus = true}) {
     if (!_isCurrentNode(node)) return;
     var clearedSearch = false;
     if (_search.isFiltered && visibleIndexOf(node) < 0) {
@@ -1200,16 +1275,22 @@ class JsonTreeEngine extends ChangeNotifier {
       if (_search.isFiltered) _search.invalidateCollectionCache();
       _updateVisibleNodes();
     }
+    _revealTakesFocus = focus;
     _reveal.value = node.id;
     _revealVersion.value++;
     notifyListeners();
   }
+
+  /// Whether the pending [revealNode] asked for the keyboard focus.
+  bool get revealTakesFocus => _revealTakesFocus;
+  bool _revealTakesFocus = true;
 
   /// Consumes the pending reveal request.
   @internal
   JsonNodeId? takeRevealId() {
     final id = _reveal.value;
     _reveal.value = null;
+    _revealTakesFocus = true;
     return id;
   }
 
@@ -1347,7 +1428,7 @@ class JsonTreeEngine extends ChangeNotifier {
   /// Sets the shift-range anchor.
   @internal
   void setSelectionAnchor(JsonNode? node) {
-    if (node != null && !_isCurrentNode(node)) return;
+    if (node != null && !_isCurrentRow(node)) return;
     _selection.setAnchor(node);
   }
 
@@ -1356,9 +1437,10 @@ class JsonTreeEngine extends ChangeNotifier {
   /// When [replace] is `false` (the default), prior disjoint selections outside
   /// the range are kept (`Ctrl/Cmd+Shift+click`). Pass `replace: true` to
   /// replace existing selections with the new range (`Shift+click` /
-  /// `Shift+arrow`). Closing-bracket rows are always skipped.
+  /// `Shift+arrow`). Closing-bracket rows are always skipped, and a collapsed
+  /// chunk row stands for every child in its slice.
   void selectRangeTo(JsonNode target, {bool replace = false}) {
-    if (!_isCurrentNode(target)) return;
+    if (!_isCurrentRow(target)) return;
     if (_selection.selectRangeTo(target, _visibleNodes, replace: replace) ==
         0) {
       return;
@@ -1383,9 +1465,6 @@ class JsonTreeEngine extends ChangeNotifier {
   /// produce an object with the slice's properties. Returns an empty array
   /// or object for a chunk whose parent no longer exists.
   String encodeChunk(JsonNode chunk, {String? indent}) {
-    String encode(Object? value) => indent == null
-        ? jsonEncode(value)
-        : JsonEncoder.withIndent(indent).convert(value);
     final parentId = chunk.parentId;
     final parent = parentId == null ? null : _document.nodeById(parentId);
     if (parent == null || chunk.rangeStart == null) {
@@ -1396,14 +1475,15 @@ class JsonTreeEngine extends ChangeNotifier {
         .skip(chunk.rangeStart!)
         .take(chunk.childCount);
     if (parent.isObject) {
-      return encode(<String, Object?>{
+      return encodeJsonValue(<String, Object?>{
         for (final child in slice)
-          child.key ?? '': _document.subtreeJsonValue(child),
-      });
+          child.key ?? '': _document.subtreeJsonValue(
+            child,
+            exactNumbers: true,
+          ),
+      }, indent: indent);
     }
-    return encode(<Object?>[
-      for (final child in slice) _document.subtreeJsonValue(child),
-    ]);
+    return encodeJsonArray(_document.nodes, slice.toList(), indent: indent);
   }
 
   // ---------------------------------------------------------------------
@@ -1493,9 +1573,15 @@ class JsonTreeEngine extends ChangeNotifier {
     _searchDebounce?.cancel();
     _searchDebounce = null;
     _search.captureCollapsedIds(_expansion.collapsedIds);
+    if (!_search.isFiltered) _chunksBeforeSearch ??= {..._expandedChunks};
     _search.filter(query, options: options);
     if (query.isEmpty) {
       _restoreSavedExpansion();
+    } else if (_chunksBeforeSearch case final chunks?) {
+      // Otherwise the slices that the first letters matched stay open.
+      _expandedChunks
+        ..clear()
+        ..addAll(chunks);
     }
     _updateMatchesAndPaths();
     _updateVisibleNodes();
@@ -1505,18 +1591,27 @@ class JsonTreeEngine extends ChangeNotifier {
 
   void _restoreSavedExpansion() {
     _search.restoreCollapsedIds(_expansion.restoreCollapsedIds);
+    if (_chunksBeforeSearch case final chunks?) {
+      _expandedChunks
+        ..clear()
+        ..addAll(chunks);
+      _chunksBeforeSearch = null;
+    }
   }
+
+  /// Counts the steps through the matches, so the pane scrolls back to the
+  /// only match when the user steps again.
+  int get searchSteps => _searchSteps;
+  int _searchSteps = 0;
 
   /// Moves to the next visible match, wrapping once. Returns `false` when
   /// there is no match.
   bool nextMatch() {
     if (_search.visibleMatchIndices.isEmpty) return false;
-    final before = _search.currentMatchIndex;
     _search.nextMatch();
-    if (_search.currentMatchIndex != before) {
-      _searchVersion.value++;
-      notifyListeners();
-    }
+    _searchSteps++;
+    _searchVersion.value++;
+    notifyListeners();
     return true;
   }
 
@@ -1524,12 +1619,10 @@ class JsonTreeEngine extends ChangeNotifier {
   /// when there is no match.
   bool previousMatch() {
     if (_search.visibleMatchIndices.isEmpty) return false;
-    final before = _search.currentMatchIndex;
     _search.previousMatch();
-    if (_search.currentMatchIndex != before) {
-      _searchVersion.value++;
-      notifyListeners();
-    }
+    _searchSteps++;
+    _searchVersion.value++;
+    notifyListeners();
     return true;
   }
 
@@ -2067,7 +2160,7 @@ class JsonTreeEngine extends ChangeNotifier {
 
   /// Moves [id] under [newParentId].
   ///
-  /// [index] selects the destination position in array parents and [newKey]
+  /// [index] selects the position in the new parent, without the node, and [newKey]
   /// renames an object property.
   JsonEditResult move(
     JsonNodeId id,
@@ -2188,3 +2281,6 @@ class JsonTreeEngine extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// The children of a collection shown as chunk rows, and those rows.
+typedef _ChunkedCollection = ({List<JsonNode> children, List<JsonNode> chunks});

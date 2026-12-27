@@ -15,6 +15,7 @@ import 'package:re_highlight/styles/vs2015.dart';
 
 import 'controls_panel.dart';
 import 'sample_datasets.dart';
+import 'two_panel_page.dart';
 
 /// Demo schema for the Validate toggle. The showcase dataset intentionally
 /// violates it in a few places (missing `email`, low scores) so badges,
@@ -270,7 +271,10 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
 
   JsonEditorStyle _buildStyle(BuildContext context) {
     final baseMetrics = JsonEditorMetrics.fromSize(context, _config.size);
-    final metrics = baseMetrics.copyWith(fontSize: _config.fontSize);
+    final metrics = baseMetrics.copyWith(
+      fontSize: _config.fontSize,
+      fontFamily: () => 'Roboto Mono',
+    );
     final guides = JsonEditorGuideStyle(
       visible: _config.showGuides,
       pattern: _config.guidePattern,
@@ -419,9 +423,9 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           child: Text(
-                            _controller.visibleMatchCount == 0
+                            _controller.searchMatchCount == 0
                                 ? '0'
-                                : '${_controller.currentMatchIndex + 1}/${_controller.visibleMatchCount}',
+                                : '${_controller.currentSearchMatchIndex + 1}/${_controller.searchMatchCount}',
                             style: Theme.of(context).textTheme.labelSmall,
                           ),
                         ),
@@ -487,7 +491,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     label: const Text('Filter'),
                     selected: _controller.filterToMatches,
                     visualDensity: VisualDensity.compact,
-                    onSelected: (v) => _controller.filterToMatches = v,
+                    onSelected: _controller.setFilterToMatches,
                   ),
                 ],
               ),
@@ -556,6 +560,8 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     setState(() => _showSearchBar = visible);
                   },
                   treeOptions: JsonTreeOptions(
+                    durationFormat: (node) =>
+                        JsonDurationFormat.ofKey(node.key),
                     format: _treeFormat,
                     indentWidth: _config.treeIndentWidth == 0
                         ? null
@@ -588,10 +594,16 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     ),
                     autoIndent: _config.codeAutoIndent,
                     tabIndents: _config.codeTabIndents,
+                    showLineNumbers: _config.codeLineNumbers,
+                    enableFolding: _config.codeFolding,
+                    autoApply: _config.codeAutoApply,
                   ),
                   tableOptions: JsonTableOptions(
+                    durationFormat: (node) =>
+                        JsonDurationFormat.ofKey(node.key),
                     flattenNested: _config.flattenNested,
-                    enableRowSelection: _config.enableTableRowSelection,
+                    columnWidth: _config.tableColumnWidth,
+                    enableSelection: _config.enableTableRowSelection,
                     selectOnRowTap: _config.selectOnRowTap,
                     copyIndent: _config.prettyPrintCopy ? '  ' : null,
                     copyPathFormats: _config.copyPathFormats,
@@ -630,6 +642,18 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
               child: Divider(height: 1, thickness: 1),
             ),
             actions: [
+              IconButton(
+                icon: const Icon(Icons.vertical_split_outlined),
+                tooltip: 'Two panels',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => TwoPanelPage(
+                      initialJson: _controllerDocument.encode(),
+                      style: style,
+                    ),
+                  ),
+                ),
+              ),
               IconButton(
                 icon: const Icon(Icons.edit_note_rounded),
                 tooltip: 'Edit Custom JSON',
@@ -741,57 +765,12 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
     unawaited(Clipboard.setData(ClipboardData(text: text)));
   }
 
-  void _onFindChanged(String value) {
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.search(value);
-      case JsonEditorMode.code:
-        _code.search(value);
-      case JsonEditorMode.table:
-        _table.search(value);
-    }
-  }
-
-  void _nextMatch() {
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.nextMatch();
-      case JsonEditorMode.code:
-        _code.nextMatch();
-      case JsonEditorMode.table:
-        _table.nextMatch();
-    }
-  }
-
-  void _previousMatch() {
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.previousMatch();
-      case JsonEditorMode.code:
-        _code.previousMatch();
-      case JsonEditorMode.table:
-        _table.previousMatch();
-    }
-  }
-
-  void _replaceAll() {
-    final replacement = _replaceController.text;
-    switch (_editor.mode) {
-      case JsonEditorMode.tree:
-        _tree.replaceAll(replacement);
-      case JsonEditorMode.code:
-        _code.replaceAll(replacement);
-      case JsonEditorMode.table:
-        _table.replaceAll(replacement);
-    }
-  }
-
   String _statusLine() {
     switch (_editor.mode) {
       case JsonEditorMode.tree:
         return 'Tree · ${_tree.focusedPath ?? r'$'} · '
             '${_tree.selectionCount} selected · '
-            '${_tree.visibleMatchCount} matches';
+            '${_tree.searchMatchCount} matches';
       case JsonEditorMode.code:
         final validity =
             _code.errorMessage ??
@@ -801,7 +780,7 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
       case JsonEditorMode.table:
         return 'Table · ${_table.formattedTargetPath ?? '-'} · '
             '${_table.displayedRowCount}/${_table.rowCount} rows · '
-            '${_table.selectedRowCount} selected · '
+            '${_table.selectionCount} selected · '
             '${_table.searchMatchCount} matches';
     }
   }
@@ -823,29 +802,11 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
     return ListenableBuilder(
       listenable: Listenable.merge([_editor, document, _tree, _code, _table]),
       builder: (context, _) {
-        final (canUndo, canRedo, undo, redo) = switch (_editor.mode) {
-          JsonEditorMode.tree => (
-            _tree.canUndo,
-            _tree.canRedo,
-            _tree.undo,
-            _tree.redo,
-          ),
-          JsonEditorMode.code => (
-            _code.canUndo,
-            _code.canRedo,
-            _code.undo,
-            _code.redo,
-          ),
-          JsonEditorMode.table => (
-            _table.canUndo,
-            _table.canRedo,
-            _table.undo,
-            _table.redo,
-          ),
-        };
+        // Undo, search, and copy are the same in every mode.
+        final pane = _editor.activeSession;
         final actions = <Widget>[
-          _button('Undo', editable && canUndo ? () => undo() : null),
-          _button('Redo', editable && canRedo ? () => redo() : null),
+          _button('Undo', pane.canUndo ? pane.undo : null),
+          _button('Redo', pane.canRedo ? pane.redo : null),
         ];
         switch (_editor.mode) {
           case JsonEditorMode.tree:
@@ -872,7 +833,7 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
             ]);
           case JsonEditorMode.table:
             final hasCopyTarget =
-                _table.selectedRowCount > 0 || _table.activeRowId != null;
+                _table.selectionCount > 0 || _table.activeRowId != null;
             actions.addAll([
               _button(
                 'Copy',
@@ -880,14 +841,14 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
               ),
               _button(
                 'Duplicate',
-                editable && _table.selectedRowCount > 0
-                    ? _table.duplicateSelectedRows
+                editable && _table.selectionCount > 0
+                    ? _table.duplicateSelected
                     : null,
               ),
               _button(
                 'Remove',
-                editable && _table.selectedRowCount > 0
-                    ? _table.removeSelectedRows
+                editable && _table.selectionCount > 0
+                    ? _table.removeSelected
                     : null,
               ),
             ]);
@@ -916,18 +877,18 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
                           vertical: 8,
                         ),
                       ),
-                      onChanged: _onFindChanged,
+                      onChanged: pane.search,
                     ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.keyboard_arrow_up, size: 18),
                     tooltip: 'Previous match',
-                    onPressed: _previousMatch,
+                    onPressed: pane.previousMatch,
                   ),
                   IconButton(
                     icon: const Icon(Icons.keyboard_arrow_down, size: 18),
                     tooltip: 'Next match',
-                    onPressed: _nextMatch,
+                    onPressed: pane.nextMatch,
                   ),
                   SizedBox(
                     width: 140,
@@ -945,7 +906,12 @@ class _CustomChromeBarState extends State<_CustomChromeBar> {
                       ),
                     ),
                   ),
-                  _button('Replace all', editable ? _replaceAll : null),
+                  _button(
+                    'Replace all',
+                    editable
+                        ? () => pane.replaceAll(_replaceController.text)
+                        : null,
+                  ),
                 ],
               ),
             ),
@@ -1018,7 +984,7 @@ class _CustomJsonDialogState extends State<_CustomJsonDialog> {
           maxLines: null,
           minLines: null,
           textAlignVertical: TextAlignVertical.top,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+          style: const TextStyle(fontFamily: 'Roboto Mono', fontSize: 13),
           decoration: InputDecoration(
             border: const OutlineInputBorder(),
             errorText: _parseError,

@@ -85,8 +85,11 @@ class SelectionState {
   }
 
   /// Whether [node] is selected (either directly or via a selected ancestor).
+  ///
+  /// A chunk row is when its whole slice is.
   bool isSelected(JsonNode node) {
     if (node.isClosingBracket || _selected.isEmpty) return false;
+    if (node.isRangeChunk) return _childrenIn(node).every(isSelected);
     JsonNode? current = node;
     while (current != null) {
       if (_selected.contains(current.id)) return true;
@@ -208,31 +211,58 @@ class SelectionState {
     _anchor = null;
   }
 
-  /// Selects all data nodes in [nodes].
+  /// Selects all data nodes in the visible or document rows [nodes].
   void selectAll(Iterable<JsonNode> nodes) {
-    var prevFlat = -1;
     var coveredUntil = -1;
-    var fallback = false;
     final bulk = _selected.isEmpty;
-    for (final node in nodes) {
-      if (node.isClosingBracket) continue;
-      if (!fallback && !node.isRangeChunk && node.flatIndex > prevFlat) {
-        prevFlat = node.flatIndex;
-        if (node.flatIndex <= coveredUntil) continue;
-        if (bulk) {
-          _selected.add(node.id);
-        } else {
-          set(node, true);
-        }
-        if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
-          coveredUntil = node.subtreeEndIndex;
-        }
-        continue;
+    for (final node in _dataRows(nodes)) {
+      if (node.flatIndex <= coveredUntil) continue;
+      if (bulk) {
+        _selected.add(node.id);
+      } else {
+        set(node, true);
       }
-      fallback = true;
-      set(node, true);
+      if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
+        coveredUntil = node.subtreeEndIndex;
+      }
     }
     if (bulk && _selected.isNotEmpty) _partialAncestors = null;
+  }
+
+  /// [rows] without closing brackets, and with the children of a collapsed
+  /// chunk row in its place. The children of an expanded one are rows already.
+  Iterable<JsonNode> _dataRows(Iterable<JsonNode> rows) sync* {
+    JsonNode? chunk;
+    for (final row in rows) {
+      if (chunk != null && row.flatIndex != chunk.flatIndex) {
+        yield* _childrenIn(chunk);
+      }
+      chunk = row.isRangeChunk ? row : null;
+      if (chunk == null && !row.isClosingBracket) yield row;
+    }
+    if (chunk != null) yield* _childrenIn(chunk);
+  }
+
+  /// The children that the chunk row [chunk] stands for.
+  Iterable<JsonNode> _childrenIn(JsonNode chunk) sync* {
+    final nodes = _document.nodes;
+    var index = chunk.flatIndex;
+    for (var i = 0; i < chunk.childCount && index < nodes.length; i++) {
+      final child = nodes[index];
+      yield child;
+      index = child.isCollection && child.subtreeEndIndex > index
+          ? child.subtreeEndIndex + 1
+          : index + 1;
+    }
+  }
+
+  bool _setRow(JsonNode row) {
+    if (!row.isRangeChunk) return set(row, true);
+    var added = false;
+    for (final child in _childrenIn(row)) {
+      if (set(child, true)) added = true;
+    }
+    return added;
   }
 
   /// Records [node] as the anchor for a subsequent shift-range selection.
@@ -262,7 +292,7 @@ class SelectionState {
         _partialAncestors = null;
       }
       setAnchor(target);
-      final added = set(target, true);
+      final added = _setRow(target);
       return replace ? (_sameSet(before!, _selected) ? 0 : 1) : (added ? 1 : 0);
     }
 
@@ -293,7 +323,7 @@ class SelectionState {
         _selected.clear();
         _partialAncestors = null;
       }
-      final added = set(target, true);
+      final added = _setRow(target);
       return replace ? (_sameSet(before!, _selected) ? 0 : 1) : (added ? 1 : 0);
     }
 
@@ -306,17 +336,8 @@ class SelectionState {
 
     final candidateRoots = <JsonNode>[];
     final collectionIntervals = <({int start, int end})>[];
-    var prevFlat = -1;
     var coveredUntil = -1;
-    var usedFastRange = true;
-    for (var i = from; i <= to; i++) {
-      final node = visibleNodes[i];
-      if (node.isClosingBracket) continue;
-      if (node.isRangeChunk || node.flatIndex <= prevFlat) {
-        usedFastRange = false;
-        break;
-      }
-      prevFlat = node.flatIndex;
+    for (final node in _dataRows(visibleNodes.getRange(from, to + 1))) {
       if (node.flatIndex <= coveredUntil) continue;
       candidateRoots.add(node);
       if (node.isCollection && node.subtreeEndIndex > node.flatIndex) {
@@ -326,17 +347,6 @@ class SelectionState {
           end: node.subtreeEndIndex,
         ));
       }
-    }
-
-    if (!usedFastRange) {
-      var changed = 0;
-      for (var i = from; i <= to; i++) {
-        final node = visibleNodes[i];
-        if (node.isClosingBracket) continue;
-        if (set(node, true)) changed++;
-      }
-      if (replace) return _sameSet(before!, _selected) ? 0 : 1;
-      return changed;
     }
 
     if (candidateRoots.isEmpty) {

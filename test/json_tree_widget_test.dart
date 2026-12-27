@@ -184,7 +184,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
     expect(controller.hasSearchQuery, isTrue);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     expect(find.text('1 of 1'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -354,10 +354,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('needle :').first);
     await tester.pumpAndSettle();
-    final before = controller.currentMatchIndex;
+    final before = controller.currentSearchMatchIndex;
     await tester.sendKeyEvent(LogicalKeyboardKey.f3);
     await tester.pumpAndSettle();
-    expect(controller.currentMatchIndex, isNot(before));
+    expect(controller.currentSearchMatchIndex, isNot(before));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(controller.hasSearchQuery, isFalse);
@@ -1243,7 +1243,7 @@ void main() {
       controller.collapseAll();
       controller.search('properties');
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, greaterThan(0));
+      expect(controller.searchMatchCount, greaterThan(0));
 
       await tester.pumpWidget(
         build(
@@ -1258,7 +1258,7 @@ void main() {
 
       controller.search('propiedades');
       await tester.pumpAndSettle();
-      expect(controller.visibleMatchCount, greaterThan(0));
+      expect(controller.searchMatchCount, greaterThan(0));
       expect(tester.takeException(), isNull);
     });
   });

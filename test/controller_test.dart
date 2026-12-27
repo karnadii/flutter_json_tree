@@ -44,7 +44,7 @@ void main() {
     final controller = JsonTreeSession(document: document);
     await document.loadValueAsync({'x': 1});
     expect(controller.document.length, 3);
-    expect(controller.visibleMatchCount, 0);
+    expect(controller.searchMatchCount, 0);
     controller.dispose();
     document.dispose();
   });
@@ -182,14 +182,14 @@ void main() {
 
     controller.search('a');
     expect(controller.hasSearchQuery, isTrue);
-    expect(controller.visibleMatchCount, greaterThan(0));
+    expect(controller.searchMatchCount, greaterThan(0));
     expect(controller.visibleMatchIndices, isNotEmpty);
     expect(() => controller.visibleMatchIndices.add(0), throwsUnsupportedError);
-    final before = controller.currentMatchIndex;
+    final before = controller.currentSearchMatchIndex;
     controller.nextMatch();
-    expect(controller.currentMatchIndex, isNot(before));
+    expect(controller.currentSearchMatchIndex, isNot(before));
     controller.previousMatch();
-    expect(controller.currentMatchIndex, before);
+    expect(controller.currentSearchMatchIndex, before);
 
     controller.filterToMatches = true;
     expect(controller.filterToMatches, isTrue);
@@ -208,7 +208,7 @@ void main() {
     controller.search('');
     expect(controller.searchError, isNull);
     expect(controller.hasSearchQuery, isFalse);
-    expect(controller.visibleMatchCount, 0);
+    expect(controller.searchMatchCount, 0);
     expect(searches, greaterThan(0));
     controller.dispose();
     document.dispose();
@@ -316,7 +316,7 @@ void main() {
     controller.collapseToDepth(0);
     controller.search('x');
     expect(controller.visibleNodes, isNotEmpty);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     controller.dispose();
     document.dispose();
   });
@@ -404,7 +404,7 @@ void main() {
       );
       controller.collapseAll();
       controller.search('propiedades');
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
 
       // A further matcher rebuild must not revert to the English default.
       document.setDocument(
@@ -413,7 +413,7 @@ void main() {
         }),
       );
       controller.collapseAll();
-      expect(controller.visibleMatchCount, 1);
+      expect(controller.searchMatchCount, 1);
       controller.dispose();
       document.dispose();
     },
@@ -536,10 +536,10 @@ void main() {
     // reads it back; both hold lowercase text on the fast path.
     controller.search('ALPHA');
     expect(controller.searchError, isNull);
-    expect(controller.visibleMatchCount, 2);
+    expect(controller.searchMatchCount, 2);
     // Re-searching with different casing reuses the cached lowercase text.
     controller.search('alpha');
-    expect(controller.visibleMatchCount, 2);
+    expect(controller.searchMatchCount, 2);
     controller.dispose();
     document.dispose();
   });
@@ -556,18 +556,18 @@ void main() {
     // throw for either dotted or dotless I. Each variant matches only itself.
     expect(() => controller.search('İ', options: whole), returnsNormally);
     expect(controller.searchError, isNull);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     controller.search('ı', options: whole);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     controller.search('i', options: whole);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
 
     // The literal fast path uses String.toLowerCase instead. Dart's simple
     // lowercase maps both 'İ' and 'i' to 'i', so 'İ' matches those two rows
     // while 'ı' stays distinct. Documented divergence from the whole-word
     // RegExp path above.
     controller.search('İ', options: JsonSearchOptions.defaults);
-    expect(controller.visibleMatchCount, 2);
+    expect(controller.searchMatchCount, 2);
     controller.dispose();
     document.dispose();
   });
@@ -587,14 +587,14 @@ void main() {
     );
     const whole = JsonSearchOptions(wholeWord: true);
     controller.search('über', options: whole);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     controller.search('日本', options: whole);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     controller.search(
       r'\d+',
       options: const JsonSearchOptions(regex: true, wholeWord: true),
     );
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     controller.dispose();
     document.dispose();
   });
@@ -875,7 +875,7 @@ void main() {
       options: const JsonSearchOptions(regex: true, wholeWord: true),
     );
     expect(controller.searchError, isNull);
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
     controller.dispose();
     document.dispose();
   });
@@ -887,7 +887,7 @@ void main() {
       ..setDocument(JsonDocument.fromValue(cycle));
     final controller = JsonTreeSession(document: document);
     controller.search('Circular Reference');
-    expect(controller.visibleMatchCount, greaterThan(0));
+    expect(controller.searchMatchCount, greaterThan(0));
     controller.dispose();
     document.dispose();
   });
@@ -931,15 +931,15 @@ void main() {
       });
     final controller = JsonTreeSession(document: document);
     controller.search('"alpha":');
-    expect(controller.visibleMatchCount, 0);
+    expect(controller.searchMatchCount, 0);
 
     controller.updatePresentation(
       format: const JsonTreeFormat(quoteKeys: true, keyValueSeparator: ': '),
     );
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
 
     controller.search('[0]');
-    expect(controller.visibleMatchCount, 1);
+    expect(controller.searchMatchCount, 1);
 
     controller.updatePresentation(
       format: const JsonTreeFormat(
@@ -948,7 +948,7 @@ void main() {
         showArrayIndices: false,
       ),
     );
-    expect(controller.visibleMatchCount, 0);
+    expect(controller.searchMatchCount, 0);
     controller.dispose();
     document.dispose();
   });
