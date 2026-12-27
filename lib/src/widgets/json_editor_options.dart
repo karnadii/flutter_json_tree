@@ -281,6 +281,9 @@ final class JsonTreeOptions {
 
   /// Maximum number of pinned ancestor rows kept when [showStickyParents]
   /// is `true`.
+  ///
+  /// A low viewport keeps fewer, so at least two rows of the list stay in
+  /// view.
   final int maxStickyParents;
 
   /// Whether editing keyboard shortcuts are enabled while editable.
@@ -513,7 +516,9 @@ final class JsonCodeOptions {
     this.showIndentGuides = true,
     this.indentGuideStyle = JsonEditorGuideStyle.defaults,
     this.autoIndent = true,
-    this.tabIndents = false,
+    this.autoClosePairs = true,
+    this.tabIndents = true,
+    this.showSuggestions = true,
     this.showLineNumbers = true,
     this.enableFolding = true,
     this.autoApply = false,
@@ -540,20 +545,39 @@ final class JsonCodeOptions {
   /// must also be true for guides to paint (see [showIndentGuides]).
   final JsonEditorGuideStyle indentGuideStyle;
 
-  /// Whether Enter carries the current indentation into the new line and
-  /// adds one [indentSpaces] level after an opening `{` or `[` outside a
-  /// string. Defaults to `true`.
+  /// Whether a new line starts below the text of the one before it, one
+  /// [indentSpaces] level deeper after an opening `{` or `[`.
+  ///
+  /// A closing bracket on a line of its own moves back to the line that it
+  /// closes, and Backspace removes indentation one level at a time. Defaults
+  /// to `true`.
   final bool autoIndent;
+
+  /// Whether brackets and quotes come in pairs.
+  ///
+  /// Typing `{`, `[`, or `"` adds the closing one too, or puts the pair
+  /// around the selected text. Typing the closing one moves past it, and
+  /// Backspace removes an empty pair as a whole. Defaults to `true`.
+  ///
+  /// A `'` where JSON needs a quote types `"`, whatever this is.
+  final bool autoClosePairs;
 
   /// Whether Tab and Shift+Tab indent/outdent instead of moving focus.
   ///
-  /// Defaults to `false`, which keeps normal Tab focus traversal. When
-  /// `true`, Tab indents the caret line (or every line touched by a
-  /// selection) by [indentSpaces] spaces and Shift+Tab outdents by up to
+  /// Defaults to `true`: Tab adds [indentSpaces] spaces at the caret, or
+  /// before every line touched by a selection, and Shift+Tab removes up to
   /// one level; each command is one local typing-undo step. Press Escape
   /// to leave the editor by keyboard (focus returns to the enclosing
-  /// scope) or to close the Find panel first when it is open.
+  /// scope) or to close the Find panel first when it is open. With `false`,
+  /// Tab moves the focus as it does elsewhere.
   final bool tabIndents;
+
+  /// Whether a list at the caret offers what fits while the user types.
+  ///
+  /// It has the keys and allowed values of the `schema`, and the keys that
+  /// objects at the same place in the document use. The arrow keys and Enter
+  /// or Tab pick one, and Ctrl+Space opens the list. Defaults to `true`.
+  final bool showSuggestions;
 
   /// Whether each line shows its number. Defaults to `true`.
   final bool showLineNumbers;
@@ -587,7 +611,9 @@ final class JsonCodeOptions {
     bool? showIndentGuides,
     JsonEditorGuideStyle? indentGuideStyle,
     bool? autoIndent,
+    bool? autoClosePairs,
     bool? tabIndents,
+    bool? showSuggestions,
     bool? showLineNumbers,
     bool? enableFolding,
     bool? autoApply,
@@ -596,7 +622,9 @@ final class JsonCodeOptions {
     showIndentGuides: showIndentGuides ?? this.showIndentGuides,
     indentGuideStyle: indentGuideStyle ?? this.indentGuideStyle,
     autoIndent: autoIndent ?? this.autoIndent,
+    autoClosePairs: autoClosePairs ?? this.autoClosePairs,
     tabIndents: tabIndents ?? this.tabIndents,
+    showSuggestions: showSuggestions ?? this.showSuggestions,
     showLineNumbers: showLineNumbers ?? this.showLineNumbers,
     enableFolding: enableFolding ?? this.enableFolding,
     autoApply: autoApply ?? this.autoApply,
@@ -610,7 +638,9 @@ final class JsonCodeOptions {
           showIndentGuides == other.showIndentGuides &&
           indentGuideStyle == other.indentGuideStyle &&
           autoIndent == other.autoIndent &&
+          autoClosePairs == other.autoClosePairs &&
           tabIndents == other.tabIndents &&
+          showSuggestions == other.showSuggestions &&
           showLineNumbers == other.showLineNumbers &&
           enableFolding == other.enableFolding &&
           autoApply == other.autoApply;
@@ -621,7 +651,9 @@ final class JsonCodeOptions {
     showIndentGuides,
     indentGuideStyle,
     autoIndent,
+    autoClosePairs,
     tabIndents,
+    showSuggestions,
     showLineNumbers,
     enableFolding,
     autoApply,

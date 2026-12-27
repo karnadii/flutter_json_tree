@@ -7,6 +7,7 @@ import '../controller/json_document_controller.dart';
 import '../core/json_csv.dart';
 import '../core/json_document.dart';
 import '../core/json_node.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
@@ -170,7 +171,7 @@ class _ImportDialogState extends State<_ImportDialog> {
   final _preview = JsonDocumentController(maxHistoryEntries: 0);
   late final _isEditable = widget.csv.length <= _maxEditable;
   late final _text = TextEditingController(
-    text: _isEditable ? widget.csv : '${widget.csv.substring(0, 5000)}…',
+    text: _isEditable ? widget.csv : '${textStart(widget.csv, 5000)}…',
   );
   late JsonCsv _format = widget.format;
   late String _found = JsonCsv.detectDelimiter(_csv);
@@ -396,7 +397,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         ? node.childCount
         : 1;
     final shown = _csv.length > _maxPreviewLength
-        ? '${_csv.substring(0, _maxPreviewLength)}…'
+        ? '${textStart(_csv, _maxPreviewLength)}…'
         : _csv;
     return JsonPreviewDialog(
       title: _strings.exportCsv,
@@ -462,7 +463,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: SelectableText(
-                      shown,
+                      drawableText(shown),
                       key: const ValueKey('jsonCsvPreview'),
                       textDirection: TextDirection.ltr,
                       style: _style.stringTextStyle.copyWith(

@@ -81,8 +81,16 @@ final class JsonEditorPalette {
           );
     final isDark =
         ThemeData.estimateBrightnessForColor(solid) == Brightness.dark;
-    Color syntax(Color color) =>
-        readableColor(color, on: solid, toward: scheme.onSurface);
+    final selected = Color.alphaBlend(
+      scheme.primary.withValues(alpha: isDark ? 0.22 : 0.14),
+      solid,
+    );
+    // Readable on a plain row and on a selected one.
+    Color syntax(Color color) => readableColor(
+      readableColor(color, on: solid, toward: scheme.onSurface),
+      on: selected,
+      toward: scheme.onSurface,
+    );
     return JsonEditorPalette(
       background: surface,
       foreground: foreground ?? scheme.onSurface,

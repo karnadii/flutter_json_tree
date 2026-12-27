@@ -121,8 +121,11 @@ void main() {
       await tester.pump();
       expect(invalid.succeeded, isFalse);
       expect(invalid.failure, JsonCodeDraftFailure.invalidJson);
-      expect(invalid.message, contains('Invalid JSON'));
-      expect(session.errorMessage, contains('Invalid JSON'));
+      expect(invalid.message, contains('The key oops needs double quotes'));
+      expect(
+        session.errorMessage,
+        contains('The key oops needs double quotes'),
+      );
       expect(controller.toJson(), {'a': 'dog'});
     });
 

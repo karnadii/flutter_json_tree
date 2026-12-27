@@ -115,10 +115,10 @@ void main() {
       Matcher failsAt(int offset) => throwsA(
         isA<FormatException>().having((e) => e.offset, 'offset', offset),
       );
-      expect(() => decodeJson('{"a":1,}'), failsAt(7));
+      expect(() => decodeJson('{"a":1,}'), failsAt(6));
       expect(() => decodeJson('[1,2'), failsAt(4));
       expect(() => decodeJson('[tru]'), failsAt(1));
-      expect(() => decodeJson('{"a":01}'), failsAt(6));
+      expect(() => decodeJson('{"a":01}'), failsAt(5));
     });
   });
 

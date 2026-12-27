@@ -172,7 +172,7 @@ class _JsonEditorDateTimeDialogState extends State<_JsonEditorDateTimeDialog> {
     final metrics = style.metrics;
     final palette = style.palette;
     final foreground = palette.foreground ?? palette.bracket;
-    final muted = foreground.withValues(alpha: 0.6);
+    final muted = foreground.withValues(alpha: 0.7);
     final result = _result;
     final textStyle = TextStyle(
       fontFamily: metrics.fontFamily,
@@ -294,15 +294,19 @@ class _JsonEditorDateTimeDialogState extends State<_JsonEditorDateTimeDialog> {
             primary: accent,
             onPrimary: onAccent,
             onSurface: foreground,
-            onSurfaceVariant: foreground.withValues(alpha: 0.6),
+            onSurfaceVariant: foreground.withValues(alpha: 0.7),
           ),
         ),
-        child: CalendarDatePicker(
-          key: const ValueKey('jsonEditorDateTimePickerCalendar'),
-          initialDate: _date,
-          firstDate: DateTime(1),
-          lastDate: DateTime(9999, 12, 31),
-          onDateChanged: (picked) => setState(() => _date = picked),
+        // Seven columns leave no room for larger days: they would be cut.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.4,
+          child: CalendarDatePicker(
+            key: const ValueKey('jsonEditorDateTimePickerCalendar'),
+            initialDate: _date,
+            firstDate: DateTime(1),
+            lastDate: DateTime(9999, 12, 31),
+            onDateChanged: (picked) => setState(() => _date = picked),
+          ),
         ),
       ),
     );

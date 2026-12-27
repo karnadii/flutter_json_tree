@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show compute, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
@@ -31,6 +31,8 @@ import '../core/json_repair.dart';
 import '../core/json_replaced_part.dart';
 import '../core/json_search_options.dart';
 import '../core/json_source_map.dart';
+import '../core/json_suggestions.dart';
+import '../core/json_syntax_error.dart';
 import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
@@ -45,8 +47,11 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
+import 'chrome/json_pane_search_bar.dart';
 import 'chrome/json_save_shortcut.dart';
 import 'code_perf_counters.dart';
+import 'json_code_suggestion_list.dart';
+import 'json_code_typing.dart';
 import 'json_document_host.dart';
 import 'json_editor_options.dart';
 import 'json_editor_toolbar.dart';
@@ -57,9 +62,11 @@ import 'json_replace_preview_dialog.dart';
 import 'json_tree_slot_builders.dart';
 
 part 'json_code_auto_apply.dart';
+part 'json_code_check.dart';
 part 'json_code_editor.dart';
 part 'json_code_marks.dart';
 part 'json_code_pointer.dart';
+part 'json_code_suggest.dart';
 
 /// JSON text presentation with syntax highlighting, folds, and draft editing.
 ///
@@ -582,7 +589,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     bool valid,
     bool hasValue,
     Object? value,
-    int? errorOffset,
+    JsonSyntaxError? error,
     int? duplicateKeyOffset,
   })?
   _syntaxCache;
@@ -598,6 +605,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   Timer? _copyTimer;
   bool? _copySucceeded;
   final _focus = FocusNode();
+  final _suggestions = _SuggestionPopup();
+  final _fieldKey = GlobalKey();
 
   JsonDocumentController? _document;
   JsonDocumentController? _listenedDocument;
@@ -613,6 +622,11 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
 
   /// Waits for a pause in typing, see [JsonCodeOptions.autoApply].
   Timer? _autoApplyTimer;
+  Timer? _checkTimer;
+  bool _isChecking = false;
+
+  /// Text that says the same as a document, without a check of its own.
+  ({JsonDocument source, String text})? _cleanDraft;
 
   /// The draft that [_autoApply] could not apply, to try each text once.
   String? _autoApplyRefused;
@@ -690,6 +704,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   @override
   void didUpdateWidget(JsonCode oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.readOnly) _suggestions.close();
     if (widget.session != oldWidget.session) {
       final oldSession = _sessionState;
       if (oldSession != null) {
@@ -1398,6 +1413,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       JsonCodePerfCounters.compositionChanges++;
     }
     if (_programmaticTextChange) {
+      _suggestions.close();
       _lastTextValue = value;
       return;
     }
@@ -1444,6 +1460,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           query: _session.searchQuery,
           options: _session.searchOptions,
           source: value.text,
+          // Saving the draft below notifies. Until then the session holds the
+          // text from before this change.
+          notify: false,
         ),
       );
     }
@@ -1455,6 +1474,20 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     }
     JsonCodePerfCounters.time('saveDraft', _saveDraft);
     _syncChromeVersions();
+    if (textChanged &&
+        value.text.length > _largeDraft &&
+        !identical(_syntaxCache?.draft, value.text)) {
+      _checkSoon();
+    }
+    // One typed character asks for suggestions; a paste does not.
+    final typed = value.text.length - previous.text.length;
+    if (textChanged && _editingFromWindow && (typed == 1 || typed == 2)) {
+      _suggest();
+    } else if (textChanged && _suggestions.isOpen && typed == -1) {
+      _suggest();
+    } else if (_suggestions.isOpen) {
+      _suggestions.close();
+    }
   }
 
   /// Sets the editor text without recording a typing-undo snapshot.
@@ -1575,7 +1608,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       valid: true,
       hasValue: false,
       value: null,
-      errorOffset: null,
+      error: null,
       duplicateKeyOffset: duplicate != null && duplicate > start
           ? duplicate + after.length - before.length
           : duplicate,
@@ -1738,6 +1771,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _draftRevision = session.baselineRevision;
       _draftLoadGeneration = session.baselineLoadGeneration;
       _error = session.errorMessage;
+      if (!session.isDiverged) {
+        _cleanDraft = (source: baseline, text: saved.text);
+      }
       _setTextValue(saved);
       if (!identical(baseline, _doc.document) && _isPristine(baseline)) {
         // The draft never diverged from its baseline, so it follows the
@@ -1766,7 +1802,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         _restoreScrollOffset(scroll);
         return;
       }
-      if (session.takeDraftSetFromOutside() && !_draftIsValidJson) {
+      if (session.takeDraftSetFromOutside() && !_syntaxFor(_text.text).valid) {
         _error = _syntaxErrorMessage(_resolveStrings(context));
       }
       _refreshSearchSilently();
@@ -1889,6 +1925,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
 
   /// Leaving the editor does not wait for the pause.
   void _onFocusChanged() {
+    if (!_focus.hasFocus) _suggestions.close();
     if (!_focus.hasFocus && (_autoApplyTimer?.isActive ?? false)) _autoApply();
   }
 
@@ -2160,8 +2197,10 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _searchFocus.dispose();
     _replaceFocus.dispose();
     _focus.dispose();
+    _suggestions.dispose();
     _copyTimer?.cancel();
     _autoApplyTimer?.cancel();
+    _checkTimer?.cancel();
     _chromeVersion.dispose();
     _searchVersion.dispose();
     _text.dispose();
@@ -2241,7 +2280,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             valid: true,
             hasValue: false,
             value: null,
-            errorOffset: null,
+            error: null,
             duplicateKeyOffset: null,
           );
     _pristineCache = (
@@ -2250,6 +2289,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       indent: _codeIndent,
       result: true,
     );
+    _cleanDraft = (source: document, text: text);
     _pristineSnapshotValid = remembered == null;
     _modifiedValueLines.clear();
     _setTextValue(TextEditingValue(text: text, selection: selection));
@@ -2336,12 +2376,21 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         identical(cached.draft, draft)) {
       return cached.result;
     }
-    final exactPretty = draft == _prettyFor(source);
+    final clean = _cleanDraft;
+    final isClean =
+        draft.length > _largeDraft &&
+        clean != null &&
+        identical(clean.source, source) &&
+        clean.text == draft;
+    final exactPretty = !isClean && draft == _prettyFor(source);
     bool result;
-    if (exactPretty) {
+    if (isClean || exactPretty) {
       result = true;
     } else if (source.root == null) {
       result = draft.trim().isEmpty;
+    } else if (draft.length > _largeDraft) {
+      // Comparing the values takes too long to do it with every key.
+      result = false;
     } else {
       final syntax = JsonCodePerfCounters.time(
         'pristineSyntax',
@@ -2360,7 +2409,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       indent: indent,
       result: result,
     );
-    if (identical(source, _draftSource)) {
+    if (result) _cleanDraft = (source: source, text: draft);
+    if (identical(source, _draftSource) && !isClean) {
       _pristineSnapshotValid = exactPretty;
       _modifiedValueLines.clear();
     }
@@ -2484,13 +2534,23 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// minifies, and `pretty: null` applies (with `overwrite` allowing a
   /// stale draft through). Results drive the headless API; the built-in
   /// UI ignores them because it surfaces the same outcomes inline.
-  /// Says where the draft stops being JSON.
+  /// Says what is wrong in the draft, and where.
   String _syntaxErrorMessage(JsonEditorStrings strings) {
-    final errorOffset = _syntaxFor(_text.text).errorOffset ?? 0;
-    final offset = errorOffset.clamp(0, _text.text.length);
+    final error = _syntaxFor(_text.text).error;
+    if (error == null) return strings.invalidJson;
+    return _withPosition(strings.syntaxError(error), error.offset, strings);
+  }
+
+  /// Says it in the status bar, in short when the notice has the words.
+  String _statusOf(JsonSyntaxError error, JsonEditorStrings strings) {
+    final message = strings.syntaxError(error);
+    return _error?.startsWith(message) ?? false ? strings.invalidJson : message;
+  }
+
+  String _withPosition(String message, int offset, JsonEditorStrings strings) {
     final line = _text.lines.lineAt(offset);
     final column = offset - _text.lines.starts[line] + 1;
-    return '${strings.invalidJson} (${line + 1}:$column)';
+    return '$message (${strings.codeLineColumn(line: line + 1, column: column)})';
   }
 
   /// Why the draft cannot change right now, or `null`.
@@ -2534,7 +2594,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final blocked = _draftBlocked();
     if (blocked != null) return blocked;
     _replaceDraftText(text);
-    if (!_draftIsValidJson) {
+    if (!_syntaxFor(text).valid) {
       setState(() => _error = _syntaxErrorMessage(_resolveStrings(context)));
       _saveDraft();
     }
@@ -2607,8 +2667,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       );
     }
     if (!syntax.valid) {
-      final offset = (syntax.errorOffset ?? 0).clamp(0, _text.text.length);
-      _text.selection = TextSelection.collapsed(offset: offset);
+      _text.selection = TextSelection.collapsed(offset: syntax.error!.offset);
       _focusEditor();
       setState(() => _error = _syntaxErrorMessage(strings));
       _saveDraft();
@@ -2621,6 +2680,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     if (pretty != null) {
       // Format/Minify operate on local draft text only, including stale
       // drafts; they never touch the document.
+      final source = _draftSource!;
+      final wasClean = _isPristine(source);
       final encoded = encodeJsonValue(
         decoded,
         indent: pretty ? _codeIndent : null,
@@ -2636,12 +2697,13 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         valid: true,
         hasValue: true,
         value: decoded,
-        errorOffset: null,
+        error: null,
         duplicateKeyOffset: null,
       );
       _pristineCache = null;
       _pristineSnapshotValid = false;
       _modifiedValueLines.clear();
+      if (wasClean) _cleanDraft = (source: source, text: encoded);
       _setTextValue(formatted);
       _refreshSearchSilently();
       _saveDraft();
@@ -2655,6 +2717,17 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final root = doc.document.root;
     if (root != null &&
         sameJsonValue(decoded, _baselineValueFor(doc.document))) {
+      if (_text.text.length > _largeDraft && !stale) {
+        // Only here does it turn out that nothing but the formatting changed.
+        setState(() {
+          _cleanDraft = (source: doc.document, text: _text.text);
+          _pristineCache = null;
+          _error = null;
+          _info = null;
+        });
+        _saveDraft();
+        return const JsonCodeDraftResult.success();
+      }
       _cancel();
       return const JsonCodeDraftResult.success();
     }
@@ -2664,13 +2737,11 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       result = doc.applyEdit(
         root == null
             ? JsonSetRootEdit(decoded)
-            : automatic
-            ? _smallestEdit(
+            : _smallestEdit(
                 doc.document,
                 _baselineValueFor(doc.document),
                 decoded,
-              )
-            : JsonSetValueEdit(targetId: root.id, value: decoded),
+              ),
       );
     } finally {
       _applying = false;
@@ -2699,6 +2770,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _error = null;
       _info = null;
       _pristineCache = null;
+      _cleanDraft = (source: doc.document, text: _text.text);
       _pristineSnapshotValid = wasCanonical;
       _modifiedValueLines.clear();
       _autoApplyStuck = false;
@@ -2769,8 +2841,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// result, so a keystroke that triggers all three decodes once. When
   /// [needValue] is false, cached syntax-only validations (and fast-path
   /// string edits) return without constructing `value`.
-  ({bool valid, Object? value, int? errorOffset, int? duplicateKeyOffset})
-  _syntaxFor(String draft, {bool needValue = false}) {
+  _Syntax _syntaxFor(String draft, {bool needValue = false}) {
     final cached = _syntaxCache;
     final hit = JsonCodePerfCounters.time(
       'syntaxCacheCheck',
@@ -2783,17 +2854,12 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       return (
         valid: cached!.valid,
         value: cached.value,
-        errorOffset: cached.errorOffset,
+        error: cached.error,
         duplicateKeyOffset: cached.duplicateKeyOffset,
       );
     }
     if (_isBlankDraft(draft)) {
-      return (
-        valid: true,
-        value: null,
-        errorOffset: null,
-        duplicateKeyOffset: null,
-      );
+      return (valid: true, value: null, error: null, duplicateKeyOffset: null);
     }
     final source = _draftSource;
     if (source != null && source.root != null) {
@@ -2807,49 +2873,85 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             valid: true,
             hasValue: true,
             value: value,
-            errorOffset: null,
+            error: null,
             duplicateKeyOffset: null,
           );
           return (
             valid: true,
             value: value,
-            errorOffset: null,
+            error: null,
             duplicateKeyOffset: null,
           );
         }
       }
     }
     Object? value;
-    var valid = true;
-    int? errorOffset;
+    JsonSyntaxError? error;
     final duplicateKeys = <JsonDuplicateKey>[];
     JsonCodePerfCounters.syntaxDecodes++;
     JsonCodePerfCounters.time('syntaxDecode', () {
       try {
         value = decodeJson(draft, duplicateKeys: duplicateKeys);
-      } on FormatException catch (e) {
-        valid = false;
-        errorOffset = e.offset;
+      } on JsonSyntaxError catch (e) {
+        error = e;
       }
     });
     _syntaxCache = (
       draft: draft,
-      valid: valid,
-      hasValue: valid,
+      valid: error == null,
+      hasValue: error == null,
       value: value,
-      errorOffset: errorOffset,
+      error: error,
       duplicateKeyOffset: duplicateKeys.firstOrNull?.offset,
     );
     return (
-      valid: valid,
+      valid: error == null,
       value: value,
-      errorOffset: errorOffset,
+      error: error,
       duplicateKeyOffset: duplicateKeys.firstOrNull?.offset,
     );
   }
 
-  /// Whether the current draft parses as JSON values.
-  bool get _draftIsValidJson => _syntaxFor(_text.text).valid;
+  /// Whether the window starts at the start of a line.
+  bool get _startsWithLine =>
+      _winStart == 0 || _text.text.codeUnitAt(_winStart - 1) == 0x0A;
+
+  /// The bracket beside the caret and the one it belongs to, in the window.
+  List<_TextRange> _bracketsAtCaret() {
+    final selection = _text.selection;
+    if (!selection.isValid || !selection.isCollapsed || !_startsWithLine) {
+      return const [];
+    }
+    final pair = jsonBracketsAt(_window.text, selection.start - _winStart);
+    if (pair == null) return const [];
+    return [
+      (start: pair.open, end: pair.open + 1),
+      (start: pair.close, end: pair.close + 1),
+    ];
+  }
+
+  /// What to underline for [error]: the wrong text, or the character that
+  /// something is missing after.
+  _TextRange? _errorRangeInWindow(JsonSyntaxError error) {
+    final start = error.length == 0
+        ? math.max(0, error.offset - 1)
+        : error.offset;
+    final end = math.max(start + 1, error.offset + error.length);
+    if (end <= _winStart || start >= _winEnd) return null;
+    return (
+      start: math.max(0, start - _winStart),
+      end: math.min(end, _winEnd) - _winStart,
+    );
+  }
+
+  void _showChecked() {
+    setState(() {});
+    _saveDraft();
+    _syncChromeVersions();
+  }
+
+  /// Whether the current draft is known to be JSON.
+  bool get _draftIsValidJson => _shownSyntax?.valid ?? false;
 
   /// Whether [draft] still says what its empty source document says: nothing.
   /// No text is not JSON, but here it is not a mistake either.
@@ -2899,7 +3001,14 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// Composing text is always left to the platform editor so IME input is
   /// preserved.
   KeyEventResult _onEditorKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent) {
+      return event is KeyRepeatEvent &&
+              (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+                  event.logicalKey == LogicalKeyboardKey.arrowUp) &&
+              _onSuggestionKey(event.logicalKey)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     final composing = _text.value.composing;
     if (composing.isValid && !composing.isCollapsed) {
       // IME owns the key while composing: swallow Enter/Tab so the field
@@ -2927,6 +3036,16 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       if (result == KeyEventResult.handled) return result;
     }
     if (!_editing || _locked) return KeyEventResult.ignored;
+    if (!keyboard.isControlPressed &&
+        !keyboard.isMetaPressed &&
+        !keyboard.isShiftPressed &&
+        _onSuggestionKey(key)) {
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space && keyboard.isControlPressed) {
+      _suggest(always: true);
+      return KeyEventResult.handled;
+    }
     if ((key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter) &&
         _isApplyShortcut(event)) {
@@ -2962,72 +3081,35 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     return KeyEventResult.ignored;
   }
 
-  /// Replaces the selection with a newline carrying the current line's
-  /// indentation, plus one level after an opening bracket outside strings.
+  /// Replaces the selection with a new line, indented below this one.
   void _applyEnterIndent() {
     final value = _text.value;
     final text = value.text;
     final start = value.selection.start;
     final end = value.selection.end;
     if (start < 0 || end > text.length) return;
-    final lines = _text.lines;
-    final line = lines.lineAt(start);
-    final lineStart = lines.starts[line];
-    var indentEnd = lineStart;
-    while (indentEnd < text.length &&
-        (text.codeUnitAt(indentEnd) == 0x20 ||
-            text.codeUnitAt(indentEnd) == 0x09)) {
-      indentEnd++;
-    }
-    final indent = widget.options.autoIndent
-        ? text.substring(lineStart, indentEnd)
-        : '';
-    var extra = '';
-    // Scan this line up to the caret with the tolerant quote rules.
-    var quoted = false;
-    var escaped = false;
-    var lastSignificant = -1;
-    for (var i = lineStart; i < start; i++) {
-      final c = text.codeUnitAt(i);
-      if (quoted) {
-        if (escaped) {
-          escaped = false;
-        } else if (c == 0x5C) {
-          escaped = true;
-        } else if (c == 0x22) {
-          quoted = false;
-        }
-      } else if (c == 0x22) {
-        quoted = true;
-      } else if (c != 0x20 && c != 0x09) {
-        lastSignificant = i;
-      }
-    }
-    final openChar =
-        widget.options.autoIndent && !quoted && lastSignificant >= 0
-        ? text.codeUnitAt(lastSignificant)
-        : -1;
-    if (openChar == 0x7B || openChar == 0x5B) {
-      extra = widget.options.indent;
-    }
-    final matchingClose = openChar == 0x7B
-        ? 0x7D
-        : openChar == 0x5B
-        ? 0x5D
-        : -1;
-    final splitPair =
-        extra.isNotEmpty &&
-        start == end &&
-        end < text.length &&
-        text.codeUnitAt(end) == matchingClose;
-    final insertion = splitPair
-        ? '\n$indent$extra\n$indent'
-        : '\n$indent$extra';
-    final newText = text.substring(0, start) + insertion + text.substring(end);
-    final caret = start + 1 + indent.length + extra.length;
+    final (:insertion, :caret) = jsonNewline(
+      text,
+      start,
+      end,
+      indent: widget.options.indent,
+      autoIndent: widget.options.autoIndent,
+    );
+    _replaceRange(start, end, insertion, caret: caret);
+  }
+
+  /// Puts [insertion] in place of `[start, end)` as one undo step, with the
+  /// caret at [caret] in it.
+  void _replaceRange(
+    int start,
+    int end,
+    String insertion, {
+    required int caret,
+  }) {
+    final value = _text.value;
     final next = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: caret),
+      text: value.text.replaceRange(start, end, insertion),
+      selection: TextSelection.collapsed(offset: start + caret),
     );
     _session.recordTypingUndo(
       value,
@@ -3042,6 +3124,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _error = null;
     _saveDraft();
     _syncChromeVersions();
+    _showCaret();
   }
 
   /// Indents or outdents the caret line / touched lines as one undo step.
@@ -3331,10 +3414,12 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   }
 
   void _previewReplace(String replacement) {
+    // The window can outlive this pane.
+    final session = _session;
     showJsonReplacePreviewDialog(
       context,
-      session: _session,
-      preview: () => _session.previewReplaceAll(replacement),
+      session: session,
+      preview: () => session.previewReplaceAll(replacement),
       style: widget.style,
       strings: widget.strings,
     );
@@ -3446,6 +3531,19 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     );
     _saveDraft();
     _scrollToOffset(match.start);
+  }
+
+  /// Scrolls as little as needed to have the caret on screen, after an edit
+  /// that did not come through the field.
+  void _showCaret() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final offset = _text.selection.extentOffset - _winStart;
+      if (offset < 0 || offset > _window.text.length) return;
+      _focus.context
+          ?.findAncestorStateOfType<EditableTextState>()
+          ?.bringIntoView(TextPosition(offset: offset));
+    });
   }
 
   /// Scrolls to [offset] unless its line is on screen.
@@ -3739,7 +3837,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     if (_draftSource == doc.document) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notStale);
     }
-    if (!_draftIsValidJson) {
+    if (!_syntaxFor(_text.text).valid) {
       return const JsonCodeDraftResult.failure(
         JsonCodeDraftFailure.invalidJson,
       );
@@ -3920,7 +4018,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         enabled: !stale && _draftLoadGeneration == _doc.loadGeneration,
         onInvoke: _session.apply,
       )
-    else if (!stale && !_draftIsValidJson && _error == null)
+    else if (!stale && _shownSyntax?.error != null && _error == null)
       JsonEditorCommand(
         id: 'repair',
         label: strings.repair,
@@ -3981,13 +4079,14 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           caretLine = line + 1;
           caretColumn = offset - lines.starts[line] + 1;
         }
-        final syntax = editing ? _syntaxFor(_text.text) : null;
+        final syntax = editing ? _shownSyntax : null;
+        final isUnknown = editing && syntax == null;
         final valid = syntax?.valid ?? true;
         // A repeated key is valid JSON, but only its last value survives Apply.
         final repeatsKey = valid && syntax?.duplicateKeyOffset != null;
         final problemOffset = valid
             ? syntax?.duplicateKeyOffset
-            : syntax?.errorOffset;
+            : syntax?.error?.offset;
         final chrome = JsonEditorChromeMetrics.from(style.metrics);
         final foreground = style.palette.foreground ?? style.palette.bracket;
         final accent = style.palette.focusRing;
@@ -3996,14 +4095,15 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         final problemColor = repeatsKey
             ? JsonEditorNotice.warningColor(context, style)
             : errorColor;
-        final problemSuffix = problemOffset != null
-            ? () {
-                final clamped = problemOffset.clamp(0, _text.text.length);
-                final line = _text.lines.lineAt(clamped);
-                final col = clamped - _text.lines.starts[line] + 1;
-                return ' (${strings.codeLineColumn(line: line + 1, column: col)})';
-              }()
-            : '';
+        final status = repeatsKey
+            ? strings.duplicateKey
+            : editing && _isBlankDraft(_text.text)
+            ? strings.emptyTitle
+            : isUnknown
+            ? strings.checkingJson
+            : syntax?.error == null
+            ? strings.validJson
+            : _statusOf(syntax!.error!, strings);
         final validityIndicator = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -4012,6 +4112,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                   ? style.icons.warning
                   : editing && _isBlankDraft(_text.text)
                   ? style.icons.info
+                  : isUnknown
+                  ? Icons.hourglass_empty_rounded
                   : valid
                   ? Icons.check_circle_outline_rounded
                   : style.icons.error,
@@ -4023,80 +4125,90 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             const SizedBox(width: 4),
             Flexible(
               child: JsonEditorStatusBarText(
-                '${repeatsKey
-                    ? strings.duplicateKey
-                    : editing && _isBlankDraft(_text.text)
-                    ? strings.emptyTitle
-                    : valid
-                    ? strings.validJson
-                    : strings.invalidJson}$problemSuffix',
+                problemOffset == null
+                    ? status
+                    : _withPosition(status, problemOffset, strings),
                 style: style,
                 color: valid && !repeatsKey ? null : problemColor,
               ),
             ),
           ],
         );
+        final validity = problemOffset == null
+            ? validityIndicator
+            : InkWell(
+                borderRadius: BorderRadius.circular(chrome.buttonRadius),
+                onTap: () => _activateEditorAt(
+                  problemOffset.clamp(0, _text.text.length),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: validityIndicator,
+                ),
+              );
         final defaultStatusBar = JsonEditorStatusBar(
           key: const ValueKey('jsonCodeStatusBar'),
           style: style,
           content: [
             Expanded(
-              child: JsonEditorStatusBarItems(
-                children: [
-                  if (caretLine != null) ...[
-                    JsonEditorStatusBarText(
-                      strings.codeLineColumn(
-                        line: caretLine,
-                        column: caretColumn!,
-                      ),
-                      style: style,
-                    ),
-                    JsonEditorStatusBarSeparator(style: style),
-                  ],
-                  if (problemOffset != null)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(chrome.buttonRadius),
-                      onTap: () => _activateEditorAt(
-                        problemOffset.clamp(0, _text.text.length),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 2,
-                        ),
-                        child: validityIndicator,
-                      ),
-                    )
-                  else
-                    validityIndicator,
-                  JsonEditorStatusBarSeparator(style: style),
-                  JsonEditorStatusBarText(
-                    strings.codeLineCount(lineCount),
-                    style: style,
-                  ),
-                  if (editing && _session.isDiverged) ...[
-                    JsonEditorStatusBarSeparator(style: style),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: accent,
-                            shape: BoxShape.circle,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // What is wrong needs all of a narrow bar.
+                  if (problemOffset != null &&
+                      constraints.maxWidth <
+                          MediaQuery.textScalerOf(context).scale(480)) {
+                    return Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      heightFactor: 1,
+                      child: validity,
+                    );
+                  }
+                  return JsonEditorStatusBarItems(
+                    children: [
+                      if (caretLine != null) ...[
+                        JsonEditorStatusBarText(
+                          strings.codeLineColumn(
+                            line: caretLine,
+                            column: caretColumn!,
                           ),
-                          child: const SizedBox(width: 6, height: 6),
+                          style: style,
                         ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: JsonEditorStatusBarText(
-                            strings.pendingDraft,
-                            style: style,
-                          ),
+                        JsonEditorStatusBarSeparator(style: style),
+                      ],
+                      validity,
+                      JsonEditorStatusBarSeparator(style: style),
+                      JsonEditorStatusBarText(
+                        strings.codeLineCount(lineCount),
+                        style: style,
+                      ),
+                      if (editing && _session.isDiverged) ...[
+                        JsonEditorStatusBarSeparator(style: style),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: accent,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const SizedBox(width: 6, height: 6),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: JsonEditorStatusBarText(
+                                strings.pendingDraft,
+                                style: style,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                  ],
-                ],
+                    ],
+                  );
+                },
               ),
             ),
           ],
@@ -4196,7 +4308,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                       Text(
                         strings.emptyTitle,
                         style: TextStyle(
-                          color: foreground.withValues(alpha: 0.65),
+                          color: foreground.withValues(alpha: 0.7),
                         ),
                       ),
                     ],
@@ -4222,159 +4334,175 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
             () => Focus(
               canRequestFocus: false,
               onKeyEvent: _onPaneKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.showToolbar)
-                    _toolbar(context, strings, style, stale)
-                  else if (!_locked && _showsDraftCommands(stale))
-                    _commitStrip(context, strings, style, stale),
-                  if (widget.showSearchBar && _session.searchVisible)
-                    Builder(
-                      builder: (context) {
-                        final defaultSearchBar = JsonFindBar(
-                          query: _session.searchQuery,
-                          options: _session.searchOptions,
-                          error: _session.searchError,
-                          totalMatches: _session.searchMatchCount,
-                          currentMatchIndex: _session.currentSearchMatchIndex,
-                          onQueryChanged: _onFindQuery,
-                          onOptionsChanged: _onFindOptions,
-                          onPreviousMatch: _previousFindMatch,
-                          onNextMatch: _nextFindMatch,
-                          onClose: _closeFind,
-                          enableReplace: _editing && !_locked,
-                          replaceExpanded: _replaceExpanded,
-                          onReplaceExpandedChanged: (value) =>
-                              setState(() => _replaceExpanded = value),
-                          onReplace: (replacement) =>
-                              _session.replaceCurrent(replacement).count,
-                          onReplaceAll: (replacement) =>
-                              _session.replaceAll(replacement).count,
-                          onPreviewReplace: _previewReplace,
-                          canReplace:
-                              _editing &&
-                              !_locked &&
-                              _session.searchMatchCount > 0,
-                          canReplaceAll:
-                              _editing &&
-                              !_locked &&
-                              _session.searchMatchCount > 0,
-                          hintText: strings.codeSearchHint,
-                          style: style,
-                          strings: strings,
-                          textController: _searchText,
-                          focusNode: _searchFocus,
-                          replaceController: _replaceText,
-                          replaceFocusNode: _replaceFocus,
-                        );
-                        final builder = widget.searchBarBuilder;
-                        return builder?.call(
-                              context,
-                              JsonCodeSearchBarDetails(
-                                session: _session,
-                                focusNode: _searchFocus,
-                                replaceFocusNode: _replaceFocus,
-                                close: _closeFind,
-                                style: style,
-                                strings: strings,
-                                enableReplace: _editing && !_locked,
-                                isReplaceExpanded: _replaceExpanded,
-                                setReplaceExpanded: (value) =>
-                                    setState(() => _replaceExpanded = value),
-                              ),
-                              defaultSearchBar,
-                            ) ??
-                            defaultSearchBar;
-                      },
-                    ),
-                  JsonDuplicateKeysNotice(
-                    document: _doc,
-                    style: style,
-                    strings: strings,
-                  ),
-                  if (_permissionLocked)
-                    JsonEditorNotice(
-                      message: strings.edit.permissionRestricted,
-                      severity: JsonEditorNoticeSeverity.info,
-                      messageKey: const ValueKey(
-                        'jsonCodePermissionRestricted',
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.showToolbar)
+                      _toolbar(context, strings, style, stale)
+                    else if (!_locked && _showsDraftCommands(stale))
+                      _commitStrip(context, strings, style, stale),
+                    if (widget.showSearchBar && _session.searchVisible)
+                      JsonPaneSearchBar(
+                        paneHeight: constraints.maxHeight,
+                        hasToolbar: widget.showToolbar,
+                        style: style,
+                        child: Builder(
+                          builder: (context) {
+                            final defaultSearchBar = JsonFindBar(
+                              query: _session.searchQuery,
+                              options: _session.searchOptions,
+                              error: _session.searchError,
+                              totalMatches: _session.searchMatchCount,
+                              currentMatchIndex:
+                                  _session.currentSearchMatchIndex,
+                              onQueryChanged: _onFindQuery,
+                              onOptionsChanged: _onFindOptions,
+                              onPreviousMatch: _previousFindMatch,
+                              onNextMatch: _nextFindMatch,
+                              onClose: _closeFind,
+                              enableReplace: _editing && !_locked,
+                              replaceExpanded: _replaceExpanded,
+                              onReplaceExpandedChanged: (value) =>
+                                  setState(() => _replaceExpanded = value),
+                              onReplace: (replacement) =>
+                                  _session.replaceCurrent(replacement).count,
+                              onReplaceAll: (replacement) =>
+                                  _session.replaceAll(replacement).count,
+                              onPreviewReplace: _previewReplace,
+                              canReplace:
+                                  _editing &&
+                                  !_locked &&
+                                  _session.searchMatchCount > 0,
+                              canReplaceAll:
+                                  _editing &&
+                                  !_locked &&
+                                  _session.searchMatchCount > 0,
+                              hintText: strings.codeSearchHint,
+                              style: style,
+                              strings: strings,
+                              textController: _searchText,
+                              focusNode: _searchFocus,
+                              replaceController: _replaceText,
+                              replaceFocusNode: _replaceFocus,
+                            );
+                            final builder = widget.searchBarBuilder;
+                            return builder?.call(
+                                  context,
+                                  JsonCodeSearchBarDetails(
+                                    session: _session,
+                                    focusNode: _searchFocus,
+                                    replaceFocusNode: _replaceFocus,
+                                    close: _closeFind,
+                                    style: style,
+                                    strings: strings,
+                                    enableReplace: _editing && !_locked,
+                                    isReplaceExpanded: _replaceExpanded,
+                                    setReplaceExpanded: (value) => setState(
+                                      () => _replaceExpanded = value,
+                                    ),
+                                  ),
+                                  defaultSearchBar,
+                                ) ??
+                                defaultSearchBar;
+                          },
+                        ),
                       ),
+                    JsonDuplicateKeysNotice(
+                      document: _doc,
                       style: style,
                       strings: strings,
                     ),
-                  if (error == null && _info != null && !_locked)
-                    JsonEditorNotice(
-                      message: _info!,
-                      severity: JsonEditorNoticeSeverity.info,
-                      messageKey: const ValueKey('jsonCodeInfo'),
-                      onDismiss: () => setState(() => _info = null),
-                      style: style,
-                      strings: strings,
-                    ),
-                  if (error != null)
-                    JsonEditorNotice(
-                      message: error,
-                      severity: stale
-                          ? JsonEditorNoticeSeverity.warning
-                          : JsonEditorNoticeSeverity.error,
-                      messageKey: const ValueKey('jsonCodeError'),
-                      onDismiss: stale
-                          ? null
-                          : () => setState(() => _error = null),
-                      actions: [
-                        if (!stale && _editing && !_draftIsValidJson)
-                          JsonEditorButton(
-                            icon: Icons.auto_fix_high_rounded,
-                            label: strings.repair,
-                            tooltip: strings.repair,
-                            size: JsonEditorButtonSize.forBar(
-                              context,
+                    if (_permissionLocked)
+                      JsonEditorNotice(
+                        message: strings.edit.permissionRestricted,
+                        severity: JsonEditorNoticeSeverity.info,
+                        messageKey: const ValueKey(
+                          'jsonCodePermissionRestricted',
+                        ),
+                        style: style,
+                        strings: strings,
+                      ),
+                    if (error == null && _info != null && !_locked)
+                      JsonEditorNotice(
+                        message: _info!,
+                        severity: JsonEditorNoticeSeverity.info,
+                        messageKey: const ValueKey('jsonCodeInfo'),
+                        onDismiss: () => setState(() => _info = null),
+                        style: style,
+                        strings: strings,
+                      ),
+                    if (error != null)
+                      JsonEditorNotice(
+                        message: error,
+                        severity: stale
+                            ? JsonEditorNoticeSeverity.warning
+                            : JsonEditorNoticeSeverity.error,
+                        messageKey: const ValueKey('jsonCodeError'),
+                        onDismiss: stale
+                            ? null
+                            : () => setState(() => _error = null),
+                        actions: [
+                          if (!stale && _editing && _shownSyntax?.error != null)
+                            JsonEditorButton(
+                              icon: Icons.auto_fix_high_rounded,
+                              label: strings.repair,
+                              tooltip: strings.repair,
+                              size: JsonEditorButtonSize.forBar(
+                                context,
+                                style: style,
+                              ).stepDown(1),
+                              labelMode: JsonEditorButtonLabelMode.always,
+                              variant: JsonEditorButtonVariant.outline,
+                              onPressed: _repairDraft,
                               style: style,
-                            ).stepDown(1),
-                            labelMode: JsonEditorButtonLabelMode.always,
-                            variant: JsonEditorButtonVariant.outline,
-                            onPressed: _repairDraft,
-                            style: style,
-                          ),
-                        if (showOverwrite)
-                          JsonEditorButton(
-                            icon: Icons.warning_amber_rounded,
-                            label: strings.replaceWithDraft,
-                            tooltip: strings.replaceWithDraft,
-                            size: JsonEditorButtonSize.forBar(
-                              context,
+                            ),
+                          if (showOverwrite)
+                            JsonEditorButton(
+                              icon: Icons.warning_amber_rounded,
+                              label: strings.replaceWithDraft,
+                              tooltip: strings.replaceWithDraft,
+                              size: JsonEditorButtonSize.forBar(
+                                context,
+                                style: style,
+                              ).stepDown(1),
+                              labelMode: JsonEditorButtonLabelMode.always,
+                              variant: JsonEditorButtonVariant.destructive,
+                              onPressed: _confirmOverwrite,
                               style: style,
-                            ).stepDown(1),
-                            labelMode: JsonEditorButtonLabelMode.always,
-                            variant: JsonEditorButtonVariant.destructive,
-                            onPressed: _confirmOverwrite,
-                            style: style,
-                          ),
-                      ],
-                      style: style,
-                      strings: strings,
-                    ),
-                  Expanded(
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: ListenableBuilder(
-                        listenable: _editorBodyListenable,
-                        builder: (context, _) => JsonCodePerfCounters.time(
-                          'buildLines',
-                          () => _buildLines(
-                            _text.lines,
-                            baseTextStyle,
-                            foreground,
-                            strings,
-                            style,
+                            ),
+                        ],
+                        style: style,
+                        strings: strings,
+                      ),
+                    Expanded(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: ListenableBuilder(
+                          listenable: _editorBodyListenable,
+                          builder: (context, _) => JsonCodePerfCounters.time(
+                            'buildLines',
+                            () => _buildLines(
+                              _text.lines,
+                              baseTextStyle,
+                              foreground,
+                              strings,
+                              style,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (widget.showStatusBar) _buildStatusBar(strings, style),
-                ],
+                    if (widget.showStatusBar &&
+                        (widget.statusBarBuilder != null ||
+                            JsonEditorStatusBar.fits(
+                              context,
+                              constraints.maxHeight,
+                              style: style,
+                            )))
+                      _buildStatusBar(strings, style),
+                  ],
+                ),
               ),
             ),
           );
@@ -4438,10 +4566,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     final activeScope = guidesOn && current >= 0
         ? _resolveActiveScope(lines, current, widget.options.indentSpaces)
         : null;
-    final syntax = _editing ? _syntaxFor(_text.text) : null;
-    final errorLine =
-        (syntax != null && !syntax.valid && syntax.errorOffset != null)
-        ? lines.lineAt(syntax.errorOffset!.clamp(0, _text.text.length))
+    final syntaxError = _editing ? _shownSyntax?.error : null;
+    final errorLine = syntaxError != null
+        ? lines.lineAt(syntaxError.offset)
         : -1;
     final errorColor =
         theme.palette.error ?? Theme.of(context).colorScheme.error;
@@ -4457,7 +4584,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           lines.isCollapsed(line) ? lines.folds[line] : null,
         ) ??
         JsonMarkIndex.unmarked;
-    final muted = foreground.withValues(alpha: 0.56);
+    final muted = foreground.withValues(alpha: 0.7);
     final border = foreground.withValues(alpha: 0.12);
     final activeLineFill = foreground.withValues(alpha: 0.045);
     final longest = lines.longestVisibleLength;
@@ -4759,6 +4886,10 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           }
           _window.matchRanges = ranges;
         });
+        _window.bracketRanges = _editing ? _bracketsAtCaret() : const [];
+        _window.errorRange = syntaxError == null
+            ? null
+            : _errorRangeInWindow(syntaxError);
         final field = CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
@@ -4783,25 +4914,43 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           child: Semantics(
             label: strings.codeMode,
             hint: _editing && _text.text.isEmpty ? strings.codeHint : null,
-            child: TextField(
-              key: const ValueKey('jsonCodeField'),
-              controller: _window,
-              focusNode: _focus,
-              autofocus: widget.autofocus && _editing,
-              readOnly: !_editing,
-              showCursor: _editing,
-              contextMenuBuilder: _buildTextMenu,
-              autocorrect: false,
-              enableSuggestions: false,
-              smartQuotesType: SmartQuotesType.disabled,
-              smartDashesType: SmartDashesType.disabled,
-              maxLines: null,
-              style: base,
-              strutStyle: strut,
-              cursorColor: theme.palette.focusRing,
-              keyboardType: TextInputType.multiline,
-              decoration: null,
-              scrollPadding: EdgeInsets.all(lineHeight * 2),
+            child: OverlayPortal.overlayChildLayoutBuilder(
+              controller: _suggestions.portal,
+              overlayChildBuilder: (context, info) =>
+                  _buildSuggestions(info, theme, strings),
+              child: KeyedSubtree(
+                key: _fieldKey,
+                child: TextField(
+                  key: const ValueKey('jsonCodeField'),
+                  controller: _window,
+                  focusNode: _focus,
+                  autofocus: widget.autofocus && _editing,
+                  readOnly: !_editing,
+                  showCursor: _editing,
+                  contextMenuBuilder: _buildTextMenu,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  smartQuotesType: SmartQuotesType.disabled,
+                  smartDashesType: SmartDashesType.disabled,
+                  maxLines: null,
+                  style: base,
+                  strutStyle: strut,
+                  cursorColor: theme.palette.focusRing,
+                  keyboardType: TextInputType.multiline,
+                  inputFormatters: [
+                    JsonTypingFormatter(
+                      indent: widget.options.indent,
+                      // A window that starts in a very long line may start in
+                      // the middle of a string.
+                      autoIndent: widget.options.autoIndent && _startsWithLine,
+                      closePairs:
+                          widget.options.autoClosePairs && _startsWithLine,
+                    ),
+                  ],
+                  decoration: null,
+                  scrollPadding: EdgeInsets.all(lineHeight * 2),
+                ),
+              ),
             ),
           ),
         );

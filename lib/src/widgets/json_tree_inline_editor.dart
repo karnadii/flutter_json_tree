@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 
 import '../controller/json_tree_editing_target.dart';
 import '../core/json_node.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'chrome/json_value_picker.dart';
@@ -235,7 +236,9 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
       cursorWidth: 1.5,
       decoration: InputDecoration.collapsed(
         hintText: hint,
-        hintStyle: textStyle.copyWith(color: foreground.withValues(alpha: 0.4)),
+        hintStyle: textStyle.copyWith(
+          color: foreground.withValues(alpha: 0.66),
+        ),
       ),
       onChanged: widget.onChanged,
       onSubmitted: (_) => widget.onSubmitted(),
@@ -508,7 +511,7 @@ class _JsonTreeInlineEditorState extends State<JsonTreeInlineEditor> {
                     vertical: 4,
                   ),
                   child: Text(
-                    error,
+                    drawableText(error),
                     style: TextStyle(
                       color: scheme.onErrorContainer,
                       fontSize: widget.style.metrics.fontSize * 0.85,

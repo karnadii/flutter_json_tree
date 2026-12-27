@@ -9,6 +9,7 @@ import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_editor_button.dart';
+import 'chrome/json_selection_bar_row.dart';
 
 /// Where `JsonTree` and `JsonTable` place the built-in selection bar.
 enum JsonEditorSelectionBarPlacement {
@@ -142,7 +143,6 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
           ? paletteBg
           : Theme.of(context).colorScheme.surface;
       final barColor = Color.alphaBlend(style.palette.selectionFill, surface);
-      final foreground = style.palette.foreground ?? style.palette.bracket;
       final accent = style.palette.selectionBorder ?? style.palette.focusRing;
       final hasBulkEdit =
           widget.onDuplicateSelection != null ||
@@ -152,238 +152,120 @@ class _JsonTreeSelectionBarState extends State<JsonTreeSelectionBar> {
           widget.placement == JsonEditorSelectionBarPlacement.floating;
       final isToolbar =
           widget.placement == JsonEditorSelectionBarPlacement.toolbar;
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final barMetrics = JsonEditorButtonSize.forBar(
+        context,
+        style: style,
+      ).metrics;
       final resolvedPadding = (widget.padding ?? chrome.barPadding).resolve(
         Directionality.of(context),
       );
-
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final barSize = JsonEditorButtonSize.forBar(context, style: style);
-          final barHeight = math.max(
-            32.0,
-            barSize.metrics.height + resolvedPadding.vertical,
-          );
-          // Larger buttons carry wider labels, so the labeled layout needs
-          // proportionally more room before it collapses to icons.
-          final sizeScale = math.max(1.0, barSize.metrics.height / 28);
-          final effectiveBreakpoint =
-              (hasBulkEdit
-                  ? math.max(widget.narrowLayoutBreakpoint, 860.0)
-                  : widget.narrowLayoutBreakpoint) *
-              sizeScale;
-          final isNarrow =
-              isFloating || constraints.maxWidth < effectiveBreakpoint;
-          final edit = strings.edit;
-
-          Widget actionDivider() => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: SizedBox(
-              width: 1,
-              height: (chrome.buttonExtent * 0.54).clamp(14.0, 18.0),
-              child: ColoredBox(color: foreground.withValues(alpha: 0.16)),
+      // Larger buttons carry wider labels, so the labeled layout needs
+      // proportionally more room before it collapses to icons.
+      final labelsFrom =
+          (hasBulkEdit
+              ? math.max(widget.narrowLayoutBreakpoint, 860.0)
+              : widget.narrowLayoutBreakpoint) *
+          math.max(1.0, barMetrics.height / 28);
+      final edit = strings.edit;
+      final row = JsonSelectionBarRow(
+        count: count,
+        style: style,
+        strings: strings,
+        labelsFrom: isFloating ? double.infinity : labelsFrom,
+        shrinkWrap: isFloating,
+        onClear: widget.onClearSelection,
+        trailing: widget.trailing,
+        actions: [
+          if (widget.onSelectAll case final selectAll?)
+            JsonSelectionBarAction(
+              icon: style.icons.selectAll,
+              label: strings.selectAll,
+              onPressed: selectAll,
             ),
-          );
+          JsonSelectionBarAction(
+            icon: style.icons.copySelected,
+            label: strings.copySelected,
+            copied: _copied,
+            keep: true,
+            onPressed: _handleCopy,
+          ),
+          if (widget.onDuplicateSelection case final duplicate?)
+            JsonSelectionBarAction(
+              icon: style.icons.duplicate,
+              label: edit.duplicate,
+              onPressed: duplicate,
+            ),
+          if (widget.onCutSelection case final cut?)
+            JsonSelectionBarAction(
+              icon: style.icons.cut,
+              label: edit.cut,
+              onPressed: cut,
+            ),
+          if (widget.onRemoveSelection case final remove?)
+            JsonSelectionBarAction(
+              icon: style.icons.remove,
+              label: edit.remove,
+              destructive: true,
+              keep: true,
+              onPressed: remove,
+            ),
+        ],
+      );
 
-          final countIndicator = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(1.5),
-                ),
-                child: SizedBox(
-                  width: 3,
-                  height: (chrome.fontSize + 1.5).clamp(12.0, 16.0),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    strings.selectedCount(count),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: chrome.fontSize,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: foreground,
-                    ),
+      if (isFloating) {
+        return Material(
+          color: barColor,
+          elevation: 6,
+          shadowColor: Colors.black.withValues(alpha: 0.32),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: accent.withValues(alpha: 0.55)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding:
+                widget.padding ??
+                EdgeInsets.symmetric(
+                  horizontal: (style.metrics.horizontalPadding + 8).clamp(
+                    8.0,
+                    14.0,
+                  ),
+                  vertical: math.max(
+                    0,
+                    (style.metrics.verticalPadding * 0.5 + 3).clamp(3.0, 7.0) -
+                        barMetrics.tapInset,
                   ),
                 ),
-              ),
-            ],
-          );
+            child: row,
+          ),
+        );
+      }
 
-          final labelMode = isNarrow
-              ? JsonEditorButtonLabelMode.never
-              : JsonEditorButtonLabelMode.always;
-          final actions = <Widget>[
-            if (widget.onSelectAll != null) ...[
-              JsonEditorButton(
-                icon: style.icons.selectAll,
-                label: strings.selectAll,
-                tooltip: strings.selectAll,
-                size: barSize,
-                labelMode: labelMode,
-                onPressed: widget.onSelectAll!,
-                style: style,
-              ),
-              const SizedBox(width: 4),
-            ],
-            JsonEditorButton(
-              icon: _copied ? style.icons.copied : style.icons.copySelected,
-              label: _copied ? strings.copied : strings.copySelected,
-              tooltip: strings.copySelected,
-              size: barSize,
-              labelMode: labelMode,
-              reserveLabels: [strings.copySelected, strings.copied],
-              onPressed: _handleCopy,
-              style: style,
+      final barContent = Padding(
+        padding: barMetrics.barPadding(resolvedPadding, left: rtl, right: !rtl),
+        child: row,
+      );
+      return Material(
+        color: barColor,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              top: isToolbar
+                  ? BorderSide.none
+                  : BorderSide(color: accent.withValues(alpha: 0.45)),
+              bottom: isToolbar
+                  ? BorderSide(color: accent.withValues(alpha: 0.45))
+                  : BorderSide.none,
             ),
-            if (widget.onDuplicateSelection != null) ...[
-              const SizedBox(width: 4),
-              JsonEditorButton(
-                icon: style.icons.duplicate,
-                label: edit.duplicate,
-                tooltip: edit.duplicate,
-                size: barSize,
-                labelMode: labelMode,
-                onPressed: widget.onDuplicateSelection!,
-                style: style,
-              ),
-            ],
-            if (widget.onCutSelection != null) ...[
-              const SizedBox(width: 4),
-              JsonEditorButton(
-                icon: style.icons.cut,
-                label: edit.cut,
-                tooltip: edit.cut,
-                size: barSize,
-                labelMode: labelMode,
-                onPressed: widget.onCutSelection!,
-                style: style,
-              ),
-            ],
-            if (widget.onRemoveSelection != null) ...[
-              actionDivider(),
-              JsonEditorButton(
-                icon: style.icons.remove,
-                label: edit.remove,
-                tooltip: edit.remove,
-                size: barSize,
-                labelMode: labelMode,
-                variant: JsonEditorButtonVariant.destructiveGhost,
-                onPressed: widget.onRemoveSelection!,
-                style: style,
-              ),
-            ],
-            if (widget.onClearSelection != null) ...[
-              actionDivider(),
-              JsonEditorIconButton(
-                icon: style.icons.clearSelection,
-                tooltip: strings.clearSelection,
-                size: barSize,
-                onPressed: widget.onClearSelection,
-                style: style,
-              ),
-            ],
-            if (widget.trailing.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              ...widget.trailing,
-            ],
-          ];
-
-          if (isFloating) {
-            return Material(
-              color: barColor,
-              elevation: 6,
-              shadowColor: Colors.black.withValues(alpha: 0.32),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: accent.withValues(alpha: 0.55)),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding:
-                    widget.padding ??
-                    EdgeInsets.symmetric(
-                      horizontal: (style.metrics.horizontalPadding + 8).clamp(
-                        8.0,
-                        14.0,
-                      ),
-                      vertical: (style.metrics.verticalPadding * 0.5 + 3).clamp(
-                        3.0,
-                        7.0,
-                      ),
-                    ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      countIndicator,
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: SizedBox(
-                          width: 1,
-                          height: (chrome.fontSize + 4).clamp(14.0, 18.0),
-                          child: ColoredBox(
-                            color: foreground.withValues(alpha: 0.18),
-                          ),
-                        ),
-                      ),
-                      ...actions,
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }
-
-          final barContent = Padding(
-            padding: resolvedPadding,
-            // Actions scroll instead of overflowing when larger buttons
-            // (touch sizes) cannot fit beside the count.
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(child: countIndicator),
-                Flexible(
-                  flex: 3,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: actions,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-
-          return Material(
-            color: barColor,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: isToolbar
-                      ? BorderSide.none
-                      : BorderSide(color: accent.withValues(alpha: 0.45)),
-                  bottom: isToolbar
-                      ? BorderSide(color: accent.withValues(alpha: 0.45))
-                      : BorderSide.none,
-                ),
-              ),
-              child: isToolbar
-                  ? SizedBox(height: barHeight, child: barContent)
-                  : barContent,
-            ),
-          );
-        },
+          ),
+          child: isToolbar
+              ? SizedBox(
+                  height: barMetrics.barHeight(resolvedPadding),
+                  child: barContent,
+                )
+              : barContent,
+        ),
       );
     }
 

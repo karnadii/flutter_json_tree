@@ -140,7 +140,7 @@ void main() {
     await tester.pump(_pause);
     expect(document.encode(), '{"a":1}');
     expect(find.byKey(const ValueKey('jsonCodeError')), findsNothing);
-    expect(find.textContaining('Invalid JSON'), findsOne);
+    expect(find.textContaining('Extra comma before }'), findsOne);
     expect(find.text('Revert'), findsOne);
     expect(find.text('Repair'), findsOne);
     await type(tester, '1,', '1, "b": 2');
@@ -179,7 +179,7 @@ void main() {
     await type(tester, 'a', '"a"');
     expect(notice, findsOne);
     await tester.pump(_pause);
-    expect(find.text('Invalid JSON (1:8)'), findsOne);
+    expect(find.text('Missing closing } (Ln 1, Col 8)'), findsOne);
     await tester.tap(find.text('Repair'));
     await tester.pump(_pause);
     await tester.pump();

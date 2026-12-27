@@ -71,11 +71,24 @@ class JsonStepperField extends StatelessWidget {
   /// The keyboard on a touch screen.
   final TextInputType keyboardType;
 
-  static const double _stepperWidth = 28;
   static const double _stepperInset = 2;
 
   @override
-  Widget build(BuildContext context) => Stack(
+  Widget build(BuildContext context) {
+    final touch =
+        JsonEditorButtonSize.forBar(context, style: style).metrics.tapInset > 0;
+    return _build(
+      context,
+      stepperWidth: touch ? 40 : 28,
+      verticalPadding: touch ? 18 : 12,
+    );
+  }
+
+  Widget _build(
+    BuildContext context, {
+    required double stepperWidth,
+    required double verticalPadding,
+  }) => Stack(
     children: [
       CallbackShortcuts(
         bindings: {
@@ -93,11 +106,11 @@ class JsonStepperField extends StatelessWidget {
           inputFormatters: inputFormatters,
           decoration: InputDecoration(
             labelText: label,
-            contentPadding: const EdgeInsetsDirectional.fromSTEB(
+            contentPadding: EdgeInsetsDirectional.fromSTEB(
               12,
-              12,
-              _stepperWidth + _stepperInset + 4,
-              12,
+              verticalPadding,
+              stepperWidth + _stepperInset + 4,
+              verticalPadding,
             ),
             border: const OutlineInputBorder(),
             enabledBorder: isValid
@@ -119,7 +132,7 @@ class JsonStepperField extends StatelessWidget {
         end: _stepperInset,
         top: _stepperInset,
         bottom: _stepperInset,
-        width: _stepperWidth,
+        width: stepperWidth,
         child: TextFieldTapRegion(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

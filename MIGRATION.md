@@ -66,6 +66,14 @@ if (table.hasSelection) table.removeSelected();
       action == JsonEditAction.editValue || action == JsonEditAction.editKey,
   ```
 
+- `Tab` in Code moves lines in and out. In a form where `Tab` should go on to the next field, turn it off:
+
+  ```dart
+  JsonCode(data: data, options: const JsonCodeOptions(tabIndents: false));
+  ```
+
+- Text that is not JSON throws a `JsonSyntaxError`, which is a `FormatException`. Its `message` says what is wrong, such as `Extra comma before }`, and its `offset` is where the mistake starts, which can be a little earlier than before.
+- `JsonEditorValueDetails.fontSize` is the size before the text scale of the device, as `Text` expects it. A `valueBuilder` that divided by the text scale should no longer do so.
 - An editable `JsonEditor.source` or `JsonCode.source` opens text that is not valid JSON in Code, where it can be repaired. Pass an `errorBuilder` to keep an error page.
 - JSONPath filters, slices, and unions used to throw a `FormatException` and now work.
 - A number too large for a Dart `num`, such as `1e999`, is written back as it was instead of as `null`. `JsonNode.value` still returns the nearest `num`.

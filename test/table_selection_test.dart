@@ -640,7 +640,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      await tester.tap(find.text('Duplicate'));
+      await tester.tap(find.byTooltip('Duplicate'));
       await tester.pump();
       expect(controller.document.root!.childCount, 6);
       expect(controller.undoCount, 1);
@@ -658,7 +658,7 @@ void main() {
         await tester.tap(_rowCheckbox(id.index));
         await tester.pump();
       }
-      await tester.tap(find.text('Remove'));
+      await tester.tap(find.byTooltip('Remove'));
       await tester.pump();
       expect(controller.toJson(), [
         {'name': 'c'},
@@ -690,7 +690,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      await tester.tap(find.text('Remove'));
+      await tester.tap(find.byTooltip('Remove'));
       await tester.pump();
       expect(controller.document.root!.childCount, 2);
       expect(find.textContaining('every selected row'), findsOneWidget);
@@ -755,7 +755,7 @@ void main() {
       // Select all filtered rows (the two visible ones).
       await tester.tap(find.byKey(const ValueKey('jsonTableSelectAll')));
       await tester.pump();
-      await tester.tap(find.text('Duplicate'));
+      await tester.tap(find.byTooltip('Duplicate'));
       await tester.pump();
       final names = [
         for (final row

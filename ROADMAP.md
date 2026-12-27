@@ -194,6 +194,18 @@ two sections were never released separately; they ship together with 0.10.0.
 6. ✅ Add optional pages for very large objects in Tree. Search and path
    reveal open the page containing the match, and edits and selections keep
    using stable node ids across pages.
+7. ✅ Help with typing in Code: pairs of brackets and quotes, indentation on
+   every keyboard, the matching bracket, messages that say what is wrong, and
+   suggestions from the schema and the document.
+8. ✅ Fit fingers, large text, and low screens in every view.
+9. ✅ Measure documents of 1, 10, and 100 MB, and say in the README what to
+   expect.
+
+## 0.11.0 — Pages with previous and next
+
+- ⬜ Show one page of a large array or object at a time in Tree and Table, with
+  previous, next, and a page number to go to. Search and path reveal go to the
+  page of the match.
 
 ## 1.0.0 — Stable API commitment
 

@@ -8,6 +8,7 @@ import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
+import 'chrome/json_value_icon.dart';
 import 'json_editor_value_display.dart';
 
 /// A parsed `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` hex color string.
@@ -136,7 +137,7 @@ JsonEditorValueDisplay buildJsonTreeHexColorSwatch({
       .toDouble();
   final borderColor = (style.palette.foreground ?? style.palette.bracket)
       .withValues(alpha: 0.4);
-  Widget swatch = Container(
+  final swatch = Container(
     width: swatchSize,
     height: swatchSize,
     decoration: BoxDecoration(
@@ -157,33 +158,15 @@ JsonEditorValueDisplay buildJsonTreeHexColorSwatch({
     ),
   );
 
-  if (onPickColor != null) {
-    swatch = Tooltip(
-      message: strings.edit.pickColor,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          key: ValueKey('jsonHexSwatch-${nodeId.index}'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onPickColor,
-          child: swatch,
-        ),
-      ),
-    );
-  } else {
-    swatch = KeyedSubtree(
-      key: ValueKey('jsonHexSwatch-${nodeId.index}'),
-      child: swatch,
-    );
-  }
-
   return JsonEditorValueDisplay(
-    leading: WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 6),
-        child: swatch,
-      ),
+    leading: jsonValueIconSpan(
+      key: ValueKey('jsonHexSwatch-${nodeId.index}'),
+      tooltip: onPickColor == null ? '' : strings.edit.pickColor,
+      onTap: onPickColor,
+      iconWidth: swatchSize,
+      rowHeight: rowHeight,
+      style: style,
+      child: swatch,
     ),
   );
 }
@@ -321,7 +304,7 @@ class _JsonTreeColorPickerDialogState
     final style = _style;
     final metrics = style.metrics;
     final foreground = style.palette.foreground ?? style.palette.bracket;
-    final muted = foreground.withValues(alpha: 0.6);
+    final muted = foreground.withValues(alpha: 0.7);
     final textStyle = TextStyle(
       fontFamily: metrics.fontFamily,
       fontFamilyFallback: metrics.fontFamilyFallback,

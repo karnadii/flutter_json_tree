@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_compare_controller.dart';
 import '../core/json_diff.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/color_contrast.dart';
@@ -54,6 +55,7 @@ class JsonCompareBar extends StatelessWidget {
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final marks = JsonMarkStyle.of(context, style);
     final size = JsonEditorButtonSize.forBar(context, style: style);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     final diff = controller.diff;
     final total = diff.entries.length;
     final current = controller.currentIndex;
@@ -96,7 +98,11 @@ class JsonCompareBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: chrome.barPadding,
+        padding: size.metrics.barPadding(
+          chrome.barPadding.resolve(Directionality.of(context)),
+          left: rtl,
+          right: !rtl,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -106,7 +112,7 @@ class JsonCompareBar extends StatelessWidget {
                     child: Semantics(
                       liveRegion: true,
                       child: Text(
-                        text,
+                        drawableText(text),
                         key: const ValueKey('jsonCompareCount'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -130,7 +136,7 @@ class JsonCompareBar extends StatelessWidget {
               onPressed: total == 0 ? null : controller.previous,
               style: style,
             ),
-            const SizedBox(width: 2),
+            SizedBox(width: size.metrics.iconGap / 2),
             JsonEditorIconButton(
               icon: style.icons.nextMatch,
               tooltip: strings.nextDifference,
@@ -139,7 +145,7 @@ class JsonCompareBar extends StatelessWidget {
               style: style,
             ),
             if (onClose != null) ...[
-              const SizedBox(width: 2),
+              SizedBox(width: size.metrics.iconGap / 2),
               JsonEditorIconButton(
                 icon: style.icons.closeSearch,
                 tooltip: strings.close,

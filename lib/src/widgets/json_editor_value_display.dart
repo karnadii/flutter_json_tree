@@ -49,13 +49,17 @@ final class JsonEditorValueDetails {
   /// The resolved localized strings.
   final JsonEditorStrings strings;
 
-  /// The scaled font size used by the row.
+  /// The font size of the row, before the text scaling that the user set.
+  ///
+  /// Text and widgets in the spans of a [JsonEditorValueDisplay] grow with
+  /// that scaling on their own.
   final double fontSize;
 
   /// The fixed row extent.
   ///
   /// Widgets placed in [JsonEditorValueDisplay.leading] or
-  /// [JsonEditorValueDisplay.trailing] spans must fit within this height.
+  /// [JsonEditorValueDisplay.trailing] spans must fit within this height
+  /// after text scaling.
   final double rowHeight;
 }
 

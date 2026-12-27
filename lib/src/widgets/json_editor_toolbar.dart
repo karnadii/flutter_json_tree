@@ -408,10 +408,8 @@ class JsonEditorToolbar extends StatelessWidget {
     );
     final buttonSize = JsonEditorButtonSize.forBar(context, style: style);
     final buttonMetrics = buttonSize.metrics;
-    final barHeight = math.max(
-      32.0,
-      buttonMetrics.height + resolvedPadding.vertical,
-    );
+    final barHeight = buttonMetrics.barHeight(resolvedPadding);
+    final sidePadding = buttonMetrics.barPadding(resolvedPadding);
     final textScaler = MediaQuery.textScalerOf(context);
 
     double measureLabel(String text, {double? fontSize}) => fontSize == null
@@ -424,7 +422,7 @@ class JsonEditorToolbar extends StatelessWidget {
           );
 
     double labeledWidth(JsonEditorCommand command) {
-      if (command.iconOnly) return buttonMetrics.height;
+      if (command.iconOnly) return buttonMetrics.tapExtent;
       var labelWidth = measureLabel(command.label);
       if (command.copied || command.id == 'copy') {
         // Reserve the copied label's width so the copied state never
@@ -440,7 +438,7 @@ class JsonEditorToolbar extends StatelessWidget {
       );
     }
 
-    final buttonExtent = buttonMetrics.height;
+    final buttonExtent = buttonMetrics.tapExtent;
 
     return Material(
       color: surface,
@@ -457,16 +455,17 @@ class JsonEditorToolbar extends StatelessWidget {
               // The LayoutBuilder sees the full bar width; the row inside
               // the horizontal padding is what the commands must fit.
               final available = constraints.maxWidth.isFinite
-                  ? (constraints.maxWidth - resolvedPadding.horizontal).clamp(
+                  ? (constraints.maxWidth - sidePadding.horizontal).clamp(
                       0.0,
                       double.infinity,
                     )
                   : narrowLayoutBreakpoint;
               final scale = textScaler.scale(14) / 14;
-              const gap = 4.0;
+              const labeledGap = 4.0;
+              final iconGap = buttonMetrics.iconGap;
               final historyShown = !readOnly;
               final historyWidth = historyShown
-                  ? buttonExtent * 2 + gap + 11
+                  ? buttonExtent * 2 + labeledGap + 11
                   : 0.0;
               final primaryIndex = commands.indexWhere((c) => c.primary);
               final pinned = <JsonEditorCommand>{
@@ -498,7 +497,7 @@ class JsonEditorToolbar extends StatelessWidget {
               double trailingWidthWith(double saveWidth) =>
                   otherTrailingWidth +
                   (showSave ? saveWidth : 0) +
-                  (showSave && trailing.isNotEmpty ? gap : 0);
+                  (showSave && trailing.isNotEmpty ? labeledGap : 0);
               final trailingLabeledWidth = trailingWidthWith(saveLabeledWidth);
               final trailingIconWidth = trailingWidthWith(buttonExtent);
               final bool labeledStage;
@@ -520,7 +519,7 @@ class JsonEditorToolbar extends StatelessWidget {
                     trailingLabeledWidth +
                     dirtyLabeledWidth;
                 for (var i = 0; i < commands.length; i++) {
-                  if (i > 0) labeledTotal += gap;
+                  if (i > 0) labeledTotal += labeledGap;
                   labeledTotal += labeledWidth(commands[i]);
                 }
                 if (modeActions.isNotEmpty && commands.isNotEmpty) {
@@ -528,7 +527,7 @@ class JsonEditorToolbar extends StatelessWidget {
                 }
                 if (hasTrailing &&
                     (commands.isNotEmpty || modeActions.isNotEmpty)) {
-                  labeledTotal += gap;
+                  labeledTotal += labeledGap;
                 }
                 labeledStage = labeledTotal <= available;
               }
@@ -539,6 +538,8 @@ class JsonEditorToolbar extends StatelessWidget {
               var showRedo = historyShown;
               var overflowedUndo = false;
               var overflowedRedo = false;
+              // Set when the mode actions have to be narrower than they want.
+              double? modeLimit;
               if (!labeledStage) {
                 double iconTotal() {
                   final widths = <double>[
@@ -555,7 +556,7 @@ class JsonEditorToolbar extends StatelessWidget {
                   ];
                   var total =
                       widths.fold<double>(0, (sum, w) => sum + w) +
-                      gap * math.max(0, widths.length - 1);
+                      iconGap * math.max(0, widths.length - 1);
                   if (showUndo || showRedo) total += 11;
                   if (modeActions.isNotEmpty && visibleUnpinned.isNotEmpty) {
                     total += 11;
@@ -585,10 +586,15 @@ class JsonEditorToolbar extends StatelessWidget {
                   showUndo = false;
                   overflowedUndo = true;
                 }
+                final excess = iconTotal() - available;
+                if (excess > 0 && modeActions.isNotEmpty) {
+                  modeLimit = math.max(buttonExtent, modeWidth - excess);
+                }
               }
               final hasOverflow =
                   overflowed.isNotEmpty || overflowedUndo || overflowedRedo;
               final iconOnly = !labeledStage;
+              final gap = labeledStage ? labeledGap : iconGap;
 
               Widget commandButton(JsonEditorCommand command) {
                 final callback = command.enabled ? command.onInvoke : null;
@@ -651,15 +657,15 @@ class JsonEditorToolbar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 child: SizedBox(
                   width: 1,
-                  height: (buttonExtent * 0.54).clamp(14.0, 18.0),
+                  height: (buttonMetrics.height * 0.54).clamp(14.0, 18.0),
                   child: ColoredBox(color: foreground.withValues(alpha: 0.14)),
                 ),
               );
 
               final children = <Widget>[];
               void addGap() {
-                if (children.isNotEmpty) {
-                  children.add(const SizedBox(width: gap));
+                if (gap > 0 && children.isNotEmpty) {
+                  children.add(SizedBox(width: gap));
                 }
               }
 
@@ -696,9 +702,25 @@ class JsonEditorToolbar extends StatelessWidget {
                 if (visibleUnpinned.isNotEmpty) {
                   children.add(groupDivider());
                 }
-                for (var i = 0; i < modeActions.length; i++) {
-                  if (i > 0) addGap();
-                  children.add(modeActions[i]);
+                if (modeLimit != null) {
+                  children.add(
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: modeLimit),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: iconGap,
+                        children: [
+                          for (final action in modeActions)
+                            Flexible(child: action),
+                        ],
+                      ),
+                    ),
+                  );
+                } else {
+                  for (var i = 0; i < modeActions.length; i++) {
+                    if (i > 0) addGap();
+                    children.add(modeActions[i]);
+                  }
                 }
               }
               if (hasOverflow) {
@@ -838,8 +860,8 @@ class JsonEditorToolbar extends StatelessWidget {
                         style: style,
                       ),
                       PositionedDirectional(
-                        top: -3,
-                        end: -3,
+                        top: buttonMetrics.tapInset - 3,
+                        end: (iconOnly ? buttonMetrics.tapInset : 0) - 3,
                         child: IgnorePointer(
                           child: ExcludeSemantics(
                             child: Container(
@@ -865,8 +887,8 @@ class JsonEditorToolbar extends StatelessWidget {
 
               return Padding(
                 padding: EdgeInsets.only(
-                  left: resolvedPadding.left,
-                  right: resolvedPadding.right,
+                  left: sidePadding.left,
+                  right: sidePadding.right,
                 ),
                 child: Row(children: children),
               );

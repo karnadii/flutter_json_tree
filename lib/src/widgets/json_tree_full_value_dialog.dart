@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/json_node.dart';
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'chrome/json_editor_button.dart';
@@ -157,9 +158,9 @@ class _JsonTreeFullValueDialogState extends State<JsonTreeFullValueDialog> {
     final muted = foreground.withValues(alpha: 0.7);
     final total = widget.valueText.length;
     final truncated = total > kMaxFullValuePreviewChars;
-    final preview = truncated
-        ? widget.valueText.substring(0, kMaxFullValuePreviewChars)
-        : widget.valueText;
+    final preview = drawableText(
+      textStart(widget.valueText, kMaxFullValuePreviewChars),
+    );
     final valueStyle = TextStyle(
       fontFamily: metrics.fontFamily,
       fontFamilyFallback: metrics.fontFamilyFallback,

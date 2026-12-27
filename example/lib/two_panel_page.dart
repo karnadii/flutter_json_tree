@@ -196,20 +196,30 @@ class _TwoPanelPageState extends State<TwoPanelPage> {
         child: Divider(height: 1, thickness: 1),
       ),
       actions: [
-        FilterChip(
-          label: const Text('Compare'),
-          tooltip: 'Mark the differences between the two documents',
-          selected: _compare != null,
-          onSelected: _sameDocument ? null : _setCompare,
+        // Large text still fits, as small as it needs to be.
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: Row(
+            children: [
+              FilterChip(
+                label: const Text('Compare'),
+                tooltip: 'Mark the differences between the two documents',
+                showCheckmark: false,
+                selected: _compare != null,
+                onSelected: _sameDocument ? null : _setCompare,
+              ),
+              const SizedBox(width: 8),
+              FilterChip(
+                label: const Text('Same document'),
+                tooltip: 'Show the left document in both panels',
+                showCheckmark: false,
+                selected: _sameDocument,
+                onSelected: _setSameDocument,
+              ),
+              const SizedBox(width: 12),
+            ],
+          ),
         ),
-        const SizedBox(width: 8),
-        FilterChip(
-          label: const Text('Same document'),
-          tooltip: 'Show the left document in both panels',
-          selected: _sameDocument,
-          onSelected: _setSameDocument,
-        ),
-        const SizedBox(width: 12),
       ],
     ),
     body: SafeArea(

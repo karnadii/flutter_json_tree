@@ -772,6 +772,9 @@ final class JsonCodeStatusBarDetails {
   final int? caretColumn;
 
   /// Whether the current text (draft while editing) is valid JSON.
+  ///
+  /// A draft longer than 256 KB counts as valid until typing pauses and it
+  /// has been checked. `JsonCodeSession.syntaxError` says what is wrong.
   final bool isValid;
 
   /// Number of lines in the current text.

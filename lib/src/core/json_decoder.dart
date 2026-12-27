@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import 'json_duplicate_key.dart';
 import 'json_number.dart';
+import 'json_syntax_error.dart';
 
 /// How many repeated keys one decode reports at most.
 const int _kMaxDuplicateKeys = 100;
@@ -15,8 +16,7 @@ const int _kMaxDuplicateKeys = 100;
 /// are added to [duplicateKeys] in source order.
 ///
 /// Decoding is iterative, so nesting depth never consumes the call stack.
-/// Malformed input throws a [FormatException] with [source] and the offset of
-/// the problem.
+/// Malformed input throws a [JsonSyntaxError].
 @internal
 Object? decodeJson(String source, {List<JsonDuplicateKey>? duplicateKeys}) {
   final decoder = _JsonDecoder(source);
@@ -27,12 +27,16 @@ Object? decodeJson(String source, {List<JsonDuplicateKey>? duplicateKeys}) {
 
 /// Whether [source] is valid JSON.
 @internal
-bool isJson(String source) {
+bool isJson(String source) => findJsonError(source) == null;
+
+/// What is wrong in [source], or `null` when it is valid JSON.
+@internal
+JsonSyntaxError? findJsonError(String source) {
   try {
     decodeJson(source);
-    return true;
-  } on FormatException {
-    return false;
+    return null;
+  } on JsonSyntaxError catch (error) {
+    return error;
   }
 }
 
@@ -56,10 +60,14 @@ class _JsonDecoder {
   final String source;
   final int length;
   int position = 0;
+
+  /// Where the string that was read last starts.
+  int _textStart = 0;
+  final List<_Container> _stack = [];
   final List<({List<Object> path, int offset})> _duplicates = [];
 
   Object? decode() {
-    final stack = <_Container>[];
+    final stack = _stack;
     while (true) {
       _skipWhitespace();
       // Read one value; opening brackets push and continue with their first
@@ -71,8 +79,8 @@ class _JsonDecoder {
         final container = _Container.object();
         _skipWhitespace();
         if (!_take(0x7D)) {
-          _readKey(container);
           stack.add(container);
+          _readKey(container);
           continue;
         }
         value = container.value;
@@ -93,7 +101,7 @@ class _JsonDecoder {
       while (true) {
         _skipWhitespace();
         if (stack.isEmpty) {
-          if (position < length) _fail();
+          if (position < length) _fail(JsonExpected.end);
           return value;
         }
         final container = stack.last;
@@ -112,7 +120,9 @@ class _JsonDecoder {
           }
           break;
         }
-        if (!_take(map != null ? 0x7D : 0x5D)) _fail();
+        if (!_take(map != null ? 0x7D : 0x5D)) {
+          _fail(JsonExpected.commaOrClose);
+        }
         stack.removeLast();
         value = container.value;
       }
@@ -175,11 +185,13 @@ class _JsonDecoder {
 
   /// Reads `"key" :` into [container].
   void _readKey(_Container container) {
-    if (position >= length || source.codeUnitAt(position) != 0x22) _fail();
+    if (position >= length || source.codeUnitAt(position) != 0x22) {
+      _fail(JsonExpected.key);
+    }
     container.keyOffset = position;
     container.key = _readString();
     _skipWhitespace();
-    if (!_take(0x3A)) _fail();
+    if (!_take(0x3A)) _fail(JsonExpected.colon);
   }
 
   Object? _readScalar(int code) {
@@ -199,12 +211,12 @@ class _JsonDecoder {
         if (code == 0x2D || (code >= 0x30 && code <= 0x39)) {
           return _readNumber();
         }
-        _fail();
+        _fail(JsonExpected.value);
     }
   }
 
   void _readLiteral(String literal) {
-    if (!source.startsWith(literal, position)) _fail();
+    if (!source.startsWith(literal, position)) _fail(JsonExpected.value);
     position += literal.length;
   }
 
@@ -241,19 +253,20 @@ class _JsonDecoder {
       if (code < 0x30 || code > 0x39) break;
       position++;
     }
-    if (position == start) _fail();
+    if (position == start) _fail(JsonExpected.digits);
   }
 
   String _readString() {
+    _textStart = position;
     final start = ++position;
     while (position < length) {
       final code = source.codeUnitAt(position);
       if (code == 0x22) return source.substring(start, position++);
       if (code == 0x5C) return _readEscapedString(start);
-      if (code < 0x20) _fail();
+      if (code < 0x20) _fail(JsonExpected.text);
       position++;
     }
-    _fail();
+    _fail(JsonExpected.text);
   }
 
   String _readEscapedString(int start) {
@@ -265,14 +278,14 @@ class _JsonDecoder {
         buffer.write(source.substring(chunk, position++));
         return buffer.toString();
       }
-      if (code < 0x20) _fail();
+      if (code < 0x20) _fail(JsonExpected.text);
       if (code != 0x5C) {
         position++;
         continue;
       }
       buffer.write(source.substring(chunk, position));
       position++;
-      if (position >= length) _fail();
+      if (position >= length) _fail(JsonExpected.escape);
       final escape = source.codeUnitAt(position);
       final decoded = switch (escape) {
         0x22 || 0x5C || 0x2F => escape,
@@ -282,13 +295,13 @@ class _JsonDecoder {
         0x72 => 0x0D,
         0x74 => 0x09,
         0x75 => _readUnicodeEscape(),
-        _ => _fail(),
+        _ => _fail(JsonExpected.escape),
       };
       buffer.writeCharCode(decoded);
       position++;
       chunk = position;
     }
-    _fail();
+    _fail(JsonExpected.text);
   }
 
   /// Reads the four digits after `\u`, leaving [position] on the last one.
@@ -296,7 +309,7 @@ class _JsonDecoder {
     var value = 0;
     for (var i = 0; i < 4; i++) {
       position++;
-      if (position >= length) _fail();
+      if (position >= length) _fail(JsonExpected.escape);
       final code = source.codeUnitAt(position);
       final lower = code | 0x20;
       final int digit;
@@ -305,18 +318,24 @@ class _JsonDecoder {
       } else if (lower >= 0x61 && lower <= 0x66) {
         digit = lower - 0x61 + 10;
       } else {
-        _fail();
+        _fail(JsonExpected.escape);
       }
       value = value * 16 + digit;
     }
     return value;
   }
 
-  Never _fail() {
-    throw FormatException(
-      position < length ? 'Unexpected character' : 'Unexpected end of input',
+  Never _fail(JsonExpected expected) {
+    throw explainJsonError(
       source,
       position,
+      expected,
+      closer: _stack.isEmpty
+          ? ''
+          : _stack.last.map != null
+          ? '}'
+          : ']',
+      start: _textStart,
     );
   }
 }

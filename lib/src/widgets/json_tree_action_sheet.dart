@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../core/text_boundaries.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_tree_style.dart';
@@ -49,6 +50,7 @@ class JsonTreeActionSheet extends StatelessWidget {
     required this.actions,
     required this.clipboardActions,
     required this.viewerActions,
+    required this.isOpenerMounted,
     this.removeAction,
   });
 
@@ -77,6 +79,10 @@ class JsonTreeActionSheet extends StatelessWidget {
   /// Destructive remove action, or `null` when removal is unavailable.
   final JsonTreeActionSheetAction? removeAction;
 
+  /// Whether what opened the sheet is still there. Without it, an action only
+  /// closes the sheet.
+  final bool Function() isOpenerMounted;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -90,7 +96,7 @@ class JsonTreeActionSheet extends StatelessWidget {
         ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
         : baseSurface;
     final foreground = palette.foreground ?? palette.bracket;
-    final muted = foreground.withValues(alpha: 0.62);
+    final muted = foreground.withValues(alpha: 0.7);
     final error = palette.error ?? scheme.error;
     final titleStyle = TextStyle(
       fontSize: chrome.fontSize + 1.5,
@@ -143,7 +149,7 @@ class JsonTreeActionSheet extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          title,
+                          drawableText(title),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: titleStyle,
@@ -151,7 +157,7 @@ class JsonTreeActionSheet extends StatelessWidget {
                         if (subtitle != null) ...[
                           const SizedBox(height: 2),
                           Text(
-                            subtitle!,
+                            drawableText(subtitle!),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: subtitleStyle,
@@ -289,6 +295,6 @@ class JsonTreeActionSheet extends StatelessWidget {
 
   void _run(BuildContext context, JsonTreeActionSheetAction action) {
     Navigator.of(context).pop();
-    action.onSelected();
+    if (isOpenerMounted()) action.onSelected();
   }
 }

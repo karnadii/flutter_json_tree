@@ -593,14 +593,39 @@ List<InlineSpan> _highlightImpl(String text, JsonEditorStyle theme) {
 /// A match range to highlight, in source (UTF-16) offsets.
 typedef _MatchRange = ({int start, int end, bool current});
 
+/// A range of text, in source (UTF-16) offsets.
+typedef _TextRange = ({int start, int end});
+
 /// Splits flat [spans] at [ranges] boundaries and paints match backgrounds.
 List<InlineSpan> _applyMatchHighlights(
   List<InlineSpan> spans,
   List<_MatchRange> ranges,
   JsonEditorStyle theme,
 ) {
-  if (ranges.isEmpty) return spans;
   final palette = theme.palette;
+  return _restyle(
+    spans,
+    ranges,
+    theme.measurementTextStyle,
+    (style, isCurrent) => style.copyWith(
+      backgroundColor: isCurrent
+          ? palette.currentMatchFill ?? palette.matchFill
+          : palette.matchFill,
+      color: isCurrent
+          ? palette.currentMatchText ?? palette.matchText
+          : palette.matchText,
+    ),
+  );
+}
+
+/// Splits flat [spans] at [ranges] boundaries and styles the parts inside.
+List<InlineSpan> _restyle(
+  List<InlineSpan> spans,
+  List<_MatchRange> ranges,
+  TextStyle fallback,
+  TextStyle Function(TextStyle style, bool isCurrent) restyle,
+) {
+  if (ranges.isEmpty) return spans;
   final result = <InlineSpan>[];
   var offset = 0;
   var r = 0;
@@ -641,14 +666,7 @@ List<InlineSpan> _applyMatchHighlights(
           result.add(
             TextSpan(
               text: text.substring(segStart - spanStart, segEnd - spanStart),
-              style: (span.style ?? theme.measurementTextStyle).copyWith(
-                backgroundColor: range.current
-                    ? palette.currentMatchFill ?? palette.matchFill
-                    : palette.matchFill,
-                color: range.current
-                    ? palette.currentMatchText ?? palette.matchText
-                    : palette.matchText,
-              ),
+              style: restyle(span.style ?? fallback, range.current),
             ),
           );
           cursor = segEnd;
@@ -897,6 +915,12 @@ class _WindowBuffer extends TextEditingController {
   /// Search-match ranges in window offsets, highlighted over the colors.
   List<_MatchRange> matchRanges = const [];
 
+  /// The bracket beside the caret and the one it belongs to.
+  List<_TextRange> bracketRanges = const [];
+
+  /// What is wrong in the text, underlined.
+  _TextRange? errorRange;
+
   String? _hlText;
   JsonEditorStyle? _hlTheme;
   List<InlineSpan>? _hlSpans;
@@ -905,6 +929,8 @@ class _WindowBuffer extends TextEditingController {
   JsonEditorStyle? _spanTheme;
   TextStyle? _spanBaseStyle;
   List<_MatchRange> _spanMatches = const [];
+  List<_TextRange> _spanBrackets = const [];
+  _TextRange? _spanError;
   TextSpan? _cachedSpan;
 
   List<InlineSpan> _highlightCached(String source) {
@@ -934,7 +960,9 @@ class _WindowBuffer extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final displayed = display.length == text.length ? display : text;
+    final displayed = drawableText(
+      display.length == text.length ? display : text,
+    );
     final composing = value.composing;
     if (withComposing &&
         value.isComposingRangeValid &&
@@ -958,20 +986,46 @@ class _WindowBuffer extends TextEditingController {
         identical(displayed, _spanText) &&
         theme == _spanTheme &&
         style == _spanBaseStyle &&
+        listEquals(bracketRanges, _spanBrackets) &&
+        errorRange == _spanError &&
         _sameRanges(matchRanges, _spanMatches)) {
       return cachedSpan;
     }
-    final spans = _highlightCached(displayed);
+    final palette = theme.palette;
+    var spans = _restyle(
+      _highlightCached(displayed),
+      [
+        for (final (:start, :end) in bracketRanges)
+          (start: start, end: end, current: false),
+      ],
+      theme.measurementTextStyle,
+      (style, _) => style.copyWith(
+        backgroundColor: palette.bracket.withValues(alpha: 0.24),
+      ),
+    );
+    if (errorRange case (:final start, :final end)) {
+      final error = palette.error ?? Theme.of(context).colorScheme.error;
+      spans = _restyle(
+        spans,
+        [(start: start, end: end, current: false)],
+        theme.measurementTextStyle,
+        (style, _) => style.copyWith(
+          decoration: TextDecoration.underline,
+          decorationStyle: TextDecorationStyle.wavy,
+          decorationColor: error,
+        ),
+      );
+    }
     final built = TextSpan(
       style: style,
-      children: matchRanges.isEmpty
-          ? spans
-          : _applyMatchHighlights(spans, matchRanges, theme),
+      children: _applyMatchHighlights(spans, matchRanges, theme),
     );
     _spanText = displayed;
     _spanTheme = theme;
     _spanBaseStyle = style;
     _spanMatches = matchRanges.isEmpty ? const [] : List.of(matchRanges);
+    _spanBrackets = bracketRanges;
+    _spanError = errorRange;
     _cachedSpan = built;
     return built;
   }

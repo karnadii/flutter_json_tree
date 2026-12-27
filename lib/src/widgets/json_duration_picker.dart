@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
@@ -253,15 +255,25 @@ class _JsonDurationDialogState extends State<_JsonDurationDialog> {
             const SizedBox(height: 16),
             LayoutBuilder(
               builder: (context, constraints) {
-                // Three fields in a row only while their labels fit.
-                final columns = _isText && constraints.maxWidth >= 330 ? 3 : 2;
+                // As many fields in a row as their labels leave room for.
+                final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                final width = constraints.maxWidth / scale;
+                final columns = width < 200
+                    ? 1
+                    : _isText && width >= 330
+                    ? 3
+                    : 2;
                 return Column(
                   children: [
                     for (var row = 0; row < units.length; row += columns) ...[
                       if (row > 0) const SizedBox(height: 14),
                       Row(
                         children: [
-                          for (var i = row; i < row + columns; i++) ...[
+                          for (
+                            var i = row;
+                            i < math.min(row + columns, units.length);
+                            i++
+                          ) ...[
                             if (i > row) const SizedBox(width: 8),
                             Expanded(child: field(units[i])),
                           ],

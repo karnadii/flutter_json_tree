@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../l10n/json_tree_strings.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/json_tree_style.dart';
@@ -144,6 +147,10 @@ class JsonEditorDialog extends StatelessWidget {
         : baseSurface;
     final foreground = palette.foreground ?? palette.bracket;
     final titleText = title;
+    final tapInset = JsonEditorButtonSize.forBar(
+      context,
+      style: style,
+    ).metrics.tapInset;
     final iconData = icon;
 
     VoidCallback? escape() {
@@ -165,7 +172,13 @@ class JsonEditorDialog extends StatelessWidget {
         maxHeight: MediaQuery.sizeOf(context).height * maxHeightFactor,
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        // The buttons bring free space along on touch.
+        padding: EdgeInsets.fromLTRB(
+          16,
+          titleText != null && onClose != null ? 14 - tapInset : 14,
+          16,
+          actions.isNotEmpty ? 14 - tapInset : 14,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -179,8 +192,8 @@ class JsonEditorDialog extends StatelessWidget {
                   ],
                   Expanded(
                     child: Text(
-                      titleText,
-                      maxLines: 1,
+                      drawableText(titleText),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: chrome.fontSize + 1.5,
@@ -198,17 +211,17 @@ class JsonEditorDialog extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 10),
+              SizedBox(height: onClose != null ? 10 - tapInset : 10),
               Divider(height: 1, color: foreground.withValues(alpha: 0.14)),
               const SizedBox(height: 12),
             ],
             Flexible(child: body),
             if (actions.isNotEmpty) ...[
-              const SizedBox(height: 14),
+              SizedBox(height: 14 - tapInset),
               Wrap(
                 alignment: WrapAlignment.end,
                 spacing: 8,
-                runSpacing: 8,
+                runSpacing: math.max(0, 8 - tapInset * 2),
                 children: [
                   for (final action in actions) _actionButton(action, style),
                 ],

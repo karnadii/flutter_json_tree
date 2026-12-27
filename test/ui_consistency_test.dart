@@ -535,7 +535,10 @@ void main() {
         '{broken',
       );
       await tester.pump();
-      expect(find.text('Invalid JSON (Ln 1, Col 2)'), findsOneWidget);
+      expect(
+        find.text('The key broken needs double quotes (Ln 1, Col 2)'),
+        findsOneWidget,
+      );
       expect(find.text('Ln 1, Col 8'), findsOneWidget);
       expect(find.text('1 line'), findsOneWidget);
       expect(tester.takeException(), isNull);

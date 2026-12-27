@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../l10n/json_tree_strings.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/json_tree_material_theme.dart';
@@ -283,7 +284,10 @@ class JsonDialogCheckRow extends StatelessWidget {
         canRequestFocus: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minHeight: math.max(28, style.metrics.actionExtent + 6),
+            minHeight: math.max(
+              math.max(28, style.metrics.actionExtent + 6),
+              JsonEditorButtonSize.fromMetrics(style.metrics).metrics.tapExtent,
+            ),
           ),
           child: Row(
             children: [
@@ -298,11 +302,11 @@ class JsonDialogCheckRow extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  label,
-                  maxLines: 2,
+                  drawableText(label),
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                   style: onChanged == null
-                      ? text.copyWith(color: text.color!.withValues(alpha: 0.6))
+                      ? text.copyWith(color: text.color!.withValues(alpha: 0.7))
                       : text,
                 ),
               ),

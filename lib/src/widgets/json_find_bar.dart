@@ -366,6 +366,15 @@ class _JsonFindBarState extends State<JsonFindBar> {
     widget.onReplaceAll?.call(_replace.text);
   }
 
+  /// Lets a tap beside the text of [field] focus it too.
+  static Widget _wholeFieldFocuses(FocusNode focus, Widget field) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: focus.requestFocus,
+        child: field,
+      );
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
@@ -435,8 +444,11 @@ class _JsonFindBarState extends State<JsonFindBar> {
     final chrome = JsonEditorChromeMetrics.from(style.metrics);
     final barSize = JsonEditorButtonSize.forBar(context, style: style);
     final barHeight = barSize.metrics.height;
-    // Controls inside the input box sit two steps below the bar size.
-    final fieldSize = barSize.stepDown(2);
+    final touch = barSize.metrics.tapInset > 0;
+    // Controls inside the input box are smaller than the bar's.
+    final fieldSize = barSize.stepDown(touch ? 1 : 2);
+    final buttonExtent = barSize.metrics.tapExtent;
+    final iconGap = barSize.metrics.iconGap;
     final strings = _resolvedStrings;
     final errorColor =
         style.palette.error ?? Theme.of(context).colorScheme.error;
@@ -460,7 +472,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
         // Narrow when below the breakpoint or when the measured wide row
         // (field minimum plus scope, counter, navigation, filter, and
         // close) would not fit.
-        // One field width for the find and replace fields, so both line up
+        // One field width for the find and replace fields, so both line up.
         // Reserve space for the right-side controls (including steady room for
         // the match counter so the field width does not jump as results appear),
         // then let the find and replace fields share the remaining width up to
@@ -475,29 +487,31 @@ class _JsonFindBarState extends State<JsonFindBar> {
             : total == 0
             ? strings.noMatches
             : strings.matchCount(current: current + 1, total: total);
+        double counterWidth(String text) => measureChromeTextWidth(
+          text,
+          TextStyle(
+            fontSize: chrome.secondaryFontSize,
+            fontWeight: FontWeight.w600,
+          ),
+          textDirection,
+          textScaler,
+        );
         final measuredCounter = widget.showMatchCount
-            ? measureChromeTextWidth(
-                counterText,
-                TextStyle(
-                  fontSize: chrome.secondaryFontSize,
-                  fontWeight: FontWeight.w600,
-                ),
-                textDirection,
-                textScaler,
-              )
+            ? counterWidth(counterText)
             : 0.0;
         var controlsWidth = barPadding.horizontal + 16.0;
-        if (widget.onClose != null) controlsWidth += barHeight + 8;
+        if (widget.onClose != null) controlsWidth += buttonExtent + 8;
         if (widget.scope != null) controlsWidth += 204;
         if (widget.showMatchCount && hasQuery) {
           controlsWidth += math.min(160.0, measuredCounter) + 16;
         }
-        if (widget.showMatchNavigation) controlsWidth += barHeight * 2 + 8;
-        if (widget.filterToMatches != null) controlsWidth += barHeight + 4;
-        if (widget.enableReplace) controlsWidth += barHeight + 4;
+        if (widget.showMatchNavigation) controlsWidth += buttonExtent * 2 + 8;
+        if (widget.filterToMatches != null) controlsWidth += buttonExtent + 4;
+        if (widget.enableReplace) controlsWidth += buttonExtent + 4;
         if (widget.trailing.isNotEmpty) controlsWidth += 160;
         if (_isReplaceExpanded) {
-          final replaceControls = barPadding.horizontal + 8 + barHeight * 2 + 4;
+          final replaceControls =
+              barPadding.horizontal + 8 + buttonExtent * 2 + 4;
           controlsWidth = math.max(controlsWidth, replaceControls);
         }
         final minFieldWidth = widget.showOptions ? 300.0 : 220.0;
@@ -505,6 +519,38 @@ class _JsonFindBarState extends State<JsonFindBar> {
             constraints.maxWidth < widget.narrowLayoutBreakpoint ||
             constraints.maxWidth < controlsWidth + minFieldWidth;
         final pinCloseToEdge = constraints.maxWidth > 840.0;
+        final showCounter = widget.showMatchCount && hasQuery;
+        // On a narrow bar the counter moves into the field when the row below
+        // would break in two with it. Room for a few digits more keeps it in
+        // place while moving through the matches.
+        final innerWidth = constraints.maxWidth - barPadding.horizontal;
+        final toggleSize = isNarrow && touch ? barSize : fieldSize;
+        final counterReserve = !showCounter
+            ? 0.0
+            : math.max(
+                measuredCounter,
+                counterWidth(strings.matchCount(current: 99, total: 999)),
+              );
+        final optionsWidth =
+            (widget.showOptions
+                ? toggleSize.metrics.tapExtent * 3 +
+                      toggleSize.metrics.iconGap * 2
+                : 0) +
+            (widget.scope != null ? 204 : 0) +
+            (widget.showMatchNavigation ? buttonExtent * 2 + iconGap : 0) +
+            (widget.filterToMatches != null ? buttonExtent + iconGap : 0) +
+            8;
+        final fieldText =
+            innerWidth -
+            (widget.onClose != null ? buttonExtent + 8 : 0) -
+            (widget.enableReplace ? buttonExtent + 8 : 0) -
+            fieldSize.metrics.tapExtent -
+            48;
+        final counterInField =
+            isNarrow &&
+            showCounter &&
+            optionsWidth + counterReserve + 4 > innerWidth &&
+            fieldText - counterReserve >= 90;
 
         Widget toggle({
           required String tooltip,
@@ -540,7 +586,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
             tooltip: tooltip,
             selected: selected,
             onPressed: onPressed,
-            size: fieldSize,
+            size: toggleSize,
             style: style,
           );
         }
@@ -624,153 +670,164 @@ class _JsonFindBarState extends State<JsonFindBar> {
           ),
         ];
 
-        final inputBox = SizedBox(
-          height: barHeight,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(
-                math.min(style.metrics.borderRadius, 6),
+        final inputBox = _wholeFieldFocuses(
+          _focus,
+          SizedBox(
+            height: barHeight,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(
+                  math.min(style.metrics.borderRadius, 6),
+                ),
+                border: Border.all(
+                  color: widget.error != null
+                      ? errorColor
+                      : _hasFocus
+                      ? accent
+                      : foreground.withValues(alpha: 0.24),
+                  width: _hasFocus || widget.error != null ? 1.4 : 1,
+                ),
               ),
-              border: Border.all(
-                color: widget.error != null
-                    ? errorColor
-                    : _hasFocus
-                    ? accent
-                    : foreground.withValues(alpha: 0.24),
-                width: _hasFocus || widget.error != null ? 1.4 : 1,
-              ),
-            ),
-            child: Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: (style.metrics.horizontalPadding + 4).clamp(6.0, 12.0),
-                end: 4,
-                top: 0,
-                bottom: 0,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    style.icons.search,
-                    size: chrome.toggleIconSize,
-                    color: foreground.withValues(alpha: 0.7),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Focus(
-                      onKeyEvent: _onKey,
-                      child: TextField(
-                        key: const ValueKey('jsonFindField'),
-                        controller: _text,
-                        focusNode: _focus,
-                        cursorColor: accent,
-                        onChanged: _sendQuery,
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: widget.hintText ?? strings.searchHint,
-                          hintStyle:
-                              widget.hintStyle ??
-                              TextStyle(
-                                color: foreground.withValues(alpha: 0.52),
-                              ),
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: (style.metrics.horizontalPadding + 4).clamp(6.0, 12.0),
+                  end: 4,
+                  top: 0,
+                  bottom: 0,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      style.icons.search,
+                      size: chrome.toggleIconSize,
+                      color: foreground.withValues(alpha: 0.7),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Focus(
+                        onKeyEvent: _onKey,
+                        child: TextField(
+                          key: const ValueKey('jsonFindField'),
+                          controller: _text,
+                          focusNode: _focus,
+                          cursorColor: accent,
+                          onChanged: _sendQuery,
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            hintText: widget.hintText ?? strings.searchHint,
+                            hintStyle:
+                                widget.hintStyle ??
+                                TextStyle(
+                                  color: foreground.withValues(alpha: 0.66),
+                                ),
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          style: style.bracketTextStyle.copyWith(
+                            color: foreground,
+                            fontSize: style.metrics.fontSize.clamp(12.0, 15.5),
+                          ),
+                          textInputAction: TextInputAction.search,
                         ),
-                        style: style.bracketTextStyle.copyWith(
-                          color: foreground,
-                          fontSize: style.metrics.fontSize.clamp(12.0, 15.5),
-                        ),
-                        textInputAction: TextInputAction.search,
                       ),
                     ),
-                  ),
-                  if (_text.text.isNotEmpty)
-                    JsonEditorIconButton(
-                      icon: style.icons.clearSearch,
-                      tooltip: strings.clearSearch,
-                      size: fieldSize,
-                      onPressed: _clear,
-                      style: style,
-                    ),
-                  if (!isNarrow) ...[
-                    const SizedBox(width: 2),
-                    for (var i = 0; i < toggles.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 4),
-                      toggles[i],
+                    if (counterInField) ...[
+                      const SizedBox(width: 6),
+                      counter,
+                      const SizedBox(width: 2),
+                    ],
+                    if (_text.text.isNotEmpty)
+                      JsonEditorIconButton(
+                        icon: style.icons.clearSearch,
+                        tooltip: strings.clearSearch,
+                        size: fieldSize,
+                        onPressed: _clear,
+                        style: style,
+                      ),
+                    if (!isNarrow) ...[
+                      const SizedBox(width: 2),
+                      for (var i = 0; i < toggles.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 4),
+                        toggles[i],
+                      ],
                     ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
         );
 
-        Widget buildReplaceField() => SizedBox(
-          height: barHeight,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(
-                math.min(style.metrics.borderRadius, 6),
+        Widget buildReplaceField() => _wholeFieldFocuses(
+          _replaceFocus,
+          SizedBox(
+            height: barHeight,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(
+                  math.min(style.metrics.borderRadius, 6),
+                ),
+                border: Border.all(
+                  color: _hasReplaceFocus
+                      ? accent
+                      : foreground.withValues(alpha: 0.24),
+                  width: _hasReplaceFocus ? 1.4 : 1,
+                ),
               ),
-              border: Border.all(
-                color: _hasReplaceFocus
-                    ? accent
-                    : foreground.withValues(alpha: 0.24),
-                width: _hasReplaceFocus ? 1.4 : 1,
-              ),
-            ),
-            child: Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: (style.metrics.horizontalPadding + 4).clamp(6.0, 12.0),
-                end: 4,
-                top: 0,
-                bottom: 0,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.subdirectory_arrow_right_rounded,
-                    size: chrome.toggleIconSize,
-                    color: foreground.withValues(alpha: 0.52),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Focus(
-                      onKeyEvent: _onReplaceKey,
-                      child: TextField(
-                        key: const ValueKey('jsonFindReplaceField'),
-                        controller: _replace,
-                        focusNode: _replaceFocus,
-                        cursorColor: accent,
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText:
-                              widget.replaceHintText ??
-                              strings.edit.replaceHint,
-                          hintStyle: TextStyle(
-                            color: foreground.withValues(alpha: 0.52),
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: (style.metrics.horizontalPadding + 4).clamp(6.0, 12.0),
+                  end: 4,
+                  top: 0,
+                  bottom: 0,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.subdirectory_arrow_right_rounded,
+                      size: chrome.toggleIconSize,
+                      color: foreground.withValues(alpha: 0.66),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Focus(
+                        onKeyEvent: _onReplaceKey,
+                        child: TextField(
+                          key: const ValueKey('jsonFindReplaceField'),
+                          controller: _replace,
+                          focusNode: _replaceFocus,
+                          cursorColor: accent,
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            hintText:
+                                widget.replaceHintText ??
+                                strings.edit.replaceHint,
+                            hintStyle: TextStyle(
+                              color: foreground.withValues(alpha: 0.66),
+                            ),
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
                           ),
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
+                          style: style.bracketTextStyle.copyWith(
+                            color: foreground,
+                            fontSize: style.metrics.fontSize.clamp(12.0, 15.5),
+                          ),
+                          textInputAction: TextInputAction.done,
                         ),
-                        style: style.bracketTextStyle.copyWith(
-                          color: foreground,
-                          fontSize: style.metrics.fontSize.clamp(12.0, 15.5),
-                        ),
-                        textInputAction: TextInputAction.done,
                       ),
                     ),
-                  ),
-                  if (_hasReplaceText)
-                    JsonEditorIconButton(
-                      icon: style.icons.clearSearch,
-                      tooltip: strings.clearSearch,
-                      size: fieldSize,
-                      onPressed: _replace.clear,
-                      style: style,
-                    ),
-                ],
+                    if (_hasReplaceText)
+                      JsonEditorIconButton(
+                        icon: style.icons.clearSearch,
+                        tooltip: strings.clearSearch,
+                        size: fieldSize,
+                        onPressed: _replace.clear,
+                        style: style,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -786,7 +843,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
               onPressed: widget.canReplace ? _performReplace : null,
               style: style,
             ),
-            const SizedBox(width: 4),
+            SizedBox(width: iconGap),
             JsonEditorIconButton(
               glyph: jsonEditorReplaceAllGlyph,
               tooltip: strings.edit.replaceAll,
@@ -795,7 +852,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
               style: style,
             ),
             if (widget.onPreviewReplace case final preview?) ...[
-              const SizedBox(width: 4),
+              SizedBox(width: iconGap),
               JsonEditorIconButton(
                 key: const ValueKey('jsonFindPreviewReplace'),
                 icon: style.icons.previewReplace,
@@ -813,7 +870,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
         Widget narrowReplaceRow() => Row(
           children: [
             Expanded(child: buildReplaceField()),
-            const SizedBox(width: 8),
+            SizedBox(width: iconGap * 2),
             buildReplaceActions(),
           ],
         );
@@ -851,7 +908,11 @@ class _JsonFindBarState extends State<JsonFindBar> {
                       ),
                 style: style,
               );
+        final replaceGap = touch
+            ? 0.0
+            : (style.metrics.verticalPadding * 0.5 + 3).clamp(3.0, 7.0);
         final status = widget.statusMessage;
+        final closeAtEdge = closeButton != null || filterButton != null;
 
         return DecoratedBox(
           decoration: BoxDecoration(
@@ -861,7 +922,11 @@ class _JsonFindBarState extends State<JsonFindBar> {
             ),
           ),
           child: Padding(
-            padding: widget.padding ?? chrome.barPadding,
+            padding: barSize.metrics.barPadding(
+              barPadding,
+              left: closeAtEdge && textDirection == TextDirection.rtl,
+              right: closeAtEdge && textDirection == TextDirection.ltr,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -871,26 +936,23 @@ class _JsonFindBarState extends State<JsonFindBar> {
                     children: [
                       Expanded(child: inputBox),
                       if (replaceToggle != null) ...[
-                        const SizedBox(width: 8),
+                        SizedBox(width: iconGap * 2),
                         replaceToggle,
                       ],
                       if (closeButton != null) ...[
-                        SizedBox(width: replaceToggle != null ? 4 : 8),
+                        SizedBox(
+                          width: replaceToggle != null ? iconGap : iconGap * 2,
+                        ),
                         closeButton,
                       ],
                     ],
                   ),
                   if (_isReplaceExpanded)
                     Padding(
-                      padding: EdgeInsetsDirectional.only(
-                        top: (style.metrics.verticalPadding * 0.5 + 3).clamp(
-                          3.0,
-                          7.0,
-                        ),
-                      ),
+                      padding: EdgeInsetsDirectional.only(top: replaceGap),
                       child: narrowReplaceRow(),
                     ),
-                  const SizedBox(height: 6),
+                  SizedBox(height: touch ? 0 : 6),
                   // Two groups wrap as units, split left (query options) and
                   // right (match counter, navigation, filter).
                   Wrap(
@@ -903,29 +965,30 @@ class _JsonFindBarState extends State<JsonFindBar> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           for (var i = 0; i < toggles.length; i++) ...[
-                            if (i > 0) const SizedBox(width: 4),
+                            if (i > 0)
+                              SizedBox(width: toggleSize.metrics.iconGap),
                             toggles[i],
                           ],
                           if (widget.scope != null) ...[
                             if (toggles.isNotEmpty) const SizedBox(width: 8),
-                            widget.scope!,
+                            Flexible(child: widget.scope!),
                           ],
                         ],
                       ),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.showMatchCount && hasQuery) ...[
-                            counter,
+                          if (showCounter && !counterInField) ...[
+                            Flexible(child: counter),
                             const SizedBox(width: 4),
                           ],
                           if (widget.showMatchNavigation) ...[
                             nav.first,
-                            const SizedBox(width: 4),
+                            SizedBox(width: iconGap),
                             nav.last,
                           ],
                           if (filterButton != null) ...[
-                            const SizedBox(width: 4),
+                            SizedBox(width: iconGap),
                             filterButton,
                           ],
                         ],
@@ -937,10 +1000,7 @@ class _JsonFindBarState extends State<JsonFindBar> {
                   _WideFindReplaceRows(
                     maxFieldWidth: pinCloseToEdge ? 640.0 : double.infinity,
                     pinCloseToEdge: pinCloseToEdge,
-                    replaceGap: (style.metrics.verticalPadding * 0.5 + 3).clamp(
-                      3.0,
-                      7.0,
-                    ),
+                    replaceGap: replaceGap,
                     textDirection: textDirection,
                     findField: inputBox,
                     findControls: Row(
@@ -961,16 +1021,16 @@ class _JsonFindBarState extends State<JsonFindBar> {
                             const SizedBox(width: 4),
                           if (widget.showMatchNavigation) ...[
                             nav.first,
-                            const SizedBox(width: 4),
+                            SizedBox(width: iconGap),
                             nav.last,
                           ],
                         ],
                         if (filterButton != null) ...[
-                          const SizedBox(width: 4),
+                          SizedBox(width: iconGap),
                           filterButton,
                         ],
                         if (replaceToggle != null) ...[
-                          const SizedBox(width: 4),
+                          SizedBox(width: iconGap),
                           replaceToggle,
                         ],
                         if (widget.trailing.isNotEmpty) ...[

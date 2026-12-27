@@ -53,8 +53,9 @@ Future<_Harness> _pump(
   JsonEditorRowActionsVisibility rowActionsVisibility =
       JsonEditorRowActionsVisibility.hoverOrFocus,
   EdgeInsetsGeometry? padding,
+  double height = 560,
 }) async {
-  tester.view.physicalSize = const Size(500, 400);
+  tester.view.physicalSize = Size(500, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final document = JsonDocumentController()..loadValue(data ?? _nested());
@@ -141,7 +142,8 @@ void main() {
   testWidgets('sticky row slides up as its closing bracket approaches', (
     tester,
   ) async {
-    final harness = await _pump(tester, showStickyParents: true);
+    // Low enough that the list can scroll that far.
+    final harness = await _pump(tester, showStickyParents: true, height: 480);
     final rowHeight = _rowHeight(tester);
     final items = harness.controller.document.nodes.firstWhere(
       (node) => node.key == 'items',
@@ -239,6 +241,25 @@ void main() {
     final index = harness.controller.visibleIndexOf(target);
     expect(index, greaterThanOrEqualTo(0));
     expect(harness.vertical.offset, lessThanOrEqualTo(index * rowHeight));
+  });
+
+  testWidgets('a low viewport pins fewer rows', (tester) async {
+    final harness = await _pump(tester, showStickyParents: true, height: 400);
+    final target = harness.controller.document.nodes.firstWhere(
+      (node) => node.key == 'id' && node.value == 2,
+    );
+    harness.controller.revealNode(target);
+    await tester.pumpAndSettle();
+    final rowHeight = _rowHeight(tester);
+    final viewport = harness.vertical.position.viewportDimension;
+    expect(viewport, lessThan(rowHeight * 6));
+    expect(_stickyKeys(tester), hasLength(3));
+
+    await tester.pumpWidget(const SizedBox());
+    final low = await _pump(tester, showStickyParents: true, height: 200);
+    low.vertical.jumpTo(rowHeight * 12);
+    await tester.pumpAndSettle();
+    expect(_stickyRows(), findsNothing);
   });
 
   testWidgets('revealing a match lands below the sticky region', (

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../../core/text_boundaries.dart';
 import '../../theme/chrome_metrics.dart';
 import '../../theme/json_tree_style.dart';
 import '../../theme/json_tree_theme.dart';
@@ -214,19 +215,14 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
     required bool measureViewport,
     bool submenu = false,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    final baseSurface = style.palette.background ?? scheme.surface;
-    final isDark =
-        ThemeData.estimateBrightnessForColor(baseSurface) == Brightness.dark;
-    final menuSurface = isDark
-        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), baseSurface)
-        : baseSurface;
     final foreground = style.palette.foreground ?? style.palette.bracket;
     final maxHeight = measureViewport
         ? MediaQuery.sizeOf(context).height - 32
         : 600.0;
     return MenuStyle(
-      backgroundColor: WidgetStatePropertyAll(menuSurface),
+      backgroundColor: WidgetStatePropertyAll(
+        jsonEditorMenuSurface(context, style),
+      ),
       surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
       elevation: const WidgetStatePropertyAll(3),
       shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.28)),
@@ -332,7 +328,11 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
-          child: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          child: Text(
+            drawableText(item.label),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         if (activator == null && item.shortcutHint != null) ...[
           const SizedBox(width: 24),
@@ -406,6 +406,16 @@ class _JsonEditorMenuAnchorState extends State<JsonEditorMenuAnchor> {
   }
 }
 
+/// The background of menus and other lists that open over a pane.
+@internal
+Color jsonEditorMenuSurface(BuildContext context, JsonEditorStyle style) {
+  final surface =
+      style.palette.background ?? Theme.of(context).colorScheme.surface;
+  return ThemeData.estimateBrightnessForColor(surface) == Brightness.dark
+      ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), surface)
+      : surface;
+}
+
 /// Shows a shared menu at a global [position] (its top-left corner) and
 /// completes with the [JsonEditorMenuItem] the user invoked, or `null`
 /// when the menu closes without a selection (Escape or an outside tap).
@@ -453,8 +463,11 @@ Future<JsonEditorMenuItem?> showJsonEditorPositionedMenu(
         item
       else
         item._withOnInvoke(() {
-          selected = item;
-          item.onInvoke?.call();
+          // The view that opened the menu can go away below it.
+          if (context.mounted) {
+            selected = item;
+            item.onInvoke?.call();
+          }
           WidgetsBinding.instance.addPostFrameCallback((_) => complete());
         }),
   ];
