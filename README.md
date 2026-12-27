@@ -24,7 +24,7 @@ Light and dark themes follow your app theme.
 - **Transform:** filter, sort, and pick fields of an array, with a preview, as one undo step.
 - **CSV:** import and export with a preview, and paste from a spreadsheet.
 - **Compare:** differences between two documents, marked in every view, with next and previous.
-- **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Hex colors get a color picker and ISO date/time strings get a date and time picker, each opened from a small icon beside the value.
+- **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Colors, dates, times, and durations get a picker, opened from a small icon beside the value.
 - **Search and replace:** literal, whole-word, case-sensitive, and regular-expression search in every view, a preview of what a replacement changes, and filter-to-matches in Tree and Table.
 - **JSONPath and schema:** query and reveal nodes with JSONPath; optional JSON Schema validation marks problem rows and suggests enum values.
 - **Selection and copy:** multi-row selection, and copy values, subtrees, or paths (JSONPath, JavaScript, or jq).
@@ -199,7 +199,16 @@ JsonEditorStyle(
 
 ## Customizing
 
-Every built-in bar (toolbar, find bar, selection bar, status bar) can be hidden with `showToolbar`, `showSearchBar`, `showSelectionBar`, and `showStatusBar`, or replaced with a builder such as `toolbarBuilder`. Rows, menus, and value display have builders too (`rowBuilder`, `contextMenuBuilder`, `valueBuilder`). Color swatches and date/time icons can be turned off with `showColorSwatches` and `showDateTimeIcons`, and the gutter of Code with `showLineNumbers` and `enableFolding`.
+Every built-in bar (toolbar, find bar, selection bar, status bar) can be hidden with `showToolbar`, `showSearchBar`, `showSelectionBar`, and `showStatusBar`, or replaced with a builder such as `toolbarBuilder`. Rows, menus, and value display have builders too (`rowBuilder`, `contextMenuBuilder`, `valueBuilder`). Color swatches and the icons of dates and durations can be turned off with `showColorSwatches` and `showDateTimeIcons`, and the gutter of Code with `showLineNumbers` and `enableFolding`.
+
+A number does not say that it is a duration, so tell the editor which ones are and in which unit:
+
+```dart
+JsonTreeOptions(
+  // timeoutMs, ttl_seconds, delayHours, ...
+  durationFormat: (node) => JsonDurationFormat.ofKey(node.key),
+)
+```
 
 For a toolbar of your own, `editor.activeSession` is the pane on screen, whatever its mode: undo, redo, search, replace, and copy work the same in all three. Call `editor.commitEdits()` before you save or copy the document yourself. It finishes what the user is still typing, and returns `false` when that text is not valid.
 

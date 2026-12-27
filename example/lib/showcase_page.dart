@@ -560,6 +560,8 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     setState(() => _showSearchBar = visible);
                   },
                   treeOptions: JsonTreeOptions(
+                    durationFormat: (node) =>
+                        JsonDurationFormat.ofKey(node.key),
                     format: _treeFormat,
                     indentWidth: _config.treeIndentWidth == 0
                         ? null
@@ -597,6 +599,8 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     autoApply: _config.codeAutoApply,
                   ),
                   tableOptions: JsonTableOptions(
+                    durationFormat: (node) =>
+                        JsonDurationFormat.ofKey(node.key),
                     flattenNested: _config.flattenNested,
                     columnWidth: _config.tableColumnWidth,
                     enableSelection: _config.enableTableRowSelection,

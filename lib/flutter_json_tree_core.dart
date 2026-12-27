@@ -14,6 +14,7 @@ export 'src/core/json_document.dart' show JsonDocument;
 export 'src/core/json_document_change.dart'
     show JsonChangeSource, JsonDocumentChange;
 export 'src/core/json_duplicate_key.dart' show JsonDuplicateKey;
+export 'src/core/json_duration.dart' show JsonDurationFormat;
 export 'src/core/json_edit.dart'
     show
         JsonBatchEdit,

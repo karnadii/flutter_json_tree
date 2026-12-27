@@ -28,6 +28,11 @@
   - `JsonPaneSession.previewReplaceAll(text)` returns the list for a window of your own, and `showJsonReplacePreviewDialog` opens the built-in one.
   - In Table, Replace all still changes nothing when one cell cannot be replaced. The preview leaves such cells out and replaces the others.
   - New icon `JsonEditorIcons.previewReplace`, `JsonFindBar.onPreviewReplace`, and labels in `JsonEditorEditStrings`.
+- **Durations have a picker** like dates and colors do. Text such as `PT1H30M` gets it by itself. For numbers, `durationFormat` in `JsonTreeOptions` and `JsonTableOptions` says which ones are durations and in which unit, and the picker writes the same unit back. `JsonDurationFormat.ofKey` reads the unit from keys such as `timeoutMs`.
+  - The icon says how long it is, so `5400000` reads as `1h 30m`, also in a read-only view.
+  - `JsonDurationFormat` in the core library converts between Dart's `Duration` and JSON.
+  - New icon `JsonEditorIcons.durationPicker` and labels in `JsonEditorEditStrings`.
+- The up and down arrow keys count the hour and minute in the date and time picker.
 - Searching through `JsonCodeSession` and `JsonTableSession`, as a search bar of your own does, now scrolls to the match. Only the built-in bar did. Stepping to the only match again scrolls back to it in every pane.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".

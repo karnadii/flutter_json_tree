@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_tree_editing_target.dart';
+import '../core/json_duration.dart';
 import '../core/json_node.dart';
 import '../core/json_number.dart';
 import '../l10n/json_tree_edit_strings.dart';
@@ -15,9 +16,8 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_value_picker.dart';
-import 'json_editor_date_time_picker.dart';
-import 'json_tree_color_picker.dart';
 import 'json_tree_slot_builders.dart';
+import 'json_value_chooser.dart';
 import 'json_value_typing.dart';
 
 /// Maximum number of characters a value may have before the inline editor
@@ -63,6 +63,7 @@ Future<void> showJsonTreeNodeEditor({
   JsonTreeEditField? autofocusField,
   List<Object?>? enumValues,
   List<JsonTreeRequiredHint>? requiredHints,
+  JsonDurationFormat? durationFormat,
 }) async {
   Widget buildEditor(BuildContext routeContext) {
     final details = JsonTreeValueEditorDetails(
@@ -92,6 +93,7 @@ Future<void> showJsonTreeNodeEditor({
       autofocusField: autofocusField,
       enumValues: enumValues,
       requiredHints: requiredHints,
+      durationFormat: durationFormat,
     );
   }
 
@@ -161,6 +163,7 @@ class JsonTreeNodeEditor extends StatefulWidget {
     this.autofocusField,
     this.enumValues,
     this.requiredHints,
+    this.durationFormat,
   });
 
   /// Public callbacks and metadata passed to the value editor builder.
@@ -189,6 +192,9 @@ class JsonTreeNodeEditor extends StatefulWidget {
 
   /// Missing required-property suggestions for new nodes.
   final List<JsonTreeRequiredHint>? requiredHints;
+
+  /// How the edited number stores a duration, or `null` when it is none.
+  final JsonDurationFormat? durationFormat;
 
   @override
   State<JsonTreeNodeEditor> createState() => _JsonTreeNodeEditorState();
@@ -249,9 +255,12 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   void _onNumberChanged(String text) {
-    final error = parseJsonNumber(text) == null ? _edit.invalidNumber : null;
-    if (error == _valueError) return;
-    setState(() => _valueError = error);
+    // Also shows or hides the picker for the new number.
+    setState(
+      () => _valueError = parseJsonNumber(text) == null
+          ? _edit.invalidNumber
+          : null,
+    );
   }
 
   void _onValueChanged(String _) {
@@ -301,41 +310,33 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     });
   }
 
-  Future<void> _pickColor(JsonTreeHexColor current) async {
-    final picked = await showJsonTreeColorPicker(
-      context,
-      initialColor: current.color,
-      hasAlpha: current.hasAlpha,
-      style: _style,
-      strings: widget.details.strings,
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      _valueController.text = formatJsonTreeHexColor(
-        picked,
-        digits: current.digits,
-      );
-      _valueError = null;
-    });
-  }
+  /// The picker for the text of the value field, or `null`.
+  JsonValueChooser? get _chooser => widget.valueEditable
+      ? JsonValueChooser.ofDraft(
+          _valueController.text,
+          durationFormat: _kind == JsonNodeKind.number
+              ? widget.durationFormat
+              : null,
+        )
+      : null;
 
-  Future<void> _pickDateTime(JsonEditorDateTime initial) async {
+  Future<void> _pick(JsonValueChooser chooser) async {
     final value = _valueController.text;
-    final picked = await showJsonEditorDateTimePicker(
+    final kind = _kind;
+    final picked = await chooser.pick(
       context,
-      initial: initial,
       style: _style,
       strings: widget.details.strings,
     );
     if (!mounted ||
         !widget.valueEditable ||
-        _kind != JsonNodeKind.string ||
+        _kind != kind ||
         _valueController.text != value ||
         picked == null) {
       return;
     }
-    _valueController.text = picked;
-    _onValueChanged(picked);
+    _valueController.text = '$picked';
+    _onValueChanged(_valueController.text);
   }
 
   void _selectKind(JsonNodeKind kind) {
@@ -691,6 +692,45 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
     return false;
   }
 
+  /// [field] with a button for its picker, when its value has one.
+  ///
+  /// The field keeps its place in the tree, and with it the focus, when the
+  /// button comes and goes.
+  Widget _withChooser(Widget field) {
+    final chooser = _chooser;
+    final foreground = _style.palette.foreground ?? _style.palette.bracket;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: field),
+        if (chooser != null) ...[
+          const SizedBox(width: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: IconButton(
+              key: ValueKey('jsonTreeNodeEditor${chooser.kind.id}Button'),
+              tooltip: chooser.label(widget.details.strings),
+              onPressed: () => _pick(chooser),
+              icon: chooser.color == null
+                  ? Icon(chooser.icon(_style), size: 20)
+                  : Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: chooser.color!.color,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: foreground.withValues(alpha: 0.35),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildValueInput(BuildContext context, TextStyle textStyle) {
     final edit = _edit;
     final muted = textStyle.color!.withValues(alpha: 0.6);
@@ -698,83 +738,48 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
         !widget.showKeyField || widget.autofocusField != JsonTreeEditField.key;
     switch (_kind) {
       case JsonNodeKind.string:
-        final hex = parseJsonTreeHexColor(_valueController.text);
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextField(
-                key: const ValueKey('jsonTreeNodeEditorValueField'),
-                controller: _valueController,
-                enabled: widget.valueEditable,
-                autofocus: autofocusValue,
-                style: textStyle,
-                minLines: 1,
-                maxLines: 6,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  labelText: edit.valueLabel,
-                  hintText: edit.valuePlaceholderHint,
-                  errorText: _valueError,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onChanged: _onValueChanged,
-              ),
+        return _withChooser(
+          TextField(
+            key: const ValueKey('jsonTreeNodeEditorValueField'),
+            controller: _valueController,
+            enabled: widget.valueEditable,
+            autofocus: autofocusValue,
+            style: textStyle,
+            minLines: 1,
+            maxLines: 6,
+            keyboardType: TextInputType.multiline,
+            decoration: InputDecoration(
+              labelText: edit.valueLabel,
+              hintText: edit.valuePlaceholderHint,
+              errorText: _valueError,
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-            if (widget.valueEditable)
-              if (JsonEditorDateTime.tryParse(_valueController.text)
-                  case final dateTime?)
-                JsonEditorIconButton(
-                  icon: _style.icons.dateTimePicker,
-                  tooltip: edit.pickDateTime,
-                  style: _style,
-                  onPressed: () => _pickDateTime(dateTime),
-                ),
-            if (hex != null && widget.valueEditable) ...[
-              const SizedBox(width: 4),
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: IconButton(
-                  key: const ValueKey('jsonTreeNodeEditorColorButton'),
-                  tooltip: edit.pickColor,
-                  onPressed: () => _pickColor(hex),
-                  icon: Container(
-                    width: 20,
-                    height: 20,
-                    decoration: BoxDecoration(
-                      color: hex.color,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: textStyle.color!.withValues(alpha: 0.35),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
+            onChanged: _onValueChanged,
+          ),
         );
       case JsonNodeKind.number:
-        return TextField(
-          key: const ValueKey('jsonTreeNodeEditorValueField'),
-          controller: _valueController,
-          enabled: widget.valueEditable,
-          autofocus: autofocusValue,
-          style: textStyle,
-          textInputAction: TextInputAction.done,
-          keyboardType: const TextInputType.numberWithOptions(
-            signed: true,
-            decimal: true,
+        return _withChooser(
+          TextField(
+            key: const ValueKey('jsonTreeNodeEditorValueField'),
+            controller: _valueController,
+            enabled: widget.valueEditable,
+            autofocus: autofocusValue,
+            style: textStyle,
+            textInputAction: TextInputAction.done,
+            keyboardType: const TextInputType.numberWithOptions(
+              signed: true,
+              decimal: true,
+            ),
+            decoration: InputDecoration(
+              labelText: edit.valueLabel,
+              errorText: _valueError,
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+            onChanged: _onNumberChanged,
+            onSubmitted: (_) => _save(),
           ),
-          decoration: InputDecoration(
-            labelText: edit.valueLabel,
-            errorText: _valueError,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-          onChanged: _onNumberChanged,
-          onSubmitted: (_) => _save(),
         );
       case JsonNodeKind.boolean:
         return SwitchListTile(

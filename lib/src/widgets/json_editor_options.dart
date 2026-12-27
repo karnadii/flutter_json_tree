@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/json_duration.dart';
 import '../core/json_node.dart';
 import '../core/json_path_format.dart';
 import '../core/json_tree_format.dart';
@@ -25,6 +26,11 @@ typedef JsonEditorErrorBuilder = Widget Function(
   BuildContext context,
   Object error,
   StackTrace? stackTrace,
+);
+
+/// Tells how a number stores a duration, or `null` when it is none.
+typedef JsonDurationFormatResolver = JsonDurationFormat? Function(
+  JsonNode node,
 );
 
 /// How a tree row handles content wider than the viewport.
@@ -70,6 +76,7 @@ final class JsonTreeOptions {
     this.valueBuilder,
     this.showColorSwatches = true,
     this.showDateTimeIcons = true,
+    this.durationFormat,
     this.enableContextMenu = true,
     this.contextMenuBuilder,
     this.onLinkTap,
@@ -153,12 +160,28 @@ final class JsonTreeOptions {
   /// node, that custom display takes precedence.
   final bool showColorSwatches;
 
-  /// Whether ISO-style date, time, and date-time strings render a small
-  /// calendar icon that opens the date and time picker when editable.
+  /// Whether dates, times, and durations have a small icon that opens their
+  /// picker when editable.
+  ///
+  /// These are ISO-style strings such as `2026-05-01T09:30` and `PT1H30M`, and
+  /// the numbers for which [durationFormat] returns a unit.
   ///
   /// When [valueBuilder] returns a non-null `JsonEditorValueDisplay` for a
   /// node, that custom display takes precedence.
   final bool showDateTimeIcons;
+
+  /// Tells which numbers are durations, and in which unit.
+  ///
+  /// They get the duration picker, which writes the same unit back. Return
+  /// `null` for every other number. `JsonDurationFormat.ofKey` reads the unit
+  /// from keys such as `timeoutMs`:
+  ///
+  /// ```dart
+  /// durationFormat: (node) => JsonDurationFormat.ofKey(node.key),
+  /// ```
+  ///
+  /// Text such as `PT1H30M` needs no format.
+  final JsonDurationFormatResolver? durationFormat;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -272,6 +295,7 @@ final class JsonTreeOptions {
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
     bool? showColorSwatches,
     bool? showDateTimeIcons,
+    ValueGetter<JsonDurationFormatResolver?>? durationFormat,
     bool? enableContextMenu,
     ValueGetter<JsonTreeContextMenuBuilder?>? contextMenuBuilder,
     ValueGetter<ValueChanged<String>?>? onLinkTap,
@@ -316,6 +340,9 @@ final class JsonTreeOptions {
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
       showColorSwatches: showColorSwatches ?? this.showColorSwatches,
       showDateTimeIcons: showDateTimeIcons ?? this.showDateTimeIcons,
+      durationFormat: durationFormat == null
+          ? this.durationFormat
+          : durationFormat(),
       enableContextMenu: enableContextMenu ?? this.enableContextMenu,
       contextMenuBuilder: contextMenuBuilder == null
           ? this.contextMenuBuilder
@@ -375,6 +402,7 @@ final class JsonTreeOptions {
           valueBuilder == other.valueBuilder &&
           showColorSwatches == other.showColorSwatches &&
           showDateTimeIcons == other.showDateTimeIcons &&
+          durationFormat == other.durationFormat &&
           enableContextMenu == other.enableContextMenu &&
           contextMenuBuilder == other.contextMenuBuilder &&
           onLinkTap == other.onLinkTap &&
@@ -415,6 +443,7 @@ final class JsonTreeOptions {
     valueBuilder,
     showColorSwatches,
     showDateTimeIcons,
+    durationFormat,
     enableContextMenu,
     contextMenuBuilder,
     onLinkTap,
@@ -588,6 +617,7 @@ final class JsonTableOptions {
     this.valueBuilder,
     this.showColorSwatches = true,
     this.showDateTimeIcons = true,
+    this.durationFormat,
     this.valueTyping = JsonValueTyping.preserve,
     @Deprecated('Use JsonTable.onJsonCopied. Will be removed in 1.0.0.')
     this.onCopyValue,
@@ -665,12 +695,28 @@ final class JsonTableOptions {
   /// node, that custom display takes precedence.
   final bool showColorSwatches;
 
-  /// Whether ISO-style date, time, and date-time strings render a small
-  /// calendar icon that opens the date and time picker when editable.
+  /// Whether dates, times, and durations have a small icon that opens their
+  /// picker when editable.
+  ///
+  /// These are ISO-style strings such as `2026-05-01T09:30` and `PT1H30M`, and
+  /// the numbers for which [durationFormat] returns a unit.
   ///
   /// When [valueBuilder] returns a non-null `JsonEditorValueDisplay` for a
   /// node, that custom display takes precedence.
   final bool showDateTimeIcons;
+
+  /// Tells which numbers are durations, and in which unit.
+  ///
+  /// They get the duration picker, which writes the same unit back. Return
+  /// `null` for every other number. `JsonDurationFormat.ofKey` reads the unit
+  /// from keys such as `timeoutMs`:
+  ///
+  /// ```dart
+  /// durationFormat: (node) => JsonDurationFormat.ofKey(node.key),
+  /// ```
+  ///
+  /// Text such as `PT1H30M` needs no format.
+  final JsonDurationFormatResolver? durationFormat;
 
   /// How to interpret primitive cell input. New properties always infer.
   final JsonValueTyping valueTyping;
@@ -726,6 +772,7 @@ final class JsonTableOptions {
     ValueGetter<JsonEditorValueBuilder?>? valueBuilder,
     bool? showColorSwatches,
     bool? showDateTimeIcons,
+    ValueGetter<JsonDurationFormatResolver?>? durationFormat,
     JsonValueTyping? valueTyping,
     @Deprecated('Use JsonTable.onJsonCopied. Will be removed in 1.0.0.')
     ValueGetter<ValueChanged<JsonNode>?>? onCopyValue,
@@ -749,6 +796,9 @@ final class JsonTableOptions {
       valueBuilder: valueBuilder == null ? this.valueBuilder : valueBuilder(),
       showColorSwatches: showColorSwatches ?? this.showColorSwatches,
       showDateTimeIcons: showDateTimeIcons ?? this.showDateTimeIcons,
+      durationFormat: durationFormat == null
+          ? this.durationFormat
+          : durationFormat(),
       valueTyping: valueTyping ?? this.valueTyping,
       onCopyValue: onCopyValue == null ? this.onCopyValue : onCopyValue(),
       onCopyPath: onCopyPath == null ? this.onCopyPath : onCopyPath(),
@@ -775,6 +825,7 @@ final class JsonTableOptions {
           valueBuilder == other.valueBuilder &&
           showColorSwatches == other.showColorSwatches &&
           showDateTimeIcons == other.showDateTimeIcons &&
+          durationFormat == other.durationFormat &&
           valueTyping == other.valueTyping &&
           onCopyValue == other.onCopyValue &&
           onCopyPath == other.onCopyPath &&
@@ -796,6 +847,7 @@ final class JsonTableOptions {
     valueBuilder,
     showColorSwatches,
     showDateTimeIcons,
+    durationFormat,
     valueTyping,
     onCopyValue,
     onCopyPath,

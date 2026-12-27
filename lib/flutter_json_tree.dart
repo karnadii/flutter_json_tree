@@ -65,6 +65,7 @@ export 'src/widgets/json_editor_modes.dart' show JsonEditorMode, JsonModeToggle;
 export 'src/widgets/json_editor_options.dart'
     show
         JsonCodeOptions,
+        JsonDurationFormatResolver,
         JsonEditorErrorBuilder,
         JsonTableOptions,
         JsonTreeOptions,

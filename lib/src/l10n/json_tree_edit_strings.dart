@@ -153,6 +153,19 @@ class JsonEditorEditStrings {
     this.replaceInvalidValue = 'Not a valid value here',
     this.replaceCollection = 'Objects and arrays stay as they are',
     this.replaceLineTemplate = 'Line {line}',
+    this.pickDuration = 'Pick duration',
+    this.yearsLabel = 'Years',
+    this.monthsLabel = 'Months',
+    this.daysLabel = 'Days',
+    this.hoursLabel = 'Hours',
+    this.minutesLabel = 'Minutes',
+    this.secondsLabel = 'Seconds',
+    this.millisecondsLabel = 'Milliseconds',
+    this.microsecondsLabel = 'Microseconds',
+    this.storedAsTemplate = 'Stored as: {format}',
+    this.durationTooLong = 'Too long for a number',
+    this.increaseTemplate = 'Increase {name}',
+    this.decreaseTemplate = 'Decrease {name}',
   });
 
   /// Menu label for editing a node.
@@ -569,6 +582,45 @@ class JsonEditorEditStrings {
   /// Says where a replacement in Code is, using `{line}`.
   final String replaceLineTemplate;
 
+  /// Tooltip and window title of the duration picker.
+  final String pickDuration;
+
+  /// Label of the years field in the duration picker.
+  final String yearsLabel;
+
+  /// Label of the months field in the duration picker.
+  final String monthsLabel;
+
+  /// Label of the days field in the duration picker, and name of the unit.
+  final String daysLabel;
+
+  /// Label of the hours field in the duration picker, and name of the unit.
+  final String hoursLabel;
+
+  /// Label of the minutes field in the duration picker, and name of the unit.
+  final String minutesLabel;
+
+  /// Label of the seconds field in the duration picker, and name of the unit.
+  final String secondsLabel;
+
+  /// Name of the unit in the duration picker.
+  final String millisecondsLabel;
+
+  /// Name of the unit in the duration picker.
+  final String microsecondsLabel;
+
+  /// Says how the duration is stored, using `{format}`.
+  final String storedAsTemplate;
+
+  /// Shown when a duration does not fit in a number.
+  final String durationTooLong;
+
+  /// Tooltip of the button that counts a field up, using `{name}`.
+  final String increaseTemplate;
+
+  /// Tooltip of the button that counts a field down, using `{name}`.
+  final String decreaseTemplate;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -667,6 +719,16 @@ class JsonEditorEditStrings {
       replaceSelectionTemplate
           .replaceAll('{selected}', '$selected')
           .replaceAll('{count}', '$count');
+
+  /// Says how the duration is stored, for example `Stored as: Seconds`.
+  String storedAs(String format) =>
+      storedAsTemplate.replaceAll('{format}', format);
+
+  /// Tooltip of the button that counts the field [name] up.
+  String increase(String name) => increaseTemplate.replaceAll('{name}', name);
+
+  /// Tooltip of the button that counts the field [name] down.
+  String decrease(String name) => decreaseTemplate.replaceAll('{name}', name);
 
   /// Creates a copy with selected fields replaced.
   JsonEditorEditStrings copyWith({
@@ -807,6 +869,19 @@ class JsonEditorEditStrings {
     String? replaceInvalidValue,
     String? replaceCollection,
     String? replaceLineTemplate,
+    String? pickDuration,
+    String? yearsLabel,
+    String? monthsLabel,
+    String? daysLabel,
+    String? hoursLabel,
+    String? minutesLabel,
+    String? secondsLabel,
+    String? millisecondsLabel,
+    String? microsecondsLabel,
+    String? storedAsTemplate,
+    String? durationTooLong,
+    String? increaseTemplate,
+    String? decreaseTemplate,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -962,6 +1037,19 @@ class JsonEditorEditStrings {
       replaceInvalidValue: replaceInvalidValue ?? this.replaceInvalidValue,
       replaceCollection: replaceCollection ?? this.replaceCollection,
       replaceLineTemplate: replaceLineTemplate ?? this.replaceLineTemplate,
+      pickDuration: pickDuration ?? this.pickDuration,
+      yearsLabel: yearsLabel ?? this.yearsLabel,
+      monthsLabel: monthsLabel ?? this.monthsLabel,
+      daysLabel: daysLabel ?? this.daysLabel,
+      hoursLabel: hoursLabel ?? this.hoursLabel,
+      minutesLabel: minutesLabel ?? this.minutesLabel,
+      secondsLabel: secondsLabel ?? this.secondsLabel,
+      millisecondsLabel: millisecondsLabel ?? this.millisecondsLabel,
+      microsecondsLabel: microsecondsLabel ?? this.microsecondsLabel,
+      storedAsTemplate: storedAsTemplate ?? this.storedAsTemplate,
+      durationTooLong: durationTooLong ?? this.durationTooLong,
+      increaseTemplate: increaseTemplate ?? this.increaseTemplate,
+      decreaseTemplate: decreaseTemplate ?? this.decreaseTemplate,
     );
   }
 
@@ -1106,6 +1194,19 @@ class JsonEditorEditStrings {
           replaceInvalidValue == other.replaceInvalidValue &&
           replaceCollection == other.replaceCollection &&
           replaceLineTemplate == other.replaceLineTemplate &&
+          pickDuration == other.pickDuration &&
+          yearsLabel == other.yearsLabel &&
+          monthsLabel == other.monthsLabel &&
+          daysLabel == other.daysLabel &&
+          hoursLabel == other.hoursLabel &&
+          minutesLabel == other.minutesLabel &&
+          secondsLabel == other.secondsLabel &&
+          millisecondsLabel == other.millisecondsLabel &&
+          microsecondsLabel == other.microsecondsLabel &&
+          storedAsTemplate == other.storedAsTemplate &&
+          durationTooLong == other.durationTooLong &&
+          increaseTemplate == other.increaseTemplate &&
+          decreaseTemplate == other.decreaseTemplate &&
           allowedValues == other.allowedValues;
 
   @override
@@ -1247,5 +1348,18 @@ class JsonEditorEditStrings {
     replaceInvalidValue,
     replaceCollection,
     replaceLineTemplate,
+    pickDuration,
+    yearsLabel,
+    monthsLabel,
+    daysLabel,
+    hoursLabel,
+    minutesLabel,
+    secondsLabel,
+    millisecondsLabel,
+    microsecondsLabel,
+    storedAsTemplate,
+    durationTooLong,
+    increaseTemplate,
+    decreaseTemplate,
   ]);
 }

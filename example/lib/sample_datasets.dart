@@ -104,6 +104,8 @@ Object buildShowcaseDataset() {
     'metadata': <String, Object?>{
       'id': 'jt_showcase_001',
       'generatedAt': '2026-12-06T10:30:00Z',
+      'refreshSeconds': 900,
+      'keepFor': 'P1M',
       'status': 'active',
       'tags': ['flutter', 'json', 'tree-view', 'adaptive'],
       'palette': {'primary': '#4F46E5', 'accent': '#00BFA5', 'warn': '#FF7043'},

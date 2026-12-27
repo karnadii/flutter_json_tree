@@ -54,6 +54,7 @@ final class JsonEditorIcons {
     this.typeArray = Icons.data_array_rounded,
     this.colorPicker = Icons.color_lens_rounded,
     this.dateTimePicker = Icons.event_rounded,
+    this.durationPicker = Icons.timer_outlined,
     this.sort = Icons.sort_by_alpha_rounded,
     this.transform = Icons.tune_rounded,
     this.csv = Icons.grid_on_rounded,
@@ -209,6 +210,9 @@ final class JsonEditorIcons {
   /// Icon for opening the date and time picker.
   final IconData dateTimePicker;
 
+  /// Icon of a duration, which opens the duration picker.
+  final IconData durationPicker;
+
   /// Icon for sorting a collection's children.
   final IconData sort;
 
@@ -289,6 +293,7 @@ final class JsonEditorIcons {
     IconData? typeArray,
     IconData? colorPicker,
     IconData? dateTimePicker,
+    IconData? durationPicker,
     IconData? sort,
     IconData? transform,
     IconData? csv,
@@ -349,6 +354,7 @@ final class JsonEditorIcons {
       typeArray: typeArray ?? this.typeArray,
       colorPicker: colorPicker ?? this.colorPicker,
       dateTimePicker: dateTimePicker ?? this.dateTimePicker,
+      durationPicker: durationPicker ?? this.durationPicker,
       sort: sort ?? this.sort,
       transform: transform ?? this.transform,
       csv: csv ?? this.csv,
@@ -413,6 +419,7 @@ final class JsonEditorIcons {
           typeArray == other.typeArray &&
           colorPicker == other.colorPicker &&
           dateTimePicker == other.dateTimePicker &&
+          durationPicker == other.durationPicker &&
           sort == other.sort &&
           transform == other.transform &&
           csv == other.csv &&
@@ -473,6 +480,7 @@ final class JsonEditorIcons {
     typeArray,
     colorPicker,
     dateTimePicker,
+    durationPicker,
     sort,
     transform,
     csv,
