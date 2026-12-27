@@ -43,16 +43,17 @@ export 'src/core/json_node_marks.dart' show JsonNodeMarks;
 export 'src/core/json_number.dart' show JsonNumber;
 export 'src/core/json_parser.dart'
     show kDefaultNestedJsonStringMaxLength, kMaxJsonDepth, kMaxJsonNodes;
+export 'src/core/json_path_format.dart' show JsonPathFormat;
 export 'src/core/json_repair.dart'
     show JsonRepairChange, JsonRepairKind, JsonRepairResult, repairJson;
+export 'src/core/json_replaced_part.dart' show JsonReplacedPart;
 export 'src/core/json_schema.dart'
     show JsonSchemaDiagnostic, JsonSchemaDiagnosticSeverity, validateJsonSchema;
+export 'src/core/json_search_options.dart' show JsonSearchOptions;
 export 'src/core/json_transform.dart' show JsonTransform, JsonTransformResult;
 export 'src/core/json_tree_format.dart' show JsonTreeFormat;
-export 'src/core/json_path_format.dart' show JsonPathFormat;
 export 'src/core/json_tree_replace.dart'
     show JsonTreeReplaceResult, JsonTreeReplaceScope;
-export 'src/core/json_search_options.dart' show JsonSearchOptions;
 export 'src/core/text_search.dart' show JsonTextMatch;
 export 'src/l10n/json_tree_edit_strings.dart' show JsonEditorEditStrings;
 export 'src/l10n/json_tree_strings.dart' show JsonEditorStrings;

@@ -13,6 +13,7 @@ import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
 import 'json_pane_session.dart';
+import 'json_replace_preview.dart';
 
 /// Why a headless Code draft action (see [JsonCodeSession.apply] and
 /// friends) did not run.
@@ -716,6 +717,7 @@ final class JsonCodeSession extends ChangeNotifier
   JsonCodeDraftResult Function()? _replaceWithDraftHandler;
   JsonCodeDraftResult Function(String)? _replaceCurrentHandler;
   JsonCodeDraftResult Function(String)? _replaceAllHandler;
+  JsonReplacePreview Function(String)? _previewReplaceHandler;
   JsonCodeDraftResult Function({required bool typingOnly})? _undoHandler;
   JsonCodeDraftResult Function({required bool typingOnly})? _redoHandler;
   bool Function()? _canUndoHandler;
@@ -745,6 +747,7 @@ final class JsonCodeSession extends ChangeNotifier
     required JsonCodeDraftResult Function() replaceWithDraft,
     required JsonCodeDraftResult Function(String) replaceCurrent,
     required JsonCodeDraftResult Function(String) replaceAll,
+    required JsonReplacePreview Function(String) previewReplace,
     required JsonCodeDraftResult Function({required bool typingOnly}) undo,
     required JsonCodeDraftResult Function({required bool typingOnly}) redo,
     required bool Function() canUndo,
@@ -774,6 +777,7 @@ final class JsonCodeSession extends ChangeNotifier
     _replaceWithDraftHandler = replaceWithDraft;
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
+    _previewReplaceHandler = previewReplace;
     _undoHandler = undo;
     _redoHandler = redo;
     _canUndoHandler = canUndo;
@@ -797,6 +801,7 @@ final class JsonCodeSession extends ChangeNotifier
       _replaceWithDraftHandler = null;
       _replaceCurrentHandler = null;
       _replaceAllHandler = null;
+      _previewReplaceHandler = null;
       _undoHandler = null;
       _redoHandler = null;
       _canUndoHandler = null;
@@ -953,6 +958,14 @@ final class JsonCodeSession extends ChangeNotifier
   JsonCodeDraftResult replaceAll(String replacement) =>
       _replaceAllHandler?.call(replacement) ??
       const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
+
+  /// What [replaceAll] would change in the draft, one change per match.
+  @override
+  JsonReplacePreview previewReplaceAll(String replacement) =>
+      _previewReplaceHandler?.call(replacement) ??
+      emptyReplacePreview(
+        const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted),
+      );
 
   /// Whether [undo] or [undoTyping] can act right now.
   ///

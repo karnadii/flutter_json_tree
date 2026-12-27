@@ -11,11 +11,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_code_session.dart';
-import '../controller/json_pane_binding.dart';
 import '../controller/json_document_controller.dart';
-import '../core/json_parser.dart'
-    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
+import '../controller/json_pane_binding.dart';
+import '../controller/json_replace_preview.dart';
 import '../core/json_decoder.dart';
+import '../core/json_diff.dart' show JsonDiffKind;
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_duplicate_key.dart';
@@ -23,34 +23,37 @@ import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_encoder.dart';
 import '../core/json_equality.dart';
-import '../core/json_diff.dart' show JsonDiffKind;
 import '../core/json_node.dart';
 import '../core/json_node_marks.dart';
+import '../core/json_parser.dart'
+    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_repair.dart';
+import '../core/json_replaced_part.dart';
 import '../core/json_search_options.dart';
-import '../core/text_boundaries.dart';
 import '../core/json_source_map.dart';
+import '../core/text_boundaries.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
 import '../theme/json_editor_guide_style.dart';
-import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
+import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
-import 'code_perf_counters.dart';
-import 'json_document_host.dart';
-import 'json_editor_options.dart';
-import 'json_find_bar.dart';
-import 'json_editor_toolbar.dart';
-import 'json_editor_viewport.dart';
-import 'json_mark_style.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
 import 'chrome/json_save_shortcut.dart';
+import 'code_perf_counters.dart';
+import 'json_document_host.dart';
+import 'json_editor_options.dart';
+import 'json_editor_toolbar.dart';
+import 'json_editor_viewport.dart';
+import 'json_find_bar.dart';
+import 'json_mark_style.dart';
+import 'json_replace_preview_dialog.dart';
 import 'json_tree_slot_builders.dart';
 
 part 'json_code_auto_apply.dart';
@@ -3287,20 +3290,28 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         message: result.error,
       );
     }
-    if (result.count == 0) {
+    return _applyReplacements(result.text, result.replacements);
+  }
+
+  /// Makes [text], which is the draft after [replacements], the draft.
+  JsonCodeDraftResult _applyReplacements(
+    String text,
+    List<({int start, int end, int replacementLength})> replacements,
+  ) {
+    if (replacements.isEmpty) {
       return const JsonCodeDraftResult.success(count: 0);
     }
     final selection = _text.selection;
     final newBase = mapOffsetThroughReplacements(
       selection.baseOffset,
-      result.replacements,
-    ).clamp(0, result.text.length);
+      replacements,
+    ).clamp(0, text.length);
     final newExtent = mapOffsetThroughReplacements(
       selection.extentOffset,
-      result.replacements,
-    ).clamp(0, result.text.length);
+      replacements,
+    ).clamp(0, text.length);
     final replaced = TextEditingValue(
-      text: result.text,
+      text: text,
       selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
     );
     _session.recordTypingUndo(_text.value, replaced);
@@ -3310,14 +3321,112 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _session.updateSearch(
       query: _session.searchQuery,
       options: _session.searchOptions,
-      source: result.text,
+      source: text,
     );
     _saveDraft();
     _syncChromeVersions();
     // No reveal-to-match here: the mapped caret/selection stays on the
     // same logical text the user was editing.
-    return JsonCodeDraftResult.success(count: result.count);
+    return JsonCodeDraftResult.success(count: replacements.length);
   }
+
+  void _previewReplace(String replacement) {
+    showJsonReplacePreviewDialog(
+      context,
+      session: _session,
+      preview: () => _session.previewReplaceAll(replacement),
+      style: widget.style,
+      strings: widget.strings,
+    );
+  }
+
+  /// What replacing every match in the draft would change.
+  JsonReplacePreview _previewReplaceFromFind(String replacement) {
+    if (_locked) return emptyReplacePreview(_lockedFailure());
+    if (!_editing) {
+      return emptyReplacePreview(
+        const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notEditing),
+      );
+    }
+    final source = _text.text;
+    final result = replaceAllTextMatches(
+      source,
+      _session.searchQuery,
+      replacement,
+      _session.searchOptions,
+    );
+    if (result.error != null) {
+      return emptyReplacePreview(
+        JsonCodeDraftResult.failure(
+          JsonCodeDraftFailure.rejected,
+          message: result.error,
+        ),
+      );
+    }
+    final parts = [
+      for (final part in replacedParts(result.text, result.replacements))
+        if (part.text != source.substring(part.start, part.end)) part,
+    ];
+    return JsonReplacePreview(
+      changes: [for (final part in parts) _replaceChangeAt(source, part)],
+      isCurrent: () => mounted && _editing && _text.text == source,
+      apply: (chosen) {
+        if (_locked) return _lockedFailure();
+        if (!_editing || _text.text != source) {
+          return const JsonCodeDraftResult.failure(
+            JsonCodeDraftFailure.rejected,
+          );
+        }
+        final buffer = StringBuffer();
+        var last = 0;
+        for (final index in chosen) {
+          final part = parts[index];
+          buffer
+            ..write(source.substring(last, part.start))
+            ..write(part.text);
+          last = part.end;
+        }
+        buffer.write(source.substring(last));
+        return _applyReplacements(buffer.toString(), [
+          for (final index in chosen)
+            (
+              start: parts[index].start,
+              end: parts[index].end,
+              replacementLength: parts[index].text.length,
+            ),
+        ]);
+      },
+    );
+  }
+
+  /// One replaced [part] of [source] with a little of the text around it.
+  JsonReplaceChange _replaceChangeAt(String source, JsonReplacedPart part) {
+    const around = 60;
+    var start = math.max(0, part.start - around);
+    final lineStart = source.lastIndexOf('\n', math.max(0, part.start - 1));
+    if (part.start > 0 && lineStart >= start) start = lineStart + 1;
+    while (start < part.start && source.codeUnitAt(start) <= 0x20) {
+      start++;
+    }
+    var end = math.min(source.length, part.end + around);
+    final lineEnd = source.indexOf('\n', part.end);
+    if (lineEnd >= 0 && lineEnd < end) end = lineEnd;
+    // Never cut a character in two.
+    if (start < part.start && _isLowSurrogate(source, start)) start++;
+    if (end > part.end && end < source.length && _isLowSurrogate(source, end)) {
+      end--;
+    }
+    return JsonReplaceChange(
+      before: source.substring(start, end),
+      parts: [
+        JsonReplacedPart(part.start - start, part.end - start, part.text),
+      ],
+      line: _text.lines.lineAt(part.start) + 1,
+    );
+  }
+
+  static bool _isLowSurrogate(String text, int index) =>
+      text.codeUnitAt(index) & 0xFC00 == 0xDC00;
 
   /// Opens only the folds enclosing the active match, selects it, and scrolls
   /// both axes to it.
@@ -3576,6 +3685,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       replaceWithDraft: _replaceWithDraftFromSession,
       replaceCurrent: _replaceCurrentFromFind,
       replaceAll: _replaceAllFromFind,
+      previewReplace: _previewReplaceFromFind,
       undo: ({required bool typingOnly}) =>
           _undoFromSession(typingOnly: typingOnly),
       redo: ({required bool typingOnly}) =>
@@ -4141,6 +4251,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                               _session.replaceCurrent(replacement).count,
                           onReplaceAll: (replacement) =>
                               _session.replaceAll(replacement).count,
+                          onPreviewReplace: _previewReplace,
                           canReplace:
                               _editing &&
                               !_locked &&

@@ -14,6 +14,7 @@ import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
 import 'json_find_bar.dart';
+import 'json_replace_preview_dialog.dart';
 import 'json_tree_slot_builders.dart';
 
 /// Runs a replace action from the search bar.
@@ -406,6 +407,22 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
     return 0;
   }
 
+  Future<void> _previewReplace(String replacement) async {
+    final scope = _replaceScope;
+    await showJsonReplacePreviewDialog(
+      context,
+      session: widget.session,
+      preview: () => widget.session.previewReplaceAll(
+        replacement,
+        scope: scope,
+        canReplace: _canReplace,
+        validator: widget.editValidator,
+      ),
+      style: widget.style,
+      strings: widget.strings,
+    );
+  }
+
   Widget _scopeButton(JsonEditorStyle style, JsonEditorStrings strings) {
     final options = <(JsonTreeReplaceScope, String)>[
       (JsonTreeReplaceScope.all, strings.edit.replaceScopeAll),
@@ -515,6 +532,9 @@ class _JsonTreeSearchBarState extends State<JsonTreeSearchBar> {
           },
           onReplace: _performReplace,
           onReplaceAll: _performReplaceAll,
+          onPreviewReplace: widget.onReplaceAll == null
+              ? (replacement) => unawaited(_previewReplace(replacement))
+              : null,
           canReplace: canReplace,
           canReplaceAll: canReplaceAll,
           hintText: widget.hintText,

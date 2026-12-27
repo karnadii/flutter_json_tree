@@ -2,14 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/json_node.dart';
-import '../theme/json_editor_guide_style.dart';
-import '../core/json_tree_format.dart';
 import '../core/json_path_format.dart';
+import '../core/json_tree_format.dart';
+import '../theme/json_editor_guide_style.dart';
+import 'json_editor_value_display.dart';
 import 'json_tree_context_menu.dart';
 import 'json_tree_row_data.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
-import 'json_editor_value_display.dart';
 import 'json_value_typing.dart';
 import 'row_actions.dart';
 

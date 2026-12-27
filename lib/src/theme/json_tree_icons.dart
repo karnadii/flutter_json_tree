@@ -57,6 +57,7 @@ final class JsonEditorIcons {
     this.sort = Icons.sort_by_alpha_rounded,
     this.transform = Icons.tune_rounded,
     this.csv = Icons.grid_on_rounded,
+    this.previewReplace = Icons.checklist_rounded,
     this.dragHandle = Icons.drag_indicator_rounded,
     this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
     this.error = Icons.error_rounded,
@@ -217,6 +218,9 @@ final class JsonEditorIcons {
   /// Icon for importing and exporting CSV.
   final IconData csv;
 
+  /// Shows what a find-and-replace will change.
+  final IconData previewReplace;
+
   /// Handle to drag a row by.
   final IconData dragHandle;
 
@@ -288,6 +292,7 @@ final class JsonEditorIcons {
     IconData? sort,
     IconData? transform,
     IconData? csv,
+    IconData? previewReplace,
     IconData? dragHandle,
     IconData? extractSubtree,
     IconData? error,
@@ -347,6 +352,7 @@ final class JsonEditorIcons {
       sort: sort ?? this.sort,
       transform: transform ?? this.transform,
       csv: csv ?? this.csv,
+      previewReplace: previewReplace ?? this.previewReplace,
       dragHandle: dragHandle ?? this.dragHandle,
       extractSubtree: extractSubtree ?? this.extractSubtree,
       error: error ?? this.error,
@@ -410,6 +416,7 @@ final class JsonEditorIcons {
           sort == other.sort &&
           transform == other.transform &&
           csv == other.csv &&
+          previewReplace == other.previewReplace &&
           dragHandle == other.dragHandle &&
           extractSubtree == other.extractSubtree &&
           error == other.error &&
@@ -469,6 +476,7 @@ final class JsonEditorIcons {
     sort,
     transform,
     csv,
+    previewReplace,
     dragHandle,
     extractSubtree,
     error,

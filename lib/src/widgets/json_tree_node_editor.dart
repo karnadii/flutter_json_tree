@@ -11,14 +11,14 @@ import '../l10n/json_tree_edit_strings.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_icons.dart';
 import '../theme/json_tree_style.dart';
-import 'json_editor_date_time_picker.dart';
-import 'json_tree_color_picker.dart';
-import 'json_tree_slot_builders.dart';
-import 'json_value_typing.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_dialog.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_value_picker.dart';
+import 'json_editor_date_time_picker.dart';
+import 'json_tree_color_picker.dart';
+import 'json_tree_slot_builders.dart';
+import 'json_value_typing.dart';
 
 /// Maximum number of characters a value may have before the inline editor
 /// switches to the modal editor.

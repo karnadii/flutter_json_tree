@@ -50,6 +50,7 @@ class JsonFindBar extends StatefulWidget {
     this.onReplaceExpandedChanged,
     this.onReplace,
     this.onReplaceAll,
+    this.onPreviewReplace,
     this.canReplace = false,
     this.canReplaceAll = false,
     this.hintText,
@@ -120,6 +121,11 @@ class JsonFindBar extends StatefulWidget {
 
   /// Replaces every match; returns the replaced count.
   final JsonFindReplaceAction? onReplaceAll;
+
+  /// Shows what replacing every match with the given text would change.
+  ///
+  /// When `null`, the bar has no preview button.
+  final ValueChanged<String>? onPreviewReplace;
 
   /// Whether replacing the current match is available right now.
   final bool canReplace;
@@ -783,6 +789,19 @@ class _JsonFindBarState extends State<JsonFindBar> {
               onPressed: widget.canReplaceAll ? _performReplaceAll : null,
               style: style,
             ),
+            if (widget.onPreviewReplace case final preview?) ...[
+              const SizedBox(width: 4),
+              JsonEditorIconButton(
+                key: const ValueKey('jsonFindPreviewReplace'),
+                icon: style.icons.previewReplace,
+                tooltip: strings.edit.previewReplace,
+                size: barSize,
+                onPressed: widget.totalMatches > 0
+                    ? () => preview(_replace.text)
+                    : null,
+                style: style,
+              ),
+            ],
           ],
         );
 

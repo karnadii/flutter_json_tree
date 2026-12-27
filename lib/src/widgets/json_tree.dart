@@ -10,40 +10,48 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_document_controller.dart';
-import '../controller/json_tree_editing_target.dart';
 import '../controller/json_pane_binding.dart';
+import '../controller/json_replace_preview.dart';
+import '../controller/json_tree_editing_target.dart';
 import '../controller/json_tree_engine.dart';
 import '../controller/json_tree_session.dart';
 import '../core/json_document.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
-import '../core/json_tree_replace.dart';
 import '../core/json_node.dart';
 import '../core/json_number.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
-import '../core/json_tree_format.dart';
-import '../core/json_schema.dart' show propertySchemaForKey;
 import '../core/json_path_format.dart';
+import '../core/json_schema.dart' show propertySchemaForKey;
+import '../core/json_tree_format.dart';
+import '../core/json_tree_replace.dart';
 import '../l10n/json_tree_strings.dart';
 import '../painters/scrollbar_match_painter.dart';
 import '../theme/chrome_metrics.dart';
-import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
+import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
-import 'chrome/json_empty_document.dart';
 import 'chrome/json_editor_button.dart';
+import 'chrome/json_editor_menu.dart';
+import 'chrome/json_editor_notice.dart';
+import 'chrome/json_empty_document.dart';
+import 'chrome/json_save_shortcut.dart';
 import 'json_csv_dialog.dart';
+import 'json_document_host.dart';
+import 'json_editor_date_time_picker.dart';
+import 'json_editor_host_binding.dart';
+import 'json_editor_options.dart';
+import 'json_editor_toolbar.dart';
+import 'json_history_permission.dart';
 import 'json_row_drag.dart';
 import 'json_transform_dialog.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
-import 'json_editor_date_time_picker.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_context_menu.dart';
-import 'json_tree_status_bar.dart';
 import 'json_tree_full_value_dialog.dart';
 import 'json_tree_node_editor.dart';
 import 'json_tree_row.dart';
@@ -51,18 +59,11 @@ import 'json_tree_row_data.dart';
 import 'json_tree_search_bar.dart';
 import 'json_tree_selection_bar.dart';
 import 'json_tree_slot_builders.dart';
+import 'json_tree_status_bar.dart';
 import 'json_tree_sticky_parents.dart';
-import 'json_document_host.dart';
-import 'json_editor_host_binding.dart';
-import 'json_history_permission.dart';
-import 'json_editor_options.dart';
-import 'json_editor_toolbar.dart';
-import 'json_value_typing.dart';
 import 'json_tree_web_context_menu.dart';
+import 'json_value_typing.dart';
 import 'row_text_builder.dart';
-import 'chrome/json_editor_menu.dart';
-import 'chrome/json_editor_notice.dart';
-import 'chrome/json_save_shortcut.dart';
 
 /// A Flutter widget for displaying JSON in an expandable, searchable tree.
 ///
@@ -3014,6 +3015,7 @@ class _JsonTreeState extends State<JsonTree> {
       beginEdit: _beginEditFromSession,
       replaceCurrent: _replaceCurrentFromSession,
       replaceAll: _replaceAllFromSession,
+      previewReplace: _previewReplaceFromSession,
       undo: ({required bool redo}) => _undoFromSession(redo: redo),
       canUndo: _canUndoFromSession,
       canRedo: _canRedoFromSession,
@@ -3155,6 +3157,88 @@ class _JsonTreeState extends State<JsonTree> {
     bool Function(JsonNode node, bool isKey)? canReplace,
   ) =>
       _replaceFromSession(replacement, scope, validator, canReplace, all: true);
+
+  /// What replacing every match would change, key by key and value by value.
+  JsonReplacePreview _previewReplaceFromSession(
+    String replacement,
+    JsonTreeReplaceScope scope,
+    JsonEditValidator? validator,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+  ) {
+    if (widget.readOnly) {
+      return emptyReplacePreview(
+        const JsonTreeEditResult.failure(JsonTreeEditFailure.readOnly),
+      );
+    }
+    if (_inlineNodeId != null && !_tryLeaveInlineSession()) {
+      return emptyReplacePreview(
+        const JsonTreeEditResult.failure(JsonTreeEditFailure.editInProgress),
+      );
+    }
+    final document = _documentController.document;
+    final changes = <JsonReplaceChange>[];
+    final edits = <JsonEdit?>[];
+    buildReplacementEdits(
+      document: document,
+      query: controller.searchQuery,
+      replacement: replacement,
+      options: controller.searchOptions,
+      scope: scope,
+      canReplace: (node, isKey) =>
+          _gateAllows(
+            node,
+            isKey ? JsonEditAction.editKey : JsonEditAction.editValue,
+          ) &&
+          (canReplace?.call(node, isKey) ?? true),
+      onCandidate: (candidate) {
+        changes.add(
+          JsonReplaceChange(
+            before: candidate.text,
+            parts: candidate.parts,
+            nodeId: candidate.node.id,
+            path: document.formatPath(candidate.node),
+            isKey: candidate.isKey,
+            problem: switch (candidate.outcome) {
+              JsonReplacementOutcome.replaced => null,
+              JsonReplacementOutcome.duplicateKey =>
+                JsonReplaceProblem.duplicateKey,
+              JsonReplacementOutcome.emptyKey => JsonReplaceProblem.emptyKey,
+              JsonReplacementOutcome.invalidValue =>
+                JsonReplaceProblem.invalidValue,
+              JsonReplacementOutcome.denied => JsonReplaceProblem.notAllowed,
+            },
+          ),
+        );
+        edits.add(candidate.edit);
+      },
+    );
+    return JsonReplacePreview(
+      changes: changes,
+      isCurrent: () =>
+          mounted && identical(_documentController.document, document),
+      apply: (chosen) {
+        if (!mounted || !identical(_documentController.document, document)) {
+          return const JsonTreeEditResult.failure(JsonTreeEditFailure.rejected);
+        }
+        if (chosen.isEmpty) return const JsonTreeEditResult.success();
+        final result = controller.applyEdits([
+          for (final index in chosen) edits[index]!,
+        ], validator: validator);
+        if (!result.applied) {
+          _handleEditResult(result);
+          return JsonTreeEditResult.failure(
+            JsonTreeEditFailure.rejected,
+            editResult: result,
+          );
+        }
+        return JsonTreeEditResult.success(
+          count: [for (final index in chosen) changes[index].parts.length]
+              .fold(0, (sum, count) => sum + count),
+          editResult: result,
+        );
+      },
+    );
+  }
 
   bool _gateAllowsHistory({required bool redo}) {
     final gate = widget.canEdit;

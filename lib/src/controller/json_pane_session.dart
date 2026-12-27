@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../core/json_edit_validation.dart';
 import '../core/json_search_options.dart';
 import 'json_document_controller.dart';
+import 'json_replace_preview.dart';
 
 /// Outcome of a command every pane session has, such as
 /// [JsonPaneSession.undo].
@@ -120,4 +121,11 @@ abstract interface class JsonPaneSession implements Listenable {
 
   /// Replaces every match.
   JsonPaneResult replaceAll(String replacement);
+
+  /// What [replaceAll] would change, before it happens.
+  ///
+  /// Apply it as a whole or without the changes the user does not want.
+  /// `showJsonReplacePreviewDialog` lets the user choose. It has no changes
+  /// while the pane is read-only or not on screen.
+  JsonReplacePreview previewReplaceAll(String replacement);
 }

@@ -24,6 +24,10 @@
   - `JsonEditAction.move` lets `canEdit` refuse it. A `switch` over `JsonEditAction` needs the new case.
   - `JsonMoveEdit.index` and `JsonDocumentController.move(index:)` now also place a key in an object. Before, the index was ignored there and the key went to the end.
 - **Table columns can be resized**: drag the edge of a header, double-tap it to fit the content, or press `Shift` with an arrow key on the header. `JsonTableSession.columnWidths`, `setColumnWidth`, and `setColumnWidths` read, save, and restore the widths, and `JsonTableOptions(resizableColumns: false)` turns it off.
+- **Find and replace has a preview.** A button beside Replace all lists every change with the old and the new text, marks what cannot be replaced and why, and replaces only what stays checked.
+  - `JsonPaneSession.previewReplaceAll(text)` returns the list for a window of your own, and `showJsonReplacePreviewDialog` opens the built-in one.
+  - In Table, Replace all still changes nothing when one cell cannot be replaced. The preview leaves such cells out and replaces the others.
+  - New icon `JsonEditorIcons.previewReplace`, `JsonFindBar.onPreviewReplace`, and labels in `JsonEditorEditStrings`.
 - Searching through `JsonCodeSession` and `JsonTableSession`, as a search bar of your own does, now scrolls to the match. Only the built-in bar did. Stepping to the only match again scrolls back to it in every pane.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".

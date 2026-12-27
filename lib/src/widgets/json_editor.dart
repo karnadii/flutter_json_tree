@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/json_document_controller.dart';
+import '../controller/json_editor_controller.dart';
+import '../controller/json_editor_transition_binding.dart';
+import '../controller/json_pane_binding.dart';
 import '../core/json_document_change.dart';
 import '../core/json_edit_validation.dart';
-import '../controller/json_editor_controller.dart';
 import '../core/json_parser.dart'
     show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../l10n/json_tree_strings.dart';
@@ -13,14 +15,12 @@ import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
 import 'json_code.dart';
 import 'json_document_host.dart';
+import 'json_editor_host_binding.dart';
 import 'json_editor_modes.dart';
 import 'json_editor_options.dart';
 import 'json_editor_toolbar.dart';
 import 'json_table.dart';
 import 'json_tree.dart';
-import 'json_editor_host_binding.dart';
-import '../controller/json_editor_transition_binding.dart';
-import '../controller/json_pane_binding.dart';
 import 'json_tree_slot_builders.dart';
 
 /// Switchable JSON editor hosting Tree, Code, and Table presentations of

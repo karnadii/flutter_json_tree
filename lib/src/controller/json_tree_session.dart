@@ -6,14 +6,15 @@ import '../core/json_edit_validation.dart';
 import '../core/json_node.dart';
 import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_schema.dart' show JsonSchemaDiagnostic;
+import '../core/json_search_options.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
-import '../core/json_search_options.dart';
 import '../l10n/json_tree_strings.dart';
 import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
 import 'json_pane_session.dart';
+import 'json_replace_preview.dart';
 import 'json_tree_editing_target.dart';
 import 'json_tree_engine.dart';
 
@@ -235,6 +236,13 @@ final class JsonTreeSession extends ChangeNotifier
     bool Function(JsonNode node, bool isKey)? canReplace,
   )?
   _replaceAllHandler;
+  JsonReplacePreview Function(
+    String replacement,
+    JsonTreeReplaceScope scope,
+    JsonEditValidator? validator,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+  )?
+  _previewReplaceHandler;
   JsonTreeEditResult Function({required bool redo})? _undoHandler;
   bool Function()? _canUndoHandler;
   bool Function()? _canRedoHandler;
@@ -274,6 +282,13 @@ final class JsonTreeSession extends ChangeNotifier
       bool Function(JsonNode node, bool isKey)? canReplace,
     )
     replaceAll,
+    required JsonReplacePreview Function(
+      String replacement,
+      JsonTreeReplaceScope scope,
+      JsonEditValidator? validator,
+      bool Function(JsonNode node, bool isKey)? canReplace,
+    )
+    previewReplace,
     required JsonTreeEditResult Function({required bool redo}) undo,
     required bool Function() canUndo,
     required bool Function() canRedo,
@@ -300,6 +315,7 @@ final class JsonTreeSession extends ChangeNotifier
     _beginEditHandler = beginEdit;
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
+    _previewReplaceHandler = previewReplace;
     _copyTargetTextHandler = copyTargetText;
     _commitEditsHandler = commitEdits;
     late final JsonPaneBinding binding;
@@ -317,6 +333,7 @@ final class JsonTreeSession extends ChangeNotifier
       _beginEditHandler = null;
       _replaceCurrentHandler = null;
       _replaceAllHandler = null;
+      _previewReplaceHandler = null;
       _copyTargetTextHandler = null;
       _commitEditsHandler = null;
     });
@@ -859,6 +876,20 @@ final class JsonTreeSession extends ChangeNotifier
   }) =>
       _replaceAllHandler?.call(replacement, scope, validator, canReplace) ??
       const JsonTreeEditResult.failure(JsonTreeEditFailure.notMounted);
+
+  /// What [replaceAll] would change, with the same [scope], [canReplace], and
+  /// [validator].
+  @override
+  JsonReplacePreview previewReplaceAll(
+    String replacement, {
+    JsonTreeReplaceScope scope = JsonTreeReplaceScope.all,
+    bool Function(JsonNode node, bool isKey)? canReplace,
+    JsonEditValidator? validator,
+  }) =>
+      _previewReplaceHandler?.call(replacement, scope, validator, canReplace) ??
+      emptyReplacePreview(
+        const JsonTreeEditResult.failure(JsonTreeEditFailure.notMounted),
+      );
 
   /// Whether the active match has at least one replaceable key or value.
   bool canReplaceCurrent({

@@ -11,14 +11,14 @@ import '../core/json_encoder.dart';
 import '../core/json_node.dart';
 import '../core/json_node_marks.dart';
 import '../core/json_schema.dart';
+import '../core/json_search_options.dart';
 import '../core/json_tree_format.dart';
 import '../core/json_tree_replace.dart';
-import 'json_tree_editing_target.dart';
-import '../core/json_search_options.dart';
 import '../core/search_matcher.dart';
 import '../l10n/json_tree_strings.dart';
 import 'expansion_state.dart';
 import 'json_document_core.dart';
+import 'json_tree_editing_target.dart';
 import 'search_state.dart';
 import 'selection_state.dart';
 

@@ -188,7 +188,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 1. ✅ Import and export CSV.
 2. ✅ Drag rows to reorder them in Tree and Table, and drag to resize Table
    columns.
-3. ⬜ Preview what a find-and-replace will change before applying it.
+3. ✅ Preview what a find-and-replace will change before applying it.
 4. ⬜ Add a duration picker with explicit storage units or ISO 8601 output.
 5. ⬜ Add a reference picker that inserts a JSON Pointer or JSONPath to a node.
 6. ⬜ Add optional pages for very large objects in Tree. Search and path

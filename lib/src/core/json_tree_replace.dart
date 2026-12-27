@@ -5,6 +5,7 @@ import 'json_edit.dart';
 import 'json_edit_validation.dart';
 import 'json_node.dart';
 import 'json_number.dart';
+import 'json_replaced_part.dart';
 import 'json_search_options.dart';
 import 'search_pattern.dart';
 
@@ -121,6 +122,36 @@ class JsonTreeReplacementPlan {
   bool get isEmpty => edits.isEmpty;
 }
 
+/// What happens to one key or value that a replacement would change.
+@internal
+enum JsonReplacementOutcome {
+  /// An edit was collected for it.
+  replaced,
+
+  /// The object already has the new key.
+  duplicateKey,
+
+  /// The new key is empty.
+  emptyKey,
+
+  /// The new text is not a value of the same kind.
+  invalidValue,
+
+  /// `canReplace` refused it.
+  denied,
+}
+
+/// One key or value that a replacement would change.
+@internal
+typedef JsonReplacementCandidate = ({
+  JsonNode node,
+  bool isKey,
+  String text,
+  List<JsonReplacedPart> parts,
+  JsonReplacementOutcome outcome,
+  JsonEdit? edit,
+});
+
 /// Builds the key renames and value updates for a find-and-replace operation.
 ///
 /// This is the pure, iterative core behind `JsonTreeEngine.replaceCurrent`
@@ -139,7 +170,8 @@ class JsonTreeReplacementPlan {
 /// JSON kind.
 ///
 /// Set [firstOnly] to stop after the first collected edit when only
-/// replaceability matters.
+/// replaceability matters. [onCandidate] hears about every key and value the
+/// replacement would change, also the ones it cannot change.
 @internal
 JsonTreeReplacementPlan buildReplacementEdits({
   required JsonDocument document,
@@ -150,6 +182,7 @@ JsonTreeReplacementPlan buildReplacementEdits({
   Iterable<JsonNode>? nodes,
   bool Function(JsonNode node, bool isKey)? canReplace,
   bool firstOnly = false,
+  void Function(JsonReplacementCandidate candidate)? onCandidate,
 }) {
   if (query.isEmpty) return const JsonTreeReplacementPlan();
   final pattern = compileSearchPattern(query, options).regExp;
@@ -175,10 +208,21 @@ JsonTreeReplacementPlan buildReplacementEdits({
           regex: options.regex,
         );
         if (substituted.count > 0 && substituted.text != node.key) {
+          void report(JsonReplacementOutcome outcome, [JsonEdit? edit]) =>
+              onCandidate?.call((
+                node: node,
+                isKey: true,
+                text: node.key!,
+                parts: substituted.parts,
+                outcome: outcome,
+                edit: edit,
+              ));
           if (substituted.text.isEmpty) {
             skippedCount++;
+            report(JsonReplacementOutcome.emptyKey);
           } else if (canReplace != null && !canReplace(node, true)) {
             deniedCount++;
+            report(JsonReplacementOutcome.denied);
           } else {
             final used = siblingKeys[parent.id] ??= <String>{
               for (final child in document.childrenOf(parent))
@@ -190,11 +234,15 @@ JsonTreeReplacementPlan buildReplacementEdits({
               // Keep the old key reserved: this rename was rejected.
               used.add(previousKey);
               skippedCount++;
+              report(JsonReplacementOutcome.duplicateKey);
             } else {
               used.add(substituted.text);
-              edits.add(
-                JsonRenameKeyEdit(targetId: node.id, newKey: substituted.text),
+              final edit = JsonRenameKeyEdit(
+                targetId: node.id,
+                newKey: substituted.text,
               );
+              edits.add(edit);
+              report(JsonReplacementOutcome.replaced, edit);
               replacedCount += substituted.count;
               affected.add(node.id);
             }
@@ -235,12 +283,25 @@ JsonTreeReplacementPlan buildReplacementEdits({
             ),
             _ => _invalidPrimitive,
           };
+          void report(JsonReplacementOutcome outcome, [JsonEdit? edit]) =>
+              onCandidate?.call((
+                node: node,
+                isKey: false,
+                text: text,
+                parts: substituted.parts,
+                outcome: outcome,
+                edit: edit,
+              ));
           if (identical(newValue, _invalidPrimitive)) {
             skippedCount++;
+            report(JsonReplacementOutcome.invalidValue);
           } else if (canReplace != null && !canReplace(node, false)) {
             deniedCount++;
+            report(JsonReplacementOutcome.denied);
           } else {
-            edits.add(JsonSetValueEdit(targetId: node.id, value: newValue));
+            final edit = JsonSetValueEdit(targetId: node.id, value: newValue);
+            edits.add(edit);
+            report(JsonReplacementOutcome.replaced, edit);
             replacedCount += substituted.count;
             affected.add(node.id);
           }
@@ -288,26 +349,27 @@ Object? _coercePrimitive(JsonNodeKind kind, String text) {
 /// In regex mode the replacement expands capture references; otherwise it is
 /// inserted literally. Returns the original text and a zero count when nothing
 /// matched.
-({String text, int count}) _substitute(
+({String text, int count, List<JsonReplacedPart> parts}) _substitute(
   String source,
   RegExp pattern,
   String replacement, {
   required bool regex,
 }) {
   final iterator = pattern.allMatches(source).iterator;
-  if (!iterator.moveNext()) return (text: source, count: 0);
-  var count = 0;
+  if (!iterator.moveNext()) return (text: source, count: 0, parts: const []);
+  final parts = <JsonReplacedPart>[];
   var last = 0;
   final buffer = StringBuffer();
   do {
     final match = iterator.current;
     buffer.write(source.substring(last, match.start));
-    buffer.write(
-      regex ? expandRegexReplacement(match, replacement) : replacement,
-    );
+    final text = regex
+        ? expandRegexReplacement(match, replacement)
+        : replacement;
+    buffer.write(text);
+    parts.add(JsonReplacedPart(match.start, match.end, text));
     last = match.end;
-    count++;
   } while (iterator.moveNext());
   buffer.write(source.substring(last));
-  return (text: buffer.toString(), count: count);
+  return (text: buffer.toString(), count: parts.length, parts: parts);
 }

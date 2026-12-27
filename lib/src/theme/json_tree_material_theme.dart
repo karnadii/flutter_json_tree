@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/chrome/json_editor_button.dart';
 import 'chrome_metrics.dart';
 import 'color_contrast.dart';
-import '../widgets/chrome/json_editor_button.dart';
 import 'json_tree_style.dart';
 
 final Expando<({JsonEditorStyle style, ThemeData theme})> _materialThemeCache =

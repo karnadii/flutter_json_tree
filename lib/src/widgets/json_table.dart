@@ -12,59 +12,61 @@ import 'package:meta/meta.dart';
 
 import '../controller/json_document_controller.dart';
 import '../controller/json_pane_binding.dart';
+import '../controller/json_replace_preview.dart';
 import '../controller/json_table_columns.dart';
 import '../controller/json_table_session.dart';
 import '../core/json_decoder.dart';
-import '../core/json_document_change.dart';
-import '../core/json_encoder.dart' show encodeJsonArray;
-import '../core/json_parser.dart'
-    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
-
 import '../core/json_document.dart';
+import '../core/json_document_change.dart';
 import '../core/json_edit.dart';
 import '../core/json_edit_validation.dart';
+import '../core/json_encoder.dart' show encodeJsonArray;
 import '../core/json_node.dart';
 import '../core/json_node_marks.dart' show JsonNodeMark;
 import '../core/json_number.dart';
 import '../core/json_order.dart';
+import '../core/json_parser.dart'
+    show kMaxJsonDepth, kMaxJsonNodes, kDefaultNestedJsonStringMaxLength;
 import '../core/json_path_format.dart';
+import '../core/json_replaced_part.dart';
 import '../core/json_search_options.dart';
 import '../core/search_pattern.dart';
 import '../core/text_search.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/chrome_metrics.dart';
-import '../theme/json_tree_style.dart';
 import '../theme/json_tree_material_theme.dart';
+import '../theme/json_tree_style.dart';
 import '../theme/json_tree_theme.dart';
-import 'json_document_host.dart';
-import 'json_editor_host_binding.dart';
-import 'json_history_permission.dart';
-import 'json_editor_options.dart';
-import 'json_find_bar.dart';
-import 'json_editor_toolbar.dart';
-import 'json_editor_viewport.dart';
-import 'json_mark_style.dart';
-import 'json_editor_date_time_picker.dart';
-import 'json_csv_dialog.dart';
-import 'json_row_drag.dart';
-import 'json_transform_dialog.dart';
-import 'json_tree_color_picker.dart';
-import 'json_tree_selection_bar.dart';
-import 'json_tree_slot_builders.dart';
-import 'json_value_typing.dart';
-import 'json_editor_value_display.dart';
-import 'row_actions.dart';
 import 'chrome/json_duplicate_keys_notice.dart';
-import 'chrome/json_empty_document.dart';
-import 'chrome/json_save_shortcut.dart';
 import 'chrome/json_editor_button.dart';
 import 'chrome/json_editor_menu.dart';
 import 'chrome/json_editor_menu_button.dart';
 import 'chrome/json_editor_notice.dart';
 import 'chrome/json_editor_status_bar.dart';
+import 'chrome/json_empty_document.dart';
+import 'chrome/json_save_shortcut.dart';
 import 'chrome/json_value_picker.dart';
+import 'json_csv_dialog.dart';
+import 'json_document_host.dart';
+import 'json_editor_date_time_picker.dart';
+import 'json_editor_host_binding.dart';
+import 'json_editor_options.dart';
+import 'json_editor_toolbar.dart';
+import 'json_editor_value_display.dart';
+import 'json_editor_viewport.dart';
+import 'json_find_bar.dart';
+import 'json_history_permission.dart';
+import 'json_mark_style.dart';
+import 'json_replace_preview_dialog.dart';
+import 'json_row_drag.dart';
+import 'json_transform_dialog.dart';
 import 'json_tree_action_sheet.dart';
+import 'json_tree_color_picker.dart';
 import 'json_tree_full_value_dialog.dart';
+import 'json_tree_selection_bar.dart';
+import 'json_tree_slot_builders.dart';
+import 'json_value_typing.dart';
+import 'row_actions.dart';
 
 /// Fixed height of every header and data row.
 ///
@@ -3431,6 +3433,7 @@ class _JsonTableState extends State<JsonTable> {
                                 _session.replaceCurrent(replacement).count,
                             onReplaceAll: (replacement) =>
                                 _session.replaceAll(replacement).count,
+                            onPreviewReplace: _previewReplace,
                             canReplace:
                                 !widget.readOnly &&
                                 _session.searchMatchCount > 0,
@@ -4217,6 +4220,116 @@ class _JsonTableState extends State<JsonTable> {
     return JsonTableEditResult.success(count: total, editResult: result);
   }
 
+  void _previewReplace(String replacement) {
+    showJsonReplacePreviewDialog(
+      context,
+      session: _session,
+      preview: () => _session.previewReplaceAll(replacement),
+      style: widget.style,
+      strings: widget.strings,
+    );
+  }
+
+  /// What replacing every match would change, cell by cell.
+  JsonReplacePreview _previewReplaceFromSession(String replacement) {
+    if (widget.readOnly) {
+      return emptyReplacePreview(
+        const JsonTableEditResult.failure(JsonTableEditFailure.readOnly),
+      );
+    }
+    if (!_leaveCell()) {
+      return emptyReplacePreview(
+        const JsonTableEditResult.failure(JsonTableEditFailure.cellEditOpen),
+      );
+    }
+    final document = _doc.document;
+    final options = _session.searchOptions;
+    final pattern = compileSearchPattern(
+      _session.searchQuery,
+      options,
+      dotAll: true,
+    ).regExp;
+    final strings = _resolveStrings(context);
+    final columnById = <JsonTableColumnId, _TableColumn>{
+      for (final column in _lastColumns) column.id: column,
+    };
+    final changes = <JsonReplaceChange>[];
+    final edits = <JsonEdit?>[];
+    for (final match
+        in pattern == null || _session.searchQuery.isEmpty
+            ? const <JsonTableSearchMatch>[]
+            : _session.searchMatches) {
+      final cell = _resolveTableMatch(match, columnById: columnById)?.cell;
+      if (cell == null) continue;
+      final before = _cellValueText(cell);
+      final result = replaceAllWithPattern(
+        before,
+        pattern!,
+        replacement,
+        regex: options.regex,
+      );
+      if (result.count == 0 || result.text == before) continue;
+      JsonReplaceProblem? problem;
+      JsonEdit? edit;
+      if (cell.isCollection || cell.isCircularReference) {
+        problem = JsonReplaceProblem.collection;
+      } else {
+        final parsed = parseJsonInlineValue(
+          text: result.text,
+          node: cell,
+          typing: widget.options.valueTyping,
+          strings: strings,
+        );
+        if (!parsed.isValid) {
+          problem = JsonReplaceProblem.invalidValue;
+        } else if (!_allowed(cell, JsonEditAction.editValue)) {
+          problem = JsonReplaceProblem.notAllowed;
+        } else {
+          edit = JsonSetValueEdit(targetId: cell.id, value: parsed.value);
+        }
+      }
+      changes.add(
+        JsonReplaceChange(
+          before: before,
+          parts: replacedParts(result.text, result.replacements),
+          nodeId: cell.id,
+          path: document.formatPath(cell),
+          problem: problem,
+        ),
+      );
+      edits.add(edit);
+    }
+    return JsonReplacePreview(
+      changes: changes,
+      isCurrent: () => mounted && identical(_doc.document, document),
+      apply: (chosen) {
+        if (!mounted || !identical(_doc.document, document)) {
+          return const JsonTableEditResult.failure(
+            JsonTableEditFailure.rejected,
+          );
+        }
+        if (chosen.isEmpty) return const JsonTableEditResult.success(count: 0);
+        final result = _doc.applyEdits([
+          for (final index in chosen) edits[index]!,
+        ]);
+        if (!result.applied) {
+          _finishEdit(result);
+          return JsonTableEditResult.failure(
+            JsonTableEditFailure.rejected,
+            message: _noticeMessage,
+            editResult: result,
+          );
+        }
+        setState(() => _noticeMessage = null);
+        return JsonTableEditResult.success(
+          count: [for (final index in chosen) changes[index].parts.length]
+              .fold(0, (sum, count) => sum + count),
+          editResult: result,
+        );
+      },
+    );
+  }
+
   bool _headerCheckboxAllSelected(List<JsonNode> displayed) =>
       displayed.isNotEmpty &&
       displayed.every((row) => _session.selectedRowIds.contains(row.id));
@@ -4475,6 +4588,7 @@ class _JsonTableState extends State<JsonTable> {
       selectTarget: _selectTargetFromSession,
       replaceCurrent: _replaceCurrentFromSession,
       replaceAll: _replaceAllFromSession,
+      previewReplace: _previewReplaceFromSession,
       duplicateSelected: _duplicateSelectedRowsFromSession,
       removeSelected: _removeSelectedRowsFromSession,
       selectAll: _selectAllDisplayedRowsFromSession,

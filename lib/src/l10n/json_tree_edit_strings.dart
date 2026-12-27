@@ -144,6 +144,15 @@ class JsonEditorEditStrings {
     this.moveUp = 'Move up',
     this.moveDown = 'Move down',
     this.dragToMove = 'Drag to move',
+    this.previewReplace = 'Preview changes',
+    this.replaceCountTemplate = 'Replace {count}',
+    this.replaceSelectionTemplate = '{selected} of {count} replacements',
+    this.replaceNothing = 'Nothing to replace',
+    this.replaceSelectAll = 'Select all',
+    this.replacedKey = 'key',
+    this.replaceInvalidValue = 'Not a valid value here',
+    this.replaceCollection = 'Objects and arrays stay as they are',
+    this.replaceLineTemplate = 'Line {line}',
   });
 
   /// Menu label for editing a node.
@@ -533,6 +542,33 @@ class JsonEditorEditStrings {
   /// Tooltip of the handle that moves a row.
   final String dragToMove;
 
+  /// Tooltip and window title of the preview of a find-and-replace.
+  final String previewReplace;
+
+  /// Confirms the replacements the user kept, with `{count}`.
+  final String replaceCountTemplate;
+
+  /// How many replacements are kept, using `{selected}` and `{count}`.
+  final String replaceSelectionTemplate;
+
+  /// Shown when a find-and-replace changes nothing.
+  final String replaceNothing;
+
+  /// Label of the checkbox that keeps every replacement, or none.
+  final String replaceSelectAll;
+
+  /// Marks a replacement that changes the name of a key.
+  final String replacedKey;
+
+  /// Why a value cannot be replaced: the new text is another kind of value.
+  final String replaceInvalidValue;
+
+  /// Why a table cell cannot be replaced: it holds an object or array.
+  final String replaceCollection;
+
+  /// Says where a replacement in Code is, using `{line}`.
+  final String replaceLineTemplate;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -617,6 +653,20 @@ class JsonEditorEditStrings {
   /// The choice that finds the separator, naming the one found.
   String csvAutomatic(String delimiter) =>
       csvAutomaticTemplate.replaceAll('{delimiter}', delimiter);
+
+  /// The button that makes [count] replacements.
+  String replaceCount(int count) =>
+      replaceCountTemplate.replaceAll('{count}', '$count');
+
+  /// Says that a replacement is in [line].
+  String replaceLine(int line) =>
+      replaceLineTemplate.replaceAll('{line}', '$line');
+
+  /// How many replacements are kept, for example `3 of 5 replacements`.
+  String replaceSelection({required int selected, required int count}) =>
+      replaceSelectionTemplate
+          .replaceAll('{selected}', '$selected')
+          .replaceAll('{count}', '$count');
 
   /// Creates a copy with selected fields replaced.
   JsonEditorEditStrings copyWith({
@@ -748,6 +798,15 @@ class JsonEditorEditStrings {
     String? moveUp,
     String? moveDown,
     String? dragToMove,
+    String? previewReplace,
+    String? replaceCountTemplate,
+    String? replaceSelectionTemplate,
+    String? replaceNothing,
+    String? replaceSelectAll,
+    String? replacedKey,
+    String? replaceInvalidValue,
+    String? replaceCollection,
+    String? replaceLineTemplate,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -893,6 +952,16 @@ class JsonEditorEditStrings {
       moveUp: moveUp ?? this.moveUp,
       moveDown: moveDown ?? this.moveDown,
       dragToMove: dragToMove ?? this.dragToMove,
+      previewReplace: previewReplace ?? this.previewReplace,
+      replaceCountTemplate: replaceCountTemplate ?? this.replaceCountTemplate,
+      replaceSelectionTemplate:
+          replaceSelectionTemplate ?? this.replaceSelectionTemplate,
+      replaceNothing: replaceNothing ?? this.replaceNothing,
+      replaceSelectAll: replaceSelectAll ?? this.replaceSelectAll,
+      replacedKey: replacedKey ?? this.replacedKey,
+      replaceInvalidValue: replaceInvalidValue ?? this.replaceInvalidValue,
+      replaceCollection: replaceCollection ?? this.replaceCollection,
+      replaceLineTemplate: replaceLineTemplate ?? this.replaceLineTemplate,
     );
   }
 
@@ -1028,6 +1097,15 @@ class JsonEditorEditStrings {
           moveUp == other.moveUp &&
           moveDown == other.moveDown &&
           dragToMove == other.dragToMove &&
+          previewReplace == other.previewReplace &&
+          replaceCountTemplate == other.replaceCountTemplate &&
+          replaceSelectionTemplate == other.replaceSelectionTemplate &&
+          replaceNothing == other.replaceNothing &&
+          replaceSelectAll == other.replaceSelectAll &&
+          replacedKey == other.replacedKey &&
+          replaceInvalidValue == other.replaceInvalidValue &&
+          replaceCollection == other.replaceCollection &&
+          replaceLineTemplate == other.replaceLineTemplate &&
           allowedValues == other.allowedValues;
 
   @override
@@ -1160,5 +1238,14 @@ class JsonEditorEditStrings {
     moveUp,
     moveDown,
     dragToMove,
+    previewReplace,
+    replaceCountTemplate,
+    replaceSelectionTemplate,
+    replaceNothing,
+    replaceSelectAll,
+    replacedKey,
+    replaceInvalidValue,
+    replaceCollection,
+    replaceLineTemplate,
   ]);
 }

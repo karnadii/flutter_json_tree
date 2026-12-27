@@ -25,7 +25,7 @@ Light and dark themes follow your app theme.
 - **CSV:** import and export with a preview, and paste from a spreadsheet.
 - **Compare:** differences between two documents, marked in every view, with next and previous.
 - **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Hex colors get a color picker and ISO date/time strings get a date and time picker, each opened from a small icon beside the value.
-- **Search and replace:** literal, whole-word, case-sensitive, and regular-expression search in every view, plus filter-to-matches in Tree and Table.
+- **Search and replace:** literal, whole-word, case-sensitive, and regular-expression search in every view, a preview of what a replacement changes, and filter-to-matches in Tree and Table.
 - **JSONPath and schema:** query and reveal nodes with JSONPath; optional JSON Schema validation marks problem rows and suggests enum values.
 - **Selection and copy:** multi-row selection, and copy values, subtrees, or paths (JSONPath, JavaScript, or jq).
 - **Customizable:** palette, metrics, icons, per-token styles, syntax-highlight themes, and builders for rows, menus, bars, and value display.

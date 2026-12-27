@@ -7,6 +7,7 @@ import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
 import 'json_pane_session.dart';
+import 'json_replace_preview.dart';
 import 'json_table_columns.dart';
 
 /// Typed identity of a column within the active Table target.
@@ -987,6 +988,7 @@ final class JsonTableSession extends ChangeNotifier
   JsonTableTargetResult Function(List<Object> path)? _selectTargetHandler;
   JsonTableEditResult Function(String)? _replaceCurrentHandler;
   JsonTableEditResult Function(String)? _replaceAllHandler;
+  JsonReplacePreview Function(String)? _previewReplaceHandler;
   JsonTableEditResult Function()? _duplicateSelectedRowsHandler;
   JsonTableEditResult Function()? _removeSelectedRowsHandler;
   void Function()? _selectAllDisplayedRowsHandler;
@@ -1010,6 +1012,7 @@ final class JsonTableSession extends ChangeNotifier
     required JsonTableTargetResult Function(List<Object> path) selectTarget,
     required JsonTableEditResult Function(String) replaceCurrent,
     required JsonTableEditResult Function(String) replaceAll,
+    required JsonReplacePreview Function(String) previewReplace,
     required JsonTableEditResult Function() duplicateSelected,
     required JsonTableEditResult Function() removeSelected,
     required void Function() selectAll,
@@ -1033,6 +1036,7 @@ final class JsonTableSession extends ChangeNotifier
     _selectTargetHandler = selectTarget;
     _replaceCurrentHandler = replaceCurrent;
     _replaceAllHandler = replaceAll;
+    _previewReplaceHandler = previewReplace;
     _duplicateSelectedRowsHandler = duplicateSelected;
     _removeSelectedRowsHandler = removeSelected;
     _selectAllDisplayedRowsHandler = selectAll;
@@ -1050,6 +1054,7 @@ final class JsonTableSession extends ChangeNotifier
       _selectTargetHandler = null;
       _replaceCurrentHandler = null;
       _replaceAllHandler = null;
+      _previewReplaceHandler = null;
       _duplicateSelectedRowsHandler = null;
       _removeSelectedRowsHandler = null;
       _selectAllDisplayedRowsHandler = null;
@@ -1105,6 +1110,17 @@ final class JsonTableSession extends ChangeNotifier
   JsonTableEditResult replaceAll(String replacement) =>
       _replaceAllHandler?.call(replacement) ??
       const JsonTableEditResult.failure(JsonTableEditFailure.notMounted);
+
+  /// What a find-and-replace of every match would change.
+  ///
+  /// Unlike [replaceAll], which changes nothing when one cell cannot be
+  /// replaced, applying the preview leaves such cells out.
+  @override
+  JsonReplacePreview previewReplaceAll(String replacement) =>
+      _previewReplaceHandler?.call(replacement) ??
+      emptyReplacePreview(
+        const JsonTableEditResult.failure(JsonTableEditFailure.notMounted),
+      );
 
   /// Duplicates every selected displayed row as one atomic edit (the
   /// selection bar's Duplicate action).
