@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
@@ -52,6 +53,7 @@ import 'chrome/json_editor_status_bar.dart';
 import 'chrome/json_save_shortcut.dart';
 import 'json_tree_slot_builders.dart';
 
+part 'json_code_auto_apply.dart';
 part 'json_code_editor.dart';
 part 'json_code_marks.dart';
 part 'json_code_pointer.dart';
@@ -605,6 +607,22 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   bool _lifecycleSuspended = false;
   int? _draftRevision;
   int? _draftLoadGeneration;
+
+  /// Waits for a pause in typing, see [JsonCodeOptions.autoApply].
+  Timer? _autoApplyTimer;
+
+  /// The draft that [_autoApply] could not apply, to try each text once.
+  String? _autoApplyRefused;
+
+  /// Whether the user has to fix or revert the draft, from the first text
+  /// that could not be applied until one is.
+  bool _autoApplyStuck = false;
+  final _appliedTexts = _AppliedTexts();
+
+  /// Puts the caret at the change instead of leaving it where it was.
+  bool _followingHistory = false;
+
+  bool get _autoApplies => widget.options.autoApply && !_locked && _editing;
   TextEditingValue _lastTextValue = TextEditingValue.empty;
 
   /// Whether the last observed draft value was an active IME composition.
@@ -718,6 +736,12 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       }
       return;
     }
+    if (oldWidget.options.autoApply != widget.options.autoApply && _editing) {
+      _autoApplyTimer?.cancel();
+      _autoApplyRefused = null;
+      _autoApplyStuck = false;
+      if (!_isPristine(_draftSource!)) _scheduleAutoApply();
+    }
     if (oldWidget.options.indentSpaces != widget.options.indentSpaces &&
         _editing &&
         _draftSource != null &&
@@ -755,6 +779,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _window.addListener(_onWindowChanged);
     _editorScroll.addListener(_onEditorScrolled);
     _editorHScroll.addListener(_onEditorHScrolled);
+    _focus.addListener(_onFocusChanged);
     _lastTextValue = _text.value;
     _observedValue = _text.value;
   }
@@ -1420,7 +1445,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       );
     }
     if (textChanged && (_error != null || _info != null)) {
-      _error = null;
+      // With auto apply, what refused the last text stays until a text is
+      // accepted: the notice would come and go with every pause.
+      if (!widget.options.autoApply) _error = null;
       _info = null;
     }
     JsonCodePerfCounters.time('saveDraft', _saveDraft);
@@ -1629,6 +1656,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _indexedDocument = null;
     if (!_locked) {
       _restoreOrStartDraft();
+      if (!_isPristine(_draftSource!)) _scheduleAutoApply();
     }
     _snapshotChromeState();
     _scheduleSessionStateNotify();
@@ -1773,6 +1801,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// framework tree is locked.
   void _saveDraft({bool notify = true}) {
     if (!_editing || _draftSource == null) {
+      _autoApplyTimer?.cancel();
       _session.setErrorMessage(_error);
       _saveView();
       return;
@@ -1783,6 +1812,22 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       'isPristine',
       () => !_isPristine(_draftSource!),
     );
+    if (widget.options.autoApply) {
+      if (diverged) {
+        if (notify) _scheduleAutoApply();
+      } else {
+        _autoApplyTimer?.cancel();
+        if (_autoApplyStuck) _error = null;
+        _autoApplyRefused = null;
+        _autoApplyStuck = false;
+        _appliedTexts.remember(_draftSource!, _text.value);
+      }
+    }
+    _session.draftAppliesItself =
+        notify &&
+        widget.options.autoApply &&
+        !_autoApplyStuck &&
+        identical(_draftSource, _doc.document);
     final syntax = _syntaxCache;
     final knownValid = syntax != null && identical(syntax.draft, _text.text)
         ? syntax.valid
@@ -1807,6 +1852,81 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         knownValid: knownValid,
       ),
     );
+  }
+
+  /// Applies the draft once typing pauses. A text that was refused waits
+  /// for the next change.
+  void _scheduleAutoApply() {
+    if (!_autoApplies || identical(_autoApplyRefused, _text.text)) return;
+    _autoApplyTimer?.cancel();
+    _autoApplyTimer = Timer(_autoApplyDelay(_text.text.length), _autoApply);
+  }
+
+  /// Applies a draft that differs from the document, without taking the
+  /// focus or moving the caret.
+  void _autoApply() {
+    _autoApplyTimer?.cancel();
+    final source = _draftSource;
+    if (!mounted || !_autoApplies || source == null) return;
+    if (!identical(source, _doc.document) || _isPristine(source)) return;
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      _scheduleAutoApply();
+      return;
+    }
+    _autoApplyRefused = _text.text;
+    if (!_isBlankDraft(_text.text) &&
+        _processDraft(automatic: true).succeeded) {
+      return;
+    }
+    setState(() => _autoApplyStuck = true);
+    _saveDraft();
+  }
+
+  /// Leaving the editor does not wait for the pause.
+  void _onFocusChanged() {
+    if (!_focus.hasFocus && (_autoApplyTimer?.isActive ?? false)) _autoApply();
+  }
+
+  /// Applies what was typed right before the pane went away, once the frame
+  /// that removes it is done.
+  void _autoApplyAfterUnmount() {
+    final source = _draftSource;
+    if (!(_autoApplyTimer?.isActive ?? false) || source == null) return;
+    _autoApplyTimer!.cancel();
+    final document = _doc;
+    final session = _session;
+    final value = _text.value;
+    final folds = _text.lines.collapsed.toList();
+    final scroll = session.scrollOffset;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (document.isDisposed || !identical(document.document, source)) return;
+      // A pane that took over applies the draft itself.
+      if (mounted) return _scheduleAutoApply();
+      if (session.isMounted) return;
+      final Object? decoded;
+      try {
+        decoded = decodeJson(value.text);
+      } on FormatException {
+        return;
+      }
+      final result = document.applyEdit(
+        _smallestEdit(source, source.toJson(exactNumbers: true), decoded),
+      );
+      if (!result.applied || session.isDisposed) return;
+      session.saveDraft(
+        value,
+        baseline: document.document,
+        baselineRevision: document.contentRevision,
+        baselineLoadGeneration: document.loadGeneration,
+        baselineDocumentOwner: document,
+        diverged: false,
+        error: null,
+        collapsedFolds: folds,
+        scrollOffset: scroll,
+        knownValid: true,
+      );
+    });
   }
 
   /// The fold state [_saveView] last recorded.
@@ -1965,7 +2085,10 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _lifecycleSuspended = true;
     final session = _sessionState;
     if (session != null) {
-      if (_document != null) _saveDraft(notify: false);
+      if (_document != null) {
+        _saveDraft(notify: false);
+        _autoApplyAfterUnmount();
+      }
       session.removeListener(_onSessionChanged);
       _sessionBinding?.release();
       _sessionBinding = null;
@@ -2026,6 +2149,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _replaceFocus.dispose();
     _focus.dispose();
     _copyTimer?.cancel();
+    _autoApplyTimer?.cancel();
     _chromeVersion.dispose();
     _searchVersion.dispose();
     _text.dispose();
@@ -2067,37 +2191,62 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// writes only; callers wrap it in [setState] when a rebuild is needed.
   void _startDraft() {
     final document = _doc.document;
-    final text = _prettyFor(document);
-    final folds = _foldsKeptFor(text);
+    final remembered = widget.options.autoApply
+        ? _appliedTexts[document]?.text
+        : null;
+    final text = remembered ?? _prettyFor(document);
+    final previous = _text.lines;
+    final sameLoad = _editing && _draftLoadGeneration == _doc.loadGeneration;
+    if (!sameLoad) _appliedTexts.clear();
+    final span = sameLoad && previous.source != text
+        ? _ChangedSpan.between(previous.source, text)
+        : null;
+    final selection = !sameLoad || !_text.selection.isValid
+        ? const TextSelection.collapsed(offset: 0)
+        : span == null
+        ? _text.selection
+        : _followingHistory
+        ? TextSelection.collapsed(offset: span.newEnd)
+        : span.mapSelection(_text.selection);
+    final folds = span == null ? _foldsKeptFor(text) : <int>[];
+    final foldsAfter = <int>[];
+    if (span != null) {
+      final firstChanged = previous.lineAt(span.start);
+      final lastChanged = previous.lineAt(span.oldEnd);
+      for (final line in previous.collapsed) {
+        if (line < firstChanged) folds.add(line);
+        if (line > lastChanged) foldsAfter.add(line - previous.starts.length);
+      }
+    }
     _draftSource = document;
     _draftRevision = _doc.contentRevision;
     _draftLoadGeneration = _doc.loadGeneration;
     _session.clearTypingHistory();
-    _syntaxCache = (
-      draft: text,
-      valid: true,
-      hasValue: false,
-      value: null,
-      errorOffset: null,
-      duplicateKeyOffset: null,
-    );
+    _syntaxCache = remembered != null
+        ? null
+        : (
+            draft: text,
+            valid: true,
+            hasValue: false,
+            value: null,
+            errorOffset: null,
+            duplicateKeyOffset: null,
+          );
     _pristineCache = (
       source: document,
       draft: text,
       indent: _codeIndent,
       result: true,
     );
-    _pristineSnapshotValid = true;
+    _pristineSnapshotValid = remembered == null;
     _modifiedValueLines.clear();
-    _setTextValue(
-      TextEditingValue(
-        text: text,
-        selection: const TextSelection.collapsed(offset: 0),
-      ),
-    );
-    _text.lines.clearCollapsed();
-    for (final line in _allowedFolds(folds)) {
-      _text.lines.collapse(line);
+    _setTextValue(TextEditingValue(text: text, selection: selection));
+    final lines = _text.lines..clearCollapsed();
+    for (final line in _allowedFolds([
+      ...folds,
+      for (final fromEnd in foldsAfter) lines.starts.length + fromEnd,
+    ])) {
+      lines.collapse(line);
     }
     _refreshSearchSilently();
   }
@@ -2232,22 +2381,27 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
 
   /// The document's marks in the text on screen.
   ///
-  /// `null` while the draft is not applied: its lines are not the lines of
+  /// `null` while a draft waits for Apply: its lines are not the lines of
   /// the document.
   _CodeMarks? _marks({bool evenIfEmpty = false}) {
     final index = _doc.core.markIndex;
     if (index.marks.isEmpty && !evenIfEmpty) return null;
     final lines = _text.lines;
     final cached = _marksCache;
-    if (cached != null &&
-        identical(cached.index, index) &&
-        identical(cached.source, lines.source)) {
-      return cached;
-    }
     if (_editing &&
         (!identical(_draftSource, _doc.document) ||
             !_isPristine(_doc.document))) {
-      return null;
+      // With auto apply the draft is ahead for a moment only, so the marks
+      // stay on their lines until they are up to date.
+      return evenIfEmpty || !widget.options.autoApply
+          ? null
+          : _marksCache = cached?.movedTo(lines);
+    }
+    if (cached != null &&
+        !cached.isMoved &&
+        identical(cached.index, index) &&
+        identical(cached.source, lines.source)) {
+      return cached;
     }
     return _marksCache = _CodeMarks.locate(index, lines);
   }
@@ -2399,7 +2553,11 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     return JsonCodeDraftResult.success(count: count);
   }
 
-  JsonCodeDraftResult _processDraft({bool? pretty, bool overwrite = false}) {
+  JsonCodeDraftResult _processDraft({
+    bool? pretty,
+    bool overwrite = false,
+    bool automatic = false,
+  }) {
     if (_document == null) {
       return const JsonCodeDraftResult.failure(JsonCodeDraftFailure.notMounted);
     }
@@ -2425,6 +2583,17 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       return const JsonCodeDraftResult.success();
     }
     final syntax = _syntaxFor(_text.text, needValue: true);
+    if (!syntax.valid && automatic) {
+      // Half-typed text is not JSON yet: the status bar says where it stops
+      // without a notice that moves the text under the caret. A notice that
+      // is there already stays, and follows the text.
+      if (_error != null || !widget.showStatusBar) {
+        setState(() => _error = _syntaxErrorMessage(strings));
+      }
+      return const JsonCodeDraftResult.failure(
+        JsonCodeDraftFailure.invalidJson,
+      );
+    }
     if (!syntax.valid) {
       final offset = (syntax.errorOffset ?? 0).clamp(0, _text.text.length);
       _text.selection = TextSelection.collapsed(offset: offset);
@@ -2483,6 +2652,12 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       result = doc.applyEdit(
         root == null
             ? JsonSetRootEdit(decoded)
+            : automatic
+            ? _smallestEdit(
+                doc.document,
+                _baselineValueFor(doc.document),
+                decoded,
+              )
             : JsonSetValueEdit(targetId: root.id, value: decoded),
       );
     } finally {
@@ -2514,10 +2689,11 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       _pristineCache = null;
       _pristineSnapshotValid = wasCanonical;
       _modifiedValueLines.clear();
+      _autoApplyStuck = false;
     });
     _session.clearTypingHistory();
     _saveDraft();
-    _focusEditor();
+    if (!automatic) _focusEditor();
     return JsonCodeDraftResult.success(count: 1, editResult: result);
   }
 
@@ -3158,6 +3334,21 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     _scrollToOffset(match.start);
   }
 
+  /// Scrolls to [offset] unless its line is on screen.
+  void _revealIfHidden(int offset) {
+    if (_editorScroll.hasClients && offset >= 0) {
+      final position = _editorScroll.position;
+      final y =
+          _text.lines.displayIndexOf(_text.lines.lineAt(offset)) *
+          _codeLineHeight;
+      if (y >= position.pixels &&
+          y + _codeLineHeight <= position.pixels + position.viewportDimension) {
+        return;
+      }
+    }
+    _scrollToOffset(math.max(0, offset));
+  }
+
   void _scrollToOffset(int offset) {
     final line = _text.lines.lineAt(offset);
     final display = _text.lines.displayIndexOf(line);
@@ -3246,6 +3437,8 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
   /// back.
   JsonCodeDraftResult _undoFromSession({required bool typingOnly}) {
     if (_locked) return _lockedFailure();
+    // What was just typed is one step too.
+    if (!typingOnly && (_autoApplyTimer?.isActive ?? false)) _autoApply();
     if (_editing) {
       if (_canUndoTyping) {
         _undoTyping();
@@ -3267,12 +3460,26 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         JsonCodeDraftFailure.nothingToUndo,
       );
     }
-    if (!_doc.undo()) {
+    if (!_followHistory(_doc.undo)) {
       return const JsonCodeDraftResult.failure(
         JsonCodeDraftFailure.nothingToUndo,
       );
     }
     return const JsonCodeDraftResult.success(count: 1);
+  }
+
+  /// Runs [step] of the document history and shows where it changed the
+  /// text.
+  bool _followHistory(bool Function() step) {
+    _followingHistory = true;
+    final bool moved;
+    try {
+      moved = step();
+    } finally {
+      _followingHistory = false;
+    }
+    if (moved && _editing) _revealIfHidden(_text.selection.extentOffset);
+    return moved;
   }
 
   /// Shared redo command, mirroring [_undoFromSession].
@@ -3299,7 +3506,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         JsonCodeDraftFailure.nothingToRedo,
       );
     }
-    if (!_doc.redo()) {
+    if (!_followHistory(_doc.redo)) {
       return const JsonCodeDraftResult.failure(
         JsonCodeDraftFailure.nothingToRedo,
       );
@@ -3534,22 +3741,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
         ),
       ],
       if (_editing) ...[
-        if (!_isPristine(_draftSource!) || stale) ...[
-          JsonEditorCommand(
-            id: 'revert',
-            label: strings.revert,
-            icon: Icons.close_rounded,
-            onInvoke: _session.revert,
-          ),
-          JsonEditorCommand(
-            id: 'apply',
-            label: strings.edit.apply,
-            icon: Icons.check_rounded,
-            primary: true,
-            enabled: !stale && !freshLoad,
-            onInvoke: _session.apply,
-          ),
-        ],
+        if (_showsDraftCommands(stale)) ..._draftCommands(strings, stale),
       ],
     ];
     final details = JsonEditorToolbarDetails(
@@ -3563,7 +3755,9 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       markClean: doc.markClean,
       // Saving while a draft is pending would persist a document that
       // differs from the text on screen: Apply or Revert comes first.
-      onSave: _editing && (_session.isDiverged || stale)
+      onSave:
+          _editing &&
+              (_session.isDiverged && !widget.options.autoApply || stale)
           ? null
           : jsonEditorSaveHandler(
               doc,
@@ -3584,6 +3778,43 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     return builder(context, details, defaultToolbar);
   }
 
+  /// Whether the user has a decision to make about the draft.
+  bool _showsDraftCommands(bool stale) =>
+      _editing &&
+      (stale ||
+          !_isPristine(_draftSource!) &&
+              (!widget.options.autoApply || _autoApplyStuck));
+
+  /// Revert, and what brings the draft into the document.
+  List<JsonEditorCommand> _draftCommands(
+    JsonEditorStrings strings,
+    bool stale,
+  ) => [
+    JsonEditorCommand(
+      id: 'revert',
+      label: strings.revert,
+      icon: Icons.close_rounded,
+      onInvoke: _session.revert,
+    ),
+    if (!widget.options.autoApply)
+      JsonEditorCommand(
+        id: 'apply',
+        label: strings.edit.apply,
+        icon: Icons.check_rounded,
+        primary: true,
+        enabled: !stale && _draftLoadGeneration == _doc.loadGeneration,
+        onInvoke: _session.apply,
+      )
+    else if (!stale && !_draftIsValidJson && _error == null)
+      JsonEditorCommand(
+        id: 'repair',
+        label: strings.repair,
+        icon: Icons.auto_fix_high_rounded,
+        primary: true,
+        onInvoke: _session.repair,
+      ),
+  ];
+
   /// Compact commit/discard strip shown in place of the toolbar when
   /// [JsonCode.showToolbar] is false but the draft diverges (or is stale):
   /// only Revert and Apply, with the same enablement and strings as the
@@ -3597,10 +3828,6 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
     JsonEditorStyle style,
     bool stale,
   ) {
-    final doc = _doc;
-    final freshLoad =
-        _draftLoadGeneration != null &&
-        doc.loadGeneration != _draftLoadGeneration;
     final diverged =
         _editing && _draftSource != null && !_isPristine(_draftSource!);
     return JsonEditorToolbar(
@@ -3610,22 +3837,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
       canRedo: false,
       isDirty: false,
       statusMessage: diverged ? strings.pendingDraft : null,
-      commands: [
-        JsonEditorCommand(
-          id: 'revert',
-          label: strings.revert,
-          icon: Icons.close_rounded,
-          onInvoke: _session.revert,
-        ),
-        JsonEditorCommand(
-          id: 'apply',
-          label: strings.edit.apply,
-          icon: Icons.check_rounded,
-          primary: true,
-          enabled: !stale && !freshLoad,
-          onInvoke: _session.apply,
-        ),
-      ],
+      commands: _draftCommands(strings, stale),
       style: style,
       strings: strings,
       narrowLayoutBreakpoint: widget.narrowLayoutBreakpoint,
@@ -3879,8 +4091,6 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
           _window.theme = style;
           if (!_editing) _syncReadOnlyText(document);
           final stale = _editing && _draftSource != document;
-          final diverged =
-              _editing && _draftSource != null && !_isPristine(_draftSource!);
           final error = stale ? strings.draftOutdated : _error;
           final freshLoad =
               _draftLoadGeneration != null &&
@@ -3902,7 +4112,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                 children: [
                   if (widget.showToolbar)
                     _toolbar(context, strings, style, stale)
-                  else if (_editing && !_locked && (stale || diverged))
+                  else if (!_locked && _showsDraftCommands(stale))
                     _commitStrip(context, strings, style, stale),
                   if (widget.showSearchBar && _session.searchVisible)
                     Builder(

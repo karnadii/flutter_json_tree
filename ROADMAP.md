@@ -181,7 +181,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
 3. ✅ Extend JSONPath with filters, slices, and unions.
 4. ✅ Transform with a preview: filter, sort by a nested field, and pick
    fields, applied as one undoable edit.
-5. ⬜ Optional live editing in Code, without an Apply step.
+5. ✅ Optional live editing in Code, without an Apply step.
 
 ## 0.10.0 — Data workflows and large objects
 

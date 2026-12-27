@@ -556,6 +556,10 @@ final class JsonDocumentController extends ChangeNotifier {
   /// Returns the node with [id], or `null` when it no longer exists.
   JsonNode? nodeById(JsonNodeId id) => _core.nodeById(id);
 
+  /// Whether [dispose] ran, for panes that finish work after a frame.
+  @internal
+  bool get isDisposed => _disposed;
+
   @override
   void dispose() {
     _disposed = true;

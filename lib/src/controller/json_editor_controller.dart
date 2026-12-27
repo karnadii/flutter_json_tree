@@ -24,7 +24,8 @@ import 'json_tree_session.dart';
 /// property. The mounted `JsonEditor` registers a transition guard while an
 /// editor with a possibly-invalid draft is active; a refused request keeps
 /// the current mode, field text, focus, and error untouched. Leaving Code
-/// mode never applies or discards its draft.
+/// mode never discards its draft, and applies it only with
+/// `JsonCodeOptions.autoApply`.
 final class JsonEditorController extends ChangeNotifier {
   /// Creates an editor controller for [document] starting in
   /// [initialMode] (Tree by default).
@@ -110,7 +111,9 @@ final class JsonEditorController extends ChangeNotifier {
   ValueListenable<bool> get pendingCodeDraftListenable => _pendingCodeDraft;
 
   void _onCodeSessionChanged() {
-    final next = _codeSession?.isDiverged ?? false;
+    final session = _codeSession;
+    final next =
+        session != null && session.isDiverged && !session.draftAppliesItself;
     if (next == _pendingCodeDraft.value) return;
     _pendingCodeDraft.value = next;
     notifyListeners();

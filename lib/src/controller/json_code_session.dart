@@ -432,6 +432,11 @@ final class JsonCodeSession extends ChangeNotifier
   /// and when no draft exists.
   bool get isDiverged => _isDiverged;
 
+  /// Whether the pane is about to apply the draft by itself, so nothing
+  /// waits for the user.
+  @internal
+  bool draftAppliesItself = false;
+
   /// Bounded reversible typing edits, oldest first.
   ///
   /// Each entry keeps only its changed range (see [_TypingEdit]); the redo

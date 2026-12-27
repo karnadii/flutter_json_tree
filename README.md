@@ -74,6 +74,8 @@ Several editors can show one document, for example a tree beside its code. Give 
 
 ![Two editors over one document](screenshots/two-panels.png)
 
+Code normally keeps typing as a draft until the user presses Apply. With `JsonCodeOptions(autoApply: true)` it reaches the document after a short pause, so the views beside it follow along.
+
 ## Opening text that may be broken
 
 `editor.openText(text)` loads valid JSON. Anything else opens in Code, where the user can fix it by hand or press Repair:

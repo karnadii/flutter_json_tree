@@ -48,6 +48,7 @@ class ExampleConfig {
     this.codeTabIndents = false,
     this.codeLineNumbers = true,
     this.codeFolding = true,
+    this.codeAutoApply = false,
     this.flattenNested = true,
     this.enableTableRowSelection = true,
     this.tableColumnWidth = 160,
@@ -185,6 +186,9 @@ class ExampleConfig {
   /// Whether objects and arrays can be folded in Code.
   final bool codeFolding;
 
+  /// Whether typing in Code reaches the document without Apply.
+  final bool codeAutoApply;
+
   /// Width of each Table column in logical pixels.
   final double tableColumnWidth;
 
@@ -247,6 +251,7 @@ class ExampleConfig {
     bool? codeTabIndents,
     bool? codeLineNumbers,
     bool? codeFolding,
+    bool? codeAutoApply,
     bool? enableTableRowSelection,
     double? tableColumnWidth,
     bool? flattenNested,
@@ -296,6 +301,7 @@ class ExampleConfig {
       codeTabIndents: codeTabIndents ?? this.codeTabIndents,
       codeLineNumbers: codeLineNumbers ?? this.codeLineNumbers,
       codeFolding: codeFolding ?? this.codeFolding,
+      codeAutoApply: codeAutoApply ?? this.codeAutoApply,
       tableColumnWidth: tableColumnWidth ?? this.tableColumnWidth,
       enableTableRowSelection:
           enableTableRowSelection ?? this.enableTableRowSelection,
@@ -661,6 +667,13 @@ class ControlsPanel extends StatelessWidget {
                   'Fold objects and arrays from the gutter or the toolbar',
                   config.codeFolding,
                   (v) => onConfigChanged(config.copyWith(codeFolding: v)),
+                ),
+                _switchRow(
+                  context,
+                  'Apply while typing',
+                  'Changes reach the document after a short pause',
+                  config.codeAutoApply,
+                  (v) => onConfigChanged(config.copyWith(codeAutoApply: v)),
                 ),
                 _switchRow(
                   context,

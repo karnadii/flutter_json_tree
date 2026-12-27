@@ -14,6 +14,8 @@
 - **Transform** filters, sorts, and reshapes an array or object as one step that can be undone. Editable Tree and Table have it in the toolbar, and Tree in the row menu. The window builds the filter from conditions or as JSONPath, sorts by any field, also a nested one, keeps the fields you choose, and shows the result before you apply it.
   - `JsonTransform` with `JsonDocumentController.transform(id, transform)` does the same from code, and `showJsonTransformDialog` opens the window from your own button.
   - `JsonEditAction.transform` lets `canEdit` refuse it. A `switch` over `JsonEditAction` needs the new case. New icon `JsonEditorIcons.transform` and labels in `JsonEditorEditStrings`.
+- **Code can apply while the user types**: `JsonCodeOptions(autoApply: true)`. After a short pause, or when the user leaves the editor, the change reaches the document, so a Tree beside it follows. Only the value that changed is edited. Each pause is one undo step, which also brings back the text as it was typed. Text that is not valid JSON waits with Revert and Repair in the toolbar.
+- When Code follows an edit made elsewhere, the caret stays at its place in the text and folds stay closed. Before, the caret went to the start and every fold opened.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
 - The default error page names the place in the text and leaves out exception names.

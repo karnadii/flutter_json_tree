@@ -594,6 +594,7 @@ class _JsonTreeShowcasePageState extends State<JsonTreeShowcasePage> {
                     tabIndents: _config.codeTabIndents,
                     showLineNumbers: _config.codeLineNumbers,
                     enableFolding: _config.codeFolding,
+                    autoApply: _config.codeAutoApply,
                   ),
                   tableOptions: JsonTableOptions(
                     flattenNested: _config.flattenNested,

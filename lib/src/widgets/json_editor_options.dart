@@ -457,6 +457,7 @@ final class JsonCodeOptions {
     this.tabIndents = false,
     this.showLineNumbers = true,
     this.enableFolding = true,
+    this.autoApply = false,
   }) : assert(indentSpaces > 0, 'indentSpaces must be positive');
 
   /// Number of literal spaces per indent level when pretty-printing.
@@ -505,6 +506,16 @@ final class JsonCodeOptions {
   /// off too, the text starts at the edge of the pane.
   final bool enableFolding;
 
+  /// Whether typing reaches the document by itself, after a short pause.
+  ///
+  /// Defaults to `false`: the user applies a finished draft with Apply or
+  /// `Ctrl`/`Cmd`+`Enter`. With `true` there is no Apply step, so a Tree or
+  /// Table on the same document follows while the user types. Each pause is
+  /// one step for undo, which also brings back the text as it was typed.
+  /// Text that is not valid JSON, or that the validator refuses, waits in
+  /// the editor until it is fixed or reverted.
+  final bool autoApply;
+
   /// Indentation string for [indentSpaces].
   String get indent => ' ' * indentSpaces;
 
@@ -520,6 +531,7 @@ final class JsonCodeOptions {
     bool? tabIndents,
     bool? showLineNumbers,
     bool? enableFolding,
+    bool? autoApply,
   }) => JsonCodeOptions(
     indentSpaces: indentSpaces ?? this.indentSpaces,
     showIndentGuides: showIndentGuides ?? this.showIndentGuides,
@@ -528,6 +540,7 @@ final class JsonCodeOptions {
     tabIndents: tabIndents ?? this.tabIndents,
     showLineNumbers: showLineNumbers ?? this.showLineNumbers,
     enableFolding: enableFolding ?? this.enableFolding,
+    autoApply: autoApply ?? this.autoApply,
   );
 
   @override
@@ -540,7 +553,8 @@ final class JsonCodeOptions {
           autoIndent == other.autoIndent &&
           tabIndents == other.tabIndents &&
           showLineNumbers == other.showLineNumbers &&
-          enableFolding == other.enableFolding;
+          enableFolding == other.enableFolding &&
+          autoApply == other.autoApply;
 
   @override
   int get hashCode => Object.hash(
@@ -551,6 +565,7 @@ final class JsonCodeOptions {
     tabIndents,
     showLineNumbers,
     enableFolding,
+    autoApply,
   );
 }
 

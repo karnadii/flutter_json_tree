@@ -357,6 +357,7 @@ class _PanelView extends StatelessWidget {
           readOnly: false,
           style: style,
           showModeToggle: false,
+          codeOptions: const JsonCodeOptions(autoApply: true),
           onSave: onSave,
         ),
       ),
