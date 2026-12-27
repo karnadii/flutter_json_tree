@@ -33,6 +33,9 @@ typedef JsonDurationFormatResolver = JsonDurationFormat? Function(
   JsonNode node,
 );
 
+/// Tells how a string refers to another node, or `null` when it does not.
+typedef JsonReferenceFormatResolver = JsonPathFormat? Function(JsonNode node);
+
 /// How a tree row handles content wider than the viewport.
 enum JsonTreeValueOverflow {
   /// Clips long content with an ellipsis at the viewport edge.
@@ -77,6 +80,7 @@ final class JsonTreeOptions {
     this.showColorSwatches = true,
     this.showDateTimeIcons = true,
     this.durationFormat,
+    this.referenceFormat,
     this.enableContextMenu = true,
     this.contextMenuBuilder,
     this.onLinkTap,
@@ -182,6 +186,22 @@ final class JsonTreeOptions {
   ///
   /// Text such as `PT1H30M` needs no format.
   final JsonDurationFormatResolver? durationFormat;
+
+  /// Tells which strings are references to another node of the document, and
+  /// how they are written.
+  ///
+  /// They get a link icon. It opens a window to pick another node, or goes to
+  /// the node when the view is read-only. Both are in the menu too.
+  ///
+  /// When omitted, these are the strings that start with `#/`, and an empty
+  /// `$ref`. Return `null` for every string that is no reference; `(_) => null`
+  /// turns references off:
+  ///
+  /// ```dart
+  /// referenceFormat: (node) =>
+  ///     node.key == 'target' ? JsonPathFormat.jsonPath : null,
+  /// ```
+  final JsonReferenceFormatResolver? referenceFormat;
 
   /// Whether context menus are enabled.
   final bool enableContextMenu;
@@ -296,6 +316,7 @@ final class JsonTreeOptions {
     bool? showColorSwatches,
     bool? showDateTimeIcons,
     ValueGetter<JsonDurationFormatResolver?>? durationFormat,
+    ValueGetter<JsonReferenceFormatResolver?>? referenceFormat,
     bool? enableContextMenu,
     ValueGetter<JsonTreeContextMenuBuilder?>? contextMenuBuilder,
     ValueGetter<ValueChanged<String>?>? onLinkTap,
@@ -343,6 +364,9 @@ final class JsonTreeOptions {
       durationFormat: durationFormat == null
           ? this.durationFormat
           : durationFormat(),
+      referenceFormat: referenceFormat == null
+          ? this.referenceFormat
+          : referenceFormat(),
       enableContextMenu: enableContextMenu ?? this.enableContextMenu,
       contextMenuBuilder: contextMenuBuilder == null
           ? this.contextMenuBuilder
@@ -403,6 +427,7 @@ final class JsonTreeOptions {
           showColorSwatches == other.showColorSwatches &&
           showDateTimeIcons == other.showDateTimeIcons &&
           durationFormat == other.durationFormat &&
+          referenceFormat == other.referenceFormat &&
           enableContextMenu == other.enableContextMenu &&
           contextMenuBuilder == other.contextMenuBuilder &&
           onLinkTap == other.onLinkTap &&
@@ -444,6 +469,7 @@ final class JsonTreeOptions {
     showColorSwatches,
     showDateTimeIcons,
     durationFormat,
+    referenceFormat,
     enableContextMenu,
     contextMenuBuilder,
     onLinkTap,
@@ -618,6 +644,7 @@ final class JsonTableOptions {
     this.showColorSwatches = true,
     this.showDateTimeIcons = true,
     this.durationFormat,
+    this.referenceFormat,
     this.valueTyping = JsonValueTyping.preserve,
     @Deprecated('Use JsonTable.onJsonCopied. Will be removed in 1.0.0.')
     this.onCopyValue,
@@ -718,6 +745,22 @@ final class JsonTableOptions {
   /// Text such as `PT1H30M` needs no format.
   final JsonDurationFormatResolver? durationFormat;
 
+  /// Tells which strings are references to another node of the document, and
+  /// how they are written.
+  ///
+  /// They get a link icon. It opens a window to pick another node, or goes to
+  /// the node when the view is read-only. Both are in the menu too.
+  ///
+  /// When omitted, these are the strings that start with `#/`, and an empty
+  /// `$ref`. Return `null` for every string that is no reference; `(_) => null`
+  /// turns references off:
+  ///
+  /// ```dart
+  /// referenceFormat: (node) =>
+  ///     node.key == 'target' ? JsonPathFormat.jsonPath : null,
+  /// ```
+  final JsonReferenceFormatResolver? referenceFormat;
+
   /// How to interpret primitive cell input. New properties always infer.
   final JsonValueTyping valueTyping;
 
@@ -773,6 +816,7 @@ final class JsonTableOptions {
     bool? showColorSwatches,
     bool? showDateTimeIcons,
     ValueGetter<JsonDurationFormatResolver?>? durationFormat,
+    ValueGetter<JsonReferenceFormatResolver?>? referenceFormat,
     JsonValueTyping? valueTyping,
     @Deprecated('Use JsonTable.onJsonCopied. Will be removed in 1.0.0.')
     ValueGetter<ValueChanged<JsonNode>?>? onCopyValue,
@@ -799,6 +843,9 @@ final class JsonTableOptions {
       durationFormat: durationFormat == null
           ? this.durationFormat
           : durationFormat(),
+      referenceFormat: referenceFormat == null
+          ? this.referenceFormat
+          : referenceFormat(),
       valueTyping: valueTyping ?? this.valueTyping,
       onCopyValue: onCopyValue == null ? this.onCopyValue : onCopyValue(),
       onCopyPath: onCopyPath == null ? this.onCopyPath : onCopyPath(),
@@ -826,6 +873,7 @@ final class JsonTableOptions {
           showColorSwatches == other.showColorSwatches &&
           showDateTimeIcons == other.showDateTimeIcons &&
           durationFormat == other.durationFormat &&
+          referenceFormat == other.referenceFormat &&
           valueTyping == other.valueTyping &&
           onCopyValue == other.onCopyValue &&
           onCopyPath == other.onCopyPath &&
@@ -848,6 +896,7 @@ final class JsonTableOptions {
     showColorSwatches,
     showDateTimeIcons,
     durationFormat,
+    referenceFormat,
     valueTyping,
     onCopyValue,
     onCopyPath,

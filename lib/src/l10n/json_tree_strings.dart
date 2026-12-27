@@ -141,6 +141,10 @@ class JsonEditorStrings {
     this.columnWider = 'Make the column wider',
     this.columnNarrower = 'Make the column narrower',
     this.columnFit = 'Fit the column to its content',
+    this.copyPathAsJsonPointer = 'Copy path (JSON Pointer)',
+    this.copyPathAsJsonPointerFragment = 'Copy path (#/ JSON Pointer)',
+    this.goToReference = 'Go to reference',
+    this.referenceNotFound = 'Nothing is at this reference',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -524,6 +528,18 @@ class JsonEditorStrings {
   /// Screen reader action on a table header.
   final String columnFit;
 
+  /// Copies the path as a JSON Pointer.
+  final String copyPathAsJsonPointer;
+
+  /// Copies the path as a JSON Pointer that starts with `#`.
+  final String copyPathAsJsonPointerFragment;
+
+  /// Shows the node that a reference such as `#/users/0` names.
+  final String goToReference;
+
+  /// Shown when a reference names no node.
+  final String referenceNotFound;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -768,6 +784,10 @@ class JsonEditorStrings {
     String? columnWider,
     String? columnNarrower,
     String? columnFit,
+    String? copyPathAsJsonPointer,
+    String? copyPathAsJsonPointerFragment,
+    String? goToReference,
+    String? referenceNotFound,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -905,6 +925,12 @@ class JsonEditorStrings {
       columnWider: columnWider ?? this.columnWider,
       columnNarrower: columnNarrower ?? this.columnNarrower,
       columnFit: columnFit ?? this.columnFit,
+      copyPathAsJsonPointer:
+          copyPathAsJsonPointer ?? this.copyPathAsJsonPointer,
+      copyPathAsJsonPointerFragment:
+          copyPathAsJsonPointerFragment ?? this.copyPathAsJsonPointerFragment,
+      goToReference: goToReference ?? this.goToReference,
+      referenceNotFound: referenceNotFound ?? this.referenceNotFound,
       edit: edit ?? this.edit,
     );
   }
@@ -1037,6 +1063,11 @@ class JsonEditorStrings {
           columnWider == other.columnWider &&
           columnNarrower == other.columnNarrower &&
           columnFit == other.columnFit &&
+          copyPathAsJsonPointer == other.copyPathAsJsonPointer &&
+          copyPathAsJsonPointerFragment ==
+              other.copyPathAsJsonPointerFragment &&
+          goToReference == other.goToReference &&
+          referenceNotFound == other.referenceNotFound &&
           edit == other.edit;
 
   @override
@@ -1165,6 +1196,10 @@ class JsonEditorStrings {
     columnWider,
     columnNarrower,
     columnFit,
+    copyPathAsJsonPointer,
+    copyPathAsJsonPointerFragment,
+    goToReference,
+    referenceNotFound,
     edit,
   ]);
 }

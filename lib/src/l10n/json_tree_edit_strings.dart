@@ -166,6 +166,8 @@ class JsonEditorEditStrings {
     this.durationTooLong = 'Too long for a number',
     this.increaseTemplate = 'Increase {name}',
     this.decreaseTemplate = 'Decrease {name}',
+    this.pickReference = 'Pick reference',
+    this.pickReferenceHint = 'Search or tap to choose',
   });
 
   /// Menu label for editing a node.
@@ -621,6 +623,12 @@ class JsonEditorEditStrings {
   /// Tooltip of the button that counts a field down, using `{name}`.
   final String decreaseTemplate;
 
+  /// Tooltip and window title of the reference picker.
+  final String pickReference;
+
+  /// Shown in the reference picker before a node is chosen.
+  final String pickReferenceHint;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -882,6 +890,8 @@ class JsonEditorEditStrings {
     String? durationTooLong,
     String? increaseTemplate,
     String? decreaseTemplate,
+    String? pickReference,
+    String? pickReferenceHint,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -1050,6 +1060,8 @@ class JsonEditorEditStrings {
       durationTooLong: durationTooLong ?? this.durationTooLong,
       increaseTemplate: increaseTemplate ?? this.increaseTemplate,
       decreaseTemplate: decreaseTemplate ?? this.decreaseTemplate,
+      pickReference: pickReference ?? this.pickReference,
+      pickReferenceHint: pickReferenceHint ?? this.pickReferenceHint,
     );
   }
 
@@ -1207,6 +1219,8 @@ class JsonEditorEditStrings {
           durationTooLong == other.durationTooLong &&
           increaseTemplate == other.increaseTemplate &&
           decreaseTemplate == other.decreaseTemplate &&
+          pickReference == other.pickReference &&
+          pickReferenceHint == other.pickReferenceHint &&
           allowedValues == other.allowedValues;
 
   @override
@@ -1361,5 +1375,7 @@ class JsonEditorEditStrings {
     durationTooLong,
     increaseTemplate,
     decreaseTemplate,
+    pickReference,
+    pickReferenceHint,
   ]);
 }

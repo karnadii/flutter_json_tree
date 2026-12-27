@@ -190,7 +190,7 @@ Fixes found in a review of the API and every view before 1.0. Compatible with
    columns.
 3. ✅ Preview what a find-and-replace will change before applying it.
 4. ✅ Add a duration picker with explicit storage units or ISO 8601 output.
-5. ⬜ Add a reference picker that inserts a JSON Pointer or JSONPath to a node.
+5. ✅ Add a reference picker that inserts a JSON Pointer or JSONPath to a node.
 6. ⬜ Add optional pages for very large objects in Tree. Search and path
    reveal should open the page containing the match, and edits and selections
    should keep using stable node ids across pages.

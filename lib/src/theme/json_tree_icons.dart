@@ -55,6 +55,8 @@ final class JsonEditorIcons {
     this.colorPicker = Icons.color_lens_rounded,
     this.dateTimePicker = Icons.event_rounded,
     this.durationPicker = Icons.timer_outlined,
+    this.referencePicker = Icons.link_rounded,
+    this.goToReference = Icons.arrow_outward_rounded,
     this.sort = Icons.sort_by_alpha_rounded,
     this.transform = Icons.tune_rounded,
     this.csv = Icons.grid_on_rounded,
@@ -213,6 +215,12 @@ final class JsonEditorIcons {
   /// Icon of a duration, which opens the duration picker.
   final IconData durationPicker;
 
+  /// Icon of a reference to another node, which opens the reference picker.
+  final IconData referencePicker;
+
+  /// Shows the node that a reference names.
+  final IconData goToReference;
+
   /// Icon for sorting a collection's children.
   final IconData sort;
 
@@ -294,6 +302,8 @@ final class JsonEditorIcons {
     IconData? colorPicker,
     IconData? dateTimePicker,
     IconData? durationPicker,
+    IconData? referencePicker,
+    IconData? goToReference,
     IconData? sort,
     IconData? transform,
     IconData? csv,
@@ -355,6 +365,8 @@ final class JsonEditorIcons {
       colorPicker: colorPicker ?? this.colorPicker,
       dateTimePicker: dateTimePicker ?? this.dateTimePicker,
       durationPicker: durationPicker ?? this.durationPicker,
+      referencePicker: referencePicker ?? this.referencePicker,
+      goToReference: goToReference ?? this.goToReference,
       sort: sort ?? this.sort,
       transform: transform ?? this.transform,
       csv: csv ?? this.csv,
@@ -420,6 +432,8 @@ final class JsonEditorIcons {
           colorPicker == other.colorPicker &&
           dateTimePicker == other.dateTimePicker &&
           durationPicker == other.durationPicker &&
+          referencePicker == other.referencePicker &&
+          goToReference == other.goToReference &&
           sort == other.sort &&
           transform == other.transform &&
           csv == other.csv &&
@@ -481,6 +495,8 @@ final class JsonEditorIcons {
     colorPicker,
     dateTimePicker,
     durationPicker,
+    referencePicker,
+    goToReference,
     sort,
     transform,
     csv,

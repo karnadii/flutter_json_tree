@@ -1601,7 +1601,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       _rowTextContext = null;
       rowContent = customContent;
     } else if (spanDetails != null && _showsEmptyStringAffordance(node)) {
-      rowContent = _buildEmptyStringAffordance(spanDetails.keySpans);
+      rowContent = _buildEmptyStringAffordance(
+        spanDetails.keySpans,
+        leading: valueDisplay?.leading,
+      );
     } else {
       final List<InlineSpan> rowSpans =
           spanDetails?.spans ??
@@ -2103,7 +2106,10 @@ class _JsonTreeRowState extends State<JsonTreeRow>
 
   /// Renders an empty string as a muted dashed-box `""` chip that starts
   /// editing when tapped, so empty strings are easy to spot.
-  Widget _buildEmptyStringAffordance(List<InlineSpan> keySpans) {
+  Widget _buildEmptyStringAffordance(
+    List<InlineSpan> keySpans, {
+    InlineSpan? leading,
+  }) {
     final foreground =
         widget.style.palette.foreground ?? widget.style.palette.bracket;
     final muted = foreground.withValues(alpha: 0.45);
@@ -2111,6 +2117,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       TextSpan(
         children: [
           ...keySpans,
+          ?leading,
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
             child: GestureDetector(
@@ -2243,7 +2250,8 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         _hitsRange(
           (
             start: details.keyPrefixEndOffset,
-            end: details.keyPrefixEndOffset + 1,
+            // The chip, and an icon before it.
+            end: details.keyPrefixEndOffset + 2,
           ),
           local,
           renderObject,

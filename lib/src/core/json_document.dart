@@ -13,6 +13,7 @@ import 'json_number.dart';
 import 'json_parser.dart';
 import 'json_path.dart';
 import 'json_path_format.dart';
+import 'json_pointer.dart';
 
 /// An immutable parsed JSON document.
 ///
@@ -255,6 +256,26 @@ final class JsonDocument {
     }
   }
 
+  /// Returns the node that a JSON Pointer (RFC 6901) names, or `null` when
+  /// there is none or [pointer] is not valid.
+  ///
+  /// Reads `/users/0/name` and the form in a `$ref`, `#/users/0/name`. An
+  /// empty pointer and `#` are the [root].
+  JsonNode? nodeAtPointer(String pointer) {
+    final segments = parseJsonPointer(pointer);
+    var node = root;
+    if (segments == null) return null;
+    for (final segment in segments) {
+      if (node == null) return null;
+      final Object? child = _isArrayLike(node)
+          ? jsonPointerIndex(segment)
+          : segment;
+      if (child == null) return null;
+      node = _childAt(node, child);
+    }
+    return node;
+  }
+
   /// Returns the node at [path], or `null` when any segment does not resolve.
   ///
   /// Each segment is either a [String] object key or an [int] array index,
@@ -267,51 +288,42 @@ final class JsonDocument {
   /// returns `null`.
   JsonNode? nodeAtPath(Iterable<Object> path) {
     var current = root;
-    if (current == null) return null;
     for (final segment in path) {
-      final node = current;
-      if (node == null) return null;
-      if (segment is String) {
-        final objectLike =
-            node.isObject ||
-            (node.kind == JsonNodeKind.string &&
-                node.hasNestedJson &&
-                nestedStringOriginIsObject(node));
-        if (!objectLike) return null;
-        JsonNode? found;
-        for (final child in childrenOf(node)) {
-          if (child.key == segment) {
-            found = child;
-            break;
-          }
-        }
-        if (found == null) return null;
-        current = found;
-      } else if (segment is int) {
-        final arrayLike =
-            node.isArray ||
-            (node.kind == JsonNodeKind.string &&
-                node.hasNestedJson &&
-                !nestedStringOriginIsObject(node));
-        if (!arrayLike || segment < 0 || segment >= node.childCount) {
-          return null;
-        }
-        JsonNode? found;
-        var index = 0;
-        for (final child in childrenOf(node)) {
-          if (index++ == segment) {
-            found = child;
-            break;
-          }
-        }
-        if (found == null) return null;
-        current = found;
-      } else {
-        return null;
-      }
+      if (current == null) return null;
+      current = _childAt(current, segment);
     }
     return current;
   }
+
+  /// The child of [node] with the key or index [segment], or `null`.
+  JsonNode? _childAt(JsonNode node, Object segment) {
+    if (segment is String) {
+      if (!_isObjectLike(node)) return null;
+      for (final child in childrenOf(node)) {
+        if (child.key == segment) return child;
+      }
+    } else if (segment is int) {
+      if (!_isArrayLike(node) || segment < 0 || segment >= node.childCount) {
+        return null;
+      }
+      return childrenOf(node).elementAtOrNull(segment);
+    }
+    return null;
+  }
+
+  /// Whether [node] is an object, also one parsed from a string.
+  bool _isObjectLike(JsonNode node) =>
+      node.isObject ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          nestedStringOriginIsObject(node));
+
+  /// Whether [node] is an array, also one parsed from a string.
+  bool _isArrayLike(JsonNode node) =>
+      node.isArray ||
+      (node.kind == JsonNodeKind.string &&
+          node.hasNestedJson &&
+          !nestedStringOriginIsObject(node));
 
   /// Whether [node] lies inside the subtree rooted at [ancestor].
   ///
@@ -842,6 +854,9 @@ final class JsonDocument {
   ///   root is [javaScriptRoot] (default `data`).
   /// - [JsonPathFormat.jq] produces `.users[0].name` and `."first name"`.
   ///   The root is `.`.
+  /// - [JsonPathFormat.jsonPointer] produces `/users/0/name`, and
+  ///   [JsonPathFormat.jsonPointerFragment] `#/users/0/name`. The root is an
+  ///   empty string or `#`.
   String formatPath(
     JsonNode node, {
     JsonPathFormat format = JsonPathFormat.jsonPath,
@@ -878,6 +893,11 @@ final class JsonDocument {
           _writeJqSegment(buffer, segments[i]);
         }
         if (buffer.isEmpty) buffer.write('.');
+      case JsonPathFormat.jsonPointer || JsonPathFormat.jsonPointerFragment:
+        return formatJsonPointer([
+          for (final segment in segments.reversed)
+            segment.key ?? segment.arrayIndex!,
+        ], fragment: format == JsonPathFormat.jsonPointerFragment);
     }
     return buffer.toString();
   }

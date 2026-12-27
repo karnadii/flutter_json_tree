@@ -3,15 +3,17 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
+import '../controller/json_document_controller.dart';
 import '../core/json_duration.dart';
 import '../core/json_node.dart';
 import '../l10n/json_tree_strings.dart';
 import '../theme/json_tree_style.dart';
 import 'json_duration_picker.dart';
 import 'json_editor_date_time_picker.dart';
+import 'json_editor_options.dart';
 import 'json_editor_value_display.dart';
+import 'json_reference_picker.dart';
 import 'json_tree_color_picker.dart';
-import 'json_value_typing.dart';
 
 /// Kinds of [JsonValueChooser].
 @internal
@@ -23,7 +25,10 @@ enum JsonValueChooserKind {
   dateTime('DateTime'),
 
   /// A length of time.
-  duration('Duration');
+  duration('Duration'),
+
+  /// The path of another node.
+  reference('Reference');
 
   const JsonValueChooserKind(this.id);
 
@@ -34,18 +39,47 @@ enum JsonValueChooserKind {
 /// A window in which the user chooses a value instead of typing it.
 @internal
 final class JsonValueChooser {
-  const JsonValueChooser._(this.kind, this._pick, {this.color, this.hint});
+  const JsonValueChooser._(
+    this.kind,
+    this._pick, {
+    this.color,
+    this.hint,
+    this.follow,
+  });
 
   /// The chooser for [value], or `null` when it has none.
   ///
-  /// [durationFormat] says how a number stores a duration.
+  /// [node] has the value, or had it before it was edited. The two resolvers
+  /// come from the options of the pane.
   static JsonValueChooser? of(
     Object? value, {
-    JsonDurationFormat? durationFormat,
+    JsonNode? node,
+    JsonDocumentController? document,
+    JsonDurationFormatResolver? durationFormat,
+    JsonReferenceFormatResolver? referenceFormat,
   }) {
     if (value is String) {
-      // Every value with a chooser is short, and its first character tells
-      // which one it can be.
+      if (node != null &&
+          document != null &&
+          node.kind == JsonNodeKind.string) {
+        final format = jsonReferenceFormatOf(node, value, referenceFormat);
+        if (format != null) {
+          return JsonValueChooser._(
+            JsonValueChooserKind.reference,
+            (context, style, strings) => showJsonReferencePicker(
+              context,
+              document: document,
+              initial: value,
+              format: format,
+              style: style,
+              strings: strings,
+            ),
+            follow: () =>
+                resolveJsonReference(document.document, value, format),
+          );
+        }
+      }
+      // The values below are short.
       if (value.length < 3 || value.length > 120) return null;
       if (parseJsonTreeHexColor(value) case final hex?) {
         return JsonValueChooser._(
@@ -66,30 +100,26 @@ final class JsonValueChooser {
         );
       }
     }
-    final parts = readJsonDuration(value, durationFormat);
+    // Text says itself that it is a duration, a number does not.
+    final format = value is String
+        ? JsonDurationFormat.iso8601
+        : value != null && node?.kind == JsonNodeKind.number
+        ? durationFormat?.call(node!)
+        : null;
+    final parts = format == null ? null : readJsonDuration(value, format);
     if (parts == null) return null;
     return JsonValueChooser._(
       JsonValueChooserKind.duration,
       (context, style, strings) => showJsonDurationPicker(
         context,
         initial: parts,
-        format: value is String ? JsonDurationFormat.iso8601 : durationFormat!,
+        format: format!,
         style: style,
         strings: strings,
       ),
       hint: parts.label,
     );
   }
-
-  /// The chooser for [draft], the text of a value while it is edited.
-  static JsonValueChooser? ofDraft(
-    String draft, {
-    JsonDurationFormat? durationFormat,
-  }) =>
-      of(draft) ??
-      (durationFormat == null
-          ? null
-          : of(parseJsonNumber(draft), durationFormat: durationFormat));
 
   static Future<Object?> _pickColor(
     BuildContext context,
@@ -118,6 +148,9 @@ final class JsonValueChooser {
   /// The value in words, when it is hard to read.
   final String? hint;
 
+  /// Finds the node that a reference names, for a reference.
+  final JsonNode? Function()? follow;
+
   final Future<Object?> Function(
     BuildContext context,
     JsonEditorStyle style,
@@ -137,6 +170,7 @@ final class JsonValueChooser {
     JsonValueChooserKind.color => style.icons.colorPicker,
     JsonValueChooserKind.dateTime => style.icons.dateTimePicker,
     JsonValueChooserKind.duration => style.icons.durationPicker,
+    JsonValueChooserKind.reference => style.icons.referencePicker,
   };
 
   /// Label of its buttons and menu items.
@@ -144,34 +178,34 @@ final class JsonValueChooser {
     JsonValueChooserKind.color => strings.edit.pickColor,
     JsonValueChooserKind.dateTime => strings.edit.pickDateTime,
     JsonValueChooserKind.duration => strings.edit.pickDuration,
+    JsonValueChooserKind.reference => strings.edit.pickReference,
   };
 }
 
-/// The color swatch, or the icon of a date or duration, in front of the value
-/// of [node], or `null` when it has none.
+/// The color swatch or icon in front of the value of [node], or `null` when
+/// it has no [chooser].
 ///
-/// Tapping it calls [onPick].
+/// Tapping it calls [onPick]. Without it, tapping a reference calls
+/// [onFollow].
 @internal
 JsonEditorValueDisplay? buildJsonValueChooserDisplay({
   required JsonNode node,
+  required JsonValueChooser? chooser,
   required JsonEditorStyle style,
   required JsonEditorStrings strings,
   required double fontSize,
   required double rowHeight,
   required bool showColors,
   required bool showDateTimes,
-  required JsonDurationFormat? Function(JsonNode node)? durationFormat,
-  void Function(JsonNode node, JsonValueChooser chooser)? onPick,
+  required void Function(JsonNode node, JsonValueChooser chooser)? onPick,
+  required void Function(JsonValueChooser chooser) onFollow,
 }) {
-  final isNumber = node.kind == JsonNodeKind.number;
-  if (!isNumber && node.kind != JsonNodeKind.string) return null;
-  if (isNumber && (durationFormat == null || !showDateTimes)) return null;
-  final chooser = JsonValueChooser.of(
-    node.value,
-    durationFormat: isNumber ? durationFormat!(node) : null,
-  );
   if (chooser == null) return null;
-  final pick = onPick == null ? null : () => onPick(node, chooser);
+  final pick = onPick != null
+      ? () => onPick(node, chooser)
+      : chooser.follow != null
+      ? () => onFollow(chooser)
+      : null;
 
   if (chooser.color case final color?) {
     return showColors
@@ -186,7 +220,9 @@ JsonEditorValueDisplay? buildJsonValueChooserDisplay({
           )
         : null;
   }
-  if (!showDateTimes) return null;
+  if (!showDateTimes && chooser.kind != JsonValueChooserKind.reference) {
+    return null;
+  }
 
   final foreground = style.palette.foreground ?? style.palette.bracket;
   final key = ValueKey('json${chooser.kind.id}Icon-${node.id.index}');
@@ -212,7 +248,10 @@ JsonEditorValueDisplay? buildJsonValueChooserDisplay({
   }
   final tooltip = [
     ?chooser.hint,
-    if (pick != null) chooser.label(strings),
+    if (onPick != null)
+      chooser.label(strings)
+    else if (chooser.follow != null)
+      strings.goToReference,
   ].join('  ·  ');
   if (tooltip.isNotEmpty) icon = Tooltip(message: tooltip, child: icon);
   return JsonEditorValueDisplay(

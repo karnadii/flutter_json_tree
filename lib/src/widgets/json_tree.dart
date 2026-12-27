@@ -2489,9 +2489,9 @@ class _JsonTreeState extends State<JsonTree> {
       autofocusField: field,
       enumValues: enumValues,
       requiredHints: requiredHints,
-      durationFormat: target == null
+      chooserFor: target == null
           ? null
-          : widget.options.durationFormat?.call(target),
+          : (text) => _chooserFor(target, draft: text),
       validate: (draft) => _validateEditorDraft(
         draft,
         node: target,
@@ -4112,26 +4112,50 @@ class _JsonTreeState extends State<JsonTree> {
   /// The picker for the value of [node], or for its [draft] while it is
   /// edited.
   JsonValueChooser? _chooserFor(JsonNode node, {String? draft}) {
-    final format = node.kind == JsonNodeKind.number
-        ? widget.options.durationFormat?.call(node)
-        : null;
+    JsonValueChooser? of(Object? value) => JsonValueChooser.of(
+      value,
+      node: node,
+      document: _documentController,
+      durationFormat: widget.options.durationFormat,
+      referenceFormat: widget.options.referenceFormat,
+    );
     return draft == null
-        ? JsonValueChooser.of(node.value, durationFormat: format)
-        : JsonValueChooser.ofDraft(draft, durationFormat: format);
+        ? of(node.value)
+        : of(draft) ?? of(parseJsonNumber(draft));
+  }
+
+  /// Shows the node that a reference names, in every view of the document.
+  void _followReference(JsonValueChooser chooser) {
+    final target = chooser.follow?.call();
+    if (target == null) {
+      _showNotice(_strings.referenceNotFound);
+      return;
+    }
+    _documentController.revealNode(target);
+    controller.revealNode(target);
   }
 
   Future<Object?> _pick(JsonValueChooser chooser) =>
       chooser.pick(context, style: _style, strings: _strings);
 
-  List<JsonTreeContextMenuItem> _chooserMenuItems(JsonNode node) => [
-    if (_canEditAction(node, JsonEditAction.editValue))
-      if (_chooserFor(node) case final chooser?)
+  List<JsonTreeContextMenuItem> _chooserMenuItems(JsonNode node) {
+    final chooser = _chooserFor(node);
+    if (chooser == null) return const [];
+    return [
+      if (!widget.readOnly && _canEditAction(node, JsonEditAction.editValue))
         JsonTreeContextMenuItem(
           label: chooser.label(_strings),
           icon: chooser.icon(_style),
           onSelected: () => unawaited(_pickValueForNode(node, chooser)),
         ),
-  ];
+      if (chooser.follow != null)
+        JsonTreeContextMenuItem(
+          label: _strings.goToReference,
+          icon: _style.icons.goToReference,
+          onSelected: () => _followReference(chooser),
+        ),
+    ];
+  }
 
   Future<void> _pickValueForNode(
     JsonNode node,
@@ -4849,6 +4873,7 @@ class _JsonTreeState extends State<JsonTree> {
             icon: icons.showFullValue,
             onSelected: () => unawaited(_showFullValue(node)),
           ),
+        ..._chooserMenuItems(node),
         if (!node.isRangeChunk) _copyPathMenuItem(node),
       ]);
     }
@@ -5093,8 +5118,8 @@ class _JsonTreeState extends State<JsonTree> {
             onSelected: () => _beginEdit(node, JsonTreeEditField.value),
           ),
         );
-        items.addAll(_chooserMenuItems(node));
       }
+      items.addAll(_chooserMenuItems(node));
       if (_canEditAction(node, JsonEditAction.changeType)) {
         items.add(
           JsonTreeContextMenuItem(
@@ -5443,6 +5468,9 @@ class _JsonTreeState extends State<JsonTree> {
     JsonPathFormat.jsonPath => _strings.copyPathAsJsonPath,
     JsonPathFormat.javaScript => _strings.copyPathAsJavaScript,
     JsonPathFormat.jq => _strings.copyPathAsJq,
+    JsonPathFormat.jsonPointer => _strings.copyPathAsJsonPointer,
+    JsonPathFormat.jsonPointerFragment =>
+      _strings.copyPathAsJsonPointerFragment,
   };
 
   KeyEventResult _onSearchFocusKey(FocusNode node, KeyEvent event) {
@@ -6031,39 +6059,34 @@ class _JsonTreeState extends State<JsonTree> {
                       rowBuilder: widget.options.rowBuilder,
                       hasCustomValueBuilder:
                           widget.options.valueBuilder != null,
-                      valueBuilder:
-                          widget.options.valueBuilder == null &&
-                              !widget.options.showColorSwatches &&
-                              !widget.options.showDateTimeIcons
-                          ? null
-                          : (context, details) {
-                              final custom = widget.options.valueBuilder?.call(
-                                context,
-                                details,
-                              );
-                              if (custom != null) return custom;
-                              final canPick =
-                                  !readOnly &&
-                                  _canEditAction(
-                                    details.node,
-                                    JsonEditAction.editValue,
-                                  );
-                              return buildJsonValueChooserDisplay(
-                                node: details.node,
-                                style: details.style,
-                                strings: details.strings,
-                                fontSize: details.fontSize,
-                                rowHeight: details.rowHeight,
-                                showColors: widget.options.showColorSwatches,
-                                showDateTimes: widget.options.showDateTimeIcons,
-                                durationFormat: widget.options.durationFormat,
-                                onPick: canPick
-                                    ? (n, chooser) => unawaited(
-                                        _pickValueForNode(n, chooser),
-                                      )
-                                    : null,
-                              );
-                            },
+                      valueBuilder: (context, details) {
+                        final custom = widget.options.valueBuilder?.call(
+                          context,
+                          details,
+                        );
+                        if (custom != null) return custom;
+                        final canPick =
+                            !readOnly &&
+                            _canEditAction(
+                              details.node,
+                              JsonEditAction.editValue,
+                            );
+                        return buildJsonValueChooserDisplay(
+                          node: details.node,
+                          chooser: _chooserFor(details.node),
+                          style: details.style,
+                          strings: details.strings,
+                          fontSize: details.fontSize,
+                          rowHeight: details.rowHeight,
+                          showColors: widget.options.showColorSwatches,
+                          showDateTimes: widget.options.showDateTimeIcons,
+                          onPick: canPick
+                              ? (n, chooser) =>
+                                    unawaited(_pickValueForNode(n, chooser))
+                              : null,
+                          onFollow: _followReference,
+                        );
+                      },
                       enableContextMenu: widget.options.enableContextMenu,
                       enableSelection: widget.options.enableSelection,
                       expandOnRowTap: widget.options.expandOnRowTap,

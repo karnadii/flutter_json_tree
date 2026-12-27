@@ -67,6 +67,7 @@ export 'src/widgets/json_editor_options.dart'
         JsonCodeOptions,
         JsonDurationFormatResolver,
         JsonEditorErrorBuilder,
+        JsonReferenceFormatResolver,
         JsonTableOptions,
         JsonTreeOptions,
         JsonTreeRowActionsBuilder,

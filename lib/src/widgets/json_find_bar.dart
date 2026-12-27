@@ -368,11 +368,16 @@ class _JsonFindBarState extends State<JsonFindBar> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    // `Ctrl`/`Cmd`+`Enter` confirms the window or draft around the bar.
+    if (keyboard.isControlPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.f3) {
-      if (HardwareKeyboard.instance.isShiftPressed) {
+      if (keyboard.isShiftPressed) {
         widget.onPreviousMatch();
       } else {
         widget.onNextMatch();

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 
 import '../controller/json_tree_editing_target.dart';
-import '../core/json_duration.dart';
 import '../core/json_node.dart';
 import '../core/json_number.dart';
 import '../l10n/json_tree_edit_strings.dart';
@@ -63,7 +62,7 @@ Future<void> showJsonTreeNodeEditor({
   JsonTreeEditField? autofocusField,
   List<Object?>? enumValues,
   List<JsonTreeRequiredHint>? requiredHints,
-  JsonDurationFormat? durationFormat,
+  JsonValueChooser? Function(String text)? chooserFor,
 }) async {
   Widget buildEditor(BuildContext routeContext) {
     final details = JsonTreeValueEditorDetails(
@@ -93,7 +92,7 @@ Future<void> showJsonTreeNodeEditor({
       autofocusField: autofocusField,
       enumValues: enumValues,
       requiredHints: requiredHints,
-      durationFormat: durationFormat,
+      chooserFor: chooserFor,
     );
   }
 
@@ -163,7 +162,7 @@ class JsonTreeNodeEditor extends StatefulWidget {
     this.autofocusField,
     this.enumValues,
     this.requiredHints,
-    this.durationFormat,
+    this.chooserFor,
   });
 
   /// Public callbacks and metadata passed to the value editor builder.
@@ -193,8 +192,8 @@ class JsonTreeNodeEditor extends StatefulWidget {
   /// Missing required-property suggestions for new nodes.
   final List<JsonTreeRequiredHint>? requiredHints;
 
-  /// How the edited number stores a duration, or `null` when it is none.
-  final JsonDurationFormat? durationFormat;
+  /// The picker for the text of an existing node, while its type is the same.
+  final JsonValueChooser? Function(String text)? chooserFor;
 
   @override
   State<JsonTreeNodeEditor> createState() => _JsonTreeNodeEditorState();
@@ -311,14 +310,13 @@ class _JsonTreeNodeEditorState extends State<JsonTreeNodeEditor> {
   }
 
   /// The picker for the text of the value field, or `null`.
-  JsonValueChooser? get _chooser => widget.valueEditable
-      ? JsonValueChooser.ofDraft(
-          _valueController.text,
-          durationFormat: _kind == JsonNodeKind.number
-              ? widget.durationFormat
-              : null,
-        )
-      : null;
+  JsonValueChooser? get _chooser {
+    if (!widget.valueEditable) return null;
+    final text = _valueController.text;
+    return _kind == widget.details.node?.kind
+        ? widget.chooserFor?.call(text)
+        : JsonValueChooser.of(text);
+  }
 
   Future<void> _pick(JsonValueChooser chooser) async {
     final value = _valueController.text;

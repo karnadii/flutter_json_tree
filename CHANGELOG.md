@@ -32,6 +32,11 @@
   - The icon says how long it is, so `5400000` reads as `1h 30m`, also in a read-only view.
   - `JsonDurationFormat` in the core library converts between Dart's `Duration` and JSON.
   - New icon `JsonEditorIcons.durationPicker` and labels in `JsonEditorEditStrings`.
+- **References can be picked and followed.** A string such as `#/components/schemas/Pet` gets a link icon. It opens a small Tree with a search field to pick another node, and in a read-only view it goes to the node. Both are in the menus of Tree and Table.
+  - `referenceFormat` in `JsonTreeOptions` and `JsonTableOptions` says which strings are references and how they are written: as a JSON Pointer, in a URI or not, or as JSONPath. `(_) => null` turns it off.
+  - `JsonDocument.nodeAtPointer(pointer)` finds a node by JSON Pointer (RFC 6901), and `JsonPathFormat.jsonPointer` and `jsonPointerFragment` write one, also for Copy path. A `switch` over `JsonPathFormat` needs the two new cases.
+  - New icons `JsonEditorIcons.referencePicker` and `goToReference`, and labels in `JsonEditorStrings` and `JsonEditorEditStrings`.
+- A `$ref` in a JSON Schema can be percent-encoded, as in `#/$defs/whole%20number`. Before, it was reported as missing.
 - The up and down arrow keys count the hour and minute in the date and time picker.
 - Searching through `JsonCodeSession` and `JsonTableSession`, as a search bar of your own does, now scrolls to the match. Only the built-in bar did. Stepping to the only match again scrolls back to it in every pane.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.

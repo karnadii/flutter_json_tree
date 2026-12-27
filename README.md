@@ -24,7 +24,7 @@ Light and dark themes follow your app theme.
 - **Transform:** filter, sort, and pick fields of an array, with a preview, as one undo step.
 - **CSV:** import and export with a preview, and paste from a spreadsheet.
 - **Compare:** differences between two documents, marked in every view, with next and previous.
-- **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Colors, dates, times, and durations get a picker, opened from a small icon beside the value.
+- **Editing:** inline or dialog editing, insert, duplicate, move, change type, cut/copy/paste, and undo/redo. Colors, dates, times, durations, and references such as `#/users/0` get a picker, opened from a small icon beside the value.
 - **Search and replace:** literal, whole-word, case-sensitive, and regular-expression search in every view, a preview of what a replacement changes, and filter-to-matches in Tree and Table.
 - **JSONPath and schema:** query and reveal nodes with JSONPath; optional JSON Schema validation marks problem rows and suggests enum values.
 - **Selection and copy:** multi-row selection, and copy values, subtrees, or paths (JSONPath, JavaScript, or jq).
@@ -169,6 +169,8 @@ JSONPath follows RFC 9535:
 | `$.books[?@.price < 10 && @.stock]` | Items for which the filter is true |
 | `$..[?search(@.name, '^A')]` | Text by pattern; also `match`, `length`, `count`, and `value` |
 
+A JSON Pointer names one node: `document.nodeAtPointer('/users/0/name')`. `document.formatPath(node, format: JsonPathFormat.jsonPointer)` writes it.
+
 ## Theming
 
 ```dart
@@ -209,6 +211,8 @@ JsonTreeOptions(
   durationFormat: (node) => JsonDurationFormat.ofKey(node.key),
 )
 ```
+
+`referenceFormat` does the same for strings that name another node, as a JSON Pointer or JSONPath. Without it, strings that start with `#/` are references.
 
 For a toolbar of your own, `editor.activeSession` is the pane on screen, whatever its mode: undo, redo, search, replace, and copy work the same in all three. Call `editor.commitEdits()` before you save or copy the document yourself. It finishes what the user is still typing, and returns `false` when that text is not valid.
 
