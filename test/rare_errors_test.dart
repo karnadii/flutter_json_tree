@@ -341,6 +341,34 @@ void main() {
     });
   }
 
+  testWidgets('a message with a button fits beside large text', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    final document = JsonDocumentController()..loadValue({'a': 1});
+    final session = JsonCodeSession(document: document);
+    addTearDown(document.dispose);
+    addTearDown(session.dispose);
+    await _pump(
+      tester,
+      JsonCode.controlled(
+        document: document,
+        session: session,
+        readOnly: false,
+      ),
+      size: const Size(360, 640),
+    );
+    session.setDraft('{"a": 2}');
+    await tester.pumpAndSettle();
+    document.setValue(document.document.nodeAtPath(['a'])!.id, 3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final button = tester.getRect(find.text('Replace document with draft'));
+    final message = tester.getRect(find.byKey(const ValueKey('jsonCodeError')));
+    expect(button.right, lessThanOrEqualTo(360));
+    expect(button.top, greaterThan(message.bottom - 1));
+    expect(message.width, greaterThan(200));
+  });
+
   testWidgets('an empty table fits in a very low pane', (tester) async {
     final document = JsonDocumentController()..loadValue(<Object?>[]);
     addTearDown(document.dispose);

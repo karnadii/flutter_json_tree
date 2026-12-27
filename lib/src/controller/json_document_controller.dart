@@ -166,9 +166,10 @@ final class JsonDocumentController extends ChangeNotifier {
   /// Asks every view of this document on screen to show [node].
   ///
   /// Tree opens the collections around it, Code its folds, and Table shows
-  /// the array it is in. The keyboard focus stays where it is. Does nothing
-  /// when the node is not part of the document. Code does not move while it
-  /// has a draft that is not applied.
+  /// the array it is in. The root node brings every view to its top. The
+  /// keyboard focus stays where it is. Does nothing when the node is not part
+  /// of the document. Code does not move while it has a draft that is not
+  /// applied.
   void revealNode(JsonNode node) => _core.revealNode(node);
 
   /// Installs a pre-parsed document as a fresh load.

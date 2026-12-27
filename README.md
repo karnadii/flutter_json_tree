@@ -99,7 +99,7 @@ Only the rows on screen are built, so scrolling is as fast in 100 MB as in 1 MB.
 | Apply a draft in Code | 0.1 s | 0.5 s | 5 s |
 | Memory of the whole app | 0.3 GB | 0.7 GB | 2.8 GB |
 
-So 10 MB can be edited comfortably on a desktop, and 100 MB is for reading and small edits, with enough memory. Phones and browsers are slower and have less memory: plan for a few megabytes there.
+So 10 MB can be edited comfortably on a desktop, and 100 MB is for reading and small edits, with enough memory. A desktop browser handles 10 MB too. Phones are slower and have less memory: plan for a few megabytes there.
 
 - By default a document may have 1,000,000 nodes, about 20 MB. Pass a higher `maxNodes` (`maxParseNodes` on the widgets) for more.
 - `parseInIsolate: true` reads a document in the background, so the app does not stop meanwhile.

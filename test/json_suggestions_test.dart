@@ -103,6 +103,18 @@ void main() {
         ),
         ['done', 'address'],
       );
+      // Before the comma of the new entry is typed.
+      expect(
+        _labels(
+          '{"name": "a",\n"|"\n"status": "open", "tags": []}',
+          schema: _schema,
+        ),
+        ['done', 'address'],
+      );
+      expect(
+        _labels('{"done": true, "a|" "address": {"zip": 1}}', schema: _schema),
+        ['status', 'name', 'tags'],
+      );
     });
 
     test('match what is typed, from the start first', () {

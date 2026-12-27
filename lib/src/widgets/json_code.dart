@@ -4467,6 +4467,7 @@ class _JsonCodeState extends State<JsonCode> with _CodeMouseSelection {
                                 style: style,
                               ).stepDown(1),
                               labelMode: JsonEditorButtonLabelMode.always,
+                              ellipsize: true,
                               variant: JsonEditorButtonVariant.destructive,
                               onPressed: _confirmOverwrite,
                               style: style,

@@ -15,7 +15,7 @@ Most apps can update from 0.7.1 without changes. Renamed members keep working an
 
 - **Broken JSON can be repaired**: `repairJson(text)` in the core library turns almost-valid JSON into JSON and lists what it changed. It handles comments, missing and extra commas, single quotes, unquoted keys and text, `True` and `None`, unescaped quotes and line breaks in strings, cut-off text, mixed-up brackets, Markdown code blocks, function calls around the JSON, and one value per line. Everything that was valid keeps its text and layout.
   - Code offers **Repair** beside its error message (`JsonCodeSession.repair()`). The result is a draft: it can be undone, and nothing changes before Apply. Tree and Table offer it on their error page and when pasting into an empty document.
-  - `JsonEditorController.openText(text)` opens valid and broken text from your own Open button, and `JsonCodeSession.setDraft(text)` puts any text into the editor.
+  - `JsonEditorController.openText(text)` opens valid and broken text from your own Open button and shows it from the top, and `JsonCodeSession.setDraft(text)` puts any text into the editor.
 - **Two documents can be compared.** `JsonDiff.between(left, right)` in the core library finds what was added, removed, and changed. Key order, whitespace, and `1` against `1.0` are no differences. Array items pair up by an id key or by content, so one insertion does not mark everything after it; `JsonArrayMatching` changes that.
   - `JsonCompareController(left: ..., right: ...)` marks the differences in Tree, Code, and Table while both documents are edited, and `next()` and `previous()` show them on both sides. `JsonCompareBar` shows the count with buttons to step through.
   - `JsonDocumentController.marks` marks any nodes in every view, for example from your own server, and `revealNode(node)` scrolls every view to a node.
@@ -96,7 +96,7 @@ The README has [times for 1, 10, and 100 MB](README.md#large-documents). Compare
 ### Look and accessibility
 
 - **Fingers hit what they aim at**: on touch every button, check box, and value icon reacts in an area of 48 pixels, and Table rows are 48 high.
-- **Large text fits**: with text at twice its size the selection bars, find bars, pickers, and Table headers no longer cut off controls. Selection bars move actions to a menu, and the icon of a value no longer grows twice.
+- **Large text fits**: with text at twice its size the selection bars, find bars, pickers, and Table headers no longer cut off controls. Selection bars move actions to a menu, a message puts its button on a line of its own where it is narrow, and the icon of a value no longer grows twice.
 - **Low screens show data first**: in a pane lower than 240 pixels, such as a phone on its side with the keyboard open, the status bar and most pinned rows of Tree make room for rows, and an open find bar scrolls instead of covering them. A `statusBarBuilder` always shows.
 - Hints, line numbers, brackets, and every value color reach a contrast of 4.5 to 1, also on selected rows.
 - **A partial style follows the app**: `JsonEditorStyle(metrics: ...)` used the standalone light colors even in a dark app, and `JsonEditorStyle(palette: ...)` used desktop sizes on a phone. A part left out now comes from the registered `JsonEditorTheme`, then from the app's color scheme, platform, and window width. Pass `palette: JsonEditorPalette.defaults` or `metrics: JsonEditorMetrics.defaults` to keep the old look.

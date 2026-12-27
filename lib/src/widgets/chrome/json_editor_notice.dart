@@ -49,7 +49,7 @@ class JsonEditorNotice extends StatelessWidget {
   final VoidCallback? onDismiss;
 
   /// Trailing actions using the shared chrome button style.
-  final List<Widget> actions;
+  final List<JsonEditorButton> actions;
 
   /// Key placed on the message [Text] for host continuity.
   final Key? messageKey;
@@ -92,6 +92,60 @@ class JsonEditorNotice extends StatelessWidget {
     final iconColor = _contrasting(severityColor, background);
     final textColor = _contrasting(foreground, background);
 
+    Widget bar({required bool actionsBelow}) {
+      final buttons = Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: actions,
+      );
+      final row = Row(
+        children: [
+          ExcludeSemantics(
+            child: Icon(icon, size: chrome.iconSize, color: iconColor),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              drawableText(message),
+              key: messageKey,
+              style: TextStyle(fontSize: chrome.fontSize, color: textColor),
+            ),
+          ),
+          if (actions.isNotEmpty && !actionsBelow) ...[
+            const SizedBox(width: 8),
+            buttons,
+          ],
+          if (onDismiss != null) ...[
+            const SizedBox(width: 6),
+            JsonEditorIconButton(
+              icon: style.icons.closeSearch,
+              tooltip: strings.close,
+              size: JsonEditorButtonSize.forBar(
+                context,
+                style: style,
+              ).stepDown(1),
+              onPressed: onDismiss,
+              style: style,
+            ),
+          ],
+        ],
+      );
+      if (!actionsBelow) return row;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          row,
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: chrome.iconSize + 8),
+            child: buttons,
+          ),
+        ],
+      );
+    }
+
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
@@ -104,50 +158,37 @@ class JsonEditorNotice extends StatelessWidget {
         ),
         child: Padding(
           padding: chrome.barPadding,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              ExcludeSemantics(
-                child: Icon(icon, size: chrome.iconSize, color: iconColor),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  drawableText(message),
-                  key: messageKey,
-                  style: TextStyle(fontSize: chrome.fontSize, color: textColor),
-                ),
-              ),
-              if (actions.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  flex: 0,
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: actions,
+          child: actions.isEmpty
+              ? bar(actionsBelow: false)
+              : LayoutBuilder(
+                  builder: (context, constraints) => bar(
+                    actionsBelow:
+                        constraints.maxWidth - _actionsWidth(context) <
+                        MediaQuery.textScalerOf(context).scale(180),
                   ),
                 ),
-              ],
-              if (onDismiss != null) ...[
-                const SizedBox(width: 6),
-                JsonEditorIconButton(
-                  icon: style.icons.closeSearch,
-                  tooltip: strings.close,
-                  size: JsonEditorButtonSize.forBar(
-                    context,
-                    style: style,
-                  ).stepDown(1),
-                  onPressed: onDismiss,
-                  style: style,
-                ),
-              ],
-            ],
-          ),
         ),
       ),
     );
+  }
+
+  /// What the buttons need beside the message.
+  double _actionsWidth(BuildContext context) {
+    var width = 0.0;
+    for (final button in actions) {
+      final size =
+          button.size ??
+          JsonEditorButtonSize.forBar(context, style: button.style);
+      final metrics = size.metrics;
+      width +=
+          6 +
+          metrics.labeledWidth(
+            labelWidth: metrics.measureLabel(context, button.label ?? ''),
+            hasIcon: button.icon != null,
+            hasTrailingIcon: false,
+          );
+    }
+    return width;
   }
 
   /// Amber used for warnings, readable on the pane's light or dark surface.

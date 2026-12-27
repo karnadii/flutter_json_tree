@@ -358,10 +358,6 @@ class _Scanner {
     final isKey = state == _State.key;
     if (!isKey && state != _State.value) return null;
     if (isKey) _readOn(end);
-    var after = end;
-    while (after < text.length && text.codeUnitAt(after) <= 0x20) {
-      after++;
-    }
     return _Place(
       path: [
         for (final frame in _frames)
@@ -373,7 +369,7 @@ class _Scanner {
       end: end,
       isQuoted: isQuoted,
       typed: text.substring(isQuoted ? start + 1 : start, caret),
-      hasColon: after < text.length && text.codeUnitAt(after) == 0x3A,
+      hasColon: _hasColon(end),
     );
   }
 
@@ -387,6 +383,10 @@ class _Scanner {
       final unit = text.codeUnitAt(i);
       if (unit == 0x22) {
         final end = _stringEnd(i);
+        // A key right behind the caret, whose comma is still missing.
+        if (_frames.length == depth && _hasColon(end)) {
+          _frames.last.state = _State.key;
+        }
         _string(i, end);
         i = end;
       } else {
@@ -446,6 +446,14 @@ class _Scanner {
         frame.index++;
         frame.state = frame.isObject ? _State.key : _State.value;
     }
+  }
+
+  bool _hasColon(int from) {
+    var i = from;
+    while (i < text.length && text.codeUnitAt(i) <= 0x20) {
+      i++;
+    }
+    return i < text.length && text.codeUnitAt(i) == 0x3A;
   }
 
   /// The end of the string at [start], or of its line when it has no end.
