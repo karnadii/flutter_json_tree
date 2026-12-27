@@ -122,6 +122,7 @@ class JsonTreeRow extends StatefulWidget {
     this.onEdit,
     this.onInsert,
     this.onMore,
+    this.onDragStart,
     this.onDuplicate,
     this.onRemove,
     this.onEditKey,
@@ -338,6 +339,9 @@ class JsonTreeRow extends StatefulWidget {
 
   /// Opens the context menu for this row at the given global position.
   final ValueChanged<Offset?>? onMore;
+
+  /// Called with the pointer that drags this row by its handle.
+  final PointerDownEventListener? onDragStart;
 
   /// Duplicates this row.
   final VoidCallback? onDuplicate;
@@ -682,6 +686,12 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isMetaPressed;
 
+    // Alt with an arrow moves the row instead of the focus.
+    final movesRow =
+        HardwareKeyboard.instance.isAltPressed &&
+        event is! KeyUpEvent &&
+        (key == LogicalKeyboardKey.arrowDown ||
+            key == LogicalKeyboardKey.arrowUp);
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
       widget.onKeyboardActivity?.call();
       final navigation =
@@ -691,12 +701,12 @@ class _JsonTreeRowState extends State<JsonTreeRow>
           key == LogicalKeyboardKey.end ||
           key == LogicalKeyboardKey.pageUp ||
           key == LogicalKeyboardKey.pageDown;
-      if (navigation) {
+      if (navigation && !movesRow) {
         widget.onNavigate(widget.node, key, shift: shift);
         return KeyEventResult.handled;
       }
     }
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && !movesRow) return KeyEventResult.ignored;
 
     if (!widget.readOnly &&
         widget.enableEditShortcuts &&
@@ -705,6 +715,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
       final result = widget.onEditKey!(widget.node, event);
       if (result == KeyEventResult.handled) return result;
     }
+    if (movesRow) return KeyEventResult.ignored;
 
     if (!widget.readOnly && widget.enableEditShortcuts && !ctrl) {
       if (key == LogicalKeyboardKey.f2) {
@@ -1341,6 +1352,7 @@ class _JsonTreeRowState extends State<JsonTreeRow>
         onMore: widget.onMore == null
             ? null
             : () => widget.onMore!(_rowActionsMenuPosition()),
+        onDragStart: widget.onDragStart,
       ),
     );
 

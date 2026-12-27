@@ -576,6 +576,7 @@ final class JsonTableOptions {
   const JsonTableOptions({
     this.columnWidth = 160,
     this.maxColumns = 24,
+    this.resizableColumns = true,
     this.flattenNested = true,
     this.targetPath,
     bool enableSelection = false,
@@ -606,6 +607,12 @@ final class JsonTableOptions {
   /// Maximum number of data columns shown (extra leaf paths collapse into
   /// a final overflow indicator column).
   final int maxColumns;
+
+  /// Whether the user can drag the edge of a column header to resize the
+  /// column, or double-tap it to fit the content.
+  ///
+  /// Defaults to `true`. `JsonTableSession.columnWidths` has the result.
+  final bool resizableColumns;
 
   /// Whether nested objects/arrays flatten into leaf-path columns.
   ///
@@ -707,6 +714,7 @@ final class JsonTableOptions {
   JsonTableOptions copyWith({
     double? columnWidth,
     int? maxColumns,
+    bool? resizableColumns,
     bool? flattenNested,
     ValueGetter<List<Object>?>? targetPath,
     bool? enableSelection,
@@ -730,6 +738,7 @@ final class JsonTableOptions {
     return JsonTableOptions(
       columnWidth: columnWidth ?? this.columnWidth,
       maxColumns: maxColumns ?? this.maxColumns,
+      resizableColumns: resizableColumns ?? this.resizableColumns,
       flattenNested: flattenNested ?? this.flattenNested,
       targetPath: targetPath == null ? this.targetPath : targetPath(),
       enableSelection:
@@ -756,6 +765,7 @@ final class JsonTableOptions {
       other is JsonTableOptions &&
           columnWidth == other.columnWidth &&
           maxColumns == other.maxColumns &&
+          resizableColumns == other.resizableColumns &&
           flattenNested == other.flattenNested &&
           listEquals(targetPath, other.targetPath) &&
           enableSelection == other.enableSelection &&
@@ -776,6 +786,7 @@ final class JsonTableOptions {
   int get hashCode => Object.hashAll([
     columnWidth,
     maxColumns,
+    resizableColumns,
     flattenNested,
     targetPath == null ? null : Object.hashAll(targetPath!),
     enableSelection,

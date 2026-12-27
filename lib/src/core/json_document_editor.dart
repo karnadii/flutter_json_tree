@@ -524,7 +524,8 @@ class JsonDocumentEditor {
           if (existing != null && existing.id != target.id) {
             return _duplicateKey;
           }
-        } else if (index != null && (index < 0 || index > parent.childCount)) {
+        }
+        if (index != null && (index < 0 || index > parent.childCount)) {
           return _indexOutOfRange;
         }
         return _valid;
@@ -1118,11 +1119,10 @@ class JsonDocumentEditor {
     final stop = _clampEnd(_subtreeEnd(target));
     final removedLen = stop - start;
 
-    final arrayParent = _isArrayLike(parent);
     final effectiveCount = target.parentId == parent.id
         ? parent.childCount - 1
         : parent.childCount;
-    var destination = arrayParent ? index : null;
+    var destination = index;
     if (destination != null && destination > effectiveCount) {
       destination = effectiveCount;
     }

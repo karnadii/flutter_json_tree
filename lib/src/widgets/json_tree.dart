@@ -36,6 +36,7 @@ import 'chrome/json_duplicate_keys_notice.dart';
 import 'chrome/json_empty_document.dart';
 import 'chrome/json_editor_button.dart';
 import 'json_csv_dialog.dart';
+import 'json_row_drag.dart';
 import 'json_transform_dialog.dart';
 import 'json_tree_action_sheet.dart';
 import 'json_tree_clipboard.dart';
@@ -396,6 +397,9 @@ class JsonTree extends StatefulWidget {
   @override
   State<JsonTree> createState() => _JsonTreeState();
 }
+
+/// Before child `gap` of a collection, shown at `depth`.
+typedef _DropPlace = ({JsonNodeId parentId, int gap, int depth});
 
 class _JsonTreeState extends State<JsonTree> {
   /// Session/engine/document resolved by the [JsonDocumentHost] builder.
@@ -840,6 +844,7 @@ class _JsonTreeState extends State<JsonTree> {
     }
     if (widget.options.scrollController != old.options.scrollController) {
       _scrollController.removeListener(_onScroll);
+      _rowDrag.cancel();
       if (_ownsScrollController) _scrollController.dispose();
       _ownsScrollController = widget.options.scrollController == null;
       _scrollController = widget.options.scrollController ?? ScrollController();
@@ -920,6 +925,7 @@ class _JsonTreeState extends State<JsonTree> {
 
   @override
   void dispose() {
+    _rowDrag.dispose();
     _releaseWebContextMenuSuppression();
     _editStatusTimer?.cancel();
     _editStatusTimer = null;
@@ -1827,6 +1833,15 @@ class _JsonTreeState extends State<JsonTree> {
         ),
       );
     }
+    for (final item in _moveMenuItems(node)) {
+      actions.add(
+        JsonTreeActionSheetAction(
+          label: item.label,
+          icon: item.icon!,
+          onSelected: item.onSelected!,
+        ),
+      );
+    }
 
     final clipboard = <JsonTreeActionSheetAction>[];
     final canCut = multi
@@ -2041,6 +2056,7 @@ class _JsonTreeState extends State<JsonTree> {
       JsonEditAction.insertInside => node.isCollection || node.isClosingBracket,
       JsonEditAction.duplicate ||
       JsonEditAction.remove ||
+      JsonEditAction.move ||
       JsonEditAction.cut => node.depth > 0 && !node.isClosingBracket,
       // A root primitive has nowhere to receive the pasted value.
       JsonEditAction.paste => node.depth > 0 || node.isCollection,
@@ -2729,6 +2745,185 @@ class _JsonTreeState extends State<JsonTree> {
     }
     _restoreTreeFocus();
   }
+
+  // ---------------------------------------------------------------------
+  // Moving rows
+  // ---------------------------------------------------------------------
+
+  /// Drags the row under the handle, or the whole selection when it is part
+  /// of it.
+  late final _rowDrag = JsonRowDrag<_DropPlace>(
+    scrollController: () => _scrollController,
+    rowHeight: () => _rowDragHeight,
+    rowCount: () => controller.visibleNodes.length,
+    targetAt: _dropPlaceAt,
+    onDrop: (place) => _moveNodes(_draggedIds, place.parentId, place.gap),
+  );
+  double _rowDragHeight = 1;
+  List<JsonNodeId> _draggedIds = const [];
+
+  void _startRowDrag(PointerDownEvent event, JsonNode node, int index) {
+    if (_inlineNodeId != null && !_session.commitEdits()) return;
+    _draggedIds = [
+      if (_isMultiSelection(node))
+        for (final selected in controller.selectedNodes) selected.id
+      else
+        node.id,
+    ];
+    _rowDrag.start(
+      event,
+      index: index,
+      // The handle is in the middle of its row.
+      yInRow: _rowDragHeight / 2,
+    );
+  }
+
+  /// Where rows dropped above visible row [gap] go.
+  _DropPlace? _dropPlaceAt(int gap) {
+    final document = controller.document;
+    final visible = controller.visibleNodes;
+    if (gap <= 0 || gap >= visible.length) return null;
+    final below = visible[gap];
+    final parent = document.parentOf(below);
+    if (parent == null) return null;
+    final at = below.isClosingBracket
+        ? parent.childCount
+        : below.rangeStart ?? _childIndexOf(below, parent);
+    if (!_canMoveNodes(_draggedIds, parent, at)) return null;
+    return (
+      parentId: parent.id,
+      gap: at,
+      depth: below.isClosingBracket ? below.depth + 1 : below.depth,
+    );
+  }
+
+  List<(int, int)> _draggedRows() {
+    final document = controller.document;
+    return [
+      for (final id in _draggedIds)
+        if (document.nodeById(id) case final node?)
+          if (controller.visibleIndexOf(node) case final first when first >= 0)
+            (
+              first,
+              node.isCollection && controller.isExpanded(node)
+                  ? controller.visibleIndexOf(
+                          document.nodes[node.subtreeEndIndex],
+                        ) +
+                        1
+                  : first + 1,
+            ),
+    ];
+  }
+
+  int _childIndexOf(JsonNode node, JsonNode parent) {
+    if (node.arrayIndex case final index?) return index;
+    var index = 0;
+    for (final child in controller.document.childrenOf(parent)) {
+      if (child.id == node.id) break;
+      index++;
+    }
+    return index;
+  }
+
+  /// Whether [ids] can go before child [gap] of [parent], and are not there
+  /// already.
+  bool _canMoveNodes(List<JsonNodeId> ids, JsonNode parent, int gap) {
+    final document = controller.document;
+    var entersParent = false;
+    for (final id in ids) {
+      final node = document.nodeById(id);
+      if (node == null ||
+          !_canEditAction(node, JsonEditAction.move) ||
+          document.isWithinSubtree(parent, node)) {
+        return false;
+      }
+      if (node.parentId != parent.id) {
+        if (!_canEditAction(node, JsonEditAction.cut)) return false;
+        entersParent = true;
+      }
+    }
+    if (entersParent) return _canEditAction(parent, JsonEditAction.paste);
+    return planRowMoves(ids, _childIds(parent), gap).isNotEmpty;
+  }
+
+  List<JsonNodeId> _childIds(JsonNode parent) => [
+    for (final child in controller.document.childrenOf(parent)) child.id,
+  ];
+
+  void _moveNodes(List<JsonNodeId> ids, JsonNodeId parentId, int gap) {
+    final document = controller.document;
+    final parent = document.nodeById(parentId);
+    if (parent == null || !_canMoveNodes(ids, parent, gap)) return;
+    final isObject = !parent.isArray && _isObjectLikeForEdit(parent);
+    final used = <String>{
+      if (isObject)
+        for (final child in document.childrenOf(parent)) ?child.key,
+    };
+    final edits = <JsonEdit>[];
+    for (final (:id, :index) in planRowMoves(ids, _childIds(parent), gap)) {
+      final node = document.nodeById(id)!;
+      String? newKey;
+      if (isObject && node.parentId != parentId) {
+        newKey = node.key == null
+            ? _uniqueGeneratedKey(used, 'key')
+            : _uniquePreservedKey(used, node.key!);
+        used.add(newKey);
+      }
+      edits.add(
+        JsonMoveEdit(
+          targetId: id,
+          newParentId: parentId,
+          index: index,
+          newKey: newKey,
+        ),
+      );
+    }
+    if (edits.isEmpty) return;
+    _handleEditResult(
+      edits.length == 1
+          ? controller.applyEdit(edits.single)
+          : controller.applyEdits(edits),
+      focusId: ids.first,
+    );
+  }
+
+  /// Moves [node], or the selection it is in, past the next sibling above or
+  /// below.
+  bool _moveNodeBy(JsonNode node, {required bool down, bool dryRun = false}) {
+    final document = controller.document;
+    final parent = document.parentOf(node);
+    if (parent == null || node.isClosingBracket) return false;
+    final ids = [
+      if (_isMultiSelection(node))
+        for (final selected in controller.selectedNodes) selected.id
+      else
+        node.id,
+    ];
+    final siblings = _childIds(parent);
+    final places = [for (final id in ids) siblings.indexOf(id)]..sort();
+    if (places.first < 0) return false;
+    final gap = down ? places.last + 2 : places.first - 1;
+    if (gap < 0 || gap > siblings.length) return false;
+    if (!_canMoveNodes(ids, parent, gap)) return false;
+    if (!dryRun) _moveNodes(ids, parent.id, gap);
+    return true;
+  }
+
+  List<JsonTreeContextMenuItem> _moveMenuItems(JsonNode node) => [
+    for (final down in [false, true])
+      if (_moveNodeBy(node, down: down, dryRun: true))
+        JsonTreeContextMenuItem(
+          label: down ? _strings.edit.moveDown : _strings.edit.moveUp,
+          icon: down
+              ? Icons.arrow_downward_rounded
+              : Icons.arrow_upward_rounded,
+          shortcut: SingleActivator(
+            down ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowUp,
+            alt: true,
+          ),
+          onSelected: () => _moveNodeBy(node, down: down),
+        ),
+  ];
 
   bool _canExportCsv(JsonNode node) =>
       node.isArray && !node.isRangeChunk && node.childCount > 0;
@@ -4391,6 +4586,15 @@ class _JsonTreeState extends State<JsonTree> {
       shift ? _insertNode(node, before: true) : _insertNode(node);
       return KeyEventResult.handled;
     }
+    if (keyboard.isAltPressed &&
+        !ctrl &&
+        !shift &&
+        (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown)) {
+      return _moveNodeBy(node, down: key == LogicalKeyboardKey.arrowDown)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     if (key == LogicalKeyboardKey.insert) {
       if (!_canEditAction(node, JsonEditAction.insertAfter)) {
         return KeyEventResult.ignored;
@@ -4538,6 +4742,7 @@ class _JsonTreeState extends State<JsonTree> {
             shortcut: _platformShortcut(LogicalKeyboardKey.keyD),
             onSelected: () => _duplicateNode(node),
           ),
+        ..._moveMenuItems(node),
         if (_canEditAction(node, JsonEditAction.remove))
           JsonTreeContextMenuItem(
             label: edit.remove,
@@ -4764,6 +4969,7 @@ class _JsonTreeState extends State<JsonTree> {
           shortcut: _platformShortcut(LogicalKeyboardKey.keyD),
           onSelected: () => _duplicateNode(node),
         ),
+      ..._moveMenuItems(node),
       if (_canEditAction(node, JsonEditAction.cut))
         JsonTreeContextMenuItem(
           label: edit.cut,
@@ -4989,6 +5195,7 @@ class _JsonTreeState extends State<JsonTree> {
           ),
         );
       }
+      items.addAll(_moveMenuItems(node));
       if (_canEditSelection(JsonEditAction.remove)) {
         items.add(
           JsonTreeContextMenuItem(
@@ -5538,6 +5745,7 @@ class _JsonTreeState extends State<JsonTree> {
     final foreground = _style.palette.foreground ?? _style.palette.bracket;
 
     final rowHeight = _rowHeight(context);
+    _rowDragHeight = rowHeight;
     final tree = ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -5862,6 +6070,9 @@ class _JsonTreeState extends State<JsonTree> {
                               target: JsonTreeContextMenuTarget.row,
                             )
                           : null,
+                      onDragStart: _canEditAction(node, JsonEditAction.move)
+                          ? (event) => _startRowDrag(event, node, index)
+                          : null,
                       onDuplicate: onDuplicate,
                       onRemove: onRemove,
                       onEditKey: readOnly || !widget.options.enableEditShortcuts
@@ -5905,6 +6116,22 @@ class _JsonTreeState extends State<JsonTree> {
                       fit: StackFit.expand,
                       children: [
                         list,
+                        if (!widget.readOnly)
+                          JsonRowDropOverlay(
+                            drag: _rowDrag,
+                            draggedRows: _draggedRows,
+                            indent: () =>
+                                _style.metrics.horizontalPadding +
+                                (_rowDrag.target?.depth ?? 0) *
+                                    _style.metrics.indentWidth,
+                            top: (widget.options.padding ?? EdgeInsets.zero)
+                                .resolve(Directionality.of(context))
+                                .top,
+                            color: _style.palette.focusRing,
+                            background:
+                                _style.palette.background ??
+                                Theme.of(context).colorScheme.surface,
+                          ),
                         if (widget.options.showStickyParents)
                           PositionedDirectional(
                             top: 0,

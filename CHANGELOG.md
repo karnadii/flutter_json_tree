@@ -20,6 +20,10 @@
   - `showJsonCsvImportDialog` and `showJsonCsvExportDialog` let the user choose the options and see the result first.
   - Table has **Export CSV** in its toolbar, and Tree in the menu of an array. Pasting CSV into an empty Tree or Table, or cells of a spreadsheet into Tree, opens the import window.
   - New icon `JsonEditorIcons.csv` and labels in `JsonEditorStrings` and `JsonEditorEditStrings`.
+- **Rows can be dragged.** In Tree a handle on the row moves it, or the whole selection, to another place, also in another object or array. In Table the row number does. `Alt` + `Up`/`Down` and Move up and Move down in the menus do the same without a pointer. Dragging scrolls at the edges, `Escape` cancels, and a move is one undo step.
+  - `JsonEditAction.move` lets `canEdit` refuse it. A `switch` over `JsonEditAction` needs the new case.
+  - `JsonMoveEdit.index` and `JsonDocumentController.move(index:)` now also place a key in an object. Before, the index was ignored there and the key went to the end.
+- **Table columns can be resized**: drag the edge of a header, double-tap it to fit the content, or press `Shift` with an arrow key on the header. `JsonTableSession.columnWidths`, `setColumnWidth`, and `setColumnWidths` read, save, and restore the widths, and `JsonTableOptions(resizableColumns: false)` turns it off.
 - `JsonEditor.loadingBuilder` and `errorBuilder` were ignored.
 - New `data` or `source` for an editable `JsonCode` threw "setState() called during build".
 - The default error page names the place in the text and leaves out exception names.

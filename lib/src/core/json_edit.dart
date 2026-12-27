@@ -188,8 +188,9 @@ final class JsonRemoveEdit extends JsonEdit {
 
 /// Moves the subtree at [targetId] under [newParentId].
 ///
-/// [index] selects the destination position for array parents. [newKey]
-/// renames an object property; when omitted, the current key is kept.
+/// [index] selects the position among the children of the new parent, counted
+/// without the moved node itself. [newKey] renames an object property; when
+/// omitted, the current key is kept.
 @immutable
 final class JsonMoveEdit extends JsonEdit {
   /// Creates an edit moving [targetId] under [newParentId].
@@ -206,7 +207,7 @@ final class JsonMoveEdit extends JsonEdit {
   /// The destination collection.
   final JsonNodeId newParentId;
 
-  /// Destination array position; appended when `null`.
+  /// Destination position in the array or object; appended when `null`.
   final int? index;
 
   /// Optional replacement property name for object destinations.

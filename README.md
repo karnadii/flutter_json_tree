@@ -20,6 +20,7 @@ Light and dark themes follow your app theme.
 - **Fast on large data:** virtualized scrolling in every view, background-isolate parsing, chunked ranges for huge collections, and depth/node limits.
 - **Exact numbers:** big integers, trailing zeros, and exponents are shown and saved exactly as written, also on the web.
 - **Repair:** broken JSON opens as text with a Repair button that fixes comments, commas, quotes, cut-off text, and more.
+- **Rearrange:** drag rows to another place in Tree and Table, and resize Table columns.
 - **Transform:** filter, sort, and pick fields of an array, with a preview, as one undo step.
 - **CSV:** import and export with a preview, and paste from a spreadsheet.
 - **Compare:** differences between two documents, marked in every view, with next and previous.
@@ -213,6 +214,8 @@ For a toolbar of your own, `editor.activeSession` is the pane on screen, whateve
 | `Ctrl`/`Cmd` + `Z` / `Shift` + `Z` | Undo / redo |
 | `Ctrl`/`Cmd` + `C` | Copy the focused value or selection |
 | `Ctrl`/`Cmd` + `D`, `Delete` | Duplicate or remove the selection, or the focused row in Tree |
+| `Alt` + `Up`/`Down` | Move the focused row or the selection |
+| `Shift` + `Left`/`Right` | Resize the column of a focused Table header |
 | `Ctrl`/`Cmd` + `F`, `F3` / `Shift`+`F3` | Open search, next or previous match |
 | `Ctrl`/`Cmd` + `A` | Select all visible rows |
 | `Ctrl`/`Cmd` + `Enter` | Apply the code draft |

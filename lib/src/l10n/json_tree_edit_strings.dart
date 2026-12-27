@@ -141,6 +141,9 @@ class JsonEditorEditStrings {
     this.csvNestedNames = 'Dots in names make nested objects',
     this.csvConvertValues = 'Recognize numbers, true, false, and empty cells',
     this.errorCsvQuote = 'A quote is not closed',
+    this.moveUp = 'Move up',
+    this.moveDown = 'Move down',
+    this.dragToMove = 'Drag to move',
   });
 
   /// Menu label for editing a node.
@@ -521,6 +524,15 @@ class JsonEditorEditStrings {
   /// Error for CSV text with a missing quote.
   final String errorCsvQuote;
 
+  /// Moves a row before the one above it.
+  final String moveUp;
+
+  /// Moves a row after the one below it.
+  final String moveDown;
+
+  /// Tooltip of the handle that moves a row.
+  final String dragToMove;
+
   /// The default English editing labels.
   static const JsonEditorEditStrings defaults = JsonEditorEditStrings();
 
@@ -733,6 +745,9 @@ class JsonEditorEditStrings {
     String? csvNestedNames,
     String? csvConvertValues,
     String? errorCsvQuote,
+    String? moveUp,
+    String? moveDown,
+    String? dragToMove,
   }) {
     return JsonEditorEditStrings(
       edit: edit ?? this.edit,
@@ -875,6 +890,9 @@ class JsonEditorEditStrings {
       csvNestedNames: csvNestedNames ?? this.csvNestedNames,
       csvConvertValues: csvConvertValues ?? this.csvConvertValues,
       errorCsvQuote: errorCsvQuote ?? this.errorCsvQuote,
+      moveUp: moveUp ?? this.moveUp,
+      moveDown: moveDown ?? this.moveDown,
+      dragToMove: dragToMove ?? this.dragToMove,
     );
   }
 
@@ -1007,6 +1025,9 @@ class JsonEditorEditStrings {
           csvNestedNames == other.csvNestedNames &&
           csvConvertValues == other.csvConvertValues &&
           errorCsvQuote == other.errorCsvQuote &&
+          moveUp == other.moveUp &&
+          moveDown == other.moveDown &&
+          dragToMove == other.dragToMove &&
           allowedValues == other.allowedValues;
 
   @override
@@ -1136,5 +1157,8 @@ class JsonEditorEditStrings {
     csvNestedNames,
     csvConvertValues,
     errorCsvQuote,
+    moveUp,
+    moveDown,
+    dragToMove,
   ]);
 }

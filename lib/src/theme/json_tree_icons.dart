@@ -57,6 +57,7 @@ final class JsonEditorIcons {
     this.sort = Icons.sort_by_alpha_rounded,
     this.transform = Icons.tune_rounded,
     this.csv = Icons.grid_on_rounded,
+    this.dragHandle = Icons.drag_indicator_rounded,
     this.extractSubtree = Icons.subdirectory_arrow_left_rounded,
     this.error = Icons.error_rounded,
     this.warning = Icons.warning_amber_rounded,
@@ -216,6 +217,9 @@ final class JsonEditorIcons {
   /// Icon for importing and exporting CSV.
   final IconData csv;
 
+  /// Handle to drag a row by.
+  final IconData dragHandle;
+
   /// Icon for extracting a subtree as a new document.
   final IconData extractSubtree;
 
@@ -284,6 +288,7 @@ final class JsonEditorIcons {
     IconData? sort,
     IconData? transform,
     IconData? csv,
+    IconData? dragHandle,
     IconData? extractSubtree,
     IconData? error,
     IconData? warning,
@@ -342,6 +347,7 @@ final class JsonEditorIcons {
       sort: sort ?? this.sort,
       transform: transform ?? this.transform,
       csv: csv ?? this.csv,
+      dragHandle: dragHandle ?? this.dragHandle,
       extractSubtree: extractSubtree ?? this.extractSubtree,
       error: error ?? this.error,
       warning: warning ?? this.warning,
@@ -404,6 +410,7 @@ final class JsonEditorIcons {
           sort == other.sort &&
           transform == other.transform &&
           csv == other.csv &&
+          dragHandle == other.dragHandle &&
           extractSubtree == other.extractSubtree &&
           error == other.error &&
           warning == other.warning &&
@@ -462,6 +469,7 @@ final class JsonEditorIcons {
     sort,
     transform,
     csv,
+    dragHandle,
     extractSubtree,
     error,
     warning,

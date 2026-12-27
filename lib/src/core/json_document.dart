@@ -610,7 +610,7 @@ final class JsonDocument {
 
   /// Moves [id] under [newParentId].
   ///
-  /// [index] selects the destination position in array parents and [newKey]
+  /// [index] selects the position in the new parent, without the node, and [newKey]
   /// renames an object property.
   JsonEditResult move(
     JsonNodeId id,

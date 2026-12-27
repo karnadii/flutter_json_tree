@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 
 import '../controller/json_document_controller.dart';
 import '../controller/json_pane_binding.dart';
+import '../controller/json_table_columns.dart';
 import '../controller/json_table_session.dart';
 import '../core/json_decoder.dart';
 import '../core/json_document_change.dart';
@@ -45,6 +46,7 @@ import 'json_editor_viewport.dart';
 import 'json_mark_style.dart';
 import 'json_editor_date_time_picker.dart';
 import 'json_csv_dialog.dart';
+import 'json_row_drag.dart';
 import 'json_transform_dialog.dart';
 import 'json_tree_color_picker.dart';
 import 'json_tree_selection_bar.dart';
@@ -501,7 +503,7 @@ class _JsonTableState extends State<JsonTable> {
   List<JsonNode> _lastDisplayedRows = const [];
   List<_TableColumn> _lastColumns = const [];
   double _lastRowHeight = _kTableRowHeight;
-  double _lastColumnWidth = 160;
+  JsonTableColumnLayout _lastLayout = JsonTableColumnLayout(const []);
   double _lastIndexWidth = _kTableIndexWidth;
   double _lastViewportWidth = 0;
 
@@ -690,6 +692,7 @@ class _JsonTableState extends State<JsonTable> {
     _replaceText.dispose();
     _searchFocus.dispose();
     _replaceFocus.dispose();
+    _rowDrag.dispose();
     super.dispose();
   }
 
@@ -711,26 +714,161 @@ class _JsonTableState extends State<JsonTable> {
   ({int start, int end}) _computeVisibleCols(
     double viewportWidth,
     double indexWidth,
-    double columnWidth,
-    int colCount,
+    JsonTableColumnLayout layout,
   ) {
-    if (colCount <= 0) return (start: 0, end: 0);
+    final colCount = layout.count;
     if (colCount <= _kTableVirtualizeColumnsThreshold) {
       return (start: 0, end: colCount);
     }
     final hOffset = _tableHScroll.hasClients ? _tableHScroll.offset : 0.0;
     const overscan = 2;
-    final visibleStartPx = math.max(0.0, hOffset - indexWidth);
-    final visibleEndPx = math.max(0.0, hOffset + viewportWidth - indexWidth);
-    final first = ((visibleStartPx / columnWidth).floor() - overscan).clamp(
-      0,
-      colCount,
+    int columnAt(double x) =>
+        layout.indexAt(math.max(0, x - indexWidth)) ?? colCount - 1;
+    return (
+      start: math.max(0, columnAt(hOffset) - overscan),
+      end: math.min(colCount, columnAt(hOffset + viewportWidth) + overscan + 1),
     );
-    final last = ((visibleEndPx / columnWidth).ceil() + overscan).clamp(
-      first,
-      colCount,
+  }
+
+  // -- Moving rows -------------------------------------------------------
+
+  /// Whether the rows are in the order of the document, all of them.
+  bool _rowsMovable = false;
+
+  /// Drags the row under the pointer, or the selected rows it is one of. A
+  /// place to drop is the index of the row below it.
+  late final _rowDrag = JsonRowDrag<int>(
+    scrollController: () => _tableVScroll,
+    rowHeight: () => _lastRowHeight,
+    rowCount: () => _lastDisplayedRows.length,
+    targetAt: (gap) => _canMoveRows(_draggedIds, gap) ? gap : null,
+    onDrop: (gap) => _moveRows(_draggedIds, gap),
+  );
+  List<JsonNodeId> _draggedIds = const [];
+
+  /// [row], or every selected row when it is one of them, in order.
+  List<JsonNodeId> _rowsWith(JsonNode row) {
+    final selected = _session.selectedRowIds;
+    if (!selected.contains(row.id)) return [row.id];
+    return [
+      for (final row in _lastDisplayedRows)
+        if (selected.contains(row.id)) row.id,
+    ];
+  }
+
+  void _startRowDrag(PointerDownEvent event, JsonNode row, int index) {
+    if (!_leaveCell()) return;
+    _draggedIds = _rowsWith(row);
+    _rowDrag.start(
+      event,
+      index: index,
+      yInRow: event.localPosition.dy,
+      // A touch on the row number scrolls or opens the menu.
+      afterLongPress: event.kind != PointerDeviceKind.mouse,
     );
-    return (start: first, end: last);
+  }
+
+  bool _canMoveRows(List<JsonNodeId> ids, int gap) {
+    if (!_rowsMovable || gap < 0 || gap > _lastDisplayedRows.length) {
+      return false;
+    }
+    for (final id in ids) {
+      final row = _doc.document.nodeById(id);
+      if (row == null || !_allowed(row, JsonEditAction.move)) return false;
+    }
+    return _planMoves(ids, gap).isNotEmpty;
+  }
+
+  List<({JsonNodeId id, int index})> _planMoves(
+    List<JsonNodeId> ids,
+    int gap,
+  ) => planRowMoves(ids, [for (final row in _lastDisplayedRows) row.id], gap);
+
+  void _moveRows(List<JsonNodeId> ids, int gap) {
+    final parent = _doc.document.nodeById(ids.first)?.parentId;
+    if (parent == null || !_canMoveRows(ids, gap)) return;
+    _finishEdit(
+      _doc.applyEdits([
+        for (final (:id, :index) in _planMoves(ids, gap))
+          JsonMoveEdit(targetId: id, newParentId: parent, index: index),
+      ]),
+    );
+  }
+
+  /// The place that moves [row], or the selection it is in, by one, or
+  /// `null` when it cannot go there.
+  int? _moveGap(JsonNode row, {required bool down}) {
+    final ids = _rowsWith(row).toSet();
+    final first = _lastDisplayedRows.indexWhere((row) => ids.contains(row.id));
+    final last = _lastDisplayedRows.lastIndexWhere(
+      (row) => ids.contains(row.id),
+    );
+    final gap = down ? last + 2 : first - 1;
+    return first >= 0 && _canMoveRows([...ids], gap) ? gap : null;
+  }
+
+  bool _moveRowBy(JsonNode row, {required bool down}) {
+    final gap = _moveGap(row, down: down);
+    if (gap == null) return false;
+    _moveRows(_rowsWith(row), gap);
+    return true;
+  }
+
+  /// Whether [event] is Alt with an arrow up or down; `true` for down.
+  static bool? _rowMoveOf(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is KeyUpEvent ||
+        !keyboard.isAltPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      return null;
+    }
+    return switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => true,
+      LogicalKeyboardKey.arrowUp => false,
+      _ => null,
+    };
+  }
+
+  // -- Resizing columns --------------------------------------------------
+
+  void _resizeColumn(_TableColumn column, double width) =>
+      _session.setColumnWidth(
+        column.label,
+        width.clamp(kMinJsonTableColumnWidth, kMaxJsonTableColumnWidth),
+      );
+
+  /// Makes [column] as wide as the longest text on and near the screen.
+  void _fitColumn(_TableColumn column, TextStyle textStyle) {
+    final document = _doc.document;
+    final first = _tableVScroll.hasClients
+        ? (_tableVScroll.offset / _lastRowHeight).floor()
+        : 0;
+    final texts = [
+      column.label.padRight(column.label.length + 3),
+      for (final row in _lastDisplayedRows.skip(math.max(0, first)).take(200))
+        if (_resolveSegments(document, row, column.segments) case final cell?)
+          _cellDisplayText(cell),
+    ]..sort((a, b) => b.length - a.length);
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    );
+    var widest = 0.0;
+    // Letters differ in width, so the longest text is not always the widest.
+    for (final text in texts.take(8)) {
+      painter
+        ..text = TextSpan(
+          text: text.length > 200 ? text.substring(0, 200) : text,
+          style: textStyle,
+        )
+        ..layout();
+      widest = math.max(widest, painter.width);
+    }
+    painter.dispose();
+    _resizeColumn(column, math.min(480, widest + 30));
   }
 
   void _onVerticalScroll() {
@@ -757,8 +895,7 @@ class _JsonTableState extends State<JsonTable> {
     final next = _computeVisibleCols(
       _lastViewportWidth,
       _lastIndexWidth,
-      _lastColumnWidth,
-      _lastColumns.length,
+      _lastLayout,
     );
     if (next != _lastNotifiedColRange) {
       _lastNotifiedColRange = next;
@@ -2431,18 +2568,28 @@ class _JsonTableState extends State<JsonTable> {
               widget.options.enableSelection &&
               style.selectionIndicator == JsonEditorSelectionIndicator.checkbox;
           final indexWidth = math.max(
-            widget.options.showRowActions ? 64.0 : _kTableIndexWidth,
+            (widget.options.showRowActions ? 64.0 : _kTableIndexWidth) +
+                (widget.readOnly ? 0 : 12),
             rows.length.toString().length * scaledFont +
                 (widget.options.showRowActions ? 36 : 12) +
+                (widget.readOnly ? 0 : 12) +
                 (showCheckboxes ? 36 : 0),
           );
           final columnWidth = resolveJsonTableColumnWidth(
             widget.options.columnWidth,
           );
           _lastRowHeight = rowHeight;
-          _lastColumnWidth = columnWidth;
+          final layout = _lastLayout = JsonTableColumnLayout([
+            for (final column in columns)
+              _session.columnWidthOf(column.label) ?? columnWidth,
+          ]);
+          _rowsMovable =
+              !widget.readOnly &&
+              _sortColumnId == null &&
+              displayedRows.length == rows.length;
           _lastIndexWidth = indexWidth;
 
+          final accent = style.palette.focusRing;
           Widget tooltipFor(String? message, Widget child) => message == null
               ? child
               : Tooltip(
@@ -2457,6 +2604,8 @@ class _JsonTableState extends State<JsonTable> {
             VoidCallback? onTap,
             bool sorted = false,
             Widget? leading,
+            ValueChanged<double>? resize,
+            VoidCallback? fit,
           }) {
             final sortLabel = sorted
                 ? (_sortAscending
@@ -2472,6 +2621,17 @@ class _JsonTableState extends State<JsonTable> {
               value: sortable ? sortLabel : null,
               excludeSemantics: sortable,
               onTap: onTap,
+              customSemanticsActions: resize == null
+                  ? null
+                  : {
+                      CustomSemanticsAction(label: strings.columnWider): () =>
+                          resize(40),
+                      CustomSemanticsAction(
+                        label: strings.columnNarrower,
+                      ): () =>
+                          resize(-40),
+                      CustomSemanticsAction(label: strings.columnFit): fit!,
+                    },
               child: tooltipFor(
                 sortable ? label : null,
                 InkWell(
@@ -2526,6 +2686,30 @@ class _JsonTableState extends State<JsonTable> {
             );
           }
 
+          Widget columnHeader(int index) {
+            final column = columns[index];
+            final width = layout.widths[index];
+            final header = headerCell(
+              column.label,
+              width: width,
+              sorted: _sortColumnId == column.id,
+              onTap: () => _cycleSort(column.id),
+              resize: widget.options.resizableColumns
+                  ? (delta) => _resizeColumn(column, width + delta)
+                  : null,
+              fit: () => _fitColumn(column, headerStyle),
+            );
+            if (!widget.options.resizableColumns) return header;
+            return _ResizableHeader(
+              key: ValueKey('jsonTableHeader-${column.label}'),
+              width: width,
+              color: accent,
+              onResize: (width) => _resizeColumn(column, width),
+              onFit: () => _fitColumn(column, headerStyle),
+              child: header,
+            );
+          }
+
           final editing = _editingColumn;
           final activeNode = _editingNodeId == null
               ? null
@@ -2533,7 +2717,6 @@ class _JsonTableState extends State<JsonTable> {
           final isBoolean =
               activeNode?.kind == JsonNodeKind.boolean &&
               widget.options.valueTyping == JsonValueTyping.preserve;
-          final accent = style.palette.focusRing;
           final activeRow = _editingRowId == null
               ? null
               : document.nodeById(_editingRowId!);
@@ -2665,16 +2848,15 @@ class _JsonTableState extends State<JsonTable> {
               final viewportWidth = constraints.maxWidth.isFinite
                   ? constraints.maxWidth
                   : MediaQuery.sizeOf(context).width;
-              final columnCount = columns.length + (hiddenCount > 0 ? 1 : 0);
-              const actionWidth = 0.0;
               final totalWidth =
-                  indexWidth + columnWidth * columnCount + actionWidth;
+                  indexWidth +
+                  layout.total +
+                  (hiddenCount > 0 ? columnWidth : 0);
               _lastViewportWidth = viewportWidth;
               _lastNotifiedColRange = _computeVisibleCols(
                 viewportWidth,
                 indexWidth,
-                columnWidth,
-                columns.length,
+                layout,
               );
               ({int start, int end}) currentColRange() {
                 final raw = _lastNotifiedColRange;
@@ -2707,7 +2889,7 @@ class _JsonTableState extends State<JsonTable> {
                 cellTextStyle: cellTextStyle,
                 activeColor: accent,
               );
-              return JsonEditorViewport(
+              final viewport = JsonEditorViewport(
                 key: ValueKey(target.id),
                 width: totalWidth,
                 horizontalController: _tableHScroll,
@@ -2757,15 +2939,10 @@ class _JsonTableState extends State<JsonTable> {
                           : null,
                     ),
                     if (columns.length <= _kTableVirtualizeColumnsThreshold)
-                      for (var i = 0; i < columns.length; i++)
-                        headerCell(
-                          columns[i].label,
-                          sorted: _sortColumnId == columns[i].id,
-                          onTap: () => _cycleSort(columns[i].id),
-                        )
+                      for (var i = 0; i < columns.length; i++) columnHeader(i)
                     else
                       SizedBox(
-                        width: columns.length * columnWidth,
+                        width: layout.total,
                         child: ValueListenableBuilder<int>(
                           valueListenable: _colRangeTick,
                           builder: (context, _, _) {
@@ -2775,16 +2952,12 @@ class _JsonTableState extends State<JsonTable> {
                             return Row(
                               children: [
                                 if (start > 0)
-                                  SizedBox(width: start * columnWidth),
+                                  SizedBox(width: layout.starts[start]),
                                 for (var i = start; i < end; i++)
-                                  headerCell(
-                                    columns[i].label,
-                                    sorted: _sortColumnId == columns[i].id,
-                                    onTap: () => _cycleSort(columns[i].id),
-                                  ),
+                                  columnHeader(i),
                                 if (end < columns.length)
                                   SizedBox(
-                                    width: (columns.length - end) * columnWidth,
+                                    width: layout.span(end, layout.count),
                                   ),
                               ],
                             );
@@ -2813,7 +2986,8 @@ class _JsonTableState extends State<JsonTable> {
                     style: style,
                     strings: strings,
                     readOnly: widget.readOnly,
-                    columnWidth: columnWidth,
+                    layout: layout,
+                    hiddenWidth: columnWidth,
                     rowHeight: rowHeight,
                     indexWidth: indexWidth,
                     alternate: index.isOdd,
@@ -2935,8 +3109,40 @@ class _JsonTableState extends State<JsonTable> {
                           // Shortcuts act on the selection just made.
                           if (!_gridFocus.hasFocus) _gridFocus.requestFocus();
                         },
+                    onDragStart:
+                        _rowsMovable && _allowed(row, JsonEditAction.move)
+                        ? (event) => _startRowDrag(event, row, index)
+                        : null,
+                    canMoveRow: (row, down) =>
+                        _moveGap(row, down: down) != null,
+                    onMoveRow: (row, down) => _moveRowBy(row, down: down),
                   );
                 },
+              );
+              if (widget.readOnly) return viewport;
+              return Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  viewport,
+                  Positioned.fill(
+                    child: JsonRowDropOverlay(
+                      drag: _rowDrag,
+                      draggedRows: () {
+                        final dragged = _draggedIds.toSet();
+                        return [
+                          for (final (i, row) in _lastDisplayedRows.indexed)
+                            if (dragged.contains(row.id)) (i, i + 1),
+                        ];
+                      },
+                      indent: () => 4,
+                      top: rowHeight,
+                      color: accent,
+                      background:
+                          style.palette.background ??
+                          Theme.of(context).colorScheme.surface,
+                    ),
+                  ),
+                ],
               );
             },
           );
@@ -3758,8 +3964,8 @@ class _JsonTableState extends State<JsonTable> {
     }
     if (_tableHScroll.hasClients && columnIndex >= 0) {
       final position = _tableHScroll.position;
-      final start = _lastIndexWidth + columnIndex * _lastColumnWidth;
-      final end = start + _lastColumnWidth;
+      final start = _lastIndexWidth + _lastLayout.starts[columnIndex];
+      final end = start + _lastLayout.widths[columnIndex];
       if (start < position.pixels ||
           end > position.pixels + position.viewportDimension) {
         final target = columnIndex == 0 ? 0.0 : start - 40;
@@ -4497,6 +4703,12 @@ class _JsonTableState extends State<JsonTable> {
         focused?.findAncestorWidgetOfExactType<EditableText>() != null) {
       return KeyEventResult.ignored;
     }
+    if (_rowMoveOf(event) case final down?) {
+      final row = _activeDisplayedRow();
+      return row != null && _moveRowBy(row, down: down)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     final keyboard = HardwareKeyboard.instance;
     final command = keyboard.isControlPressed || keyboard.isMetaPressed;
     final shift = keyboard.isShiftPressed;
@@ -4562,6 +4774,11 @@ class _JsonTableState extends State<JsonTable> {
     KeyEvent event,
   ) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (_rowMoveOf(event) case final down?) {
+      if (!_moveRowBy(row, down: down)) return KeyEventResult.ignored;
+      _focusCell(row.id, column);
+      return KeyEventResult.handled;
+    }
     final keyboard = HardwareKeyboard.instance;
     final command = keyboard.isControlPressed || keyboard.isMetaPressed;
     if (keyboard.isAltPressed) return KeyEventResult.ignored;
@@ -4693,7 +4910,11 @@ class _JsonTableState extends State<JsonTable> {
       );
       if (row < 0 || index < 0) return;
       reveal(_tableVScroll, row * _lastRowHeight, _lastRowHeight);
-      reveal(_tableHScroll, index * _lastColumnWidth, _lastColumnWidth);
+      reveal(
+        _tableHScroll,
+        _lastLayout.starts[index],
+        _lastLayout.widths[index],
+      );
       binding
         ..addPostFrameCallback(focus)
         ..ensureVisualUpdate();
@@ -5595,7 +5816,8 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.style,
     required this.strings,
     required this.readOnly,
-    required this.columnWidth,
+    required this.layout,
+    required this.hiddenWidth,
     required this.cellTextStyle,
     required this.rowTheme,
     required this.editingColumnIndex,
@@ -5647,7 +5869,15 @@ class _JsonTreeTableRow extends StatefulWidget {
     required this.onRowTap,
     required this.onRowCheckboxChanged,
     required this.onRowSelectTap,
+    required this.onDragStart,
+    required this.canMoveRow,
+    required this.onMoveRow,
   });
+
+  /// Follows the pointer that drags this row by its number.
+  final PointerDownEventListener? onDragStart;
+  final bool Function(JsonNode row, bool down) canMoveRow;
+  final void Function(JsonNode row, bool down) onMoveRow;
 
   final JsonNode rowNode;
   final List<_TableColumn> columns;
@@ -5656,7 +5886,10 @@ class _JsonTreeTableRow extends StatefulWidget {
   final JsonEditorStyle style;
   final JsonEditorStrings strings;
   final bool readOnly;
-  final double columnWidth;
+  final JsonTableColumnLayout layout;
+
+  /// Width of the note on hidden columns.
+  final double hiddenWidth;
   final TextStyle cellTextStyle;
   final _TableRowThemeData rowTheme;
   final int? editingColumnIndex;
@@ -5791,9 +6024,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final dx = rtl ? box.size.width - localPosition.dx : localPosition.dx;
     if (dx < widget.indexWidth) return null;
-    final col = ((dx - widget.indexWidth) / widget.columnWidth).floor();
-    if (col < 0 || col >= widget.columns.length) return null;
-    return col;
+    return widget.layout.indexAt(dx - widget.indexWidth);
   }
 
   List<JsonEditorMenuItem> _cleanMenuItems(List<JsonEditorMenuItem> items) {
@@ -5988,6 +6219,21 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     }
   }
 
+  List<JsonEditorMenuItem> _moveItems(JsonNode row) => [
+    if (!widget.readOnly)
+      for (final down in [false, true])
+        if (widget.canMoveRow(row, down))
+          JsonEditorMenuItem(
+            label: down
+                ? widget.strings.edit.moveDown
+                : widget.strings.edit.moveUp,
+            icon: down
+                ? Icons.arrow_downward_rounded
+                : Icons.arrow_upward_rounded,
+            onInvoke: () => widget.onMoveRow(row, down),
+          ),
+  ];
+
   Future<void> _showRowMenu({
     BuildContext? anchorContext,
     Offset? globalPosition,
@@ -6039,6 +6285,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                   icon: icons.duplicate,
                   onInvoke: widget.onDuplicateSelected,
                 ),
+              ..._moveItems(row),
               if (!widget.readOnly && widget.canAct(JsonEditAction.remove))
                 JsonEditorMenuItem(
                   label: edit.removeMultiple(widget.selectionCount),
@@ -6079,6 +6326,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                     icon: icons.duplicate,
                     onInvoke: () => widget.onDuplicateRow(row),
                   ),
+                ..._moveItems(row),
                 if (widget.canAct(JsonEditAction.remove))
                   JsonEditorMenuItem(
                     label: edit.remove,
@@ -6169,6 +6417,12 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                 }
               },
             ),
+          for (final item in _moveItems(row))
+            JsonTreeActionSheetAction(
+              label: item.label,
+              icon: item.icon!,
+              onSelected: item.onInvoke!,
+            ),
         ],
         clipboardActions: [
           JsonTreeActionSheetAction(
@@ -6254,6 +6508,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     final markStyle = JsonMarkStyle.of(context, widget.style);
     final rowMarkBar = markStyle.bar(rowMark);
 
+    final layout = widget.layout;
     final colCount = widget.columns.length;
     Widget buildCellAt(int columnIndex) => _buildCell(
       columnIndex: columnIndex,
@@ -6364,10 +6619,13 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
         ),
       ),
     );
-    final Widget indexCell = widget.showRowActions && widget.actionsEnabled
+    final onDragStart = widget.actionsEnabled ? widget.onDragStart : null;
+    Widget indexCell = widget.showRowActions && widget.actionsEnabled
         ? Builder(
             builder: (indexContext) => MouseRegion(
-              cursor: SystemMouseCursors.click,
+              cursor: onDragStart == null
+                  ? SystemMouseCursors.click
+                  : SystemMouseCursors.grab,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (details) => _showRowMenu(
@@ -6379,6 +6637,29 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
             ),
           )
         : indexContent;
+    if (onDragStart != null) {
+      indexCell = JsonRowDragHandle(
+        onPointerDown: onDragStart,
+        child: Stack(
+          children: [
+            indexCell,
+            if (_hovered)
+              PositionedDirectional(
+                start: 1,
+                top: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Icon(
+                    widget.style.icons.dragHandle,
+                    size: 15,
+                    color: rowTheme.muted,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
 
     return Focus(
       canRequestFocus: false,
@@ -6424,7 +6705,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                   for (var i = 0; i < colCount; i++) buildCellAt(i)
                 else
                   SizedBox(
-                    width: colCount * widget.columnWidth,
+                    width: layout.total,
                     height: widget.rowHeight,
                     child: ValueListenableBuilder<int>(
                       valueListenable: widget.colRangeTick,
@@ -6443,42 +6724,32 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                           children: [
                             if (pinBefore) ...[
                               if (editIdx > 0)
-                                SizedBox(width: editIdx * widget.columnWidth),
+                                SizedBox(width: layout.starts[editIdx]),
                               buildCellAt(editIdx),
                               if (start > editIdx + 1)
                                 SizedBox(
-                                  width:
-                                      (start - editIdx - 1) *
-                                      widget.columnWidth,
+                                  width: layout.span(editIdx + 1, start),
                                 ),
                               for (var i = start; i < end; i++) buildCellAt(i),
                               if (end < colCount)
-                                SizedBox(
-                                  width: (colCount - end) * widget.columnWidth,
-                                ),
+                                SizedBox(width: layout.span(end, colCount)),
                             ] else if (pinAfter) ...[
                               if (start > 0)
-                                SizedBox(width: start * widget.columnWidth),
+                                SizedBox(width: layout.starts[start]),
                               for (var i = start; i < end; i++) buildCellAt(i),
                               if (editIdx > end)
-                                SizedBox(
-                                  width: (editIdx - end) * widget.columnWidth,
-                                ),
+                                SizedBox(width: layout.span(end, editIdx)),
                               buildCellAt(editIdx),
                               if (colCount > editIdx + 1)
                                 SizedBox(
-                                  width:
-                                      (colCount - editIdx - 1) *
-                                      widget.columnWidth,
+                                  width: layout.span(editIdx + 1, colCount),
                                 ),
                             ] else ...[
                               if (start > 0)
-                                SizedBox(width: start * widget.columnWidth),
+                                SizedBox(width: layout.starts[start]),
                               for (var i = start; i < end; i++) buildCellAt(i),
                               if (end < colCount)
-                                SizedBox(
-                                  width: (colCount - end) * widget.columnWidth,
-                                ),
+                                SizedBox(width: layout.span(end, colCount)),
                             ],
                           ],
                         );
@@ -6487,7 +6758,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
                   ),
                 if (widget.hiddenCount > 0)
                   SizedBox(
-                    width: widget.columnWidth,
+                    width: widget.hiddenWidth,
                     child: Center(
                       child: Text(
                         '+${widget.hiddenCount}',
@@ -6518,7 +6789,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
     if (isEditing && widget.editor != null) {
       return SizedBox(
         key: ValueKey('jsonTableEditCell-${column.identity}'),
-        width: widget.columnWidth,
+        width: widget.layout.widths[columnIndex],
         height: widget.rowHeight,
         child: Center(child: widget.editor!()),
       );
@@ -6686,7 +6957,8 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
           : rowTheme.textScaler.scale(rawFont);
       final mayClip =
           display.contains('\n') ||
-          display.length * fontSize * 0.62 > widget.columnWidth - 20;
+          display.length * fontSize * 0.62 >
+              widget.layout.widths[columnIndex] - 20;
       cellChild = mayClip
           ? Tooltip(
               message: display,
@@ -6747,7 +7019,7 @@ class _JsonTreeTableRowState extends State<_JsonTreeTableRow> {
       );
     }
     return SizedBox(
-      width: widget.columnWidth,
+      width: widget.layout.widths[columnIndex],
       height: widget.rowHeight,
       child: DecoratedBox(decoration: decoration, child: body),
     );
@@ -6853,6 +7125,95 @@ class _EditableCellState extends State<_EditableCell> {
                 : widget.child,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A header cell whose end edge resizes the column.
+class _ResizableHeader extends StatefulWidget {
+  const _ResizableHeader({
+    super.key,
+    required this.width,
+    required this.color,
+    required this.onResize,
+    required this.onFit,
+    required this.child,
+  });
+
+  final double width;
+  final Color color;
+  final ValueChanged<double> onResize;
+  final VoidCallback onFit;
+  final Widget child;
+
+  @override
+  State<_ResizableHeader> createState() => _ResizableHeaderState();
+}
+
+class _ResizableHeaderState extends State<_ResizableHeader> {
+  bool _hovered = false;
+
+  /// Width the pointer asks for, which can be beyond the limits.
+  double? _dragged;
+
+  void _resizeBy(double delta) => widget.onResize(widget.width + delta);
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final touch = switch (Theme.of(context).platform) {
+      TargetPlatform.android || TargetPlatform.iOS => true,
+      _ => false,
+    };
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true): () =>
+            _resizeBy(rtl ? -16 : 16),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true): () =>
+            _resizeBy(rtl ? 16 : -16),
+      },
+      child: Stack(
+        children: [
+          widget.child,
+          PositionedDirectional(
+            end: 0,
+            top: 0,
+            bottom: 0,
+            width: touch ? 24 : 9,
+            child: ExcludeSemantics(
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeColumn,
+                onEnter: (_) => setState(() => _hovered = true),
+                onExit: (_) => setState(() => _hovered = false),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onDoubleTap: widget.onFit,
+                  onHorizontalDragStart: (_) =>
+                      setState(() => _dragged = widget.width),
+                  onHorizontalDragUpdate: (details) {
+                    final delta = details.delta.dx;
+                    _dragged = _dragged! + (rtl ? -delta : delta);
+                    widget.onResize(_dragged!);
+                  },
+                  onHorizontalDragEnd: (_) => setState(() => _dragged = null),
+                  onHorizontalDragCancel: () => setState(() => _dragged = null),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: SizedBox(
+                      width: 2,
+                      height: double.infinity,
+                      child: _hovered || _dragged != null
+                          ? ColoredBox(color: widget.color)
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

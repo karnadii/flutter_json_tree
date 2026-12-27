@@ -138,6 +138,9 @@ class JsonEditorStrings {
     this.csvVerticalBar = 'Vertical bar',
     this.csvHeader = 'First line has the column names',
     this.csvNestedColumns = 'Nested objects get their own columns',
+    this.columnWider = 'Make the column wider',
+    this.columnNarrower = 'Make the column narrower',
+    this.columnFit = 'Fit the column to its content',
     this.edit = JsonEditorEditStrings.defaults,
   });
 
@@ -512,6 +515,15 @@ class JsonEditorStrings {
   /// Checkbox of the CSV export for columns like `address.city`.
   final String csvNestedColumns;
 
+  /// Screen reader action on a table header.
+  final String columnWider;
+
+  /// Screen reader action on a table header.
+  final String columnNarrower;
+
+  /// Screen reader action on a table header.
+  final String columnFit;
+
   /// Labels for the editing UI.
   final JsonEditorEditStrings edit;
 
@@ -753,6 +765,9 @@ class JsonEditorStrings {
     String? csvVerticalBar,
     String? csvHeader,
     String? csvNestedColumns,
+    String? columnWider,
+    String? columnNarrower,
+    String? columnFit,
     JsonEditorEditStrings? edit,
   }) {
     return JsonEditorStrings(
@@ -887,6 +902,9 @@ class JsonEditorStrings {
       csvVerticalBar: csvVerticalBar ?? this.csvVerticalBar,
       csvHeader: csvHeader ?? this.csvHeader,
       csvNestedColumns: csvNestedColumns ?? this.csvNestedColumns,
+      columnWider: columnWider ?? this.columnWider,
+      columnNarrower: columnNarrower ?? this.columnNarrower,
+      columnFit: columnFit ?? this.columnFit,
       edit: edit ?? this.edit,
     );
   }
@@ -1016,6 +1034,9 @@ class JsonEditorStrings {
           csvVerticalBar == other.csvVerticalBar &&
           csvHeader == other.csvHeader &&
           csvNestedColumns == other.csvNestedColumns &&
+          columnWider == other.columnWider &&
+          columnNarrower == other.columnNarrower &&
+          columnFit == other.columnFit &&
           edit == other.edit;
 
   @override
@@ -1141,6 +1162,9 @@ class JsonEditorStrings {
     csvVerticalBar,
     csvHeader,
     csvNestedColumns,
+    columnWider,
+    columnNarrower,
+    columnFit,
     edit,
   ]);
 }

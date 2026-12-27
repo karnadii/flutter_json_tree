@@ -46,6 +46,12 @@ enum JsonEditAction {
   /// Pasting clipboard content.
   paste,
 
+  /// Moving a node to another place in its collection.
+  ///
+  /// Moving it to another collection asks for [cut] on the node and [paste]
+  /// on the collection too.
+  move,
+
   /// Sorting a collection's children.
   sort,
 

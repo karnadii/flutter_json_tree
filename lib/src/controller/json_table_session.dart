@@ -7,6 +7,7 @@ import 'json_bound_session.dart';
 import 'json_document_controller.dart';
 import 'json_pane_binding.dart';
 import 'json_pane_session.dart';
+import 'json_table_columns.dart';
 
 /// Typed identity of a column within the active Table target.
 ///
@@ -1250,6 +1251,55 @@ final class JsonTableSession extends ChangeNotifier
     _sortAscending = nextAscending;
     notifyListeners();
     return const JsonTableColumnResult.success();
+  }
+
+  final Map<String, double> _columnWidths = {};
+
+  /// Widths of the columns that were resized, by [JsonTableColumn.label].
+  ///
+  /// The other columns have the width of `JsonTableOptions.columnWidth`.
+  /// Widths stay when the target or the document changes, so columns with the
+  /// same name keep them. Save them to restore the layout later with
+  /// [setColumnWidths].
+  Map<String, double> get columnWidths => Map.unmodifiable(_columnWidths);
+
+  /// The width the column called [label] was given, or `null`.
+  @internal
+  double? columnWidthOf(String label) => _columnWidths[label];
+
+  /// Makes the column called [label] this wide, or gives it the width of the
+  /// options again with `null`.
+  ///
+  /// The width is limited to what a user can drag it to.
+  void setColumnWidth(String label, double? width) {
+    final next = width == null ? null : _validColumnWidth(width);
+    if (_columnWidths[label] == next) return;
+    if (next == null) {
+      _columnWidths.remove(label);
+    } else {
+      _columnWidths[label] = next;
+    }
+    notifyListeners();
+  }
+
+  /// Replaces every width in [columnWidths]; an empty map resets them.
+  void setColumnWidths(Map<String, double> widths) {
+    final next = {
+      for (final MapEntry(:key, :value) in widths.entries)
+        key: _validColumnWidth(value),
+    };
+    if (mapEquals(next, _columnWidths)) return;
+    _columnWidths
+      ..clear()
+      ..addAll(next);
+    notifyListeners();
+  }
+
+  static double _validColumnWidth(double width) {
+    if (!width.isFinite || width <= 0) {
+      throw ArgumentError.value(width, 'width', 'must be finite and positive');
+    }
+    return width.clamp(kMinJsonTableColumnWidth, kMaxJsonTableColumnWidth);
   }
 
   /// Applies a resolved target selection from the mounted pane and notifies
